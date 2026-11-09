@@ -14,7 +14,7 @@ function moduleAt(path, deps, globals = {}) {
   return exports;
 }
 const context = vue.reactive({ ontologyId: '17', demoAs: null, ver: null, previewAs: null, dataPurpose: 'verification' });
-const fetches = [], posts = [], errors = [];
+const fetches = [], posts = [], errors = [], reads = [];
 let respond, fallback;
 const turn = { id: 'T-SYNTHETIC', kind: 'answer', question: '合成问题', answer: { card: 'table', text: '完整合成回答', table: { items: [{ value: 1 }] } } };
 const output = { turnId: turn.id, turn };
@@ -23,7 +23,7 @@ class ApiError extends Error { constructor(status, body) { super(body.message); 
 const http = {
   API_BASE: '/api', currentApiContext: () => ({ ...context }), ApiError, isApiError: e => e instanceof ApiError,
   handleUnauthorized() {},
-  apiClient: () => ({ prefix: 'qa', isReal: () => true, get: async path => detail(decodeURIComponent(path.split('/').at(-1))),
+  apiClient: () => ({ prefix: 'qa', isReal: () => true, get: async (path, options) => { reads.push({ path, options }); return detail(decodeURIComponent(path.split('/').at(-1))); },
     post: async (path, body, options) => { posts.push({ path, body, options }); return fallback ? fallback() : output; } }),
 };
 const api = moduleAt('../src/api/qa.ts', { './http': http }, { fetch: (url, options) => { fetches.push({ url, options }); return respond(options); } });
@@ -62,6 +62,7 @@ assert.equal(fetches.at(-1).options.headers['X-Ontology-Id'], '17');
 assert.equal(fetches.at(-1).options.headers['X-Data-Purpose'], 'verification');
 assert.equal(api.qaRequestOptions().headers['X-Data-Purpose'], 'verification');
 assert.equal(JSON.parse(fetches.at(-1).options.body).purpose, undefined, 'purpose comes from the caller context header');
+assert.equal(JSON.parse(fetches.at(-1).options.body).expectedHead, null, 'the empty visible conversation is explicitly fenced');
 assert.equal(fetches.at(-1).options.credentials, 'include');
 
 context.dataPurpose = null;
@@ -83,14 +84,18 @@ for (const [name, response] of [
   const count = posts.length; await send(name);
   assert.equal(posts.length, count, `${name} must never submit a second POST`);
   assert.equal(session.detail.value.turns.length, 0); assert.equal(session.draft.value, name);
+  assert.equal(reads.at(-1).options.query.settled, true, `${name} is reconciled through the generation lock`);
 }
 for (const response of [() => json(405, { code: 'METHOD_NOT_ALLOWED' }), () => json(501, {}),
   () => json(404, { detail: 'Not Found' }), () => json(404, { code: 'NOT_FOUND', message: 'Not Found' })]) {
   await select('S-FALLBACK'); respond = response;
+  session.detail.value.turns = [{ id: 'VISIBLE-HEAD', kind: 'answer', question: 'previous visible question' }];
   const count = posts.length; await send('确定不支持流');
   assert.equal(posts.length, count + 1, 'confirmed unsupported route/method falls back exactly once');
   assert.ok(posts.at(-1).options.signal instanceof AbortSignal);
-  assert.equal(session.detail.value.turns.length, 1);
+  assert.equal(posts.at(-1).body.expectedHead, JSON.parse(fetches.at(-1).options.body).expectedHead, 'fallback reuses the original visible head');
+  assert.equal(posts.at(-1).body.expectedHead, 'VISIBLE-HEAD');
+  assert.equal(session.detail.value.turns.length, 2);
 }
 
 function deferred() { let resolve; return { promise: new Promise(done => { resolve = done; }), resolve }; }
@@ -113,4 +118,4 @@ const syncSignal = posts.at(-1).options.signal;
 context.ontologyId = '19'; assert.equal(syncSignal.aborted, true);
 sync.resolve(output); await syncDone; await flush(); assert.equal(session.detail.value, null);
 scope.stop();
-console.log('QA stream boundary passed: terminal-before-EOF, residual data, no duplicate accepted ask, safe unsupported fallback, abort/context isolation.');
+console.log('QA stream boundary passed: expectedHead and stable fallback head, settled recovery, terminal-before-EOF, no duplicate accepted ask and abort/context isolation.');

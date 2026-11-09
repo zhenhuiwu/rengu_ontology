@@ -25,6 +25,7 @@ export function pageSizeForHeight(height: number, rowHeight: number, reserve = 0
 export function useAdaptivePageSize(options: AdaptivePageSizeOptions) {
   const size = ref(options.initialSize ?? 10);
   const mode = ref<PageSizeMode>('auto');
+  const ready = ref(false);
   let observer: ResizeObserver | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let measuredRow = options.rowHeight;
@@ -34,6 +35,7 @@ export function useAdaptivePageSize(options: AdaptivePageSizeOptions) {
     const changed = (options.currentSize?.() ?? size.value) !== next;
     size.value = next;
     if (changed) options.onSizeChange?.(next);
+    ready.value = true;
   };
   const measure = () => {
     if (disposed) return;
@@ -67,5 +69,5 @@ export function useAdaptivePageSize(options: AdaptivePageSizeOptions) {
   onMounted(() => { observer = new ResizeObserver(schedule); connect(); });
   onUpdated(connect);
   onBeforeUnmount(() => { disposed = true; observer?.disconnect(); if (timer) clearTimeout(timer); });
-  return { size, mode, measure };
+  return { size, mode, ready, measure };
 }

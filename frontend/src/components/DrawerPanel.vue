@@ -4,7 +4,7 @@
  * 页签：属性 (+ resolver 返回的额外页签，如“指标”) + 时间线 + 关联对象。
  * 本层 provide 自己的层级，所以抽屉内容里的 <ObjRef> / useDrawer().open() 会自动打开第二层。
  */
-import { computed, provide, ref, watch } from 'vue';
+import { computed, onScopeDispose, provide, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import { LeftOutlined } from '@ant-design/icons-vue';
 import { DRAWER_LEVEL, useDrawer, type DrawerLevel, type DrawerRef } from '@/composables/useDrawer';
@@ -13,7 +13,8 @@ import { resolveObject, checkObject, type ObjKpi } from './objectRegistry';
 import StatusTimeline from './StatusTimeline.vue';
 import AppPagination from './AppPagination.vue';
 import EventDeliveries from './EventDeliveries.vue';
-import { actionApi } from '@/api/action';
+import { actionApi, actionContextKey } from '@/api/action';
+import { refreshEventObject } from './actionEventResolvers';
 import { paginate } from '@/mock/paginate';
 import { orderById, storeById, fmtMoney } from '@/mock';
 import { anyReal } from '@/api/config';
@@ -24,6 +25,14 @@ provide(DRAWER_LEVEL, props.level);
 const { open, back, close } = useDrawer();
 const confirm = useConfirmStore();
 const view = computed(() => (props.target ? resolveObject(props.target.kind, props.target.id) : null));
+let eventRefreshSeq = 0;
+watch([() => props.target?.kind, () => props.target?.id, actionContextKey], () => { ++eventRefreshSeq; }, { flush: 'sync' });
+onScopeDispose(() => { ++eventRefreshSeq; });
+function refreshEvent(id: string) {
+  if (props.target?.kind !== 'event' || props.target.id !== id) return;
+  const n = ++eventRefreshSeq, key = actionContextKey();
+  void refreshEventObject(id, () => n === eventRefreshSeq && key === actionContextKey() && props.target?.kind === 'event' && props.target.id === id);
+}
 const pinned = computed(() => view.value?.tabs?.filter((t) => t.pinToProps && t.kpis?.length) ?? []);
 const tab = ref('props');
 // 抽屉主体里的列表（关联对象、时间线）直接用 simple 分页，不跳“查看全部”
@@ -116,7 +125,7 @@ async function resend() {
           </section>
         </a-tab-pane>
         <a-tab-pane v-if="view.kind === 'event' && actionApi.isReal()" key="deliveries" tab="订阅投递">
-          <EventDeliveries :key="view.id" :event-id="view.id" />
+          <EventDeliveries :key="view.id" :event-id="view.id" @refreshed="refreshEvent" />
         </a-tab-pane>
         <a-tab-pane v-for="t in view.tabs ?? []" :key="t.key" :tab="t.title">
           <a-table

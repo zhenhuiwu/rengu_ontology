@@ -7,16 +7,16 @@ import { ref } from 'vue';
 
 const source = readFileSync(new URL('../src/pages/data/Connections.vue', import.meta.url), 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
 const tree = ts.createSourceFile('Connections.ts', source, ts.ScriptTarget.Latest, true);
-const names = new Set(['cdcSeq', 'mirrorSeq', 'schedulerSeq', 'cdcTimer', 'mirrorTimer', 'schedulerTimer']);
+const names = new Set(['cdcSeq', 'schedulerSeq', 'cdcTimer', 'schedulerTimer']);
 const pieces = tree.statements.filter(node =>
-  ts.isFunctionDeclaration(node) && ['loadCdc', 'loadMirrors', 'loadScheduler'].includes(node.name?.text)
+  ts.isFunctionDeclaration(node) && ['loadCdc', 'loadScheduler'].includes(node.name?.text)
   || ts.isVariableStatement(node) && node.declarationList.declarations.some(d => names.has(d.name.getText(tree)))
   || ts.isExpressionStatement(node) && node.getText(tree).startsWith('onScopeDispose(')
 ).map(node => node.getText(tree)).join('\n');
-const js = ts.transpileModule(`${pieces}\nexport { loadCdc, loadMirrors, loadScheduler };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+const js = ts.transpileModule(`${pieces}\nexport { loadCdc, loadScheduler };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const calls = [], timers = [], cleanups = [], document = { hidden: false };
 let scope = 'A';
-const deps = { real: ref(true), selected: ref({ id: 'DS-1', type: 'MySQL' }), tab: ref('sync'), mirrorObjects: ref([{ objectId: 'Device' }]), contextKey: () => scope,
+const deps = { real: ref(true), selected: ref({ id: 'DS-1', type: 'MySQL' }), tab: ref('sync'), cdcDetail: ref('Device'), contextKey: () => scope,
   cdcStates: ref({}), cdcErrors: ref({}), mirrorStates: ref({}), mirrorErrors: ref({}), schedulerState: ref(null) };
 const request = kind => new Promise((resolve, reject) => calls.push({ kind, resolve, reject }));
 const exports = {};
@@ -25,7 +25,6 @@ runInNewContext(js, { exports, ...deps, document, Promise, isApiError: () => fal
   onScopeDispose: fn => cleanups.push(fn), window: { setInterval: fn => (timers.push(fn), timers.length), clearInterval() {} } });
 const fixtures = [
   ['cdc', exports.loadCdc, deps.cdcStates, deps.cdcErrors],
-  ['mirror', exports.loadMirrors, deps.mirrorStates, deps.mirrorErrors],
   ['scheduler', exports.loadScheduler, deps.schedulerState],
 ];
 const value = (kind, marker) => ({ marker, enabled: true, active: true, status: 'running' });
@@ -50,10 +49,10 @@ for (const [kind, load, state, errors] of fixtures) {
 }
 const before = calls.length;
 document.hidden = true; timers.forEach(fn => fn()); assert.equal(calls.length, before, 'hidden pages do not poll');
-document.hidden = false; timers.forEach(fn => fn()); assert.equal(calls.length, before + 3);
+document.hidden = false; timers.forEach(fn => fn()); assert.equal(calls.length, before + 2);
 cleanups.forEach(fn => fn());
 for (const call of calls.slice(before)) call.resolve(value(call.kind, 'unmounted'));
 await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
 for (const [kind, load, state] of fixtures) { await load(); assert.notEqual(read(kind, state)?.marker, 'unmounted'); }
-assert.equal(calls.length, before + 3, 'unmounted pages do not start reads');
+assert.equal(calls.length, before + 2, 'unmounted pages do not start reads');
 console.log('Connection polling passed: pending polls, explicit refresh, failure, scope/tab change, hidden page and teardown.');

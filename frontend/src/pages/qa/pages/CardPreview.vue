@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 页面卡片缩略预览：指标卡 / 折线 / 柱状 / 表格；底部标口径（完整名称 + 版本），有待发布变更时提示。
+ * 页面卡片缩略预览：指标卡 / 折线 / 柱状 / 表格；标明指标名称，有待发布变更时提示。
  * 无权限：后台对范围外的卡片返回 {denied:true}（qa-api P3，只留标题 / 图形 / 口径，不出数值），
  * 这里只显示“无权限”（文案同 PageDrawer.vue:128/283），不给数值、不加操作。
  */
@@ -25,7 +25,7 @@ const option = computed(() => ({
     <div class="cp-head">
       <span v-if="index != null" class="num c-3 t-12">{{ index }}</span>
       <span class="fw-600 cp-ell" :title="card.title">{{ card.title }}</span>
-      <InfoTip :title="`口径：${card.metric} ${card.version}${card.pending ? `；${card.pending}` : ''}`" />
+      <InfoTip :title="`指标：${card.metric}${card.pending ? `；${card.pending}` : ''}`" />
       <a-tag v-if="card.pending" class="cp-tag">口径待更新</a-tag>
       <span class="t-12 c-3 cp-viz">{{ card.viz }}</span>
     </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 维度与字典：左侧维度 / 码表列表，右侧详情（定义 / 取值 / 同义词与问数映射 / 使用情况 / 版本历史）。
+ * 维度与字典：左侧维度 / 码表列表，右侧详情（定义 / 取值 / 同义词与问数映射 / 使用情况）。
  * URL：?dim= 选中项，?tab= 页签，?k= 维度或码表，?g= 分组，?q= 搜索，?lv= / ?vq= / ?vs= / ?vp= 取值筛选和页码，
  *      ?conf=1 只看冲突，?try= 试一试的说法，?all=1 试一试在全部维度中匹配，?view=draft 草稿视图，?ver= 历史版本（只读）。
  * 草稿逻辑用公共的 useDraftView('dimension')：已发布只读，唯一入口“发起变更”；草稿里的改动用灰色“新增 / 修改”标出。
@@ -14,15 +14,14 @@ import { useReadonly } from '@/composables/useReadonly';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useAppStore } from '@/stores/app';
 import { useConfirmStore } from '@/stores/confirm';
-import { CURRENT_USER } from '@/mock/changes';
 import {
   DIM_ITEMS, metricUsage,
-  type DimUsage, type DimItem, type DimValue, type DimMapping, type DimLevel, type DimQa, type DimHistory, type ValueStatus, type MapMatch,
+  type DimUsage, type DimItem, type DimValue, type DimMapping, type DimLevel, type DimQa, type ValueStatus, type MapMatch,
 } from '@/mock/dimensions';
 import DraftBanner from './parts/DraftBanner.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
 import DefinitionEditor from './parts/DefinitionEditor.vue';
-import { useAssistantDraft } from '@/composables/useAssistantDraft';
+import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import { loadDraftState } from './parts/useDraftView';
 import { useDraftView } from './parts/useDraftView';
 import { useStaticCr, draftFields, draftRows } from './parts/useStaticCr';
@@ -76,7 +75,7 @@ const firstId = ref('');
 const selectedId = computed(() => typeof route.query.dim === 'string' ? route.query.dim : firstId.value);
 const items = reactive<DimItem[]>(baseline.value.map((d) => ({
   ...d, values: d.values.map((v) => ({ ...v, synonyms: [...v.synonyms] })), mappings: d.mappings.map((m) => ({ ...m })),
-  qa: { ...d.qa }, history: [...d.history],
+  qa: { ...d.qa },
 })));
 const ver = computed(() => (readonly.value ? app.viewVersion : null));
 /** 在某个历史版本里是否有效：since ≤ 版本 < until */
@@ -120,7 +119,7 @@ watch(() => cur.value?.id, (id) => {
 }, { immediate: true });
 
 const tab = computed({
-  get: () => (route.query.tab as string) || 'def',
+  get: () => ['def', 'values', 'synonyms', 'usage'].includes(String(route.query.tab)) ? String(route.query.tab) : 'def',
   set: (v) => guard(() => { editing.value = false; setQ({ tab: v, vp: undefined }); }),
 });
 const pick = (id: string) => guard(() => {
@@ -140,18 +139,12 @@ const cr = useStaticCr('dimension', () => ({ id: targetId(), name: cur.value?.na
 const newTarget = computed(() => !!cr.head.value?.targets.find((t) => t.kind === 'dimension' && t.id === targetId())?.isNew);
 const isDraft = computed(() => draftIsDraft.value || (isStaticReal() && !readonly.value && !!draft.value && newTarget.value));
 const canEdit = computed(() => isDraft.value && (!isStaticReal() || cr.head.value?.status === '草稿' && !cr.loading.value && !cr.error.value));
-async function start(opts: { join?: string; title?: string }) {
-  const id = await cr.start(opts);
-  if (!id) return;
-  if (!isStaticReal()) (cur.value?.history ?? []).unshift({ ver: '—', cr: id, status: '草稿', by: CURRENT_USER, at: nowText(), change: '发起变更（待填写）' });
-}
+const start = cr.start;
 /** 草稿里改动的计数写回变更单 */
-const touch = (change: string) => {
+const touch = () => {
   const d = draft.value;
   if (!d) return;
   d.changes += 1; d.updatedAt = nowText();
-  const h = (cur.value?.history ?? []).find((x) => x.cr === d.id && x.status === '草稿');
-  if (h) { h.change = h.change.endsWith('（待填写）') ? change : `${h.change}；${change}`; h.at = d.updatedAt; }
 };
 
 // —— 版本：层级和问数设置（CR-0005 之前组织维度是 省份 → 门店）——
@@ -272,13 +265,13 @@ async function saveValue() {
   if (!isStaticReal()) {
     if (!v) {
       (cur.value?.values ?? []).push({ key: `${f.level}:${f.code}`, ...f, count: 0, draft: draft.value?.id, diff: '新增' });
-      touch(`新增取值“${f.name}”（${f.code}）`);
+      touch();
       vs.value = ''; lv.value = '';
       vp.value = Math.ceil((valueRows.value.length) / VPAGE);
     } else {
       if (!v.diff) v.pub = { name: v.name, parent: v.parent, synonyms: [...v.synonyms], status: v.status, note: v.note };
       Object.assign(v, f, { diff: v.diff ?? '修改' });
-      touch(`修改取值“${f.name}”`);
+      touch();
     }
   }
   vOpen.value = false;
@@ -307,7 +300,7 @@ async function toggleValue(r: Row) {
     if (!v.diff) v.pub = { status: v.status };
     v.status = off ? '停用' : '启用';
     v.diff = v.diff ?? '修改';
-    touch(`${off ? '停用' : '启用'}取值“${v.name}”`);
+    touch();
   }
   message.success(directEdit.value ? `已${off ? '停用' : '启用'}` : `已${off ? '停用' : '启用'}，保存到草稿 ${draft.value?.id ?? ''}`);
 }
@@ -449,7 +442,7 @@ async function saveMap() {
       key: `${p}>${mForm.targets.join('|')}`, phrase: p, targets: [...mForm.targets], match: mForm.targets.length > 1 ? '多值' : mForm.match, source: '业务知识', hits: 0,
       conflict: others ? `与 ${others} 同名` : undefined, resolve: mForm.resolve || undefined, draft: draft.value?.id, diff: '新增',
     });
-    touch(`新增说法“${p}”`);
+    touch();
   }
   mOpen.value = false; vp.value = 1;
   message.success(directEdit.value ? '已保存并生效' : `已保存到草稿 ${draft.value?.id ?? ''}`);
@@ -476,7 +469,7 @@ async function save() {
     if (cur.value) cur.value.desc = desc;
   }
   editing.value = false;
-  if (!isStaticReal()) touch('修改问数设置');
+  if (!isStaticReal()) touch();
   message.success(`已保存到草稿 ${draft.value?.id ?? ''}`);
 }
 const cancelEdit = () => guard(() => { editing.value = false; });
@@ -488,10 +481,6 @@ const DEF_ITEMS = computed(() => {
   return [
     { k: '取值来源', v: d.valueSrc }, { k: '同步说明', v: d.sync },
     { k: '物理字段', v: before.value?.column ?? d.column, num: true }, { k: '负责人', v: d.owner },
-    { k: '生效版本', v: (() => {
-      const last = d.history.find((h) => h.cr && h.status !== '草稿' && (!ver.value || h.ver <= ver.value));
-      return `随本体发布 ${d.since} 生效${last && last.ver !== d.since ? `，最近一次 ${last.ver}（${last.cr}）` : ''}`;
-    })() },
     { k: '分组', v: GROUP_LABELS[d.group] ?? (d.group || '未分组') },
   ];
 });
@@ -518,10 +507,10 @@ const CHECKS = computed(() => {
 });
 const checkClass = (r: string) => (r === '阻断' ? 'c-error' : r === '警告' ? 'c-warning' : 'c-3');
 
-// —— 使用情况 / 版本历史 ——
+// —— 使用情况 ——
 const up = ref(1);
 const hp = ref(1);
-watch(() => cur.value?.id, () => { up.value = 1; hp.value = 1; });
+watch(() => cur.value?.id, () => { up.value = 1; });
 const savedDraft = () => isDraft.value && draft.value ? { crId: draft.value.id } : {};
 const valueSize = ref(10);
 watch(valueSize, () => { vp.value = 1; });
@@ -532,9 +521,6 @@ const mapsPage = useStaticPage<MapRow>(() => targetId() ? `/dimensions/${encodeU
 const usageSize = ref(10);
 watch(usageSize, () => { up.value = 1; });
 const usagePage = useStaticPage<DimUsage>(() => targetId() ? `/dimensions/${encodeURIComponent(targetId())}/usage` : '', () => ({}), up, usageSize, () => tab.value === 'usage' && !newTarget.value);
-const historySize = ref(10);
-watch(historySize, () => { hp.value = 1; });
-const historyPage = useStaticPage<DimHistory>(() => targetId() ? `/dimensions/${encodeURIComponent(targetId())}/history` : '', () => ({}), hp, historySize, () => tab.value === 'history' && !newTarget.value);
 const valuePageRows = computed(() => valuesPage.items.value.map((row) => ({ ...row, diffTag: row.diffTag ?? row.diff })));
 const mapPageRows = computed(() => mapsPage.items.value.map((row) => ({ ...row, diffTag: row.diffTag ?? row.diff })));
 const usageState = computed(() => newTarget.value ? 'unpublished' : usagePage.loading.value ? 'loading' : usagePage.error.value ? 'error' : 'ready');
@@ -548,12 +534,6 @@ const usageSummary = computed(() => {
   usageRows.value.forEach((u) => m.set(u.type, (m.get(u.type) ?? 0) + 1));
   return [...m].map(([k, v]) => `${k} ${v}`).join(' · ');
 });
-const histRows = computed<DimHistory[]>(() => isStaticReal() ? historyPage.items.value : (ver.value ? (cur.value?.history ?? []).filter((h) => h.ver !== '—' && h.ver <= ver.value!) : (cur.value?.history ?? [])));
-const histCols = [
-  { title: '本体发布', dataIndex: 'ver', width: 120 }, { title: '变更单', key: 'cr', width: 120 }, { title: '状态', key: 'status', width: 96 },
-  { title: '变更说明', dataIndex: 'change' }, { title: '操作人', dataIndex: 'by', width: 96 }, { title: '时间', dataIndex: 'at', width: 168 },
-];
-const crLink = (id: string) => router.push({ path: '/build/ontology/releases', query: { cr: id } });
 const levelText = (d: DimItem) => (d.levelsBefore && ver.value && ver.value < d.levelsBefore.ver ? d.levelsBefore.levels : d.levels).map((l) => l.name).join(' › ');
 const hasDraft = (d: DimItem) => !readonly.value && (d.values ?? []).some((v) => v.draft) ;
 
@@ -593,6 +573,7 @@ watch(() => JSON.stringify([selectedId.value, staticContextKey(), route.query.vi
 watch(cr.items, () => { if (isStaticReal()) { void valuesPage.reload(); void mapsPage.reload(); } });
 onBeforeUnmount(() => { ++definitionSeq; });
 
+useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' : 'dimension', () => selectedId.value, () => readonly.value || definitionOpen.value || editing.value || vOpen.value || mOpen.value || isDraft.value);
 </script>
 
 <template>
@@ -649,7 +630,6 @@ onBeforeUnmount(() => { ++definitionSeq; });
         <a-tab-pane key="values" :tab="cur.kind === '码表' ? '取值字典' : '取值'" />
         <a-tab-pane key="synonyms" tab="同义词与问数映射" />
         <a-tab-pane key="usage" tab="使用情况" />
-        <a-tab-pane key="history" tab="版本历史" />
       </a-tabs>
 
       <!-- 定义 -->
@@ -713,7 +693,7 @@ onBeforeUnmount(() => { ++definitionSeq; });
             <span class="t-12" :class="checkClass(c.result)">{{ c.result }}</span>
             <span class="t-12 c-3 dm-check-note">{{ c.note }}</span>
           </div>
-          <div class="t-12 c-3">维度和码表只随本体整版发布生效；问数始终使用已发布版本 {{ app.ontologyVersion }}。</div>
+          <div class="t-12 c-3">{{ isStaticReal() ? '定义保存后立即生效；正式发布记录完整本体快照，历史快照只读。' : `维度和码表只随本体整版发布生效；问数始终使用已发布版本 ${app.ontologyVersion}。` }}</div>
         </div>
       </div>
 
@@ -830,23 +810,6 @@ onBeforeUnmount(() => { ++definitionSeq; });
         <div class="t-12 c-3">指标按“允许的维度”统计（见指标口径）。停用取值、改层级或改同义词时，以上各项会出现在变更单的影响分析里。</div>
       </div>
 
-      <!-- 版本历史 -->
-      <div v-else class="dm-body">
-        <a-alert v-if="historyPage.error.value" type="error" :message="historyPage.error.value" show-icon />
-        <a-table :columns="histCols" :data-source="isStaticReal() ? histRows : histRows.slice((hp - 1) * historySize, hp * historySize)" :loading="historyPage.loading.value" :pagination="false" size="small" :row-key="(r: any) => r.ver + (r.cr ?? '') + r.at">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'cr'">
-              <a v-if="record.cr" class="num" @click="crLink(record.cr)">{{ record.cr }}</a>
-              <span v-else class="c-3">启用变更单前</span>
-            </template>
-            <template v-else-if="column.key === 'status'">
-              <span :class="record.status === '已驳回' ? 'c-error' : record.status === '生效中' ? 'c-1' : 'c-3'">{{ record.status }}</span>
-            </template>
-          </template>
-        </a-table>
-        <AppPagination v-model:page="hp" variant="full" :total="isStaticReal() ? historyPage.total.value : histRows.length" v-model:size="historySize" unit="条" :empty="false" />
-        <div class="t-12 c-3">维度和码表只随本体整版发布生效；回滚会生成新的变更单，随下一次发布生效。</div>
-      </div>
     </div>
   </div>
 

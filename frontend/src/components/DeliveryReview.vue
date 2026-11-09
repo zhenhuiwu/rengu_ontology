@@ -70,7 +70,6 @@ async function submit() {
           <a-descriptions-item label="订阅方">{{ detail.name }}</a-descriptions-item>
           <a-descriptions-item label="状态">{{ deliveryLabels[detail.state] ?? detail.state }}</a-descriptions-item>
           <a-descriptions-item label="实际尝试">{{ detail.attempts }} 次</a-descriptions-item>
-          <a-descriptions-item v-if="detail.typeVersion" label="事件定义版本">{{ detail.typeVersion }}</a-descriptions-item>
           <a-descriptions-item v-if="detail.ontologyVersion" label="本体版本">{{ detail.ontologyVersion }}</a-descriptions-item>
           <a-descriptions-item v-if="detail.subscriptionFilter" label="入站订阅过滤" :span="2">{{ detail.subscriptionFilter }}</a-descriptions-item>
           <a-descriptions-item label="原原因" :span="2">{{ detail.errorMessage ?? (detail.error ? deliveryErrorLabels[detail.error] ?? detail.error : '—') }}<span v-if="detail.errorMessage && detail.error" class="t-12 c-3">（{{ detail.error }}）</span></a-descriptions-item>

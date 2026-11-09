@@ -104,7 +104,7 @@ async function certify(f: FreqQ) {
     try { const c = await certifyFreq(f.id); if (context !== contextKey()) return; tuningTick.value++; message.success(`已保存认证问答 ${c.id}（${c.status}）`); } catch (e) { if (context === contextKey()) qaWriteFail('保存认证问答', e); }
     return;
   }
-  const c = addCert(f.question, f.plan, '高频问题推荐', { hits: f.hits30, ...(pendingCr ? { status: '待重新认证' as const, cr: pendingCr.id, note: `已按 ${m.version} 认证；${pendingCr.id} 发布后需再次认证` } : {}) });
+  const c = addCert(f.question, f.plan, '高频问题推荐', { hits: f.hits30, ...(pendingCr ? { status: '待重新认证' as const, cr: pendingCr.id, note: `已按当前口径认证；${pendingCr.id} 发布后需再次认证` } : {}) });
   message.success(`已设为认证问答 ${c.id}`);
   } finally { busyId.value = undefined; }
 }

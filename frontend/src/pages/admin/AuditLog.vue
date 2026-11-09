@@ -143,7 +143,6 @@ const columns = fitColumns([
 .al-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; flex: 1; min-width: 0; }
 .al-export { margin-left: auto; flex: none; }
 .al-table { flex: 1; min-height: 0; padding: 0 24px; }
-.al-table :deep(.ant-table-content > table) { min-width: 1080px !important; }
 .al-pager { min-height: 56px; padding: 8px 24px; border-top: var(--border); flex-wrap: wrap; }
 .al-w120 { width: 120px; }
 .al-w96 { width: 96px; }

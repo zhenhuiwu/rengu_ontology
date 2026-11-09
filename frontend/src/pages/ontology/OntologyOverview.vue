@@ -58,21 +58,21 @@ const mockCards = computed<Card[]>(() => demoCards(histVer.value, (id) => draftO
 const cards = computed<Card[]>(() => live.value ? (summary.value?.cards ?? []).map((c) => ({ ...c, path: `/build/ontology/${paths[c.key]}` })) : mockCards.value);
 const healthTip = (hs: Health[]) => hs.map((h) => `${h.n} ${h.text}`).join(' · ');
 const alerts = (hs: Health[]) => hs.filter((h) => h.n > 0 && h.tone !== 'normal');
-const toneCls = (h: Health) => (h.n === 0 || h.tone === 'normal' ? 'c-3' : h.tone === 'failed' ? 'tl-failed' : 'tl-attention');
 
 /* ── 待处理：未发布的变更单 + 失败的数据质量检查 ── */
 interface Todo { id: string; kind: '变更' | '数据质量'; title: string; who: string; status: string; tone: Tone; time: string; go: () => void }
 const goTodo = (t: OverviewTodo) => () => router.push(t.kind === '数据质量' ? { path: '/build/data/quality', query: { result: '失败', check: t.id } } : { path: '/build/ontology/releases', query: { cr: t.id } });
 const mockTodos = computed<Todo[]>(() => demoTodos().map((t) => ({ ...t, go: goTodo(t) })));
 const filterKind = ref<'全部' | '变更' | '数据质量'>('全部');
+const sideView = ref<'todos' | 'releases'>('todos');
 const shown = computed(() => mockTodos.value.filter((t) => filterKind.value === '全部' || t.kind === filterKind.value));
 const page = ref(1);
-const ROW_H = 44;
+const ROW_H = 64;
 const listEl = ref<HTMLElement>();
 const size = ref(8);
 let ro: ResizeObserver | null = null;
 onMounted(() => {
-  ro = new ResizeObserver(([e]) => { size.value = Math.max(3, Math.floor(e.contentRect.height / ROW_H)); });
+  ro = new ResizeObserver(([e]) => { if (e.contentRect.height > 0) size.value = Math.max(3, Math.floor(e.contentRect.height / ROW_H)); });
   if (listEl.value) ro.observe(listEl.value);
 });
 onBeforeUnmount(() => ro?.disconnect());
@@ -187,7 +187,11 @@ function focusGraph(hoverId?: string) {
       edge.attr('line/opacity', active ? 1 : 0.12);
       edge.attr('line/strokeWidth', focused && active ? 1.8 : 1);
       edge.attr('line/stroke', focused && active ? GRAY.g10 : GRAY.g7);
-      edge.attr('label/opacity', active ? 1 : 0.18); edge.attr('body/opacity', active ? 1 : 0.18);
+      const label = edge.getLabelAt(0);
+      const opacity = active ? 1 : 0.18;
+      if (label) edge.setLabelAt(0, { ...label, attrs: { ...label.attrs,
+        label: { ...label.attrs?.label, opacity }, body: { ...label.attrs?.body, opacity },
+      } });
     }
   });
 }
@@ -282,7 +286,7 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
         <div class="oo-card-top"><span class="t-14 c-2">{{ c.title }}<InfoTip :text="healthTip(c.health)" /></span><RightOutlined class="t-12 c-3" /></div>
         <div class="oo-count">
           <span class="t-kpi fw-600 num" :class="c.count ? 'c-1' : 'c-3'">{{ c.count }}</span><span class="t-14 c-2"> {{ c.unit }}</span>
-          <span v-for="h in alerts(c.health)" :key="h.text" class="t-14 oo-alert" :class="toneCls(h)"><span class="num">{{ h.n }}</span> {{ h.text }}</span>
+          <span v-if="alerts(c.health).length" class="t-12 oo-alert" :class="alerts(c.health).some(h => h.tone === 'failed') ? 'tl-failed' : 'tl-attention'">需关注</span>
         </div>
       </div>
     </div>
@@ -314,37 +318,34 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
         </div>
       </div>
 
-      <div class="oo-side">
-        <div class="panel oo-todo">
-          <div class="panel-head">
-            <span class="t-16 fw-600 c-1">待处理</span>
-            <a-segmented v-if="!histVer" v-model:value="filterKind" size="small" :options="['全部', '变更', '数据质量']" />
+      <div class="panel oo-side">
+        <div class="panel-head oo-side-head">
+          <a-segmented v-model:value="sideView" aria-label="总览事项" :options="[{label:'待处理',value:'todos'},{label:'发布记录',value:'releases'}]" />
+        </div>
+        <div v-show="sideView === 'todos'" class="oo-side-content oo-todo">
+          <div v-if="!histVer" class="oo-side-toolbar">
+            <a-segmented v-model:value="filterKind" size="small" :options="['全部', '变更', '数据质量']" />
           </div>
           <div v-if="histVer" class="oo-hist"><a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" description="查看历史版本时不显示待处理" /></div>
           <div v-show="!histVer" ref="listEl" class="oo-list">
             <a-empty v-if="live && !pageRows.length" :image="Empty.PRESENTED_IMAGE_SIMPLE" :description="filterKind === '数据质量' ? '暂无待处理的质量检查' : '暂无待处理事项'" />
             <div v-for="t in pageRows" :key="t.id" class="oo-row" role="link" @click="t.go()">
-              <span class="t-12 c-2 oo-kind">{{ t.kind }}</span>
-              <span class="t-14 c-1 oo-ell oo-row-main" :title="`${t.id}　${t.title}`"><span class="num c-2">{{ t.id }}</span>　{{ t.title }}</span>
-              <span class="t-14 c-2 oo-ell oo-who" :title="t.who">{{ t.who }}</span>
-              <span class="t-14 c-2 num oo-time" :title="t.time">{{ t.time.slice(5) }}</span>
-              <span class="t-12 oo-st" :class="stCls(t.tone)"><i class="oo-dot" />{{ t.status }}</span>
+              <div class="oo-row-main"><span class="t-12 c-3 oo-kind">{{ t.kind }}</span><span class="t-12 num c-2 oo-id">{{ t.id }}</span><span class="t-14 c-1 oo-ell oo-title" :title="t.title">{{ t.title }}</span></div>
+              <div class="oo-row-meta"><span class="t-12 c-3 oo-ell oo-who" :title="t.who">{{ t.who }}</span><span class="t-12 c-3 num oo-time" :title="t.time">{{ t.time.slice(5) }}</span><span class="t-12 oo-st" :class="stCls(t.tone)"><i class="oo-dot" />{{ t.status }}</span></div>
             </div>
           </div>
           <AppPagination v-if="!histVer" v-model:page="page" variant="simple" :total="todoTotal" :size="size" :empty="false" unit="项" class="oo-pager" />
         </div>
 
-        <div class="panel oo-rel">
-          <div class="panel-head">
-            <span class="t-16 fw-600 c-1">最近发布</span>
+        <div v-show="sideView === 'releases'" class="oo-side-content oo-rel">
+          <div class="oo-side-toolbar">
             <a class="t-12 c-2 oo-more" @click="router.push({ path: '/build/ontology/releases', query: { st: '已发布' } })">全部发布记录</a>
           </div>
           <div class="oo-release-list">
+            <a-empty v-if="!releases.length" :image="Empty.PRESENTED_IMAGE_SIMPLE" description="暂无本体发布记录" />
             <div v-for="r in releases" :key="r.ver" class="oo-rrow" role="link" @click="openRelease(r.ver)">
-              <span class="t-14 num c-1 oo-ver">{{ r.ver }}</span>
-              <span class="t-14 c-2 oo-ell oo-note" :title="r.note">{{ r.note }}</span>
-              <span class="t-14 c-2 oo-ell oo-by" :title="r.by">{{ r.by }}</span>
-              <span class="t-14 c-2 num oo-time" :title="r.publishedAt">{{ r.publishedAt.slice(5) }}</span>
+              <div class="oo-row-main"><span class="t-14 num c-1 oo-ver">{{ r.ver }}</span><span class="t-14 c-2 oo-ell oo-note" :title="r.note">{{ r.note }}</span></div>
+              <div class="oo-row-meta"><span class="t-12 c-3 oo-ell oo-by" :title="r.by">{{ r.by }}</span><span class="t-12 c-3 num oo-time" :title="r.publishedAt">{{ r.publishedAt.slice(5) }}</span></div>
             </div>
           </div>
         </div>
@@ -364,7 +365,7 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
 .oo-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .oo-card-top > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oo-count { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; min-width: 0; }
-.oo-alert { margin-left: 4px; }
+.oo-alert { margin-left: auto; white-space: nowrap; }
 .oo-grow { flex: 1; min-width: 8px; }
 .oo-main { flex: 1; min-height: 0; min-width: 0; display: flex; gap: var(--gap); }
 .oo-graph { flex: 1.4 1 0; min-width: 0; overflow: hidden; }
@@ -381,24 +382,26 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
 .lg-solid { border: 1px solid var(--g6); }
 .lg-dash { border: 1px dashed var(--g7); }
 .lg-fail { border: 1px solid var(--error); }
-.oo-side { flex: 1 1 0; width: auto; max-width: 560px; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
-.oo-todo, .oo-rel { min-width: 0; overflow: hidden; }
+.oo-side { flex: 0 1 480px; min-width: 360px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.oo-side-content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .oo-side .panel-head { min-width: 0; gap: 8px; height: auto; min-height: 44px; }
-.oo-todo { flex: 1 1 0; }
+.oo-side-toolbar { flex: none; min-height: 44px; padding: 8px 12px; display: flex; align-items: center; justify-content: flex-end; border-bottom: var(--border); }
 .oo-list { flex: 1; min-height: 0; overflow: hidden; }
-.oo-row, .oo-rrow { display: grid; align-items: center; column-gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--g4); cursor: pointer; min-width: 0; }
-.oo-row { height: 44px; grid-template-columns: 3.2em minmax(0, 1.6fr) minmax(0, 0.9fr) 5.4em minmax(4.2em, 6.4em); }
+.oo-row, .oo-rrow { display: flex; flex-direction: column; justify-content: center; gap: 4px; height: 64px; box-sizing: border-box; padding: 8px 12px; border-bottom: 1px solid var(--g4); cursor: pointer; min-width: 0; }
 .oo-row:hover, .oo-rrow:hover { background: var(--g2); }
-.oo-kind, .oo-who, .oo-by, .oo-time, .oo-ver, .oo-st, .oo-row-main, .oo-note { width: auto; min-width: 0; }
+.oo-row-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.oo-row-meta { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 12px; min-width: 0; }
+.oo-kind, .oo-id, .oo-ver { flex: none; white-space: nowrap; }
+.oo-title, .oo-note { flex: 1; }
+.oo-time { white-space: nowrap; }
 .oo-ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .oo-st { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .oo-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 .c-3 > .oo-dot { background: var(--g7); }
 .oo-pager { padding: 8px 16px; border-top: var(--border); flex: none; }
-.oo-rel { flex: 1 1 0; }
 .oo-release-list { flex: 1; min-height: 0; overflow: auto; }
 .oo-more:hover { color: var(--g10); }
-.oo-rrow { height: 40px; grid-template-columns: minmax(4.6em, 7.2em) minmax(0, 1fr) minmax(0, 4.2em) 5.4em; }
+.oo-rrow .oo-row-meta { grid-template-columns: minmax(0, 1fr) auto; }
 .oo-rrow:last-child { border-bottom: none; }
 @media (max-width: 1400px) {
   .oo-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }

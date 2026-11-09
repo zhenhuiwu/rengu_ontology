@@ -2,13 +2,13 @@
 export interface PublicWorkspace { id: string | number; label: string; version?: string }
 export interface PublicConfig { workspaces: PublicWorkspace[]; selected: PublicWorkspace | null }
 export interface PublicTable {
-  id: string; title: string; columns: { key: string; title: string; align?: string }[];
+  id: string; title: string; columns: { key: string; title: string; align?: string; dataType?: string }[];
   items: Record<string, unknown>[]; total: number; summary?: string; paged?: boolean;
 }
 export interface PublicTurn {
   id: string; kind: string; question?: string; text?: string; lead?: string; bold?: string; tail?: string;
   answer?: {
-    card: string; text?: string; table?: PublicTable;
+    card: string; text?: string; sourceLabel?: string; table?: PublicTable;
     clarify?: { options: { value: string; label: string }[] };
   };
 }
@@ -36,6 +36,6 @@ async function request<T>(path: string, signal: AbortSignal, body?: object): Pro
 export const publicApi = {
   config: (ontologyId: string, signal: AbortSignal) => request<PublicConfig>(`/config${ontologyId ? `?ontologyId=${encodeURIComponent(ontologyId)}` : ''}`, signal),
   create: (ontologyId: string, signal: AbortSignal) => request<PublicSession>('/sessions', signal, { ontologyId: Number(ontologyId) }),
-  session: (ontologyId: string, id: string, signal: AbortSignal) => request<PublicSession>(`/sessions/${encodeURIComponent(id)}?ontologyId=${encodeURIComponent(ontologyId)}`, signal),
-  ask: (ontologyId: string, id: string, question: string, signal: AbortSignal) => request<{ turnId: string; turn: PublicTurn }>(`/sessions/${encodeURIComponent(id)}/ask`, signal, { ontologyId: Number(ontologyId), question, refs: [] }),
+  session: (ontologyId: string, id: string, signal: AbortSignal, settled = false) => request<PublicSession>(`/sessions/${encodeURIComponent(id)}?ontologyId=${encodeURIComponent(ontologyId)}${settled ? '&settled=true' : ''}`, signal),
+  ask: (ontologyId: string, id: string, question: string, signal: AbortSignal, expectedHead?: string | null) => request<{ turnId: string; turn: PublicTurn }>(`/sessions/${encodeURIComponent(id)}/ask`, signal, { ontologyId: Number(ontologyId), question, refs: [], expectedHead }),
 };

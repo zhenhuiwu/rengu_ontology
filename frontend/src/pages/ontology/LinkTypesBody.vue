@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
- * 关系类型：左侧关系列表，右侧详情（定义 / 关联映射 / 问数路径 / 使用情况 / 版本历史），页头可切到“关系图”。
+ * 关系类型：左侧关系列表，右侧详情（定义 / 关联映射 / 问数路径 / 使用情况），页头可切到“关系图”。
  * URL：?link= 选中关系，?tab= 页签，?mode=graph 关系图，?q= / ?src= / ?st= 列表筛选，?view=draft 草稿视图。
  * 草稿逻辑用公共的 useDraftView('link')（已发布只读，唯一入口“发起变更”）；新建关系经公共 start 登记到所选变更单。
  */
 import InfoTip from '@/components/InfoTip.vue';
+import { useDefinitionVersion } from '@/composables/useDefinitionVersion';
 import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -14,7 +15,7 @@ import HoverCard from '@/components/HoverCard.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { useDrawer } from '@/composables/useDrawer';
 import { useReadonly } from '@/composables/useReadonly';
-import { useAssistantDraft } from '@/composables/useAssistantDraft';
+import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useAppStore } from '@/stores/app';
 import { CHANGE_REQUESTS, CURRENT_USER } from '@/mock/changes';
@@ -35,8 +36,7 @@ const router = useRouter();
 const app = useAppStore();
 const { open: openDrawer } = useDrawer();
 const { readonly, reason } = useReadonly();
-const pad = (n: number) => String(n).padStart(2, '0');
-const nowText = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
 
 const baseline = shallowRef<LinkType[]>(isStaticReal() ? [] : LINKS);
 const links = reactive<LinkType[]>(baseline.value.map((l) => ({ ...l })));
@@ -93,7 +93,7 @@ const mode = computed({
   set: (v) => guard(() => setQ({ mode: v === 'graph' ? 'graph' : undefined })),
 });
 const tab = computed({
-  get: () => (route.query.tab as string) || 'def',
+  get: () => ['def', 'mapping', 'paths', 'usage'].includes(route.query.tab as string) ? route.query.tab as string : 'def',
   set: (v) => guard(() => { editing.value = false; setQ({ tab: v }); }),
 });
 /** 切换关系时清掉草稿视图和两层抽屉 */
@@ -111,6 +111,7 @@ const cr = useStaticCr('link', () => ({ id: targetId(), name: cur.value?.name, i
 /** 只存在于草稿里的关系（新增的），直接看草稿 */
 const draftOnly = computed(() => cur.value?.status === '草稿');
 const isDraft = computed(() => dv.isDraft.value || (!readonly.value && !!draft.value && draftOnly.value));
+const definitionVersion = useDefinitionVersion(() => isDraft.value);
 const canEdit = computed(() => isStaticReal() ? !readonly.value && cur.value?.status === '已发布' && !draft.value : isDraft.value);
 const editTip = computed(() => (isDraft.value ? '' : !readonly.value && cur.value?.status === '已驳回' ? '变更单已驳回，请重新发起变更' : dv.editTip.value));
 const changeOpen = ref(false);
@@ -121,25 +122,25 @@ const openChange = (name: string, isNew = false) => { if (readonly.value) return
 async function start(opts: { join?: string; title?: string; desc?: string }) {
   if (readonly.value) return;
   if (!creating.value) { await cr.start(opts); return; }
-  let nid: string, id: string | undefined, by: string, at: string;
+  let nid: string, id: string | undefined, by: string;
   if (isStaticReal()) {
     const key = staticContextKey();
     try {
       const result = await startAllocatedTarget('link', opts, '未命名关系', pendingNewCr.value);
       if (key !== staticContextKey()) return;
-      nid = result.target.id; id = result.crId; by = result.owner; at = result.updatedAt;
+      nid = result.target.id; id = result.crId; by = result.owner;
       dv.start({ join: id, target: nid }); pendingNewCr.value = undefined; await workflow.reload(); if (key !== staticContextKey()) return;
     } catch (e) { if (key !== staticContextKey()) return; pendingNewCr.value = (e as { crId?: string }).crId ?? pendingNewCr.value; message.error(`${e instanceof Error ? e.message : String(e)}${pendingNewCr.value ? `（草稿 ${pendingNewCr.value} 已保留，可重试）` : ''}`); return; }
   } else {
     const n = links.filter((l) => l.id.startsWith('new_link_')).length + 1;
-    nid = `new_link_${n}`; id = await cr.start(opts, { id: nid, isNew: true, name: '未命名关系' }); by = CURRENT_USER; at = nowText();
+    nid = `new_link_${n}`; id = await cr.start(opts, { id: nid, isNew: true, name: '未命名关系' }); by = CURRENT_USER;
   }
   if (!id) return;
   const from = src.value || cur.value?.from || (isStaticReal() ? '' : 'order');
   const nl: LinkType = {
     id: nid, api: '', name: '未命名关系', from, to: '', card: 'N : 1', key: '', fromProp: '', toProp: '', join: '',
     reverse: '', nullable: false, desc: '', status: '草稿', cr: id, owner: by, usage: [],
-    history: [{ ver: '—', cr: id, status: '草稿', by, at, change: '新增关系（待填写）' }],
+    history: [],
   };
   links.unshift(nl);
   router.replace({ query: { ...route.query, link: nl.id, tab: 'def', mode: undefined, view: 'draft', drawer: undefined, drawer2: undefined, src: undefined, st: undefined, q: undefined } })
@@ -211,7 +212,7 @@ async function save() {
   let saved = false;
   try {
     if (isStaticReal()) {
-      if (baseVersion.value == null) throw new Error('未取得编辑时版本，请重新打开编辑');
+      if (baseVersion.value == null) throw new Error('编辑基线尚未加载，请重新打开编辑');
       await applyModelChange({ kind: 'link', id: l.id, name: l.name }, [{ section: 'def', rows: changes.map(c => ({ ...c, op: 'update' as const })) }], baseVersion.value);
       if (context !== staticContextKey()) return;
       const fresh = await fetchStaticDetail<LinkType>(`/link-types/${encodeURIComponent(l.id)}`);
@@ -311,7 +312,7 @@ const DEF_ITEMS = computed(() => {
     { k: '反向名称', v: l.reverse ? `${l.reverse}（从${objName(l.to)}看${objName(l.from)}）` : '' },
     { k: '中间对象', v: l.via ?? '--' },
     { k: '负责人', v: l.owner },
-    { k: '生效版本', v: l.since ? `随本体发布 ${l.since} 生效${l.cr ? `（${l.cr}）` : ''}` : l.cr ? `未发布 · ${l.cr} ${l.status}` : '未发布' },
+    { k: '生效状态', v: isStaticReal() ? definitionVersion.value : l.since ? '已生效' : l.cr ? `未发布 · ${l.cr} ${l.status}` : '未发布' },
   ];
 });
 
@@ -334,12 +335,9 @@ const chain = (p: QaPath) => {
 };
 const curPathCount = computed(() => curGroups.value.reduce((n, g) => n + g.paths.length, 0));
 
-// —— 使用情况 / 版本历史 ——
-const up = ref(1), hpage = ref(1);
-watch(() => cur.value?.id, () => { up.value = 1; hpage.value = 1; });
-const historySize = ref(10);
-watch(historySize, () => { hpage.value = 1; });
-const historyPage = useStaticPage<LinkType['history'][number]>(() => targetId() ? `/link-types/${encodeURIComponent(targetId())}/history` : '', () => ({}), hpage, historySize, () => tab.value === 'history' && !draftOnly.value);
+// —— 使用情况 ——
+const up = ref(1);
+watch(() => cur.value?.id, () => { up.value = 1; });
 const usageCols = [{ title: '类型', dataIndex: 'type', width: 96 }, { title: '名称', key: 'name', width: 320 }, { title: '使用方式', dataIndex: 'note' }];
 const usageSize = ref(10);
 watch(usageSize, () => { up.value = 1; });
@@ -350,16 +348,6 @@ const usageSummary = computed(() => {
   (cur.value?.usage ?? []).forEach((u) => m.set(u.type, (m.get(u.type) ?? 0) + 1));
   return [...m].map(([k, v]) => `${k} ${v}`).join(' · ');
 });
-const histCols = [
-  { title: '本体发布', dataIndex: 'ver', width: 120 },
-  { title: '变更单', key: 'cr', width: 120 },
-  { title: '状态', key: 'status', width: 96 },
-  { title: '变更说明', dataIndex: 'change' },
-  { title: '操作人', dataIndex: 'by', width: 96 },
-  { title: '时间', dataIndex: 'at', width: 168 },
-];
-const crLink = (id: string) => router.push({ path: '/build/ontology/releases', query: { cr: id } });
-
 // —— 关系图 ——
 const POS: Record<string, [number, number]> = {
   promotion: [0.25, 0.1], product: [0.5, 0.12], category: [0.69, 0.05], supplier: [0.9, 0.2],
@@ -488,6 +476,7 @@ const deletion = useDefinitionDelete('link', {
     if (current()) await loadCatalog();
   },
 });
+useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly.value || newOpen.value || editing.value || saving.value || isDraft.value);
 </script>
 
 <template>
@@ -596,14 +585,13 @@ const deletion = useDefinitionDelete('link', {
       <div v-if="rejectedCR" class="lt-reject t-12">
         <span class="c-error fw-600">{{ rejectedCR.id }} 已驳回</span>
         <span class="c-2">{{ rejectedCR.reviewer }}：{{ rejectedCR.rejectReason }}</span>
-        <span class="c-3">没有已发布的版本，问数中不存在这条关系</span>
+        <span class="c-3">尚未发布，问数中不存在这条关系</span>
       </div>
       <a-tabs v-model:activeKey="tab" class="lt-tabs">
         <a-tab-pane key="def" tab="定义" />
         <a-tab-pane key="mapping" tab="关联映射" />
         <a-tab-pane key="paths" tab="问数路径" />
         <a-tab-pane key="usage" tab="使用情况" />
-        <a-tab-pane key="history" tab="版本历史" />
       </a-tabs>
 
       <!-- 定义 -->
@@ -676,7 +664,7 @@ const deletion = useDefinitionDelete('link', {
               <span class="t-14 c-1 lt-ell" :title="`${cur.to ? objName(cur.to) : '未选择'} · ${objById(cur.to)?.table ?? '--'}`">{{ cur.to ? objName(cur.to) : '未选择' }}</span>
             </div>
           </div>
-          <div class="lt-sec t-14 fw-600">发布校验<InfoTip :text="`关系定义只随本体整版发布生效；问数始终使用已发布版本 ${app.ontologyVersion}。`" /></div>
+          <div class="lt-sec t-14 fw-600">发布校验<InfoTip :text="isStaticReal() ? '定义保存后立即生效；正式发布记录完整本体快照，历史快照只读。' : `关系定义随本体整版发布生效；问数使用本体发布 ${app.ontologyVersion}。`" /></div>
           <div v-for="c in CHECKS" :key="c.code" class="lt-check">
             <span class="t-12 c-3 num lt-check-code">{{ c.code }}</span>
             <span class="t-14 c-1 lt-check-name">{{ c.name }}</span>
@@ -789,23 +777,7 @@ const deletion = useDefinitionDelete('link', {
         <div class="t-12 c-3">修改或删除本关系前应检查以上引用；API 名发布后不可改名（V7），删除须通过引用检查。</div>
       </div>
 
-      <!-- 版本历史 -->
-      <div v-else class="lt-body">
-        <a-alert v-if="historyPage.error.value" type="error" :message="historyPage.error.value" show-icon />
-        <a-table :columns="histCols" :data-source="isStaticReal() ? historyPage.items.value : cur.history.slice((hpage - 1) * historySize, hpage * historySize)" :loading="historyPage.loading.value" :pagination="false" size="middle" :row-key="(r: any) => r.ver + (r.cr ?? '') + r.at">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'cr'">
-              <a v-if="record.cr" class="num" @click="crLink(record.cr)">{{ record.cr }}</a>
-              <span v-else class="c-3">启用变更单前</span>
-            </template>
-            <template v-else-if="column.key === 'status'">
-              <span :class="record.status === '草稿' ? 'c-3' : record.status === '已驳回' ? 'c-error' : record.status === '生效中' ? 'c-1' : 'c-3'">{{ record.status }}</span>
-            </template>
-          </template>
-        </a-table>
-        <div class="t-12 c-3">关系定义只随本体整版发布生效；回滚会生成新的变更单，随下一次发布生效。</div>
-        <AppPagination v-model:page="hpage" variant="full" :total="isStaticReal() ? historyPage.total.value : cur.history.length" v-model:size="historySize" :empty="false" />
-      </div>
+
     </div>
   </div>
   <a-modal v-model:open="newOpen" title="新建关系类型" ok-text="保存" :confirm-loading="saving" :mask-closable="!saving" @ok="saveNew">

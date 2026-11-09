@@ -121,7 +121,7 @@ const synCovered = (f: Fb) => (isRemote(f) ? (f.coveredBy ? { cr: f.coveredBy } 
 function synTarget(f: Feedback): { kind: 'metric' | 'dimension'; id: string; name: string } {
   const norm = (x: string) => x.replace(/\s/g, '');
   const m = Object.values(T_METRICS).find((x) => norm(`${x.name}${x.version}`) === norm(f.fix.target ?? '') || norm(x.name) === norm(f.fix.target ?? ''));
-  return m ? { kind: 'metric', id: m.drawerId ?? m.key, name: `${m.name} ${m.version}` } : { kind: 'dimension', id: f.fix.text, name: f.fix.target ?? '--' };
+  return m ? { kind: 'metric', id: m.drawerId ?? m.key, name: m.name } : { kind: 'dimension', id: f.fix.text, name: f.fix.target ?? '--' };
 }
 const dv = { metric: useDraftView('metric', () => ''), dimension: useDraftView('dimension', () => '') };
 const changeOpen = ref(false);
@@ -198,7 +198,7 @@ async function toCert(f: Fb) {
   }
   if (ex) { if (ex.variants && !ex.variants.includes(f.question) && f.question !== ex.question) ex.variants.push(f.question); f.resolvedBy = ex.id; }
   else {
-    const c = addCert(f.fix.text, plan!, '反馈纠错', cr && cr.status !== '已发布' ? { status: '待重新认证', cr: cr.id, note: `已按 ${m!.version} 认证；${cr.id} 发布后需再次认证` } : {});
+    const c = addCert(f.fix.text, plan!, '反馈纠错', cr && cr.status !== '已发布' ? { status: '待重新认证', cr: cr.id, note: `已按当前口径认证；${cr.id} 发布后需再次认证` } : {});
     if (f.question !== c.question) c.variants.push(f.question);
     f.resolvedBy = c.id;
   }

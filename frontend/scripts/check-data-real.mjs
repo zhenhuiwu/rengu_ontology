@@ -11,6 +11,7 @@ function load(path, imports, expose = '') {
   const { outputText } = ts.transpileModule(`${source}\n${expose}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const exports = {};
   runInNewContext(outputText, { exports, console: { error() {} }, require: (name) => {
+    if (name === '@/utils/dateTime') return load('utils/dateTime.ts', {});
     assert.ok(name in imports, `Missing dependency ${name}`); return imports[name];
   } });
   return exports;
@@ -112,40 +113,5 @@ listResult=Array.from({length:23},(_,i)=>record(`PAGE-${i}`));context.demoAs='pa
 assert.equal(page.list.value.length,10);assert.equal(page.listTotal.value,23);page.listPage.value=2;await tick();assert.equal(sourceQueries.at(-1).page,2);assert.equal(sourceQueries.at(-1).size,10);assert.equal(page.list.value[0].id,'PAGE-10');
 const waiting=deferred();listResult=waiting.promise;page.listPage.value=3;await tick();assert.equal(page.listTotal.value,23,'same-context paging never flashes total zero');waiting.resolve(Array.from({length:23},(_,i)=>record(`PAGE-${i}`)));await tick();assert.equal(page.list.value.length,3);
 tableResult=Array.from({length:23},(_,i)=>({schema:'public',name:`table${i}`,comment:'',rows:0,cols:1}));connectionsRoute.query.tab='tables';await tick();assert.equal(tableQueries.at(-1).size,10);assert.equal(page.tableTotal.value,23);page.tablePage.value=2;await tick();assert.equal(tableQueries.at(-1).page,2);assert.equal(page.realTables.value.items.length,10);
-let externalRequests = 0; let externalRows=[{id:'EXT-TEST',name:'真实测试系统'}], externalDeferred;const externalPages=[];
-let probeConfirm = async () => true;
-const external = load('pages/data/ExternalSystems.vue', {
-  vue, 'vue-router': { useRoute: () => ({ query: vue.reactive({}) }), useRouter: () => ({ replace() {} }) },
-  'ant-design-vue': { message: { error: (m) => errors.push(m), warning: (m) => errors.push(m), success: (m) => success.push(m) } },
-  '@ant-design/icons-vue': {}, '@/components/AppPagination.vue': {},
-  '@/stores/confirm': { useConfirmStore: () => ({ ask: () => probeConfirm() }) },
-  '@/composables/useReadonly': { useReadonly: () => ({ readonly, reason: vue.ref('') }) },
-  '@/composables/useUnsavedGuard': { useUnsavedGuard: () => () => {}, confirmDiscard: async () => true },
-  '@/mock': { paginate: (items) => ({ items, total: items.length }), EMPTY: '—' },
-  '@/mock/extsys': { EXT_SYSTEMS: [], extCalls: () => [] },
-  '@/mock/actionEvent': { ACTION_TYPES: [], runsOf: () => [] },
-  '@/mock/actions': { ACTIONS: [], RULE_CONFIRMER: {}, OBJ_KIND_LABEL: {} },
-  '@/api/http': { currentApiContext:()=>context, isApiError: (e) => !!e?.code },
-  '@/api/fallback': { backend: vue.reactive({ down: false }), fallBackIfDown: () => false },
-  '@/api/integration': { integrationApi: { isReal: () => true }, queryExtSystems: async (page,size) => {externalPages.push({page,size}); const rows=externalDeferred ? await externalDeferred.promise : externalRows;return {items:rows.slice((page-1)*size,page*size),total:rows.length,page,size};}, getExtSystem:async(id)=>({id,name:id,actionTypes:[]}), listExtCalls:async()=>({items:[],total:0,page:1,size:10,counts:{}}),
-    testExtSystem: async () => { externalRequests++; throw Object.assign(new Error('未配置真实探测'),{code:'EXT_SYSTEM_TEST_UNAVAILABLE'}); } },
-}, 'export { testCall, reqBody, respBody, loadSystems, systems, systemTotal, systemPage, AUTHS, form, formErrors };');
-assert.ok(external.AUTHS.includes('无需授权'));
-Object.assign(external.form, { name: 'Local', vendor: 'Demo', endpoint: 'https://127.0.0.1:8443', auth: '无需授权', authDetail: '' });
-assert.equal(external.formErrors.value.length, 0, 'no authorization does not require credentials');
-await external.loadSystems(); await tick();
-await external.testCall();
-assert.equal(externalRequests, 1);
-assert.ok(errors.at(-1).includes('EXT_SYSTEM_TEST_UNAVAILABLE'));
-assert.equal(external.systems.length, 1, 'unconfigured probe does not fabricate a system or call');
-readonly.value=true; await external.testCall(); readonly.value=false;
-assert.equal(externalRequests, 1, 'read-only context does not probe');
-const probeApproval=deferred();probeConfirm=()=>probeApproval.promise;
-const staleProbe=external.testCall();context.demoAs='probe-other-user';probeApproval.resolve(true);await staleProbe;
-assert.equal(externalRequests, 1, 'stale probe confirmation never sends under another identity');
-assert.equal(external.reqBody({ http: 200 }), '未保存原始请求体');
-assert.ok(external.respBody({ http: 200 }).includes('未保存原始响应体'));
+await import('./check-external-navigation.mjs');
 console.log('Data full pagination/context, real empty/error state, failed writes and tests checks passed.');
-
-externalRows=Array.from({length:23},(_,i)=>({id:`EXT-${i}`,name:`External ${i}`}));await external.loadSystems();assert.equal(external.systems.length,10);assert.equal(external.systemTotal.value,23);external.systemPage.value=2;await tick();assert.equal(externalPages.at(-1).page,2);assert.equal(external.systems[0].id,'EXT-10');
-externalDeferred=deferred();const pendingExternal=external.loadSystems();assert.equal(external.systemTotal.value,23);const delayed=externalDeferred;context.demoAs='external-new-user';externalDeferred=undefined;externalRows=Array.from({length:21},(_,i)=>({id:`SAFE-${i}`,name:'Current user'}));await external.loadSystems();delayed.resolve([{id:'PRIVATE-OLD',name:'Private'}]);await pendingExternal;await tick();assert.ok(external.systems.every(s=>s.id.startsWith('SAFE-')));

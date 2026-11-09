@@ -2,33 +2,98 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { Graph } from '@antv/x6';
 import GraphCanvas from '@/components/GraphCanvas.vue';
-import { relationshipRoutes } from '@/components/graphEdges';
+import AppPagination from '@/components/AppPagination.vue';
+import { fitGraphContent, relationshipRoutes } from '@/components/graphEdges';
 import { layoutGraph, relationshipColor } from '@/components/graphLayout';
 import { currentApiContext } from '@/api/http';
-import { fetchLineage, type LineageGraph } from '@/api/lineage';
+import { fetchLineage, fetchRuntimeLineage, fetchRuntimeRecords, type LineageGraph, type RuntimeKind, type RuntimeRoot, type RuntimeRecord } from '@/api/lineage';
 import { chrome, GRAY } from '@/theme';
+import { flowStates } from './parts/automationPlan';
 
-const kinds: Record<string, string> = { source: '来源字段', object: '对象', property: '属性', metric: '指标', rule: '规则', action: '动作', parameter: '参数', endpoint: '外部接口', external: '外部系统' };
-const edgeNames: Record<string, string> = { maps: '来源映射', contains: '定义归属', reads: '读取引用', aggregates: '对象聚合', writes: '写入属性', triggers: '触发动作', dispatches: '外部调用', belongs: '接口归属', request: '请求字段映射' };
+const props = defineProps<{ runtimeRoot?: RuntimeRoot }>();
+const mode = ref('current'), runtimeKind = ref<RuntimeKind>('automation'), runtimeId = ref('');
+const runtime = computed(() => !!props.runtimeRoot || mode.value === 'runtime');
+const kinds: Record<string, string> = { source: '来源字段', source_observation: '来源水位', object: '对象', property: '属性', metric: '指标', rule: '规则', action: '动作', parameter: '参数', endpoint: '外部接口', external: '外部系统', query: '问数运行', function: '函数调用', function_job: '函数任务', automation: '流程运行', step: '步骤', event: '事件', delivery: '投递', source_run: '同步运行', external_write_call: '外部写入调用', external_query_call: '回执查询调用', receipt: '外部回执' };
+const edgeNames: Record<string, string> = { maps: '来源映射', contains: '定义归属', reads: '读取引用', aggregates: '对象聚合', writes: '写入属性', triggers: '触发动作', dispatches: '外部调用', belongs: '接口归属', request: '请求字段映射', observed: '运行关联', steps: '步骤归属', calculates: '指标执行', delivers: '实际投递', write_call: '写入调用记录', query_call: '状态查询记录', calls_system: '调用系统', records_receipt: '保留回执' };
+const statusLabel: Record<string, string> = { ...flowStates, running: '执行中', succeeded: '成功', failed: '失败', unknown: '结果未知', done: '已完成', pending: '待执行', skipped: '已跳过', full: '完整', partial: '部分数据', confirmation: '待确认', waiting: '等待中', read: '已读取', observed: '已记录', queued: '排队中', submitting: '提交中', cancel_requested: '取消待确认', cancelled: '已取消', claimed: '执行中', not_sent: '未发起调用', query_completed: '查询完成', query_failed: '查询失败', query_unknown: '查询结果未知' };
 const data = ref<LineageGraph>(), error = ref(''), loading = ref(false);
 const focus = ref(''), selected = ref(''), selectedEdge = ref(''), depth = ref(3);
+const records = ref<RuntimeRecord[]>([]), selectedRecord = ref<RuntimeRecord>();
+const recordsPage = ref(1), recordsTotal = ref(0), recordsKw = ref(''), recordsLoading = ref(false), recordsError = ref('');
+const recordsSearch = ref('');
+const recordsUnavailable = computed(() => !!(currentApiContext().ver || currentApiContext().previewAs));
+const runtimeEmpty = computed(() => recordsUnavailable.value ? '当前模式无法浏览运行记录' : recordsError.value ? '运行记录读取失败，请重试' : records.value.length ? '选择一条运行记录查看血缘' : recordsKw.value ? `未找到匹配的${kinds[runtimeKind.value]}` : `暂无${kinds[runtimeKind.value]}记录`);
+const recordLabel = (item: RuntimeRecord) => `${item.name} · ${statusLabel[item.status] ?? item.status}${item.at ? ` · ${item.at}` : ''}`;
+const recordOptions = computed(() => records.value.map(item => ({ value: item.runId, label: recordLabel(item), record: item })));
+const pickerValue = computed(() => selectedRecord.value ? { value: selectedRecord.value.runId, label: recordLabel(selectedRecord.value) } : undefined);
 let graph: Graph | undefined, controller: AbortController | undefined, generation = 0, mounted = true;
+let recordsController: AbortController | undefined, recordsGeneration = 0, searchTimer: ReturnType<typeof setTimeout> | undefined;
 const context = () => JSON.stringify(currentApiContext());
+function clearGraph() {
+  generation++; controller?.abort(); loading.value = false;
+  data.value = undefined; focus.value = ''; selected.value = ''; selectedEdge.value = ''; error.value = '';
+}
 async function load() {
   const seq = ++generation, key = context();
   controller?.abort(); controller = new AbortController();
   data.value = undefined; focus.value = ''; selected.value = ''; selectedEdge.value = ''; error.value = ''; loading.value = true;
   try {
-    const result = await fetchLineage(controller.signal);
+    const root = props.runtimeRoot ?? { kind: runtimeKind.value, runId: runtimeId.value.trim() };
+    if (runtime.value && !root.runId) { loading.value = false; return; }
+    const result = runtime.value ? await fetchRuntimeLineage(root, controller.signal) : await fetchLineage(controller.signal);
     if (!mounted || seq !== generation || key !== context()) return;
     data.value = result;
-    focus.value = result.nodes.find(n => n.kind === 'object')?.id ?? result.nodes[0]?.id ?? '';
+    focus.value = result.root ?? result.nodes.find(n => n.kind === 'object')?.id ?? result.nodes[0]?.id ?? '';
   } catch (e) {
     if (mounted && seq === generation && key === context() && (e as Error).name !== 'AbortError') error.value = e instanceof Error ? e.message : '血缘加载失败';
   } finally { if (mounted && seq === generation && key === context()) loading.value = false; }
 }
-watch(context, load, { immediate: true, flush: 'sync' });
-onBeforeUnmount(() => { mounted = false; generation++; controller?.abort(); graph = undefined; });
+async function loadRecords(autoSelect = false) {
+  if (props.runtimeRoot || !runtime.value || recordsUnavailable.value) return;
+  const seq = ++recordsGeneration, key = context(), kind = runtimeKind.value;
+  recordsController?.abort(); recordsController = new AbortController();
+  records.value = []; recordsError.value = ''; recordsLoading.value = true;
+  try {
+    const result = await fetchRuntimeRecords(kind, recordsKw.value, recordsPage.value, recordsController.signal);
+    if (!mounted || seq !== recordsGeneration || key !== context()) return;
+    records.value = result.items; recordsTotal.value = result.total;
+    if (autoSelect && !runtimeId.value && result.items[0]) selectRecord(result.items[0].runId);
+  } catch (e) {
+    if (mounted && seq === recordsGeneration && key === context() && (e as Error).name !== 'AbortError') {
+      records.value = []; recordsTotal.value = 0;
+      recordsError.value = e instanceof Error ? e.message : '运行记录加载失败';
+    }
+  } finally { if (mounted && seq === recordsGeneration && key === context()) recordsLoading.value = false; }
+}
+function selectRecord(id: string) {
+  const record = records.value.find(item => item.runId === id && item.kind === runtimeKind.value);
+  if (!record) return;
+  selectedRecord.value = record; runtimeId.value = record.runId; recordsSearch.value = ''; void load();
+}
+function searchRecords(kw: string) {
+  recordsSearch.value = kw;
+  clearTimeout(searchTimer); recordsGeneration++; recordsController?.abort();
+  records.value = []; recordsTotal.value = 0; recordsLoading.value = true; recordsError.value = '';
+  searchTimer = setTimeout(() => {
+    recordsKw.value = kw.trim(); recordsPage.value = 1; void loadRecords();
+  }, 250);
+}
+function changeRecordsPage(page: number) { recordsPage.value = page; void loadRecords(); }
+function resetScope() {
+  clearTimeout(searchTimer); recordsGeneration++; recordsController?.abort();
+  clearGraph(); runtimeId.value = ''; selectedRecord.value = undefined; records.value = [];
+  recordsTotal.value = 0; recordsKw.value = ''; recordsSearch.value = ''; recordsLoading.value = false; recordsError.value = '';
+  recordsPage.value = 1;
+  if (props.runtimeRoot || !runtime.value) void load();
+  else if (recordsUnavailable.value) recordsError.value = '历史版本或预览模式暂不支持浏览运行记录，请切回当前版本。';
+  else void loadRecords(true);
+}
+function refresh() {
+  if (runtime.value && !props.runtimeRoot && !runtimeId.value) void loadRecords(true);
+  else void load();
+}
+watch(() => JSON.stringify([context(), props.runtimeRoot, mode.value, runtimeKind.value]), resetScope, { immediate: true, flush: 'sync' });
+onBeforeUnmount(() => { mounted = false; clearTimeout(searchTimer); recordsGeneration++; recordsController?.abort(); generation++; controller?.abort(); graph = undefined; });
 const options = computed(() => data.value?.nodes.map(n => ({ value: n.id, label: `${kinds[n.kind] ?? n.kind} · ${n.name}` })) ?? []);
 const groups = computed(() => [...new Set(data.value?.nodes.map(n => kinds[n.kind] ?? n.kind) ?? [])].sort());
 const visible = computed(() => {
@@ -50,8 +115,7 @@ const unresolved = computed(() => data.value?.unresolved.filter(i => i.node === 
 const nameOf = (id: string) => data.value?.nodes.find(n => n.id === id)?.name ?? '';
 function choose(id: string) { focus.value = id; selected.value = id; selectedEdge.value = ''; }
 function fit() {
-  // Current cell geometry avoids fitting the previous graph's asynchronously rendered DOM.
-  if (graph?.getNodes().length) graph.zoomToFit({ useCellGeometry: true, padding: 32, minScale: 0.86, maxScale: 1 });
+  if (graph?.getNodes().length) fitGraphContent(graph);
 }
 function highlight(hoverId?: string) {
   if (!graph) return;
@@ -70,7 +134,11 @@ function highlight(hoverId?: string) {
       edge.attr('line/opacity', active ? 1 : 0.12);
       edge.attr('line/strokeWidth', focused && active ? 1.8 : 1);
       edge.attr('line/stroke', focused && active ? GRAY.g10 : GRAY.g7);
-      edge.attr('label/opacity', active ? 1 : 0.18); edge.attr('body/opacity', active ? 1 : 0.18);
+      const label = edge.getLabelAt(0);
+      const opacity = active ? 1 : 0.18;
+      if (label) edge.setLabelAt(0, { ...label, attrs: { ...label.attrs,
+        label: { ...label.attrs?.label, opacity }, body: { ...label.attrs?.body, opacity },
+      } });
     }
   });
 }
@@ -80,7 +148,7 @@ function draw() {
   const routes = relationshipRoutes(visible.value.nodes.map(n => ({ id: n.id, ...positions.get(n.id)! })), relationships.value);
   const nodes = visible.value.nodes.map(n => {
       const sourcePath = n.code.split('.');
-      const label = n.kind === 'source' ? `${sourcePath[sourcePath.length - 1]}\n${sourcePath[sourcePath.length - 2] ?? ''}` : n.name;
+      const label = n.kind === 'source' && !runtime.value ? `${sourcePath[sourcePath.length - 1]}\n${sourcePath[sourcePath.length - 2] ?? ''}` : `${n.name}${n.status ? `\n${statusLabel[n.status] ?? n.status}` : ''}`;
       return { id: n.id, shape: 'circle', ...positions.get(n.id)!, zIndex: 1, label,
         attrs: {
           body: { fill: relationshipColor(kinds[n.kind] ?? n.kind, chrome.value === 'navy', groups.value), stroke: GRAY.g7, strokeWidth: 1.5, cursor: 'grab' },
@@ -99,6 +167,10 @@ function draw() {
   g.fromJSON({ nodes, edges });
   highlight();
   fit();
+  const firstNode = g.getNodes()[0];
+  requestAnimationFrame(() => {
+    if (graph === g && g.getNodes()[0] === firstNode) fit();
+  });
 }
 function ready(value: Graph) {
   graph = value;
@@ -126,18 +198,30 @@ watch([visible, chrome], draw);
 
 <template>
   <section class="lineage">
-    <a-alert v-if="error" :message="error" type="error" show-icon />
+    <a-alert v-if="error || recordsError" :message="error || recordsError" type="error" show-icon><template #action><a-button v-if="recordsError && !recordsUnavailable" size="small" @click="loadRecords(!runtimeId)">重试</a-button></template></a-alert>
+    <p v-if="runtime && data?.notes[0]" class="t-12 c-3" style="margin:0">{{ data.notes[0] }}</p>
+    <div v-if="!runtimeRoot" class="lineage-tools">
+      <a-radio-group v-model:value="mode" button-style="solid"><a-radio-button value="current">定义血缘</a-radio-button><a-radio-button value="runtime">运行血缘</a-radio-button></a-radio-group>
+      <template v-if="runtime">
+        <a-select v-model:value="runtimeKind" aria-label="运行类型" style="width:150px" :options="['automation','function','function_job','action','event','rule','query'].map(value => ({value,label:kinds[value]}))" />
+        <a-select :value="pickerValue" :search-value="recordsSearch" label-in-value show-search :virtual="false" :filter-option="false" :options="recordOptions" :loading="recordsLoading" :disabled="recordsUnavailable" class="lineage-record-picker" aria-label="选择运行记录" placeholder="搜索名称或编号，选择运行记录" @search="searchRecords" @change="selectRecord($event.value)">
+          <template #option="{ record }"><div class="lineage-record-option"><strong>{{ record.name }}</strong><span>{{ statusLabel[record.status] ?? record.status }}<template v-if="record.at"> · {{ record.at }}</template></span><small>{{ record.runId }}</small></div></template>
+          <template #notFoundContent><span class="t-12 c-3">{{ recordsLoading ? '正在读取运行记录' : recordsError ? '运行记录读取失败' : recordsKw ? `未找到匹配的${kinds[runtimeKind]}` : `暂无${kinds[runtimeKind]}记录` }}</span></template>
+          <template #dropdownRender="{ menuNode }"><component :is="menuNode" /><div v-if="recordsTotal" class="lineage-record-pages" @mousedown.prevent><AppPagination :page="recordsPage" :size="10" :total="recordsTotal" :empty="false" variant="simple" unit="次运行" @update:page="changeRecordsPage" /></div></template>
+        </a-select>
+      </template>
+    </div>
     <div class="lineage-tools">
       <label for="lineage-focus" class="t-14">查看节点</label>
       <a-select id="lineage-focus" :value="focus" show-search option-filter-prop="label" :options="options" :loading="loading" class="lineage-select" @change="choose(String($event))" />
       <label for="lineage-depth" class="t-14">关联深度</label>
       <a-select id="lineage-depth" v-model:value="depth" :options="[1,2,3,6].map(value => ({ value, label: `${value} 层` }))" />
-      <span class="t-12 c-3">{{ visible.nodes.length }} 个节点 · {{ visible.edges.length }} 条依赖 · 全本体未解析 {{ data?.unresolved.length ?? 0 }} 处</span>
-      <a-button :loading="loading" @click="load">重新读取</a-button>
+      <span class="t-12 c-3">{{ visible.nodes.length }} 个节点 · {{ visible.edges.length }} 条{{ runtime ? '运行关联' : '依赖' }} · 当前未解析 {{ data?.unresolved.length ?? 0 }} 处</span>
+      <a-button :loading="loading || recordsLoading" :disabled="runtime && !runtimeRoot && recordsUnavailable" @click="refresh">重新读取</a-button>
     </div>
     <div class="lineage-body" :aria-busy="loading">
       <div class="lineage-graph">
-        <div class="lineage-canvas"><GraphCanvas relationship @ready="ready"><template #empty><span v-if="!visible.nodes.length">{{ loading ? '正在读取可见定义' : '当前没有可展示的血缘' }}</span></template></GraphCanvas></div>
+        <div class="lineage-canvas"><GraphCanvas relationship @ready="ready"><template #empty><span v-if="!visible.nodes.length">{{ loading ? (runtime ? '正在读取运行血缘' : '正在读取可见定义') : recordsLoading ? '正在读取运行记录' : runtime && !runtimeRoot && !runtimeId ? runtimeEmpty : '当前没有可展示的血缘' }}</span></template></GraphCanvas></div>
         <div class="lineage-legend"><span v-for="group in groups" :key="group" class="t-12 c-2"><i :style="{ background: relationshipColor(group, chrome === 'navy', groups) }" />{{ group }}</span></div>
       </div>
       <aside class="lineage-detail">
@@ -150,7 +234,8 @@ watch([visible, chrome], draw);
         </template>
         <template v-else-if="current">
           <div class="t-12 c-3">{{ kinds[current.kind] ?? current.kind }}</div><h2 class="t-16 fw-600">{{ current.name }}</h2>
-          <div class="t-12 c-3 num">{{ current.code }}<span v-if="current.version"> · {{ current.version }}</span></div>
+          <div class="t-12 c-3 num">{{ current.code }}</div>
+          <template v-if="runtime"><p v-if="current.status">{{ statusLabel[current.status] ?? current.status }}<span v-if="current.at"> · {{ current.at }}</span></p><pre v-if="current.detail && Object.keys(current.detail).length" class="t-12 lineage-runtime-detail">{{ JSON.stringify(current.detail, null, 2) }}</pre></template>
           <h3 class="t-14 fw-600">上下游与依据</h3>
           <div v-for="edge in related" :key="edge.id" class="lineage-reference">
             <div class="t-12 c-3">{{ edgeNames[edge.kind] ?? edge.kind }} · {{ edge.target === selected ? '上游' : '下游' }}</div>
@@ -169,6 +254,12 @@ watch([visible, chrome], draw);
 <style scoped>
 .lineage { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
 .lineage-tools { flex: none; min-width: 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lineage-record-picker { width: min(580px, 100%); min-width: 260px; }
+.lineage-record-option { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
+.lineage-record-option strong { font-size: 14px; font-weight: 600; color: var(--g10); }
+.lineage-record-option span, .lineage-record-option small { font-size: 12px; color: var(--g8); }
+.lineage-record-option small { color: var(--g7); }
+.lineage-record-pages { padding: 0 12px; border-top: var(--border); }
 .lineage-detail h2 { margin: 0 0 8px; }
 .lineage-select { flex: 1; min-width: 220px; max-width: 540px; }
 .lineage-body { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 24vw, 360px); grid-template-rows: minmax(0, 1fr); border: var(--border); border-radius: var(--radius); overflow: hidden; }
@@ -183,5 +274,6 @@ watch([visible, chrome], draw);
 .lineage-reference { margin-bottom: 16px; }
 .lineage-link { padding: 0; height: auto; white-space: normal; text-align: left; }
 .lineage-issue { margin-top: 12px; }
+.lineage-runtime-detail { white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; background:var(--g2); border:var(--border); border-radius:4px; }
 @media (max-width: 820px) { .lineage-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(160px, 35%); } .lineage-detail { border-left: 0; border-top: var(--border); } }
 </style>

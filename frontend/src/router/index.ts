@@ -120,7 +120,7 @@ router.beforeResolve(async (to, from) => {
     if (seq !== workspaceGuardSeq) return false;
     app.workspaceLoading = false;
   }
-  const switched = from.query.ontology !== to.query.ontology && !!from.name;
+  const switched = !!from.name && from.name !== 'login' && typeof from.query.ontology === 'string' && from.query.ontology !== id;
   if (switched && Object.keys(to.query).some(key => !['ontology', 'as'].includes(key))) {
     return { path: to.path, query: { ontology: id, ...(to.query.as ? { as: to.query.as } : {}) } };
   }

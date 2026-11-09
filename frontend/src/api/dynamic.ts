@@ -99,9 +99,11 @@ export type ActionRunDto = Omit<ActionRecord, 'log' | 'failReason' | 'unknownRea
   lockVersion?: number;
   typeId: string; confirmer?: string | null;
   dispatchPhase?: 'queued' | 'claimed' | null; paramsUnavailable?: string | null;
+  localEffectsState?: 'pending' | 'failed' | 'applied' | null; localEffectsError?: string | null;
+  unknownEventState?: 'pending' | 'failed' | 'applied' | null; unknownEventError?: string | null;
   failReason?: string; unknownReason?: string; reconcile?: string; retryOf?: string; retriedAs?: string;
 };
-export interface ActionCan { confirm: boolean; withdraw: boolean; approve: boolean; resubmit: boolean; reconcile: boolean; delete?: boolean; reasons: Record<string, string> }
+export interface ActionCan { confirm: boolean; withdraw: boolean; approve: boolean; resubmit: boolean; reconcile: boolean; restoreLocalEffects?: boolean; delete?: boolean; reasons: Record<string, string> }
 export interface ActionRunDetailDto extends ActionRunDto, ActionReview { log: ActionLog[]; can: ActionCan }
 export interface ActionRunPageDto extends PageResult<ActionRunDto> { counts: Record<ActionTab, number>; statusCounts: Record<string, number> }
 export interface ActionRunQuery { tab: ActionTab; status?: string; action?: string; sysId?: string; kw?: string; page: number; size: number }
@@ -148,6 +150,8 @@ export const reconcileActionRun = async (id: string, result: ReconcileResult, no
   clean(await inContext(api.post<ActionRunDetailDto>(`/action-runs/${enc(id)}:reconcile`, { result, note })));
 export const queryActionRunResult = async (id: string) =>
   clean(await inContext(api.post<ActionRunDetailDto>(`/action-runs/${enc(id)}:query-result`)));
+export const restoreActionLocalEffects = async (id: string) =>
+  clean(await inContext(api.post<ActionRunDetailDto>(`/action-runs/${enc(id)}:restore-local-effects`)));
 /** 暂存动作（规则 / 问数 / 推演 / 手动入口用；动作中心、告警页本身没有暂存入口） */
 export const stageActionRun = async (body: Record<string, unknown>) => clean(await inContext(api.post<ActionRunDetailDto>('/action-runs:stage', body)));
 export interface LaunchParam { name: string; api: string; type: string; required: boolean; def?: string; rule?: string }
@@ -167,25 +171,26 @@ export interface RuleDto extends RuleDef { displayStatus: string; cr?: string | 
 export interface RuleQuery { trigger?: string; status?: string; kw?: string; page: number; size: number }
 export interface RuleEditorField { api: string; name: string; expression: string; type: string }
 export interface RuleMetaDto {
+  notificationRecipients: { id: string; name: string }[];
   confirmers: string[]; mappingSources: string[]; triggers: string[]; statuses: string[];
   objects: { id: string; name: string; api: string; fields: RuleEditorField[] }[];
   metrics: { id: string; name: string; version: string; versions: string[] }[];
-  events: { id: string; name: string; objKind: string; fields: RuleEditorField[] }[];
+  events: { id: string; name: string; objKind: string; fields: RuleEditorField[]; subscriptions?: { name: string; kind: string; ruleId: string | null; status: string }[] }[];
   functions: { id: string; name: string; version: string; inputs: string[]; outputPaths?: { path: string[]; type: string; label: string }[] }[];
   relations: { id: string; name: string; from: string; to: string; fields: { api: string; name: string }[] }[];
   runAsUserId: string;
 }
-export type RuleDefinitionPatch = Partial<Pick<RuleDef, 'conds' | 'logic' | 'expr' | 'objKind' | 'dedupe' | 'cooldown' | 'trigger'>>;
-export const emptyRuleMeta = (): RuleMetaDto => ({ confirmers: [], mappingSources: [], triggers: [], statuses: [], objects: [], metrics: [], events: [], functions: [], relations: [], runAsUserId: '' });
+export type RuleDefinitionPatch = Partial<Pick<RuleDef, 'desc' | 'level' | 'conds' | 'logic' | 'expr' | 'objKind' | 'dedupe' | 'cooldown' | 'trigger' | 'output'>>;
+export const emptyRuleMeta = (): RuleMetaDto => ({ notificationRecipients: [], confirmers: [], mappingSources: [], triggers: [], statuses: [], objects: [], metrics: [], events: [], functions: [], relations: [], runAsUserId: '' });
 export interface RuleScheduleRun {
   id: string; ruleId: string; ruleVersion: number; scheduledAt: string; startedAt: string | null; finishedAt: string | null;
   state: string; error: string | null;
-  result: { candidates?: number; evaluated?: number; unknown?: number; would?: number; alerts?: number; deduped?: number; actionStatus?: string } | null;
+  result: { candidates?: number; evaluated?: number; unknown?: number; would?: number; alerts?: number; notifications?: number; deduped?: number; actionStatus?: string } | null;
 }
 export const listRuleScheduleRuns = (id: string, page = 1) => api.get<PageResult<RuleScheduleRun>>(`/rules/${enc(id)}/runs`, { query: { page, size: 10 } });
 export interface RuleVersionDto { ver: number; status: string; by: string; at: string; change: string; cr?: string | null }
 export interface TimelineDto { time: string; text: string; desc: string; status: string }
-export interface RuleHitDetailDto extends Omit<Hit, 'alert'> { alert: AlertDetailDto | null; linkedAction: ActionRunDto | null; timeline: TimelineDto[] }
+export interface RuleHitDetailDto extends Omit<Hit, 'alert'> { alert: AlertDetailDto | null; linkedAction: ActionRunDto | null; timeline: TimelineDto[]; notification?: { notificationId: string; recipientUserId: string; notificationStatus: 'delivered'; deliveredAt: string; readAt: string | null } | null }
 /** 命中的上下文维度（通用，替代旧的 storeId / storeLabel；后台目前只给 objKind=store 一种） */
 export interface HitDim { objKind: string; id: string; label?: string | null }
 export interface ReplaySampleDto { key: string; at: string; objKind: string; objId: string; objLabel: string; dims?: HitDim[]; value: string; diff: string }
@@ -300,12 +305,6 @@ export function crErrText(e: unknown): string {
 export const replayRule = (id: string, range: '7d' | '30d', version: 'current' | 'draft', mode: 'snapshot' | 'events' = 'snapshot', page = 1, size = 10, anchor?: string) =>
   api.post<ReplayDto>(`/rules/${enc(id)}:replay`, { range, version, mode, page, size, anchor });
 export const listRuleVersions = (id: string) => api.get<RuleVersionDto[]>(`/rules/${enc(id)}/versions`);
-/** 规则暂存过的动作（动作页“已暂存的动作”）：动作中心全部记录按 ruleId 过滤 */
-export async function listRuleActionRuns(ruleId: string) {
-  const r = await api.get<ActionRunPageDto>('/action-runs', { query: { ruleId, page: 1, size: 100 } });
-  return { ...r, items: r.items.map(clean) };
-}
-
 // ---------------- 生命周期（pages/ontology/parts/object/ObjBehaviorLifecycle.vue；后台 rules_router.py L1–L6） ----------------
 
 import type { Lifecycle, LcDraft, LcIllegal, LcChange } from '@/mock/lifecycle';

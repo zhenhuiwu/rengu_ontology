@@ -102,7 +102,7 @@ async function certify(c: CertQa) {
     target: `${c.id} ${c.question}`,
     fields: [{ label: '绑定指标', value: metricLabel(c.plan.metric) }, { label: '语义计划', value: planText(c.plan) }, { label: '认证人', value: real ? app.user.name : ME }],
     impact: real ? c.note || (pending ? `指标受 ${metricOf(c.plan.metric).cr} 影响，发布后需重新认证。` : '按当前数据库指标口径认证。') : pending
-      ? `${cr!.id}「${cr!.title}」仍是“${cr!.status}”。现在认证会按当前口径 ${metricOf(c.plan.metric).version} 锁定回答；变更发布后仍需再次认证。`
+      ? `${cr!.id}「${cr!.title}」仍是“${cr!.status}”。现在认证会按当前口径锁定回答；变更发布后仍需再次认证。`
       : '认证后，相同或相近的问题直接按此语义计划回答，并在回答上标注“已认证”。',
     okText: '认证',
   });
@@ -112,7 +112,7 @@ async function certify(c: CertQa) {
     return;
   }
   c.status = '已认证'; c.certifier = ME; c.certifiedAt = NOW;
-  if (!pending) { c.cr = undefined; c.note = undefined; } else c.note = `已按 ${metricOf(c.plan.metric).version} 认证；${cr!.id} 发布后需再次认证`;
+  if (!pending) { c.cr = undefined; c.note = undefined; } else c.note = `已按当前口径认证；${cr!.id} 发布后需再次认证`;
   if (pending) c.status = '待重新认证';
   message.success(pending ? `已按当前口径认证「${c.question}」，${cr!.id} 发布后会再次提醒` : `已认证「${c.question}」`);
 }
@@ -152,7 +152,7 @@ async function removeVariant(c: CertQa, v: string) {
   <div class="qt-filters">
     <a-input-search v-model:value="kw" allow-clear placeholder="搜索问题或同问法" class="qt-kw" />
     <a-select v-model:value="stF" allow-clear placeholder="状态" class="qt-sel" :options="STATUSES.map((s) => ({ value: s, label: s }))" />
-    <a-select v-model:value="mF" allow-clear placeholder="绑定指标" class="qt-sel2" :options="metricOptions.map((m) => ({ value: m.key, label: `${m.name} ${m.version}` }))" />
+    <a-select v-model:value="mF" allow-clear placeholder="绑定指标" class="qt-sel2" :options="metricOptions.map((m) => ({ value: m.key, label: m.name }))" />
     <span class="t-12 c-3 qt-hint">{{ real ? '已保存认证记录与语义计划，执行链路尚未直接消费认证记录' : '回答由本体查询模块按语义计划生成，问数不写 SQL' }}</span>
   </div>
   <div class="qt-table" :class="{ 'paged-scroll': pq.overflow.value }">

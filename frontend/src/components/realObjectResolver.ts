@@ -3,6 +3,7 @@ import { effectScope, reactive, watch } from 'vue';
 import { apiClient, currentApiContext } from '@/api/http';
 import { loadMeta, fmtVal, propLabel } from '@/pages/objects/objMeta';
 import { getRow } from '@/pages/objects/objRows';
+import { formatDateTime } from '@/utils/dateTime';
 import { canResolve, type ObjView, type ObjField } from './objectRegistry';
 
 const staticApi = apiClient('static');
@@ -34,7 +35,7 @@ function state(kind: string, id: string, text: string, failed = false): ObjView 
 }
 function fieldsOf(row: Record<string, unknown>, labels: Record<string, string>): ObjField[] {
   return Object.entries(labels).filter(([key]) => row[key] !== null && row[key] !== undefined && row[key] !== '')
-    .map(([key, label]) => ({ label, value: String(row[key]) }));
+    .map(([key, label]) => ({ label, value: key === 'updatedAt' ? formatDateTime(row[key]) : String(row[key]) }));
 }
 async function read(kind: string, id: string, current: () => boolean): Promise<ObjView | null> {
   if (isBusinessKind(kind)) {
@@ -57,12 +58,13 @@ async function read(kind: string, id: string, current: () => boolean): Promise<O
   const row = await (kind === 'rule' ? dynamicApi : staticApi).get<Record<string, unknown>>(`${path}/${encodeURIComponent(id)}`);
   let fields: ObjField[];
   if (kind === 'metric') {
-    fields = fieldsOf(row, { api: 'API 名称', formula: '口径', unit: '单位', owner: '负责人', version: '版本', updatedAt: '数据更新' });
-    if (Array.isArray(row.def)) fields.push(...row.def.filter((r) => r && typeof r.k === 'string' && typeof r.v === 'string').map((r) => ({ label: r.k, value: r.v })));
+    fields = fieldsOf(row, { api: 'API 名称', formula: '口径', unit: '单位', owner: '负责人', updatedAt: '数据更新' });
+    if (Array.isArray(row.def)) fields.push(...row.def.filter((r) => r && typeof r.k === 'string' && typeof r.v === 'string'
+      && !['生效版本', '口径版本', '版本'].includes(r.k)).map((r) => ({ label: r.k, value: r.v })));
   }
   else if (kind === 'object-type') fields = fieldsOf(row, { api: 'API 名称', group: '分组', status: '状态', source: '数据源', owner: '负责人' });
   else {
-    fields = fieldsOf(row, { version: '版本', owner: '负责人', objKind: '作用对象', expr: '条件', dedupe: '去重' });
+    fields = fieldsOf(row, { owner: '负责人', objKind: '作用对象', expr: '条件', dedupe: '去重' });
     if (row.trigger && typeof row.trigger === 'object') fields.push(...fieldsOf(row.trigger as Record<string, unknown>, { kind: '触发方式', text: '执行计划' }));
   }
   const status = row.displayStatus ?? row.status;

@@ -10,6 +10,9 @@
   --g1: #ffffff; --g2: #fafafa; --g3: #f5f5f5; --g4: #f0f0f0; --g5: #e5e6e8;
   --g6: #d9d9d9; --g7: #bfbfbf; --g8: #8c8c8c; --g9: #595959; --g10: #262626;
 
+  --text-1: var(--g10); --text-2: var(--g9); --text-3: var(--g8);
+  --c-2: var(--g9); --blue: var(--brand);
+
   --success: #389e0d; --warning: #d46b08; --error: #cf1322;
   --warning-bg: #fff7e6; --banner-h: 28px; /* 顶部细横幅（历史版本、草稿），一屏预算内 */
 
@@ -88,17 +91,17 @@ body { background: var(--g3); color: var(--g10); font-size: var(--fs-14); }
 .paged-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .paged-scroll .ant-table-thead > tr > th { position: sticky; top: 0; z-index: 2; }
 
-/* 数据表锁在容器里。列上的像素宽度只作相对权重，随容器一起缩放，避免换屏幕后某列被挤没或整表撑出窗口 */
+/* 表格容器跟随页面宽度，列宽、布局与横向滚动由各表格配置控制。 */
 .ant-table-wrapper { max-width: 100%; min-width: 0; }
-.ant-table-content > table,
-.ant-table-header > table,
-.ant-table-body > table,
-.ant-table-summary > table {
-  width: 100% !important;
-  min-width: 0 !important;
-  table-layout: fixed !important;
-}
 .ant-table-cell { overflow: hidden; }
+
+/* 嵌套单选输入的焦点显示在按钮外框，兼容 Chrome 102。 */
+.ant-radio-button-wrapper:not(.ant-radio-button-wrapper-disabled):focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  z-index: 2;
+}
+.ant-radio-button-wrapper.ant-radio-button-wrapper-disabled:focus-within { outline: none; }
 
 html[data-chrome="navy"] .ant-menu,
 html[data-chrome="navy"] .ant-menu-sub,

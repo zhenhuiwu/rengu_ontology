@@ -143,7 +143,7 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
           <a-table size="small" :columns="ruleCols" :data-source="rules" row-key="id" :pagination="false" :locale="{ emptyText: `还没有作用在${objName}上的规则` }">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'name'">
-                <RouterLink :to="{ path: '/build/ontology/rules', query: { rule: record.id } }" :title="`${record.id} ${record.name} · v${record.version} · ${record.level}级`"><span class="num">{{ record.id }}</span> {{ record.name }}</RouterLink>
+                <RouterLink :to="{ path: '/build/ontology/rules', query: { rule: record.id } }" :title="`${record.id} ${record.name} · ${record.level}级`"><span class="num">{{ record.id }}</span> {{ record.name }}</RouterLink>
               </template>
               <template v-else-if="column.key === 'owner'">{{ record.owner }}</template>
               <template v-else-if="column.key === 'status'"><a-tooltip :title="ruleStatus(record).cr ? `所在变更单 ${ruleStatus(record).cr}` : undefined"><a-badge :status="ruleStatus(record).badge" :text="ruleStatus(record).text" /></a-tooltip></template>

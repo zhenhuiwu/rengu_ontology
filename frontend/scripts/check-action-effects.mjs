@@ -4,8 +4,6 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as vue from 'vue';
-import dayjs from 'dayjs';
-import utc from 'dayjs/plugin/utc.js';
 import { renderToString } from 'vue/server-renderer';
 import { compileTemplate, parse } from '@vue/compiler-sfc';
 
@@ -19,7 +17,8 @@ const rows = [{ id: '2', state: 'failed', attempts: 1, canRetry: true, history, 
 const source = `${parsed.descriptor.scriptSetup.content}\nObject.assign(exports,{items,total,error,operationError,loading,busy,page,labels,load,retry,timeText,attemptRows,effectsEnabled,readonly});`;
 const output = {};
 const imports = {
-  vue, dayjs: { default: dayjs }, 'dayjs/plugin/utc': { default: utc },
+  vue,
+  '@/utils/dateTime': (() => { const exports = {}; runInNewContext(ts.transpileModule(readFileSync(new URL('../src/utils/dateTime.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports }); return exports; })(),
   '@/api/http': { currentApiContext: () => context, isApiError: e => typeof e?.code === 'string' },
   '@/api/effects': { effectsEnabled: () => true, listActionEffects: async () => ({ items: rows, total: 2, page: 1 }),
     retryActionEffect: async () => { throw { status: 503, code: 'RECONCILE_UNAVAILABLE', message: 'RENGU_INTEGRATION_REAL_CONNECT / ADAPTERS secret diagnostic' }; } },

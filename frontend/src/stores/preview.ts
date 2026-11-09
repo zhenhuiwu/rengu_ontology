@@ -37,8 +37,8 @@ export const usePreviewStore = defineStore('preview', {
   getters: {
     active: (s) => !!s.session,
     /** 页面是否可见：不在预览时都可见（区权限仍由 app.can 管） */
-    canPage: (s) => (key: string) => !s.session || (s.session.func[key] ?? 'none') !== 'none',
-    canArea: (s) => (area: NavArea['key']) => !s.session || PAGES.some((p) => p.area.key === area && (s.session!.func[p.key] ?? 'none') !== 'none'),
+    canPage: (s) => (key: string) => !s.session || (s.session.func[PAGES.find(p => p.key === key)?.permissionKey ?? key] ?? 'none') !== 'none',
+    canArea: (s) => (area: NavArea['key']) => !s.session || PAGES.some((p) => p.area.key === area && (s.session!.func[p.permissionKey ?? p.key] ?? 'none') !== 'none'),
     level: (s) => (key: string): FuncLevel => (s.session ? s.session.func[key] ?? 'none' : 'manage'),
     /** 某对象类型的行级范围文字：'全部' / '大区 = 华东' / '无权限'；不在预览时返回 null */
     scopeOf: (s) => (objType: string): string | null => {

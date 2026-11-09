@@ -40,10 +40,15 @@ const imports = {
   } }) },
   '@ant-design/icons-vue': {},
   '@/stores/app': { useAppStore: () => app },
-  '@/api/http': { currentApiContext: ctx },
+  'ant-design-vue': { message: { success() {} } },
+  '@/api/http': { currentApiContext: ctx, apiClient: () => ({ get: async () => ({}) }) },
+  '@/api/static': { invalidateStaticAfterWrite() {} }, '@/api/action': { invalidateActionSnapshot() {} },
+  '@/api/releases': { loadReleases: async () => ({}) }, '@/composables/useAssistantDraft': { assistantFieldLabels: {} },
   '@/api/functions': { getFunction: async () => { throw Error('Unexpected API'); } },
   '@/api/assistant': {
     ...assistantApi,
+    assistantCurrentDefinition: () => route.name === 'functions' && route.query.fn ? { target: 'function', targetId: route.query.fn } : undefined,
+    getAssistantEditBase: async () => ({ target: 'function', targetId: route.query.fn, version: 'v1.0.0', lockVersion: 1, name: 'device_label', base: {} }),
     clearAssistantPrefill: () => { prefill = undefined; assistantApi.clearAssistantPrefill(); },
     putAssistantPrefill: value => { prefill = value; assistantApi.putAssistantPrefill(value); },
     generateAssistantDraft: () => new Promise(resolve => { finishGenerated = resolve; }),
@@ -88,7 +93,7 @@ await page.apply();
 assert.equal(received, undefined, 'unknown version cannot hand off even with a stale next version');
 await releases.loadReleases();
 assert.equal(assistantApi.assistantVersionReady(), true, 'successful empty release lookup establishes an explicit scoped baseline');
-page.loadSession('ontology:assistant:v1:user-a:device-a:functions');
+page.loadSession(`ontology:assistant:v1:user-a:device-a:${encodeURIComponent(route.fullPath)}`);
 assert.equal(page.resultScope.value.version, '—', 'restoration must retain the original empty baseline');
 assert.equal(page.resultContextError.value, '');
 await page.apply();
@@ -115,14 +120,14 @@ assert.equal(page.history.value[0].content, 'first requirement');
 route.name = 'functions'; route.query.fn = 'FN-1'; route.fullPath = '/functions?fn=FN-1';
 await vue.nextTick();
 const edit = { targetId: 'FN-1', lockVersion: 1, version: 'v1.0.0', name: 'device_label', base: {} };
-page.editFunction({ detail: edit });
+await page.editFunction({ detail: edit });
 page.prompt.value = 'edit requirement';
 assert.equal(page.editing.value.targetId, 'FN-1');
 app.ontologyId = 'device-b';
 assert.equal(page.editing.value, null, 'workspace switch must discard old edit binding synchronously');
 assert.equal(page.prompt.value, '', 'new workspace must not show old edit input');
-assert.equal(storage['ontology:assistant:v1:user-a:device-a:functions:edit:FN-1:v1.0.0:1'] && JSON.parse(storage['ontology:assistant:v1:user-a:device-a:functions:edit:FN-1:v1.0.0:1']).prompt, 'edit requirement');
-page.editFunction({ detail: edit });
+assert.equal(JSON.parse(storage['ontology:assistant:v1:user-a:device-a:definition:function:FN-1']).prompt, 'edit requirement');
+await page.editFunction({ detail: edit });
 identity.value = 'user-b';
 assert.equal(page.editing.value, null, 'identity switch must discard old edit binding synchronously');
 assert.equal(page.prompt.value, '');
@@ -132,5 +137,15 @@ app.ontologyId = 'device-c'; app.ontologyId = 'device-b';
 finishGenerated({ target: 'function', message: 'stale', draft: { name: 'late_result' }, warnings: [] });
 await pending;
 assert.equal(page.result.value, null, 'an in-flight proposal is rejected even after switching away and back to the same logical context');
+const scoped = { target: 'function', draft: { name: 'retained_prefill' }, ontologyId: app.ontologyId, version: app.ontologyVersion, identity: identity.value };
+assistantApi.putAssistantPrefill(scoped);
+assistantApi.clearAssistantPrefill({ ...scoped, ontologyId: 'other-workspace' });
+assert.equal(assistantApi.consumeAssistantPrefill('function', app.ontologyId)?.draft.name, 'retained_prefill', 'clearing a conversation cannot delete another workspace prefill');
+assistantApi.putAssistantPrefill(scoped);
+assistantApi.clearAssistantPrefill({ ...scoped, target: 'knowledge' });
+assert.equal(assistantApi.consumeAssistantPrefill('function', app.ontologyId)?.draft.name, 'retained_prefill', 'clearing a conversation cannot delete another module prefill');
+assistantApi.putAssistantPrefill(scoped);
+assistantApi.clearAssistantPrefill(scoped);
+assert.equal(assistantApi.consumeAssistantPrefill('function', app.ontologyId), null, 'matching prefill is cleared');
 scope.stop();
 console.log('assistant context contracts passed (in-memory only; no model/API/DB)');

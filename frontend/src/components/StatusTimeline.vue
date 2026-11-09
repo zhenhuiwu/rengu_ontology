@@ -7,6 +7,7 @@
  */
 import { QuestionCircleOutlined } from '@ant-design/icons-vue';
 import { timelineTone } from '@/theme';
+import { formatDateTime } from '@/utils/dateTime';
 
 export interface TimelineItem { time: string; text: string; desc?: string; status?: 'done' | 'warn' | 'error' | 'unknown' | string }
 defineProps<{ items: TimelineItem[]; selected?: number }>();
@@ -20,7 +21,7 @@ const color = (s: string | undefined, sel: boolean) => `var(--tl-${timelineTone(
       <div class="t-14 stl-row" :title="t.desc ? `${t.text}\n${t.desc}` : t.text">
         <span class="c-1 stl-ell">{{ t.text }}</span>
         <span v-if="t.status === 'unknown'" class="tl-attention stl-none">· 结果未知 · 待对账</span>
-        <span class="c-2 num stl-time">· {{ t.time }}</span>
+        <span class="c-2 num stl-time">· {{ formatDateTime(t.time) }}</span>
       </div>
     </a-timeline-item>
   </a-timeline>

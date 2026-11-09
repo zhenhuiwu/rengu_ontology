@@ -40,7 +40,7 @@ async function load() {
 }
 watch(filter, () => { page.value = 1; items.value = []; total.value = 0; });
 watch([notificationContextKey, page, filter, () => props.active], load, { immediate: true });
-async function pick(n: Notice) {
+async function pick(n: Notice | Notification) {
   if (mock) { n.read = true; if (n.kind !== 'page') open(n.kind, n.objId, { level: 1 }); emit('picked'); return; }
   if (!real || busy.value) return;
   const key = notificationContextKey(), seq = ++mutationSequence;
@@ -49,7 +49,8 @@ async function pick(n: Notice) {
     const result = n.read ? null : await markNotificationRead(n.id);
     if (key !== notificationContextKey() || seq !== mutationSequence) return;
     if (result) { items.value = items.value.map(item => item.id === n.id ? { ...item, read: true } : item); app.setNotificationUnread(key, result.unread); emit('updated'); }
-    if (n.kind !== 'page') await router.push({ path: '/build/ontology/releases', query: { ontology: app.ontologyId, cr: n.objId } });
+    if (n.kind === 'rule') await router.push({ name: 'rules', query: { ontology: app.ontologyId, rule: n.objId } });
+    else if (n.kind !== 'page') await router.push({ path: '/build/ontology/releases', query: { ontology: app.ontologyId, cr: n.objId } });
     emit('picked');
   } catch (e) { if (key === notificationContextKey() && seq === mutationSequence) error.value = errText(e); }
   finally { if (seq === mutationSequence) busy.value = false; }

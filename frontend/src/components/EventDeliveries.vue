@@ -7,6 +7,7 @@ import DeliveryReview from './DeliveryReview.vue';
 import { deliveryErrorLabels, deliveryLabels } from './deliveryPresentation';
 
 const props = defineProps<{ eventId: string }>();
+const emit = defineEmits<{ refreshed: [eventId: string] }>();
 const rows = ref<EventDeliveryStatus | null>(null);
 const loading = ref(false);
 const error = ref('');
@@ -16,11 +17,11 @@ let seq = 0;
 onScopeDispose(() => { ++seq; });
 watch([() => props.eventId, actionContextKey], () => { ++seq; rows.value = null; selected.value = null; page.value = 1; }, { flush: 'sync' });
 async function load() {
-  const n = ++seq;
+  const n = ++seq, id = props.eventId;
   rows.value = null; error.value = ''; loading.value = true;
   try {
-    const result = await getEventDeliveries(props.eventId, page.value);
-    if (n === seq) { rows.value = result; page.value = result.page; }
+    const result = await getEventDeliveries(id, page.value);
+    if (n === seq) { rows.value = result; page.value = result.page; emit('refreshed', id); }
   } catch (e) { if (n === seq) error.value = e instanceof Error ? e.message : '读取投递状态失败'; }
   finally { if (n === seq) loading.value = false; }
 }
@@ -70,13 +71,12 @@ const total = computed(() => rows.value?.total ?? 0);
               <a-collapse-panel key="receipt" header="投递详情">
                 <a-descriptions :column="1" size="small">
                   <a-descriptions-item label="实际尝试">{{ item.attempts }} 次</a-descriptions-item>
-                  <a-descriptions-item v-if="item.typeVersion" label="事件定义版本">{{ item.typeVersion }}</a-descriptions-item>
                   <a-descriptions-item v-if="item.ontologyVersion" label="本体版本">{{ item.ontologyVersion }}</a-descriptions-item>
                   <a-descriptions-item v-if="item.subscriptionFilter" label="入站订阅过滤">{{ item.subscriptionFilter }}</a-descriptions-item>
                   <a-descriptions-item v-if="item.error" label="原因代码">{{ item.error }}</a-descriptions-item>
                   <a-descriptions-item v-if="item.result?.blockedByEventId" label="前序事件"><ObjRef kind="event" :id="item.result.blockedByEventId">{{ item.result.blockedByEventId }}</ObjRef></a-descriptions-item>
                   <a-descriptions-item v-if="item.result?.httpStatus" label="HTTP回执">{{ item.result.httpStatus }}</a-descriptions-item>
-                  <a-descriptions-item v-if="item.result?.ruleId" label="规则">{{ item.result.ruleId }} {{ item.result.ruleVersion }}</a-descriptions-item>
+                  <a-descriptions-item v-if="item.result?.ruleId" label="规则">{{ item.result.ruleId }}</a-descriptions-item>
                   <a-descriptions-item v-if="item.result?.alertId" label="告警"><ObjRef kind="alert" :id="item.result.alertId">{{ item.result.alertId }}</ObjRef></a-descriptions-item>
                   <a-descriptions-item v-if="(item.result?.actionRunId || item.result?.actionId)" label="动作"><ObjRef kind="action" :id="item.result.actionRunId || item.result.actionId!">{{ item.result.actionRunId || item.result.actionId }}</ObjRef></a-descriptions-item>
                 </a-descriptions>

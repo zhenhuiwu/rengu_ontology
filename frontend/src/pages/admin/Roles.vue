@@ -670,9 +670,6 @@ async function saveNewRole() {
 .rl-prop { border: var(--border); border-radius: var(--radius); padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .rl-mem { padding-bottom: 0; overflow: hidden; }
 .rl-mtable { flex: 1; min-height: 0; }
-.rl-object-table :deep(.ant-table-content > table) { min-width: 850px !important; }
-.rl-scope-table :deep(.ant-table-content > table) { min-width: 700px !important; }
-.rl-mtable :deep(.ant-table-content > table) { min-width: 880px !important; }
 .rl-pager { padding: 4px 0 8px; }
 .rl-w220 { width: 220px; }
 .rl-dis { color: var(--g6); cursor: not-allowed; }

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * 动作类型：左侧动作列表，右侧详情。页签：概览 / 参数 / 提交条件 / 写回与副作用 / 执行记录 / 版本历史。
+ * 动作类型：左侧动作列表，右侧详情。页签：概览 / 参数 / 提交条件 / 写回与副作用 / 执行记录。
  * URL：?action= 选中项，?tab= 页签，?ppage/psize 参数分页，?rpage/rsize 执行记录分页，?rs= 执行结果筛选，?view=draft 草稿，?ver= 历史版本只读。
  * 规则、执行记录在当前页用抽屉打开（useDrawer），不跳转。
  * 草稿：草稿来源与视图切换用公共 parts/useDraftView（与指标口径一致）；草稿里的增删改与改动标记用本页 useDraftEdits。
- * 真接口（开关 action 打开）：左侧列表（分组 / 关键字 / 分页）走 GET /action-types；详情、参数、提交条件、写回、版本历史
+ * 真接口（开关 action 打开）：左侧列表（分组 / 关键字 / 分页）走 GET /action-types；详情、参数、提交条件、写回
  * 走 api/action.ts 的快照；执行记录与统计走 dynamic 的 /action-runs（dynamic 开关，取不到用 mock）；近 14 天执行图走
  * GET /action-types/{id}/stats/daily（取到之前 / 后台没起来用 mock runDaily）。引用规则走 /used-by（关系随版本，告警为实时统计）。
  */
@@ -36,7 +36,7 @@ import {
 import DraftBanner from './parts/DraftBanner.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
 import NewActionEventForm from './parts/NewActionEventForm.vue';
-import { useAssistantDraft } from '@/composables/useAssistantDraft';
+import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import ActionTrialForm from './parts/ActionTrialForm.vue';
 import ActionExecutionEditor from './parts/ActionExecutionEditor.vue';
 import ActionPolicyEditor from './parts/ActionPolicyEditor.vue';
@@ -45,7 +45,7 @@ import { useDraftView, draftOf, forgetTarget } from './parts/useDraftView';
 import { useDraftEdits, type DiffRow } from './useDraftEdits';
 import { currentApiContext, isApiError } from '@/api/http';
 import {
-  actionApi, actionContextKey, snapshotReady, loadSnapshot, invalidateActionSnapshot, actionDetailReady, loadActionDetail, listActionParams, listActionTypes, actionTypes, paramsOf, condsOf, writebackOf, actionVersionsOf, writebackSystems, loadWritebackSystems, runsOf, runStats, getActionRunStats, listActionRuns, type ActionRunStats, type ActionTypeRow,
+  actionApi, actionContextKey, snapshotReady, loadSnapshot, invalidateActionSnapshot, actionDetailReady, loadActionDetail, listActionParams, listActionTypes, actionTypes, paramsOf, condsOf, writebackOf, writebackSystems, loadWritebackSystems, runsOf, runStats, getActionRunStats, listActionRuns, type ActionRunStats, type ActionTypeRow,
   getActionUsedBy, type ActionUsedBy, getRunDaily, type RunDaily, crWriter, crStart, crErrText, crWriteOn, crRestore,
   getActionExecutionOptions, type ActionExecutionOptions,
 } from '@/api/action';
@@ -100,7 +100,7 @@ const cur = computed<ActionType>(() => {
 });
 const statusColor = (s: ActionType['status']) => (s === '变更中' ? 'warning' : 'default');
 
-const TABS = ['overview', 'params', 'conds', 'writeback', 'runs', 'versions'];
+const TABS = ['overview', 'params', 'conds', 'writeback', 'runs'];
 const tab = computed({
   get: () => (TABS.includes(route.query.tab as string) ? (route.query.tab as string) : 'overview'),
   set: (v) => router.replace({ query: { ...route.query, tab: v === 'overview' ? undefined : v, ppage: undefined, psize: undefined, rpage: undefined, rsize: undefined } }),
@@ -227,6 +227,11 @@ const FORMS: Record<SecName, { title: string; fields: () => FieldDef[]; blank: (
     { k: 'endpoint', label: '接口', required: true }, { k: 'idemKey', label: '幂等键规则', required: true }] },
 };
 const editor = reactive<{ open: boolean; sec: SecName; key: string | null; form: Record<string, any> }>({ open: false, sec: 'params', key: null, form: {} });
+watch(() => editor.open && editor.sec === 'config', opened => {
+  if (!opened) return;
+  const key = actionContextKey();
+  void loadWritebackSystems().catch(error => { if (mounted && key === actionContextKey()) message.error(`外部系统加载失败：${apiMsg(error)}`); });
+});
 const editorDef = computed(() => FORMS[editor.sec]);
 const httpMappingEditor = ref<{ validate: () => boolean } | null>(null);
 const databaseWriteback = computed(() => !!writebackSystems().find(s => s.id === editor.form.sysId)?.endpoint.startsWith('database://'));
@@ -244,10 +249,10 @@ function saveEditor() {
   if (editor.sec === 'config' && databaseWriteback.value) Object.assign(editor.form, { httpMapping: null, httpEndpointId: null });
   if (editor.sec === 'config' && !editor.form.sysId) editor.form.httpMapping = null;
   if (real && editor.sec === 'params' && !paramFunctionEditor.value?.validate()) {
-    message.warning('请选择有效的计算函数、固定版本和输入参数'); return;
+    message.warning('请选择有效的计算函数和输入参数'); return;
   }
   if (real && (editor.sec === 'edits' || editor.sec === 'effects') && !executionEditor.value?.validate()) {
-    message.warning('请完成操作目标、字段取值和版本映射；无法执行的原说明需要重新配置'); return;
+    message.warning('请完成操作目标和字段取值映射，无法执行的原说明需要重新配置'); return;
   }
   const miss = editorDef.value.fields().find((f) => f.required && !String(editor.form[f.k] ?? '').trim());
   if (miss) { message.warning(`请填写${miss.label}`); return; }
@@ -490,17 +495,6 @@ const runCols = [
 ];
 const runBadge = (s: RunStatus) => (s === '失败' ? 'error' : s === '待确认' ? 'warning' : 'default');
 
-/* 版本历史 */
-const versions = computed(() => actionVersionsOf(cur.value));
-const verCols = [
-  { title: '版本', dataIndex: 'ver', width: 80 },
-  { title: '本体发布', dataIndex: 'release', width: 120 },
-  { title: '状态', key: 'status', width: 96 },
-  { title: '变更说明', dataIndex: 'change', ellipsis: { showTitle: true } },
-  { title: '发布人', dataIndex: 'by', width: 96 },
-  { title: '发布时间', dataIndex: 'at', width: 160 },
-  { title: '操作', key: 'op', width: 110 },
-];
 const deletion = useDefinitionDelete('action', {
   target: () => cur.value.id ? { id: cur.value.id, name: `${cur.value.name}（${cur.value.api}）` } : undefined,
   enabled: () => real && !readonly.value && ready.value && !dirty.value && !createOpen.value,
@@ -514,6 +508,7 @@ const deletion = useDefinitionDelete('action', {
     if (current()) deleteTick.value++;
   },
 });
+useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value || createOpen.value || dirty.value || editor.open || isDraft.value);
 </script>
 
 <template>
@@ -538,7 +533,7 @@ const deletion = useDefinitionDelete('action', {
           <li class="side-list-item" :class="{ active: a.id === cur.id }" @click="pick(a.id)">
             <div class="at-row side-list-row">
               <span class="t-14 at-name side-list-name">{{ a.name }}</span>
-              <span class="t-12 num side-list-meta" :class="a.status === '变更中' ? 'c-warning' : 'c-3'">{{ a.status === '已发布' ? '' : a.status + ' · ' }}{{ a.version }}</span>
+              <span v-if="a.status !== '已发布'" class="t-12 side-list-meta" :class="a.status === '变更中' ? 'c-warning' : 'c-3'">{{ a.status }}</span>
             </div>
           </li>
         </a-tooltip>
@@ -555,7 +550,6 @@ const deletion = useDefinitionDelete('action', {
         <span class="t-16 fw-600 c-1">{{ cur.name }}</span>
         <span class="t-14 c-3 num">{{ cur.api }}</span>
         <span class="t-14 c-2">目标对象 {{ cur.target }}</span>
-        <span class="t-14 c-3">{{ cur.version }}</span>
         <a-tag :color="statusColor(cur.status)">{{ cur.status }}</a-tag>
         <a-segmented v-if="draft && !readonly" size="small" :value="isDraft ? 'draft' : 'published'"
           :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
@@ -573,7 +567,6 @@ const deletion = useDefinitionDelete('action', {
         <a-tab-pane key="conds" tab="提交条件" />
         <a-tab-pane key="writeback" tab="写回与副作用" />
         <a-tab-pane key="runs" tab="执行记录" />
-        <a-tab-pane key="versions" tab="版本历史" />
       </a-tabs>
 
       <!-- 概览 -->
@@ -636,6 +629,7 @@ const deletion = useDefinitionDelete('action', {
           <template v-if="stats.total">
             <div class="at-chart"><EChart :option="chartOption" /></div>
             <div class="at-sec t-14 fw-600">最近异常</div>
+            <a-empty v-if="!recentAbnormal.length" description="当前没有可展示的异常记录" />
             <div v-for="r in recentAbnormal" :key="r.id" class="at-abn" :title="`${r.id} · ${r.at} · ${r.status === '结果未知' ? '结果未知 · 待对账' : r.code}`">
               <a class="t-14 num" @click="drawer.open('action', r.id)">{{ r.id }}</a>
               <span class="t-12 c-2 num">{{ r.at }}</span>
@@ -798,20 +792,6 @@ const deletion = useDefinitionDelete('action', {
         <AppPagination v-model:page="rq.page.value" v-model:size="rq.size.value" variant="full" :total="runs.total" :default-size="rq.defaultSize" :empty="false" />
       </div>
 
-      <!-- 版本历史 -->
-      <div v-else class="at-body">
-        <div class="paged-scroll">
-        <a-table :columns="verCols" :data-source="versions" :pagination="false" size="middle" row-key="ver">
-          <template #headerCell="{ column }"><template v-if="column.key === 'status'">状态<InfoTip text="动作类型版本只随本体整版发布生效；进行中的执行按提交时的版本完成，不受新版本影响" /></template></template>
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'status'"><a-badge :status="'default'" :text="record.status" /></template>
-            <template v-else-if="column.key === 'op'">
-              <a-space><a-tooltip title="版本对比暂未开放"><a class="at-dis">对比</a></a-tooltip><a-tooltip v-if="record.status !== '生效中'" :title="readonly ? reason : '回滚暂未开放'"><a class="at-dis">回滚</a></a-tooltip></a-space>
-            </template>
-          </template>
-        </a-table>
-        </div>
-      </div>
     </div>
   </div>
   <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="onStart" />
@@ -821,7 +801,7 @@ const deletion = useDefinitionDelete('action', {
   <a-modal v-model:open="policyOpen" title="执行策略" ok-text="确定" cancel-text="取消" :width="640" destroy-on-close @ok="applyPolicy">
     <ActionPolicyEditor v-if="policyOpen" ref="policyEditor" :initial="policyInitial" :params="paramSec.rows.value.map(r => r.data)" />
   </a-modal>
-  <a-modal v-model:open="editor.open" :title="`${editor.key === null ? '新增' : '编辑'}${editorDef.title}`" ok-text="确定" cancel-text="取消" :width="real && (editor.sec === 'edits' || editor.sec === 'effects') ? 820 : 520" @ok="saveEditor">
+  <a-modal v-model:open="editor.open" :title="`${editor.key === null ? '新增' : '编辑'}${editorDef.title}`" ok-text="确定" cancel-text="取消" :width="real && editor.sec === 'config' ? 900 : real && (editor.sec === 'edits' || editor.sec === 'effects') ? 820 : 520" :body-style="real && editor.sec === 'config' ? { maxHeight: '65vh', overflowY: 'auto' } : undefined" @ok="saveEditor">
     <ActionExecutionEditor v-if="real && editor.open && (editor.sec === 'edits' || editor.sec === 'effects')" ref="executionEditor" v-model="editor.form" :section="editor.sec" :action="cur" :params="flat(paramSec.rows.value)" />
     <a-form v-else layout="vertical" class="at-form">
       <ActionParamFunctionEditor v-if="real && editor.open && editor.sec === 'params'" ref="paramFunctionEditor" v-model="editor.form.def" :params="flat(paramSec.rows.value)" :parameter-api="editor.form.api" />
@@ -832,10 +812,10 @@ const deletion = useDefinitionDelete('action', {
         <a-textarea v-else-if="f.kind === 'textarea'" v-model:value="editor.form[f.k]" :rows="2" />
         <a-input v-else v-model:value="editor.form[f.k]" :disabled="f.k === 'endpoint' && editor.sec === 'config' && !editor.form.sysId" />
       </a-form-item>
-      <ActionHttpMappingEditor v-if="real && editor.open && editor.sec === 'config' && editor.form.sysId && !databaseWriteback && !editor.form.httpEndpointId" ref="httpMappingEditor" v-model="editor.form.httpMapping" :params="flat(paramSec.rows.value).filter(p => p._mark !== '删除')" />
+      <ActionHttpMappingEditor v-if="real && editor.open && editor.sec === 'config' && editor.form.sysId && !databaseWriteback && !editor.form.httpEndpointId" ref="httpMappingEditor" v-model="editor.form.httpMapping" :params="flat(paramSec.rows.value).filter(p => p._mark !== '删除')" :target-object="cur.targetKind" />
       <p v-if="editor.sec === 'config' && databaseWriteback" class="t-12 c-3">数据库字段映射与独立写账号在外部系统“数据库写回授权”中配置；这里填写逻辑接口说明与幂等键规则。</p>
     </a-form>
-    <div class="t-12 c-3">点“保存”立即生效并生成新版本；同一对象的多段改动一次提交。</div>
+    <div class="t-12 c-3">点“保存”立即生效并记录修改，同一对象的多段改动一次提交。</div>
   </a-modal>
 </template>
 

@@ -2,7 +2,7 @@
 /**
  * 我的页面与模板库（/use/qa/pages）
  *  页签 我的页面 / 模板库（?tab=templates）；表格 full 分页（我的页面 ?page=，模板库 ?tpage=）
- *  行点击 → 页面抽屉（?page_id=P001&ptab=preview|schedule|share）：卡片预览、数据截至、口径版本、刷新与订阅、共享
+ *  行点击 → 页面抽屉（?page_id=P001&ptab=preview|schedule|share）：卡片预览、数据截至、刷新与订阅、共享
  *  行内动作：重命名（气泡）、共享（抽屉共享页签）、刷新、删除（确认卡）
  *  模板：预览抽屉（?tpl=T001）+ “用此模板新建”气泡
  * 问数工作台“固定到页面”的页面（华东大区销售周报、门店履约看板……）就是这里的前 13 个页面（同一份 QA_PAGE_LIST）。
@@ -111,7 +111,6 @@ const cols = fitColumns([
   { title: '页面名称', key: 'name', width: 240, ellipsis: true },
   { title: '卡片', key: 'cards', width: 64, align: 'right' },
   { title: '范围', dataIndex: 'scope', key: 'scope', width: 96 },
-  { title: '口径版本', key: 'caliber', width: 260, ellipsis: true },
   { title: '来源', key: 'source', width: 220, ellipsis: true },
   { title: '刷新计划', key: 'refresh', width: 130 },
   { title: '订阅', key: 'sub', width: 110 },
@@ -120,7 +119,6 @@ const cols = fitColumns([
   { title: '状态', key: 'status', width: 100 },
   { title: '操作', key: 'op', width: 210 },
 ]);
-const caliberText = (p: QaPageFull) => { const s = [...new Set(p.cards.filter(c => c.metric && c.version && c.version !== '--').map((c) => `${c.metric} ${c.version}`))]; return { text: s.join('、') || '未记录指标口径版本', n: s.length }; };
 const shareText = (p: QaPageFull) => (p.share.mode === '仅自己' ? '仅自己' : p.share.mode === '所在部门' ? '所在部门' : `${p.share.members.length} 位成员`);
 const stCls = (s: string) => (s === '刷新失败' ? 'tl-failed' : 'c-2');
 
@@ -235,7 +233,7 @@ const tcols = fitColumns([
   { title: '模板名称', key: 'name', width: 200 },
   { title: '场景', dataIndex: 'scene', key: 'scene', width: 96 },
   { title: '卡片', key: 'cards', width: 64, align: 'right' },
-  { title: '包含口径', key: 'caliber', ellipsis: true },
+  { title: '包含指标', key: 'caliber', ellipsis: true },
   { title: '提供方', key: 'provider', width: 150 },
   { title: '使用次数', key: 'uses', width: 96, align: 'right' },
   { title: '更新时间', key: 'updatedAt', width: 110 },
@@ -320,7 +318,6 @@ const cutoff = computed(() => {
               </a-popover>
             </template>
             <span v-else-if="column.key === 'cards'" class="num">{{ record.cards.length }}</span>
-            <span v-else-if="column.key === 'caliber'" class="c-2" :title="caliberText(record).text">{{ caliberText(record).text || '--' }}</span>
             <span v-else-if="column.key === 'source'" class="c-2" :title="record.source">{{ record.source }}</span>
             <span v-else-if="column.key === 'refresh'" class="c-2">{{ freqLabel(record.refresh) }}{{ qaWriteReal && record.refresh.freq !== '手动' && !pagesApi.access(record).scheduleActive ? '（未排定）' : '' }}</span>
             <span v-else-if="column.key === 'sub'" class="c-2">{{ !record.sub?.on ? '未开启' : qaWriteReal && (record.sub.channel !== '站内信' || !pagesApi.access(record).subscriptionActive) ? `${record.sub.channel}（未启用）` : `${record.sub.channel} · ${record.sub.receivers.length ? `${record.sub.receivers.length} 人` : '页面拥有者'}` }}</span>
@@ -350,7 +347,7 @@ const cutoff = computed(() => {
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'name'" class="c-1">{{ record.name }}</span>
             <span v-else-if="column.key === 'cards'" class="num">{{ record.cards.length }}</span>
-            <span v-else-if="column.key === 'caliber'" class="c-2" :title="[...new Set(record.cards.map((c: any) => `${c.metric} ${c.version}`))].join('、')">{{ [...new Set(record.cards.map((c: any) => `${c.metric} ${c.version}`))].join('、') }}</span>
+            <span v-else-if="column.key === 'caliber'" class="c-2" :title="[...new Set(record.cards.map((c: any) => c.metric).filter(Boolean))].join('、')">{{ [...new Set(record.cards.map((c: any) => c.metric).filter(Boolean))].join('、') }}</span>
             <span v-else-if="column.key === 'provider'" class="c-2">{{ record.provider }}</span>
             <span v-else-if="column.key === 'uses'" class="num">{{ record.uses }}</span>
             <span v-else-if="column.key === 'updatedAt'" class="num c-2">{{ record.updatedAt }}</span>

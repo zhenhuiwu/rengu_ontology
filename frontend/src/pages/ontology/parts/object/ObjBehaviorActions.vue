@@ -84,7 +84,6 @@ watch(() => JSON.stringify([props.objectId, currentApiContext()]), loadActions, 
 
 const typeCols = [
   { title: '动作类型', key: 'name', width: 170, ellipsis: true },
-  { title: '版本', key: 'version', width: 60 },
   { title: '状态', key: 'status', width: 84 },
   { title: '外部系统', key: 'system', width: 100, ellipsis: true },
   { title: '超时 · 幂等', key: 'timeout', width: 100 },
@@ -116,9 +115,9 @@ const pq = usePagedQuery({ defaultSize: 10, prefix: 'ac', filters: [status, actN
 const all = computed(() => real ? remoteRecords.value : (kind.value ? ACTIONS.filter((a) => a.objKind === kind.value) : []));
 const names = computed(() => real ? ['全部', ...types.value.map(t => t.id)] : ['全部', ...new Set(all.value.map((a) => a.action))]);
 const nameLabel = (id: string) => id === '全部' ? '全部动作' : real ? types.value.find(t => t.id === id)?.name ?? id : id;
-/** 能把对象状态往回改的动作：在详情里写明回退边界（按生命周期 v4） */
+/** 能把对象状态往回改的动作：在详情里写明回退边界（按生命周期定义） */
 const GUARDS: Record<string, string> = {
-  correct_order_status: '只能回退到生命周期 v4 中的上一个合法状态；订单已出库（含已签收）的修正不走免审，需订单运营负责人审批',
+  correct_order_status: '只能回退到生命周期定义中的上一个合法状态；订单已出库（含已签收）的修正不走免审，需订单运营负责人审批',
 };
 const STATUSES: ActionStatus[] = ['待确认', '审批中', '执行中', '成功', '失败', '结果未知', '已撤回', '已对账'];
 const rows = computed(() => all.value.filter((a) => (status.value === '全部' || a.status === status.value) && (actName.value === '全部' || a.action === actName.value)));
@@ -172,7 +171,6 @@ const recCols = [
         :custom-row="(r: ActionType) => ({ onClick: () => setOpen(r.id) })">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'"><a :title="record.api">{{ record.name }}</a></template>
-          <template v-else-if="column.key === 'version'"><span class="num">{{ record.version }}</span></template>
           <template v-else-if="column.key === 'status'"><a-badge status="default" :text="record.status" /></template>
           <template v-else-if="column.key === 'system'">
             <template v-if="record.sysId">{{ record.system }}</template>
@@ -240,7 +238,7 @@ const recCols = [
       <RouterLink class="t-14" to="/build/ontology/action-types">去动作类型</RouterLink>
     </div>
 
-    <a-drawer :open="!!openType" :width="560" :title="openType ? `${openType.name} · ${openType.version}` : ''" @close="setOpen('')">
+    <a-drawer :open="!!openType" :width="560" :title="openType?.name ?? ''" @close="setOpen('')">
       <template v-if="openType">
         <a-descriptions :column="1" size="small" bordered :label-style="{ width: '96px', whiteSpace: 'nowrap' }">
           <a-descriptions-item label="说明">{{ openType.desc }}</a-descriptions-item>

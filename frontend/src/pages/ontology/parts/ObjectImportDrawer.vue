@@ -16,6 +16,7 @@ const { readonly, reason } = useReadonly();
 const router = useRouter();
 const sources = ref<Datasource[]>([]), tables = ref<DsTable[]>([]), owners = ref<{ value: string; label: string }[]>([]);
 const datasource = ref<string>(), schema = ref<string>(), selected = ref<string[]>([]);
+const nativeSource = computed(() => sources.value.find(source => source.id === datasource.value)?.type === 'Elasticsearch');
 const preview = ref<ImportPreview>(), objects = ref<ImportObject[]>([]), selectedLinks = ref<string[]>([]);
 const loading = ref(false), busy = ref(false), error = ref('');
 const releaseLock = ref<number>();
@@ -44,7 +45,7 @@ watch(datasource, async (id) => {
   const my = ++tablesSeq, key = ctxKey(); tables.value = []; schema.value = undefined; selected.value = []; resetPreview();
   if (!id || !open.value) return;
   loading.value = true; error.value = '';
-  try { const result = await listDsTables(id); if (my === tablesSeq && key === ctxKey() && open.value) tables.value = result; }
+  try { const result = await listDsTables(id); if (my === tablesSeq && key === ctxKey() && open.value) { tables.value = result; if (nativeSource.value) schema.value = 'elasticsearch'; } }
   catch (e) { if (my === tablesSeq && key === ctxKey()) error.value = e instanceof Error ? e.message : String(e); }
   finally { if (my === tablesSeq && key === ctxKey()) loading.value = false; }
 });
@@ -73,13 +74,13 @@ async function buildPreview() {
 function sourceTable(object: ImportObject) { return preview.value?.tables.find(t => t.name === object.table || `${preview.value?.schema}.${t.name}` === object.table); }
 function primaryOptions(object: ImportObject) {
   const table = sourceTable(object); if (!table) return [];
-  const keys = table.kind === 'view' ? table.columns.filter(c => /int|char|text/i.test(c.type)).map(c => c.name) : table.pk.length === 1 ? table.pk : [];
+  const keys = nativeSource.value ? ['_id'] : table.kind === 'view' ? table.columns.filter(c => /int|char|text/i.test(c.type)).map(c => c.name) : table.pk.length === 1 ? table.pk : [];
   return object.props.filter(p => keys.includes(p.source)).map(p => ({ value: p.api, label: `${p.name} · ${p.source}` }));
 }
 const validation = computed(() => {
-  if (!preview.value) return '请先选择库表并生成真实预览';
+  if (!preview.value) return nativeSource.value ? '请先选择索引并生成真实预览' : '请先选择库表并生成真实预览';
   if (releaseLock.value === undefined) return '版本信息尚未加载，请重新预览';
-  if (objects.value.some(o => !primaryOptions(o).some(p => p.value === o.pk))) return '请选择真实表主键；视图须显式选择唯一键，后台将验证空值和重复';
+  if (objects.value.some(o => !primaryOptions(o).some(p => p.value === o.pk))) return nativeSource.value ? '索引必须使用 _id 作为稳定文档身份' : '请选择真实表主键；视图须显式选择唯一键，后台将验证空值和重复';
   if (objects.value.some(o => !o.titleField || !o.props.some(p => p.api === o.titleField))) return '请选择显示标题属性';
   if (!objects.value.length) return '当前选择未产生对象类型；请调整库表选择';
   if (objects.value.some((o) => !o.name.trim() || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(o.api) || !o.owner || !owners.value.some((u) => u.value === o.owner))) return '请检查对象名称、API名并选择真实负责人';
@@ -108,20 +109,20 @@ async function commit() {
     <a-alert v-if="error" type="error" :message="error" show-icon />
     <a-spin :spinning="loading">
       <a-form layout="vertical" :disabled="readonly || busy || loading" class="import-form">
-        <div class="import-grid"><a-form-item label="数据连接" required><a-select v-model:value="datasource" :disabled="!!preview" :options="sources.map((s) => ({ value: s.id, label: s.name }))" placeholder="选择真实数据库连接" /></a-form-item><a-form-item label="Schema" required><a-select v-model:value="schema" :disabled="!!preview" :options="schemaOptions" /></a-form-item></div>
-        <div v-if="datasource && !loading && !tables.length && !error" class="t-12 c-3 import-empty">尚未获取库表，请先测试连接。<a-button type="link" size="small" @click="goToSource">前往数据连接</a-button></div>
-        <a-form-item label="库表（同一Schema）" required><a-select v-model:value="selected" :disabled="!!preview" mode="multiple" :options="tableOptions" /></a-form-item>
+        <div class="import-grid"><a-form-item label="数据连接" required><a-select v-model:value="datasource" :disabled="!!preview" :options="sources.map((s) => ({ value: s.id, label: s.name }))" placeholder="选择真实数据连接" /></a-form-item><a-form-item v-if="!nativeSource" label="Schema" required><a-select v-model:value="schema" :disabled="!!preview" :options="schemaOptions" /></a-form-item></div>
+        <div v-if="datasource && !loading && !tables.length && !error" class="t-12 c-3 import-empty">{{ nativeSource ? '尚未获取索引，请先测试连接或刷新索引目录。' : '尚未获取库表，请先测试连接。' }}<a-button type="link" size="small" @click="goToSource">前往数据连接</a-button></div>
+        <a-form-item :label="nativeSource ? '索引' : '库表（同一Schema）'" required><a-select v-model:value="selected" :disabled="!!preview" mode="multiple" :options="tableOptions" /></a-form-item>
         <a-button :disabled="!canPreview" :loading="busy" @click="buildPreview">{{ preview ? '重新生成规则预览' : '生成规则映射预览' }}</a-button>
-        <a-button v-if="preview" style="margin-left: 12px" @click="guard(resetPreview)">重新选择库表</a-button>
+        <a-button v-if="preview" style="margin-left: 12px" @click="guard(resetPreview)">{{ nativeSource ? '重新选择索引' : '重新选择库表' }}</a-button>
         <template v-if="preview">
-          <div class="t-14 c-3 import-note">生成方式：{{ preview.generator }} · {{ preview.schema }} · {{ preview.tables.length }} 张真实表。以下对象全部加入当前导入；中间表按规则转换关系。</div>
+          <div class="t-14 c-3 import-note">生成方式：{{ preview.generator }}<template v-if="nativeSource"> · {{ preview.tables.length }} 个真实索引，每个索引映射一个对象。</template><template v-else> · {{ preview.schema }} · {{ preview.tables.length }} 张真实表。以下对象全部加入当前导入；中间表按规则转换关系。</template></div>
           <a-alert v-for="warning in preview.warnings" :key="warning" type="warning" :message="warning" show-icon />
           <div v-for="(object, index) in objects" :key="object.table" class="import-object">
-            <div class="t-16 fw-600">{{ index+1 }}. {{ object.table }}</div>
-            <div class="import-grid"><a-form-item label="名称"><a-input v-model:value="object.name" :maxlength="64" /></a-form-item><a-form-item label="API名 / 新业务编号"><a-input v-model:value="object.api" :maxlength="64" /></a-form-item><a-form-item label="负责人"><a-select v-model:value="object.owner" :options="owners" /></a-form-item><a-form-item label="主键" required><a-select v-model:value="object.pk" :options="primaryOptions(object)" placeholder="选择唯一非空源属性" /></a-form-item><a-form-item label="显示标题" required><a-select v-model:value="object.titleField" :options="object.props.map(p => ({ value: p.api, label: `${p.name} · ${p.source}` }))" placeholder="选择标题属性" /></a-form-item></div>
-            <a-table :columns="[{title:'属性',dataIndex:'name'},{title:'API名',dataIndex:'api'},{title:'类型',dataIndex:'type'},{title:'源列',dataIndex:'source'}]" :data-source="object.props" size="small" :pagination="{pageSize:8,hideOnSinglePage:true}" row-key="api" />
+            <div class="t-16 fw-600">{{ index+1 }}. {{ nativeSource ? object.table.replace(/^elasticsearch\./, '') : object.table }}</div>
+            <div class="import-grid"><a-form-item label="名称"><a-input v-model:value="object.name" :maxlength="64" /></a-form-item><a-form-item label="API名 / 新业务编号"><a-input v-model:value="object.api" :maxlength="64" /></a-form-item><a-form-item label="负责人"><a-select v-model:value="object.owner" :options="owners" /></a-form-item><a-form-item :label="nativeSource ? '文档身份（_id）' : '主键'" required><a-select v-model:value="object.pk" :disabled="nativeSource" :options="primaryOptions(object)" placeholder="选择唯一非空源属性" /></a-form-item><a-form-item label="显示标题" required><a-select v-model:value="object.titleField" :options="object.props.map(p => ({ value: p.api, label: `${p.name} · ${p.source}` }))" placeholder="选择标题属性" /></a-form-item></div>
+            <a-table :columns="[{title:'属性',dataIndex:'name'},{title:'API名',dataIndex:'api'},{title:'类型',dataIndex:'type'},{title:nativeSource ? 'mapping 字段' : '源列',dataIndex:'source'}]" :data-source="object.props" size="small" :pagination="{pageSize:8,hideOnSinglePage:true}" row-key="api" />
           </div>
-          <div class="import-note t-14">外键关系建议（默认不选；逐条勾选确认，共 {{ preview.proposal.linkTypes.length }} 条）</div>
+          <div v-if="!nativeSource" class="import-note t-14">外键关系建议（默认不选；逐条勾选确认，共 {{ preview.proposal.linkTypes.length }} 条）</div>
           <a-table v-if="preview.proposal.linkTypes.length" :columns="[{title:'关系',dataIndex:'name'},{title:'源对象',dataIndex:'from'},{title:'目标对象',dataIndex:'to'}]" :data-source="preview.proposal.linkTypes" row-key="id" size="small" :row-selection="{ selectedRowKeys: selectedLinks, onChange: (keys: (string | number)[]) => selectedLinks = keys.map(String) }" :pagination="{pageSize:8,hideOnSinglePage:true}" />
           <p class="t-12 c-3">属性与关系只采用确认时重新内省的结构；结构已变化返回409，需重新预览。保存后立即生效，并可在对象类型中继续编辑。</p>
         </template>

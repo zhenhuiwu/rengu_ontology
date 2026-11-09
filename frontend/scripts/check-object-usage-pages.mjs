@@ -18,17 +18,17 @@ const pager=load('pages/ontology/parts/useStaticPage.ts',{'@/api/static':api});
 const pagination=load('mock/paginate.ts');
 const mockMetrics=Array.from({length:25},(_,i)=>({m:{id:`MOCK-${i}`,status:'已发布'},base:['object/real'],via:[]}));
 const mockViews=Array.from({length:25},(_,i)=>({id:`MOCK-${i}`,kind:'我的页面',name:'Mock view',owner:'Mock owner',props:[]}));
-const mockCrs=Array.from({length:25},(_,i)=>({cr:{id:`MOCK-${i}`,title:'Mock CR',status:'草稿'},parts:[]}));
 const imports={
  '@/api/static':api,'../useStaticPage':pager,'@/mock/paginate':pagination,
  '@/mock/changes':{CHANGE_REQUESTS:[{id:'MOCK-REVIEW',status:'审核中'}],crDetail:()=>({touches:['metric:DB-0']})},'../useDraftView':{draftOf:()=>draft.value},
- './objectGov':{metricsOf:()=>mockMetrics,crsOf:()=>mockCrs,objLabel:()=> 'Database object'},
+ './objectGov':{metricsOf:()=>mockMetrics,objLabel:()=> 'Database object'},
  '@/mock/format':{fmtInt:String},'@/mock/objectProps':{OBJECT_PROPS:{},draftPropDiff(){throw Error('real mode read mock draft diff');}},
  '@/mock/objectViews':{viewsOf:()=>mockViews},'@/stores/app':{useAppStore:()=>({ontologyVersion:'v2',ontologyNextVersion:'v3'})},
- '@/api/releases':{RELEASES:[]},'@/mock/objectHistory':{legacyRevs:()=>{if(real.value)throw Error('real mode read legacy mock revisions');return [];}},'@/composables/useVersion':{useVersion:()=>({view(){}})},
 };
 const row=(kind,id)=>kind==='metric'?{id,name:id,status:'已发布',base:['object/real'],via:[]}:kind==='cr'?{cr:{id,title:id,status:'草稿',owner:'DB owner'},parts:['实际属性']}:{id,name:id,owner:'DB owner',kind:'我的页面',props:['实际字段'],affectedProps:['实际字段']};
-for(const [file,kind] of [['MetricsTab.vue','metric'],['ViewsTab.vue','view'],['HistoryTab.vue','cr']]){
+const objectSource=readFileSync(new URL('../src/pages/ontology/ObjectTypesBody.vue',import.meta.url),'utf8');
+assert.doesNotMatch(objectSource,/HistoryTab|tab="版本历史"|tab="修改记录"/,'object-level version history has been removed');
+for(const [file,kind] of [['MetricsTab.vue','metric'],['ViewsTab.vue','view']]){
  real.value=true;context.demoAs='first';context.ver='';context.previewAs='';draft.value={id:'CR-SAVED'};cleanups=[];
  const props=vue.reactive({objectId:'object/real',readonly:false}),scope=vue.effectScope();const before=requests.length;
  const component=scope.run(()=>load(`pages/ontology/parts/object/${file}`,imports,`export {page,size,pageRows,total,remote,${kind==='cr'?'filter':kind==='view'?'kind,kw,onlyHit,hit':'kind,shown'}};`,{defineProps:()=>props}));

@@ -4,6 +4,13 @@ export type DefinitionKind = 'object' | 'metric' | 'dimension';
 export interface DefinitionValues { id?: string; name: string; api: string; group: string; owner: string; [key: string]: unknown }
 export interface MetricDefaultRange { kind: 'rolling_days'; days: number }
 export interface DefinitionOption { id: string; name: string; api?: string; status?: string; version?: string; object?: string; [key: string]: unknown }
+export interface RelationMetricPlan {
+  schema: 1;
+  root: { alias: string; objectType: string };
+  joins: { alias: string; parent: string; relation: string; direction: 'forward' | 'reverse'; kind: 'inner' | 'left' }[];
+  measures: { id: string; aggregation: 'sum' | 'count' | 'avg' | 'min' | 'max' | 'count_distinct'; expression?: string | null; grain: string[]; allocation: 'exclusive' | 'per_group' }[];
+  dimensions: { id: string; label: string; field: string }[];
+}
 export interface DefinitionProperty { api: string; name: string; type: string; group: string; source: string; desc: string; pk?: boolean; title?: boolean; dim?: boolean; sensitive?: boolean; enumName?: string; visibility?: 'prominent' | 'normal' | 'hidden'; searchable?: boolean; filterable?: boolean; sortable?: boolean; listed?: boolean; order?: number; listWidth?: number | null; format?: string | null; unit?: string | null }
 const api = apiClient('static');
 const paths = { object: 'object-types', metric: 'metrics', dimension: 'dimensions' };
@@ -22,14 +29,16 @@ async function all(ctx: ReturnType<typeof definitionContext>, path: string) {
 }
 export async function definitionChoices(kind: DefinitionKind) {
   const ctx = definitionContext();
-  const [owners, objects, metrics, dimensions, metricGroups] = await Promise.all([
+  let relationCatalogError = '';
+  const [owners, objects, metrics, dimensions, metricGroups, links] = await Promise.all([
     api.get<DefinitionOption[]>('/build/owners', { ...ctx.options, query: { ...ctx.options.query, kind } }),
-    kind !== 'metric' ? all(ctx, '/object-types') : [],
+    kind === 'metric' ? all(ctx, '/object-types').catch(error => { relationCatalogError = error instanceof Error ? error.message : String(error); return []; }) : all(ctx, '/object-types'),
     kind === 'metric' ? all(ctx, '/metrics') : [],
     kind !== 'object' ? all(ctx, '/dimensions') : [],
     kind === 'metric' ? fetchMetricGroups() : [],
+    kind === 'metric' ? all(ctx, '/link-types').catch(error => { relationCatalogError = error instanceof Error ? error.message : String(error); return []; }) : [],
   ]);
-  check(ctx); return { owners, objects, metrics, dimensions, metricGroups };
+  check(ctx); return { owners, objects, metrics, dimensions, metricGroups, links, relationCatalogError };
 }
 export async function definitionProperties(id: string) {
   const ctx = definitionContext();
@@ -50,9 +59,10 @@ export async function definitionDetail(kind: DefinitionKind, id: string, crId?: 
   if (kind === 'metric') {
     fields.dims = dto.dimNames ?? [];
     // 执行口径：后端 execDef 只含已保存的键，表单空串表示“未设置”。
-    const exec = (dto.execDef ?? {}) as { timeField?: string; defaultFilter?: string; defaultRange?: MetricDefaultRange | null };
+    const exec = (dto.execDef ?? {}) as { timeField?: string; defaultFilter?: string; defaultRange?: MetricDefaultRange | null; relationPlan?: RelationMetricPlan | null };
     fields.timeField = exec.timeField ?? ''; fields.defaultFilter = exec.defaultFilter ?? '';
     fields.defaultRange = exec.defaultRange ?? null;
+    fields.relationPlan = exec.relationPlan ?? null;
   }
   return { fields, properties: dto.props ?? [], items };
 }
@@ -71,6 +81,13 @@ export function execChanges(values: DefinitionValues, original?: DefinitionValue
   if (JSON.stringify(after) !== JSON.stringify(before) || (!original && resumed)) {
     changes.push({ key: 'defaultRange', type: '指标', field: '默认时间范围', before,
       after: after ?? undefined, op: after == null ? 'delete' : original ? 'update' : 'add' });
+  }
+  const rawPlan = values.relationPlan as RelationMetricPlan | null | undefined;
+  const plan = rawPlan == null ? null : { ...rawPlan, measures: rawPlan.measures.map(measure => ({ ...measure, expression: measure.expression?.trim() ? measure.expression : null })) };
+  const oldPlan = original?.relationPlan ?? null;
+  if (JSON.stringify(plan) !== JSON.stringify(oldPlan) || (!original && resumed)) {
+    changes.push({ key: 'relationPlan', type: '指标', field: '关系聚合', before: oldPlan,
+      after: plan ?? undefined, op: plan == null ? 'delete' : original ? 'update' : 'add' });
   }
   return changes;
 }

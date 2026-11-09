@@ -8,7 +8,8 @@ import { isDataReal } from '@/api/datasources';
 import { definitionDetail } from '@/api/definitionForms';
 import { mappingObjectChoices, commitTableMapping } from '@/api/objectImport';
 import { fetchCurrentAfterWrite } from '@/api/static';
-const props = defineProps<{ datasourceId: string; datasourceName: string; schema: string; table: string; currentObjectId?: string }>();
+const props = defineProps<{ datasourceId: string; datasourceName: string; datasourceType?: string; schema: string; table: string; currentObjectId?: string }>();
+const nativeSource = computed(() => props.datasourceType === 'Elasticsearch');
 const open = defineModel<boolean>('open', { default: false });
 const emit = defineEmits<{ saved: [] }>();
 const { readonly, reason } = useReadonly();
@@ -17,13 +18,16 @@ const current = ref<{ source: string; table: string }>();
 const loading = ref(false), detailLoading = ref(false), busy = ref(false), error = ref(''), detailError = ref('');
 const lockVersion = ref<number>();
 let seq = 0, detailSeq = 0;
-const ctxKey = () => JSON.stringify(currentApiContext());
+const ctxKey = () => JSON.stringify([currentApiContext(), props.datasourceId, props.schema, props.table]);
 const guard = useUnsavedGuard(computed(() => open.value && objectId.value !== props.currentObjectId));
 function close() { if (!busy.value) void guard(() => { open.value = false; }); }
-watch(open, (v) => { if (v) void load(); else { seq++; detailSeq++; } });
-watch(ctxKey, () => { if (open.value) { open.value = false; message.info('身份或版本已切换，请重新打开映射编辑'); } });
+watch([open, () => props.datasourceId, () => props.schema, () => props.table], ([visible]) => {
+  if (visible) void load(); else { seq++; detailSeq++; }
+}, { immediate: true });
+watch(() => JSON.stringify(currentApiContext()), () => { if (open.value) { open.value = false; message.info('身份或版本已切换，请重新打开映射编辑'); } }, { flush: 'sync' });
 async function load() {
   const my = ++seq, key = ctxKey(); options.value = []; objectId.value = undefined; current.value = undefined; lockVersion.value = undefined; error.value = ''; busy.value = false; loading.value = true;
+  detailSeq++; detailError.value = ''; detailLoading.value = false;
   if (!isDataReal()) { loading.value = false; return; }
   try { const [rows, head] = await Promise.all([mappingObjectChoices(), fetchCurrentAfterWrite()]); if (my === seq && key === ctxKey() && open.value) { options.value = rows; lockVersion.value = head.lockVersion; objectId.value = rows.some((o) => o.id === props.currentObjectId) ? props.currentObjectId : undefined; } }
   catch (e) { if (my === seq && key === ctxKey()) error.value = e instanceof Error ? e.message : String(e); }
@@ -35,9 +39,9 @@ async function loadObject() {
   detailLoading.value = true;
   try {
     const detail = await definitionDetail('object', id);
-    if (my === detailSeq && key === ctxKey() && open.value) current.value = { source: String(detail.fields.source ?? '—'), table: String(detail.fields.table ?? '—') };
-  } catch (e) { if (my === detailSeq && key === ctxKey()) detailError.value = e instanceof Error ? e.message : String(e); }
-  finally { if (my === detailSeq && key === ctxKey()) detailLoading.value = false; }
+    if (my === detailSeq && key === ctxKey() && open.value && id === objectId.value) current.value = { source: String(detail.fields.source ?? '—'), table: String(detail.fields.table ?? '—') };
+  } catch (e) { if (my === detailSeq && key === ctxKey() && id === objectId.value) detailError.value = e instanceof Error ? e.message : String(e); }
+  finally { if (my === detailSeq && key === ctxKey() && id === objectId.value) detailLoading.value = false; }
 }
 watch(objectId, loadObject);
 const canSave = computed(() => isDataReal() && !readonly.value && !loading.value && !detailLoading.value && !busy.value && !error.value && !detailError.value && lockVersion.value !== undefined && !!current.value && options.value.some((o) => o.id === objectId.value));
@@ -57,9 +61,9 @@ async function save() {
     <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
     <a-alert v-if="error || detailError" type="error" :message="error || detailError" show-icon><template #action><a-button size="small" @click="error ? load() : loadObject()">重试加载</a-button></template></a-alert>
     <a-form layout="vertical" :disabled="readonly || busy || loading" style="margin-top:16px">
-      <a-form-item label="目标源表"><span class="t-14 mapping-source" :title="`${datasourceName} · ${schema}.${table}`">{{ datasourceName }} · {{ schema }}.{{ table }}</span></a-form-item>
+      <a-form-item :label="nativeSource ? '目标索引' : '目标源表'"><span class="t-14 mapping-source" :title="`${datasourceName} · ${nativeSource ? table : `${schema}.${table}`}`">{{ datasourceName }} · {{ nativeSource ? table : `${schema}.${table}` }}</span></a-form-item>
       <a-form-item label="映射对象类型" required><a-select v-model:value="objectId" :loading="loading" show-search option-filter-prop="label" :options="options.map((o) => ({ value: o.id, label: `${o.name}（${o.api}）` }))" /></a-form-item>
-      <a-form-item label="对象当前已发布映射"><a-spin v-if="detailLoading" /><span v-else class="t-14">{{ current ? `${current.source} · ${current.table}` : '请选择真实对象' }}</span></a-form-item>
+      <a-form-item label="对象当前已发布映射"><a-spin v-if="detailLoading" /><span v-else class="t-14 mapping-source">{{ current ? `${current.source} · ${nativeSource ? current.table.replace(/^elasticsearch\./, '') : current.table}` : '请选择真实对象' }}</span></a-form-item>
     </a-form>
   </a-modal>
 </template>

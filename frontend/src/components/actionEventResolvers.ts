@@ -5,6 +5,8 @@
  * 事件：action 开关开着时读 GET /api/ontology/v1/events/{id}，仅后台不可达时回退；加载 / 业务错误显示状态。规则仍读 mock。
  */
 import { reactive } from 'vue';
+import { formatDateTime } from '@/utils/dateTime';
+import { eventOutcomeText } from '@/utils/eventOutcome';
 import type { ObjView } from './objectRegistry';
 import { actionApi, dynamicApi, getEvent, eventTypes, type EventRecord } from '@/api/action';
 import { currentApiContext } from '@/api/http';
@@ -53,19 +55,25 @@ function runOf(id: string): RealRun | { error: string } | undefined {
 }
 
 const realEvents = reactive<Record<string, EventRecord | { error: string }>>({});
-const eventInflight = new Set<string>();
+const eventInflight = new Map<string, symbol>();
+const eventKey = (id: string) => {
+  const { ontologyId, demoAs, previewAs, ver } = currentApiContext();
+  return JSON.stringify([ontologyId, demoAs, previewAs, ver, id]);
+};
+/** Re-read the authoritative event DTO; delivery pages cannot determine the whole event outcome. */
+export async function refreshEventObject(id: string, selected: () => boolean = () => true) {
+  if (!actionApi.isReal() || backend.down) return;
+  const key = eventKey(id), token = Symbol(); eventInflight.set(key, token);
+  const current = () => selected() && key === eventKey(id) && eventInflight.get(key) === token;
+  try { const ev = await getEvent(id); if (current()) realEvents[key] = ev; }
+  catch (e) { if (current() && !fallBackIfDown(e)) realEvents[key] = { error: e instanceof Error ? e.message : '读取事件失败' }; }
+  finally { if (eventInflight.get(key) === token) eventInflight.delete(key); }
+}
 function eventOf(id: string): EventRecord | { error: string } | undefined {
   if (!actionApi.isReal() || backend.down) return eventById(id);
-  const { ontologyId, demoAs, previewAs, ver } = currentApiContext();
-  const key = JSON.stringify([ontologyId, demoAs, previewAs, ver, id]);
+  const key = eventKey(id);
   if (key in realEvents) return realEvents[key];
-  if (!eventInflight.has(key)) {
-    eventInflight.add(key);
-    getEvent(id).then(
-      (ev) => { realEvents[key] = ev; },
-      (e) => { if (!fallBackIfDown(e)) realEvents[key] = { error: e instanceof Error ? e.message : '读取事件失败' }; },
-    ).finally(() => eventInflight.delete(key));
-  }
+  if (!eventInflight.has(key)) void refreshEventObject(id);
   return undefined;
 }
 
@@ -79,11 +87,11 @@ export const ACTION_EVENT_RESOLVERS: Record<string, (id: string) => ObjView | nu
     const manual = ACTION_TYPES.filter((a) => a.usedBy.includes(id) && a.id !== act?.id).map((a) => a.name);
     const alerts = ALERTS.filter((a) => a.ruleId === id);
     return {
-      kind: 'rule', kindLabel: '规则', id: r.id, title: r.name, code: `${r.id} · ${r.version}`,
+      kind: 'rule', kindLabel: '规则', id: r.id, title: r.name, code: r.id,
       status: { text: '运行中', color: 'default' },
       brief: [{ label: '触发', value: r.trigger }, { label: '条件', value: r.condition }, { label: '执行', value: r.schedule }, { label: '命中后', value: act ? `生成“${act.name}”（待确认）` : '仅生成告警' }],
       fields: [
-        { label: '规则编号', value: r.id }, { label: '版本', value: r.version }, { label: '触发方式', value: r.trigger },
+        { label: '规则编号', value: r.id }, { label: '触发方式', value: r.trigger },
         { label: '执行计划', value: r.schedule }, { label: '条件', value: r.condition }, { label: '去重', value: r.dedupe },
         { label: '命中后动作', value: actText },
         { label: '处理告警时可用', value: manual.join('、') || '—' },
@@ -115,13 +123,13 @@ export const ACTION_EVENT_RESOLVERS: Record<string, (id: string) => ObjView | nu
         status: { text: runText(run.status), color: runColor(run.status) },
         brief: [{ label: '动作', value: run.action ?? run.typeId }, { label: '发起人', value: run.initiator }, { label: '结果', value: runText(run.status) }],
         fields: [
-          { label: '动作类型', value: run.typeId }, { label: '版本', value: run.typeVersion ?? '—' },
+          { label: '动作类型', value: run.typeId },
           { label: '发起人', value: run.initiator }, { label: '确认人', value: run.confirmer || '—' },
           { label: '来源', value: run.source },
           { label: '目标对象', value: run.objLabel }, { label: '参数摘要', value: run.summary },
           { label: '外部系统', value: run.system ?? '—' }, { label: '幂等键', value: run.idemKey ?? '—' },
           { label: '返回', value: run.code || '—' }, { label: '自动重试', value: String(run.retries) },
-          { label: '时间', value: run.at }, { label: '关联告警', value: run.alertId ?? '—' },
+          { label: '时间', value: formatDateTime(run.at) }, { label: '关联告警', value: run.alertId ?? '—' },
         ],
         timeline: run.log ?? [], related,
       };
@@ -169,15 +177,15 @@ export const ACTION_EVENT_RESOLVERS: Record<string, (id: string) => ObjView | nu
     return {
       kind: 'action', kindLabel: '动作执行', id: run.id, title: `${a.name} · ${run.objLabel}`, code: run.id,
       status: { text: runText(st), color: runColor(st) },
-      brief: [{ label: '动作', value: `${a.name} ${a.version}` }, { label: '发起人', value: run.initiator }, { label: '确认人', value: run.confirmer }, { label: '结果', value: runText(st) }],
+      brief: [{ label: '动作', value: a.name }, { label: '发起人', value: run.initiator }, { label: '确认人', value: run.confirmer }, { label: '结果', value: runText(st) }],
       fields: [
-        { label: '动作类型', value: `${a.name}（${a.api}）` }, { label: '版本', value: a.version },
+        { label: '动作类型', value: `${a.name}（${a.api}）` },
         { label: '发起人', value: run.initiator }, { label: '确认人', value: run.confirmer },
         { label: '来源', value: run.source },
         { label: '目标对象', value: `${a.target} · ${run.objLabel}` }, { label: '参数摘要', value: run.summary },
         { label: '外部系统', value: sys ? `${sys.name}（${sys.id}）` : a.system }, { label: '幂等键', value: run.idemKey },
         { label: '返回', value: run.code }, { label: '自动重试', value: run.retries ? `${run.retries} 次（外部明确失败）` : '0 次' },
-        { label: '时间', value: run.at }, { label: '关联告警', value: run.alertId ?? '—' },
+        { label: '时间', value: formatDateTime(run.at) }, { label: '关联告警', value: run.alertId ?? '—' },
       ],
       timeline: tl,
       related: related.length ? related : undefined,
@@ -195,17 +203,18 @@ export const ACTION_EVENT_RESOLVERS: Record<string, (id: string) => ObjView | nu
     }
     if (actionApi.isReal()) {
       const type = eventTypes().find((t) => t.id === ev.typeId);
+      const outcomeText = eventOutcomeText(ev);
       const fields = [
-        { label: '事件类型', value: type?.name ?? ev.typeId }, { label: '发生时间', value: ev.at },
+        { label: '事件类型', value: type?.name ?? ev.typeId }, { label: '发生时间', value: formatDateTime(ev.at) },
         { label: '对象', value: ev.objLabel }, { label: '载荷摘要', value: ev.summary },
-        { label: '去重键', value: ev.dedupKey }, { label: '投递结果', value: ev.outcome },
+        { label: '去重键', value: ev.dedupKey }, { label: '投递结果', value: outcomeText },
         { label: '处理延迟', value: ev.latencyMs == null ? '未知（尚无处理记录）' : `${ev.latencyMs} 毫秒` },
-        ...(ev.ingestedAt ? [{ label: '接收时间', value: ev.ingestedAt }, { label: '生产来源', value: ev.source ?? '未知' }, { label: '本体版本', value: ev.ontologyVersion ?? '未知' }, { label: '追踪编号', value: ev.traceId ?? '—' }] : []),
+        ...(ev.ingestedAt ? [{ label: '接收时间', value: formatDateTime(ev.ingestedAt) }, { label: '生产来源', value: ev.source ?? '未知' }, { label: '本体版本', value: ev.ontologyVersion ?? '未知' }, { label: '追踪编号', value: ev.traceId ?? '—' }] : []),
       ];
       return {
         kind: 'event', kindLabel: '事件', id: ev.id, title: type?.name ?? ev.typeId, code: ev.id,
-        status: { text: ev.outcome, color: evColor(ev.outcome) }, brief: fields.slice(0, 4), fields,
-        timeline: [{ time: ev.at, text: '事件记录', desc: ev.outcome, status: ev.outcome === '投递失败' ? 'error' : ev.outcome === '待投递' ? 'warn' : 'done' }],
+        status: { text: outcomeText, color: evColor(ev.outcome) }, brief: fields.slice(0, 4), fields,
+        timeline: [{ time: ev.at, text: '事件记录', desc: outcomeText, status: ev.outcome === '投递失败' ? 'error' : ev.outcome === '待投递' ? 'warn' : 'done' }],
         related: ev.objKind && ev.objId ? [{ kind: ev.objKind, id: ev.objId, label: ev.objLabel, note: '事件对象' }] : [],
       };
     }
@@ -223,10 +232,10 @@ export const ACTION_EVENT_RESOLVERS: Record<string, (id: string) => ObjView | nu
     return {
       kind: 'event', kindLabel: '事件', id: ev.id, title: t.name, code: ev.id,
       status: { text: ev.outcome, color: evColor(ev.outcome) },
-      brief: [{ label: '事件类型', value: t.name }, { label: '时间', value: ev.at }, { label: '对象', value: ev.objLabel }, { label: '结果', value: ev.outcome }],
+      brief: [{ label: '事件类型', value: t.name }, { label: '时间', value: formatDateTime(ev.at) }, { label: '对象', value: ev.objLabel }, { label: '结果', value: ev.outcome }],
       fields: [
         { label: '事件类型', value: `${t.name}（${t.api}）` }, { label: '来源', value: `${t.source} · ${t.sourceRef}` },
-        { label: '发生时间', value: ev.at }, { label: '处理延迟', value: `${ev.latencyMs} 毫秒` },
+        { label: '发生时间', value: formatDateTime(ev.at) }, { label: '处理延迟', value: `${ev.latencyMs} 毫秒` },
         { label: '对象', value: `${t.object} · ${ev.objLabel}` }, { label: '载荷摘要', value: ev.summary },
         { label: '去重键', value: ev.dedupKey }, { label: '投递结果', value: ev.outcome },
       ],

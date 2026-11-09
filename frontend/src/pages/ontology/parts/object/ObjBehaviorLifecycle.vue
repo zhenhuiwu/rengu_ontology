@@ -113,7 +113,6 @@ const trName = (t: { from: string; to: string }) => `${states.value.find(s => s.
 const illegal = computed(() => (live.value ? remote.illegal : histAt.value ? [] : illegalOf(props.objectId)));
 const illegalTotal = computed(() => illegal.value.reduce((n, x) => n + x.count, 0));
 const showIllegal = ref(true);
-const verText = computed(() => (base.value ? (isDraft.value ? `v${base.value.version} → 草稿 v${base.value.version + 1}` : `v${base.value.version}`) : ''));
 
 /* ───── 选中项（URL ?lc=） ───── */
 const sel = computed(() => (route.query.lc as string) || '');
@@ -274,8 +273,8 @@ const defCols = [
   { title: '迁移', key: 'tr', width: 170 },
   { title: '触发', key: 'trigger', width: 64 },
   { title: '来源', key: 'by', ellipsis: true },
-  { title: '条件说明', key: 'guard', width: 210, ellipsis: true },
-  { title: '结果说明', key: 'effect', width: 210, ellipsis: true },
+  { title: '执行条件', key: 'guard', width: 210, ellipsis: true },
+  { title: '执行结果', key: 'effect', width: 210, ellipsis: true },
   { title: '近 7 天', key: 'weekly', width: 90, align: 'right' as const },
 ];
 const chgCols = computed(() => [
@@ -285,6 +284,17 @@ const chgCols = computed(() => [
   { title: '依据', key: 'rule' },
   { title: '来源', key: 'by', width: 240 },
 ]);
+function lifecycleText(text: string, kind: 'guard' | 'effect') {
+  if (!text || text === '—') return kind === 'guard' ? '无附加条件' : '无附加结果';
+  try {
+    const value = JSON.parse(text);
+    if (value.v !== 1) return `待转换说明：${text}`;
+    const operations: Record<string, string> = { eq: '=', ne: '≠', gt: '>', gte: '≥', lt: '<', lte: '≤', in: '属于', notIn: '不属于', isNull: '为空', notNull: '非空' };
+    const summary = kind === 'guard' ? value.all.map((item: { field: string; op: string; value?: unknown }) => `${item.field} ${operations[item.op] ?? item.op}${'value' in item ? ` ${JSON.stringify(item.value)}` : ''}`).join(' 且 ')
+      : Object.entries(value.set).map(([field, source]) => { const item = source as { param?: string; value?: unknown }; return `${field} ← ${item.param ? `参数 ${item.param}` : JSON.stringify(item.value)}`; }).join('；');
+    return (summary || (kind === 'guard' ? '无附加条件' : '无附加结果')) + (value.note ? ` · 说明：${value.note}` : '');
+  } catch { return `待转换说明：${text}`; }
+}
 // Real definitions already include their source label; load selectable capabilities only in the editor.
 const actionTypeById = (id: string) => (REAL_API ? [] : actionTypes()).find((a) => a.id === id);
 const EVENT_NAME = computed(() => Object.fromEntries((REAL_API ? [] : eventTypes()).map((e) => [e.id, e.name])));
@@ -398,8 +408,8 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
     <template v-if="base">
       <div class="lc-bar">
         <span class="t-14 c-1 fw-600">{{ objName }}生命周期</span>
-        <span class="t-14 c-3 num">{{ base.field }} · {{ verText }} · {{ states.length }} 个状态 · {{ transitions.length }} 条迁移 · 负责人 {{ base.owner }} · 更新于 {{ base.updatedAt }}</span>
-        <span v-if="histAt" class="t-12 c-3">{{ reason }}；显示该版本发布时生效的 v{{ base.version }}</span>
+        <span class="t-14 c-3 num">{{ base.field }} · {{ states.length }} 个状态 · {{ transitions.length }} 条迁移 · 负责人 {{ base.owner }} · 更新于 {{ base.updatedAt }}</span>
+        <span v-if="histAt" class="t-12 c-3">{{ reason }}；显示所选本体发布时生效的生命周期</span>
         <span class="lc-sp" />
         <a-checkbox v-if="illegal.length" v-model:checked="showIllegal"><span class="t-14">显示近 7 天非法迁移</span></a-checkbox>
         <a-tooltip v-if="REAL_API" :title="editable ? '' : roTip">
@@ -437,15 +447,15 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
                   <RouterLink v-if="byLink(record)" :to="byLink(record)!" :title="byTitle(record)">{{ record.by }}</RouterLink>
                   <span v-else>{{ record.by }}</span>
                 </template>
-                <template v-else-if="column.key === 'guard'"><span class="c-2" :title="record.guard">{{ record.guard }}</span></template>
-                <template v-else-if="column.key === 'effect'"><span class="c-2" :title="record.effect">{{ record.effect }}</span></template>
+                <template v-else-if="column.key === 'guard'"><span class="c-2" :title="lifecycleText(record.guard, 'guard')">{{ lifecycleText(record.guard, 'guard') }}</span></template>
+                <template v-else-if="column.key === 'effect'"><span class="c-2" :title="lifecycleText(record.effect, 'effect')">{{ lifecycleText(record.effect, 'effect') }}</span></template>
                 <template v-else-if="column.key === 'weekly'"><span class="num">{{ fmt(record.weekly) }}</span></template>
               </template>
             </a-table>
             <AppPagination v-if="view === 'defs'" v-model:page="trPage" v-model:size="trSize" variant="simple" :total="transitions.length" unit="条迁移" :empty="false" />
             <template v-else>
               <a-table class="lc-table" size="small" :columns="chgCols" :data-source="changePage.items" row-key="id" :pagination="false"
-                :locale="{ emptyText: histAt ? '历史版本不显示状态变化记录' : '暂无记录' }">
+                :locale="{ emptyText: histAt ? '所选本体发布不显示状态变化记录' : '暂无记录' }">
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'at'"><span class="num">{{ record.at }}</span></template>
                   <template v-else-if="column.key === 'obj'">
@@ -457,9 +467,10 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
                   </template>
                   <template v-else-if="column.key === 'rule'">
                     <a v-if="record.trId" @click="setSel(`t:${record.trId}`)">迁移 {{ record.trId }}</a>
-                    <span v-else class="tl-attention">非法迁移 · {{ base.ruleId }}
+                    <span v-else-if="record.verification === 'unverified'" class="tl-attention">待核验 · 请查看变更来源</span>
+                    <span v-else class="tl-attention">非法迁移<template v-if="base.ruleId"> · {{ base.ruleId }}</template>
                       <template v-if="record.alertId"> · <RouterLink :to="{ path: '/use/ops/alerts', query: { alert: record.alertId } }">{{ record.alertId }}</RouterLink></template>
-                      <span v-else class="c-3"> · 冷却期内已去重</span>
+                      <span v-else class="c-3"> · 未关联告警</span>
                     </span>
                   </template>
                   <template v-else-if="column.key === 'by'"><span class="c-2">{{ record.by }}</span></template>
@@ -513,8 +524,8 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
               <a-descriptions-item label="来源">
                 <RouterLink v-if="byLink(selTr)" :to="byLink(selTr)!">{{ selTr.by }}</RouterLink><span v-else>{{ selTr.by }}</span>
               </a-descriptions-item>
-              <a-descriptions-item label="条件">{{ selTr.guard }}</a-descriptions-item>
-              <a-descriptions-item label="结果">{{ selTr.effect }}</a-descriptions-item>
+              <a-descriptions-item label="执行条件">{{ lifecycleText(selTr.guard, 'guard') }}</a-descriptions-item>
+              <a-descriptions-item label="执行结果">{{ lifecycleText(selTr.effect, 'effect') }}</a-descriptions-item>
               <a-descriptions-item label="近 7 天"><span class="num">{{ fmt(selTr.weekly) }}</span> 次</a-descriptions-item>
             </a-descriptions>
             <div v-if="editable" class="lc-acts">
@@ -569,15 +580,6 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
               </ul>
             </template>
 
-            <div class="t-14 fw-600 c-1">版本记录</div>
-            <ul class="lc-ul">
-              <a-tooltip v-for="v in base.versions" :key="v.ver" :title="`${v.change}${v.release ? `（发布 ${v.release}）` : ''}`" placement="left">
-                <li class="lc-ver">
-                  <span class="lc-ver-l"><span class="num c-1">v{{ v.ver }}</span> <span class="t-12 c-2">{{ v.status }}</span></span>
-                  <span class="t-12 c-1 num lc-ver-r">{{ v.by }} · {{ v.at }}</span>
-                </li>
-              </a-tooltip>
-            </ul>
           </template>
         </div>
       </div>
@@ -634,9 +636,6 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
 .lc-desc :deep(.ant-descriptions-item-label) { width: 96px; }
 .lc-ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .lc-ul li { display: flex; justify-content: space-between; gap: 8px; }
-.lc-ul li.lc-ver { align-items: baseline; }
-.lc-ver-l { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lc-ver-r { flex: none; white-space: nowrap; }
 .lc-rl { margin-left: 8px; }
 .lc-acts { display: flex; gap: 8px; }
 .lc-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }

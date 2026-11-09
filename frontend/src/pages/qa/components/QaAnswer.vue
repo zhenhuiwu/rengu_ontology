@@ -15,14 +15,14 @@ import { qaLive, qaFallBackIfDown, qaWriteReal, qaWriteFail } from '../qaFallbac
 /** turnId：真接口时这一轮的 id（W9 口径 / W12 赞踩写后台）；没有就是演示数据，只改本地状态 */
 type MainCard = QaDemoMainCard & { caliber?: qaApi.QaCaliberKey };
 /** card='clarify'：链路反问（answer.clarify），只显示反问和选项；chosen：已按哪个选项追问过（对话区按后续轮次推出） */
-const props = defineProps<{ card: MainCard | qaApi.QaClarifyAnswer; turnId?: string; vote?: qaApi.QaVote; chosen?: string | null }>();
+const props = defineProps<{ card: MainCard | qaApi.QaClarifyAnswer; turnId?: string; vote?: qaApi.QaVote; chosen?: string | null; clarifyDisabled?: boolean }>();
 const emit = defineEmits<{ (e: 'suggest'): void; (e: 'clarify', label: string): void }>();
 const cq = props.card.card === 'clarify' ? props.card : null;
 const mc = props.card as MainCard;
-/** 选了一个选项：交给对话区按「原问题 + 选项」再问一轮（链路不带上下文，追问要自带完整意思） */
+/** 选项原文交给后端按最新待澄清轮次解析。 */
 const picked = ref<string | null>(null);
 const chosenLabel = computed(() => picked.value ?? props.chosen ?? cq?.clarify.chosen ?? null);
-function onPick(label: string) { if (chosenLabel.value) return; picked.value = label; emit('clarify', label); }
+function onPick(label: string) { if (chosenLabel.value || props.clarifyDisabled) return; picked.value = label; emit('clarify', label); }
 // 追问没发出去（失败时问题回到输入框）就放开选项；发出去以后由 props.chosen 接管
 const { sending } = useQaSession();
 watch(sending, (v) => { if (!v && !props.chosen) picked.value = null; });
@@ -108,7 +108,7 @@ const barOption = computed(() => ({
         <div class="qa-ans-ask-q">{{ cq.text }}</div>
         <div v-if="cq.clarify.options.length" class="qa-ans-ask-opts">
           <a-tooltip v-for="o in cq.clarify.options" :key="o.value" :title="readonly ? reason : chosenLabel && chosenLabel !== o.label ? '已按其他选项追问' : ''">
-            <a-button size="small" :type="chosenLabel === o.label ? 'primary' : 'default'" :disabled="readonly || (!!chosenLabel && chosenLabel !== o.label)" @click="onPick(o.label)">{{ o.label }}</a-button>
+            <a-button size="small" :type="chosenLabel === o.label ? 'primary' : 'default'" :disabled="readonly || clarifyDisabled || (!!chosenLabel && chosenLabel !== o.label)" @click="onPick(o.label)">{{ o.label }}</a-button>
           </a-tooltip>
         </div>
         <div v-if="chosenLabel" class="t-12 c-3">已按「{{ chosenLabel }}」追问</div>

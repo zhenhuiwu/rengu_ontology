@@ -169,9 +169,10 @@ async function saveDefinition() {
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-space>
+    <a-space wrap>
       <span v-if="real" class="t-12 c-3">我的质量检查</span>
       <span class="t-12 c-3">检测数据快照 <span class="num">{{ dataCutoff }}</span></span>
+      <span class="t-12 c-3">最近运行 <span class="num">{{ lastRun || '—' }}</span></span>
       <a-tooltip :title="reason"><a-button :disabled="readonly || busy" @click="openNew">新建检查</a-button></a-tooltip>
       <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || busy || (real && !totalCount)" @click="runNow(true)">全部运行</a-button></a-tooltip>
     </a-space>
@@ -197,11 +198,9 @@ async function saveDefinition() {
   <div class="dq">
     <div v-if="state.error" role="alert">加载失败：{{ state.error }} <a @click="loadList">重试</a></div>
     <div class="dq-sum">
-      <div class="panel dq-kpi"><div class="t-14 c-2">{{ real ? '生效检查项' : '检查项' }}<InfoTip v-if="!real" :text="`覆盖 ${objects.length} 个对象类型`" /></div><div class="t-24 fw-600 num c-1">{{ totalCount }}</div></div>
-      <div class="panel dq-kpi"><div class="t-14 c-2">通过</div><div class="dq-kv"><span class="t-24 fw-600 num c-1">{{ passedCount }}</span><span class="t-14 c-2 num">{{ passRate }}{{ totalCount ? '%' : '' }}</span></div></div>
-      <div class="panel dq-kpi"><div class="t-14 c-2">失败<InfoTip :text="`${real ? '本页' : ''}涉及 ${failedTypes.size} 个对象类型`" /></div><div class="t-24 fw-600 num tl-failed">{{ failedCount }}</div></div>
-      <div class="panel dq-kpi"><div class="t-14 c-2">检测快照<InfoTip text="检查使用的数据截至时间" /></div><div class="t-24 fw-600 num c-1">{{ dataCutoff === '—' ? '—' : dataCutoff.slice(5) }}</div></div>
-      <div class="panel dq-kpi"><div class="t-14 c-2">最近运行<InfoTip text="最近一次检查时间" /></div><div class="t-24 fw-600 num c-1">{{ lastRun ? lastRun.slice(5) : '—' }}</div></div>
+      <div class="panel dq-kpi"><div class="t-14 c-2">{{ real ? '生效检查项' : '检查项' }}<InfoTip v-if="!real" :text="`覆盖 ${objects.length} 个对象类型`" /></div><div class="t-kpi fw-600 num c-1">{{ totalCount }}</div></div>
+      <div class="panel dq-kpi"><div class="t-14 c-2">通过</div><div class="dq-kv"><span class="t-kpi fw-600 num c-1">{{ passedCount }}</span><span class="t-14 c-2 num">{{ passRate }}{{ totalCount ? '%' : '' }}</span></div></div>
+      <div class="panel dq-kpi"><div class="t-14 c-2">失败<InfoTip :text="`${real ? '本页' : ''}涉及 ${failedTypes.size} 个对象类型`" /></div><div class="t-kpi fw-600 num tl-failed">{{ failedCount }}</div></div>
     </div>
 
     <div class="dq-main">
@@ -277,7 +276,7 @@ async function saveDefinition() {
 
 <style scoped>
 .dq { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
-.dq-sum { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gap); flex: none; }
+.dq-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); flex: none; }
 .dq-kpi { padding: 12px 16px; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
 .dq-kv { display: flex; align-items: baseline; gap: 8px; }
 .dq-hfail { margin-left: auto; }

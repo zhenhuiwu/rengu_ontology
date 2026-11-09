@@ -175,16 +175,16 @@ export const QA_CALIBER_OPTIONS = [
 
 /** 申请权限抽屉的审批人（按申请范围路由到数据负责人；不展示该范围是否有数据） */
 /**
- * 指标完整名称 + 版本，和指标口径页（静态负责人提交 1aaa55b）一致。
+ * 指标完整名称，和指标口径页一致。
  * 公共 METRICS 里暂无 repeat_sales / repeat_sales_tax，先在这里登记；PDE 补进公共 mock 后改为从 metricById 读。
  */
 export const QA_METRIC = {
   ex: { id: 'repeat_sales', name: '复购客户销售额（不含税）', version: 'v3' },
   in: { id: 'repeat_sales_tax', name: '复购客户销售额（含税）', version: 'v1' },
 } as const;
-export const qaMetricLabel = (k: 'ex' | 'in') => `${QA_METRIC[k].name} ${QA_METRIC[k].version}`;
+export const qaMetricLabel = (k: 'ex' | 'in') => QA_METRIC[k].name;
 
-export const QA_APPLY = { scope: '大区 = 华南', object: `${QA_METRIC.ex.name} ${QA_METRIC.ex.version}`, approver: '刘洋（数据权限管理员）', durations: ['30 天', '90 天', '180 天'] };
+export const QA_APPLY = { scope: '大区 = 华南', object: QA_METRIC.ex.name, approver: '刘洋（数据权限管理员）', durations: ['30 天', '90 天', '180 天'] };
 
 /** 左栏贴底只露前几条 */
 export const QA_FAVORITES = QA_FAVORITE_LIST.slice(0, 3).map((f) => f.question);

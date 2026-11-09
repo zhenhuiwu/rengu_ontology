@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 我的页面抽屉（?page_id=P001&ptab=preview|schedule|share）
- *  预览：数据截至、范围、来源、口径版本、卡片预览（simple 分页，每页 6 张）；“调整卡片”模式可拖拽排序、移除卡片
+ *  预览：数据截至、范围、来源、指标、卡片预览（simple 分页，每页 6 张）；“调整卡片”模式可拖拽排序、移除卡片
  *  刷新与订阅：刷新计划 + 订阅推送
  *  共享：共享方式、成员及权限、链接、导出
  * 历史版本只读：所有修改禁用并提示原因。
@@ -51,7 +51,7 @@ const shownCards = computed(() => (editing.value ? draftCards.value : props.page
 const pagedCards = computed(() => shownCards.value.slice((cpage.value - 1) * CSIZE, cpage.value * CSIZE));
 const calibers = computed(() => {
   const m = new Map<string, PageCard>();
-  (props.page?.cards ?? []).forEach((c) => { if (c.metric && c.version && c.version !== '--') m.set(`${c.metric} ${c.version}`, c); });
+  (props.page?.cards ?? []).forEach((c) => { if (c.metric) m.set(c.metric, c); });
   return [...m.entries()].map(([label, c]) => ({ label, pending: c.pending }));
 });
 function startEdit() { draftCards.value = [...(props.page?.cards ?? [])]; editing.value = true; cpage.value = 1; }
@@ -270,9 +270,9 @@ watch(() => props.page?.name, (name) => { if (name === newName.value.trim()) ren
 
       <template v-if="tabV === 'preview'">
         <div class="pd-row">
-          <span class="c-3 t-12">口径版本</span>
+          <span class="c-3 t-12">指标</span>
           <a-tag v-for="c in calibers" :key="c.label" :class="{ 'c-2': c.pending }" :title="c.pending">{{ c.label }}{{ c.pending ? ' · 待更新' : '' }}</a-tag>
-          <span v-if="!calibers.length" class="t-12 c-3">未记录指标口径版本</span>
+          <span v-if="!calibers.length" class="t-12 c-3">未记录指标</span>
           <span class="pd-sp" />
           <template v-if="editing">
             <a-button size="small" @click="cancelEdit">取消</a-button>
@@ -295,7 +295,7 @@ watch(() => props.page?.name, (name) => { if (name === newName.value.trim()) ren
             <HolderOutlined class="c-3 pd-handle" />
             <span class="num c-3 t-12">{{ (cpage - 1) * CSIZE + i + 1 }}</span>
             <span class="pd-ell c-1" :title="c.title">{{ c.title }}</span>
-            <span class="t-12 c-3">{{ c.viz }} · {{ c.metric }} {{ c.version }}</span>
+            <span class="t-12 c-3">{{ c.viz }} · {{ c.metric }}</span>
             <a-button size="small" type="text" @click="removeCard((cpage - 1) * CSIZE + i)"><DeleteOutlined />移除</a-button>
           </div>
         </div>

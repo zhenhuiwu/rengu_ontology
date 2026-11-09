@@ -10,6 +10,6 @@ const drawer = useDrawer();
 </script>
 
 <template>
-  <a v-if="m.drawerId" class="c-1" @click.stop="drawer.open('metric', m.drawerId!)">{{ m.name }} <span class="num">{{ m.version }}</span></a>
-  <span v-else class="c-1">{{ m.name }} <span class="num">{{ m.version }}</span></span>
+  <a v-if="m.drawerId" class="c-1" @click.stop="drawer.open('metric', m.drawerId!)">{{ m.name }}</a>
+  <span v-else class="c-1">{{ m.name }}</span>
 </template>

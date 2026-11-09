@@ -14,11 +14,11 @@ function toggle(value: boolean) { enabled.value = value; model.value = value ? J
 defineExpose({ validate: () => {
   save();
   const fn = functions.value.find(f => f.id === source.value.function && f.version === source.value.version);
-  const valid = !enabled.value || (!loading.value && !error.value && !!fn && fn.inputs.every(p => {
+  const valid = !enabled.value || (!loading.value && !error.value && !source.value.invalid && !!source.value.version && !!fn && fn.inputs.every(p => {
     const v = source.value.inputs?.[p.name];
     return v && ('value' in v || (typeof v.param === 'string' && v.param !== props.parameterApi && props.params.some(p => p.api === v.param)));
   }));
-  validationError.value = valid ? '' : '请选择计算函数的固定发布版本，并填写每个输入';
+  validationError.value = valid ? '' : '请选择当前可用的计算函数，并填写每个输入';
   return valid;
 } });
 onMounted(async () => {
@@ -34,7 +34,7 @@ onMounted(async () => {
   <a-spin v-if="enabled" :spinning="loading">
     <a-alert v-if="validationError" type="error" :message="validationError" show-icon role="alert" />
     <a-alert v-if="error" type="error" :message="error" show-icon />
-    <a-form-item label="计算函数与版本" required>
+    <a-form-item label="计算函数" required>
       <ActionValueSource v-model="source" :params="params.filter(p => p.api !== parameterApi)" :functions="functions" function-only @update:model-value="save" />
     </a-form-item>
   </a-spin>

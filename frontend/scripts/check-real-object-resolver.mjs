@@ -18,6 +18,7 @@ function load(file, imports, expose = '', globals = {}) {
   const { outputText } = ts.transpileModule(`${source}\n${expose}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const exports = {};
   runInNewContext(outputText, { exports, Error, ...globals, require: (name) => {
+    if (name === '@/utils/dateTime') return load('utils/dateTime.ts', {});
     if (name in imports) return imports[name];
     if (name.endsWith('.vue')) return {};
     throw new Error(`Missing dependency ${name}`);
@@ -32,7 +33,7 @@ let calls = [];
 let get = async (module, path) => {
   calls.push({ module, path });
   return { name: '数据库定义', api: 'DbApi', version: 'v8', owner: '数据库负责人', status: '已发布',
-    def: [{ k: '定义', v: '数据库公式' }], expr: 'db.expr', trigger: { kind: '定时', text: '每日' } };
+    def: [{ k: '定义', v: '数据库公式' }, { k: '生效版本', v: 'v8 · 随本体发布' }], expr: 'db.expr', trigger: { kind: '定时', text: '每日' } };
 };
 const property = (key, extra = {}) => ({ key, name: key, format: 'text', visibility: 'normal', ...extra });
 let meta = { name: '数据库对象', titleProp: 'title', properties: [property('title'), property('secret', { sensitive: true }), property('hidden', { visibility: 'hidden' })] };
@@ -74,6 +75,7 @@ for (const kind of ['metric', 'object-type', 'rule']) {
   resolve(kind, 'DB-code'); await tick();
   assert.equal(resolve(kind, 'DB-code').title, '数据库定义');
   assert.equal(resolve(kind, 'DB-code').timeline, undefined);
+  assert.equal(resolve(kind, 'DB-code').fields.some(field => ['版本', '生效版本', '口径版本'].includes(field.label)), false);
 }
 assert.ok(calls.some((c) => c.module === 'static' && c.path === '/metrics/DB-code'));
 assert.ok(calls.some((c) => c.module === 'static' && c.path === '/object-types/DB-code'));
@@ -110,12 +112,14 @@ const registry = load('components/objectRegistry.ts', {
 assert.equal(registry.resolveObject('store', 'DB-1').title, 'DB-1'); // Context changed; loading/errors still bypass mock.
 
 const drawer = load('components/DrawerPanel.vue', {
-  vue: { ...vue, provide() {} }, '@ant-design/icons-vue': {},
+  vue: { ...vue, provide() {}, onScopeDispose() {} }, '@ant-design/icons-vue': {},
   'ant-design-vue': { message: { success() { assert.fail('no fake writeback success'); } } },
   '@/api/config': { anyReal: () => true },
   '@/composables/useDrawer': { useDrawer: () => ({}) },
   '@/stores/confirm': { useConfirmStore: () => ({ ask() { assert.fail('no fake writeback confirmation'); } }) },
   './objectRegistry': { resolveObject: () => ({ kind: 'order', id: 'DB-1', fields: [] }) },
+  './actionEventResolvers': { refreshEventObject() {} },
+  '@/api/action': { actionContextKey: () => JSON.stringify(context) },
   '@/mock/paginate': { paginate: (items) => ({ items, total: items.length }) },
   '@/mock': { orderById() { assert.fail('no demo order or fake resend'); } },
 }, 'export { resendOrder, resend };', { defineProps: () => ({ target: { kind: 'order', id: 'DB-1' }, level: 1 }) });

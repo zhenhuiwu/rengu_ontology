@@ -6,7 +6,7 @@
  * 每个用途的默认连接、数据出域策略（默认只发送字段名和口径；发送明细只允许私有化部署）。只在前端配置，不发网络请求。
  * 所有分组共用一份草稿：有修改时底部出现保存条（放弃修改 / 保存，保存前确认），离开页面受 useUnsavedGuard 保护；切换分组不丢修改。
  * 通知渠道的配置在抽屉里改（确定后写进草稿，仍需保存）；发送测试要确认。历史版本只读。
- * URL：?group=tenant|llm|notify|security&channel=email&llm=LLM-01
+ * URL：?group=tenant|llm|notify|security&channel=email&llm=LLM-01，运行监控用 ?tab=operations
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -14,6 +14,7 @@ import { message } from 'ant-design-vue';
 import InfoTip from '@/components/InfoTip.vue';
 import ModelSettings from './ModelSettings.vue';
 import NotificationSettings from './NotificationSettings.vue';
+import Operations from './Operations.vue';
 import { useConfirmStore } from '@/stores/confirm';
 import { useReadonly } from '@/composables/useReadonly';
 import { useAppStore } from '@/stores/app';
@@ -39,14 +40,15 @@ const confirm = useConfirmStore();
 const nowStr = '2026-10-25 17:20';
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
-type GroupKey = 'tenant' | 'llm' | 'notify' | 'security';
+type GroupKey = 'tenant' | 'llm' | 'notify' | 'security' | 'operations';
 const GROUPS: { key: GroupKey; title: string; desc: string }[] = [
   { key: 'tenant', title: '组织信息', desc: '仁谷科技与管理员账号' },
   { key: 'llm', title: '大模型连接', desc: '模型接口、用途分配与数据出域' },
   { key: 'notify', title: '通知渠道', desc: '渠道配置与事件通知规则' },
   { key: 'security', title: '安全策略', desc: '密码、登录、会话与数据' },
+  { key: 'operations', title: '运行与监控', desc: '队列、进程、连接池与周期调度恢复' },
 ];
-const group = computed<GroupKey>(() => (GROUPS.some((g) => g.key === q('group')) ? (q('group') as GroupKey) : 'tenant'));
+const group = computed<GroupKey>(() => q('tab') === 'operations' ? 'operations' : GROUPS.some((g) => g.key === q('group')) ? q('group') as GroupKey : 'tenant');
 const groupTitle = computed(() => GROUPS.find((g) => g.key === group.value)!.title);
 
 // 草稿：所有分组共用
@@ -102,7 +104,7 @@ const show = (k: string, v: unknown): string => {
   return String(v);
 };
 
-interface Change { group: GroupKey; label: string; from: string; to: string }
+interface Change { group: Exclude<GroupKey, 'operations'>; label: string; from: string; to: string }
 const changes = computed<Change[]>(() => {
   const out: Change[] = [];
   const s = saved.value;
@@ -241,7 +243,7 @@ async function discard() {
   if (!(await confirmDiscard())) return;
   Object.assign(draft, clone(saved.value));
 }
-const selectGroup = (g: GroupKey) => setQuery({ group: g === 'tenant' ? undefined : g, channel: undefined, llm: undefined });
+const selectGroup = (g: GroupKey) => setQuery({ group: g === 'tenant' || g === 'operations' ? undefined : g, tab: g === 'operations' ? 'operations' : undefined, channel: undefined, llm: undefined });
 
 // 通知渠道
 const channel = computed(() => realSettings ? null : draft.channels.find((c) => c.id === q('channel')) ?? null);
@@ -480,7 +482,8 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
   <div class="st">
     <div class="panel st-nav">
       <div class="panel-head"><span class="t-14 fw-600 c-2">配置分组</span></div>
-      <div v-for="g in GROUPS" :key="g.key" class="st-item" :class="{ on: g.key === group }" @click="selectGroup(g.key)">
+      <div v-for="g in GROUPS" :key="g.key" class="st-item" :class="{ on: g.key === group }" role="button" tabindex="0"
+        :aria-pressed="g.key === group" @click="selectGroup(g.key)" @keydown.enter="selectGroup(g.key)" @keydown.space.prevent="selectGroup(g.key)">
         <div class="st-l1" :title="g.desc">
           <span class="t-14 c-1" :class="{ 'fw-600': g.key === group }">{{ g.title }}</span>
           <span v-if="dirtyOf(g.key)" class="t-12 c-2 st-mod">已修改 {{ dirtyOf(g.key) }}</span>
@@ -492,11 +495,12 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
     <div class="panel st-main">
       <div class="panel-head">
         <span class="t-20 fw-600">{{ groupTitle }}</span>
-        <span v-if="!realSettings || group === 'tenant'" class="t-12 c-3">{{ updated[group] ? `最近修改：${updated[group]}` : '尚未配置' }}</span>
+        <span v-if="group !== 'operations' && (!realSettings || group === 'tenant')" class="t-12 c-3">{{ updated[group] ? `最近修改：${updated[group]}` : '尚未配置' }}</span>
       </div>
 
       <ModelSettings v-if="realSettings" v-show="group === 'llm'" :readonly="readonly" :reason="reason" @dirty="modelDirty = $event" />
       <NotificationSettings v-if="realSettings && group === 'notify'" />
+      <Operations v-if="group === 'operations'" />
       <div v-if="realSettings && group === 'security'" class="st-body">
         <section class="st-status-panel"><span class="t-14 fw-600 c-1">登录安全策略</span><span class="t-14 c-3">暂不可用</span></section>
       </div>
@@ -752,6 +756,7 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
 .st-nav { width: 208px; flex: none; }
 .st-item { padding: 12px 16px; border-bottom: var(--border); border-left: 3px solid transparent; cursor: pointer; }
 .st-item:hover { background: var(--g2); }
+.st-item:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .st-item.on { background: var(--brand-bg); border-left-color: var(--brand); }
 .st-l1 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .st-mod { margin-left: auto; }

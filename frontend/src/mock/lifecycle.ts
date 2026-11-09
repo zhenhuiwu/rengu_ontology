@@ -223,7 +223,7 @@ export function illegalOf(objectId: string): LcIllegal[] {
 export interface LcChange {
   id: string; at: string; objId: string; objLabel: string; from: string; to: string;
   /** 命中的迁移；null = 非法迁移 */
-  trId: string | null; by: string; alertId: string | null;
+  trId: string | null; by: string; alertId: string | null; verification?: 'matched' | 'illegal' | 'unverified';
 }
 const pad = (n: number) => String(n).padStart(2, '0');
 const CHANGE_PREFIX: Record<string, string> = { order: 'ORD', store: 'STO', product: 'SKU', member: 'MEM', promotion: 'PRM', refund: 'RFD' };

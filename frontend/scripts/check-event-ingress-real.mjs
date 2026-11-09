@@ -4,13 +4,21 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as vue from 'vue';
+import { parse, compileTemplate } from '@vue/compiler-sfc';
 const tick = () => new Promise(setImmediate);
 let real = true;
 const event = { id: 'producer-actual', typeId: 'actual_type', at: '2026-10-26 10:00:00',
   objId: 'actual-object', objLabel: 'actual-object', summary: '已接收，投递器未配置', outcome: '待投递',
   subscribers: 0, dedupKey: 'actual-key', latencyMs: null, ingestedAt: '2026-10-26 10:00:01',
   source: 'actual-source', traceId: 'actual-trace', ontologyVersion: 'v2026.10.5' };
+const outcomeExports = {};
+runInNewContext(ts.transpileModule(readFileSync(new URL('../src/utils/eventOutcome.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports: outcomeExports });
+assert.equal(outcomeExports.eventOutcomeText({outcome:'已投递',subscribers:0,summary:'无订阅方，无需投递'}),'无需投递');
+assert.equal(outcomeExports.eventOutcomeText({outcome:'已投递',subscribers:1,summary:'已完成'}),'已投递');
+assert.equal(outcomeExports.eventOutcomeText({outcome:'待投递',subscribers:0,summary:'等待处理'}),'待投递');
 const dependencies = {
+  '@/utils/eventOutcome': outcomeExports,
+  '@/utils/dateTime': (() => { const exports = {}; runInNewContext(ts.transpileModule(readFileSync(new URL('../src/utils/dateTime.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports }); return exports; })(),
   vue, '@/api/action': { actionApi: { isReal: () => real }, dynamicApi: { isReal: () => true },
     getEvent: async () => event, eventTypes: () => [{ id: 'actual_type', name: '实际类型' }] },
   '@/api/http': { currentApiContext: () => ({ demoAs: 'actual-user' }) },
@@ -38,4 +46,17 @@ const page = readFileSync(new URL('../src/pages/ontology/EventTypes.vue', import
 assert.ok(page.includes("s?.p95 ?? null"));
 assert.ok(page.includes("record.latencyMs == null ? '未知'"));
 assert.ok(page.includes("...(real ? ['待投递'] : [])"));
+const { descriptor } = parse(page);
+assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'EventTypes.vue', id: 'event-ingress' }).errors, []);
+const overview = descriptor.template.content.split('<!-- 概览 -->')[1].split('<!-- 载荷字段 -->')[0];
+assert.doesNotMatch(overview, /最近事件|订阅方|recentTop/, 'overview hides subscriber and recent-event summaries');
+assert.match(descriptor.template.content, /tab === 'subs'/);
+assert.match(descriptor.template.content, /tab === 'recent'/);
+assert.match(descriptor.styles[0].content, /\.et-list\s*\{[^}]*align-self:\s*stretch/);
+assert.match(descriptor.template.content, /<li v-if="!listLoading && !list.length"><a-empty/);
+assert.ok(descriptor.template.content.indexOf('暂无事件类型或所选类型不存在') > descriptor.template.content.indexOf('panel et-list side-list'), 'empty details retain the full-height list shell');
+const ast = ts.createSourceFile('event.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true);
+const loadRt = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name.text === 'loadRt').getText();
+assert.doesNotMatch(loadRt, /listEvents/, 'overview does not fetch hidden recent events');
+assert.match(loadRt, /getEventStats/);
 console.log('Real event pending state, unknown latency, actual ingress metadata and no fabricated delivery checks passed.');

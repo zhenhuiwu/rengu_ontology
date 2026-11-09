@@ -1,7 +1,7 @@
 /** 数据连接（数据接入）示例数据：16 个数据源，每个带库表清单和同步记录。固定种子，每次一样。 */
 import { seeded } from './format';
 
-export type DsType = 'PostgreSQL' | '达梦 DM8' | '人大金仓 KingbaseES' | 'MySQL' | 'ERP';
+export type DsType = 'PostgreSQL' | '达梦 DM8' | '人大金仓 KingbaseES' | 'MySQL' | 'ERP' | 'Elasticsearch';
 export type DsStatus = '正常' | '异常' | '未测试';
 export interface DsTest { time: string; ok: boolean; ms: number; msg: string }
 export interface DsSync { mode: '定时增量' | '定时全量' | '实时（CDC）' | '手动'; cron: string; cronText: string; window: string; cursorField: string; nextRun: string | null; mirrorScheduleEnabled?: boolean }
@@ -19,8 +19,8 @@ export interface Datasource {
 }
 export interface DsTable { schema: string; name: string; comment: string; rows: number; cols: number; objectType: string | null; updatedAt: string; /** 参考表：说明以哪张表为准 */ ref?: string }
 
-export const DS_TYPES: DsType[] = ['PostgreSQL', '达梦 DM8', '人大金仓 KingbaseES', 'MySQL', 'ERP'];
-export const DS_DEFAULT_PORT: Record<DsType, number> = { PostgreSQL: 5432, '达梦 DM8': 5236, '人大金仓 KingbaseES': 54321, MySQL: 3306, ERP: 443 };
+export const DS_TYPES: DsType[] = ['PostgreSQL', '达梦 DM8', '人大金仓 KingbaseES', 'MySQL', 'ERP', 'Elasticsearch'];
+export const DS_DEFAULT_PORT: Record<DsType, number> = { PostgreSQL: 5432, '达梦 DM8': 5236, '人大金仓 KingbaseES': 54321, MySQL: 3306, ERP: 443, Elasticsearch: 9200 };
 export const DM_COMPAT = ['Oracle', 'MySQL', 'PostgreSQL', 'SQL Server', '不兼容'];
 export const KB_MODES = ['oracle', 'pg', 'mysql'];
 export const ERP_SYSTEMS = ['用友 NC Cloud', '金蝶云·星空', 'SAP S/4HANA'];

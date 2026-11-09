@@ -18,6 +18,7 @@ import { OBJECT_PROPS, objectMeta, type ObjProp } from '@/mock/objectProps';
 import { ACTION_TYPES } from '@/mock/actionEvent';
 import { METRICS } from '@/mock/metrics';
 import { fmtInt, fmtMoney } from '@/mock/format';
+import { formatDateTime } from '@/utils/dateTime';
 
 const staticApi = apiClient('static');
 const objectApi = apiClient('qa');
@@ -204,7 +205,8 @@ export function fmtVal(p: PropMeta | undefined, v: unknown): string {
   if (!p) return String(v);
   if (p.format === 'money' && typeof v === 'number') return fmtMoney(v);
   if (p.format === 'int' && typeof v === 'number') return fmtInt(v);
-  if (p.format === 'date') return String(v).slice(0, 10);
+  if (p.format === 'date') return formatDateTime(v).replace(/^(\d{4}-\d{2}-\d{2}) \d{2}:\d{2}:\d{2}$/, '$1');
+  if (p.format === 'datetime' || p.dataType === 'timestamp') return formatDateTime(v);
   return String(v);
 }
 /** 列 / 字段标题：带单位（元 / ㎡ …） */

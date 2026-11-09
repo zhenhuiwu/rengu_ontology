@@ -3,6 +3,7 @@ import InfoTip from '@/components/InfoTip.vue';
 import ActionReviewPanel from './ActionReview.vue';
 import ActionEffects from '@/components/ActionEffects.vue';
 import { reviewFields, type ActionReview } from './actionReview';
+import { localEffectsPending, localEffectsText } from './localEffects';
 /**
  * 动作中心（动态本体）：左侧动作列表（full 分页），右侧 480px 当前动作详情：参数、来源、幂等键、外部单号、执行记录。
  * 页签写进 ?tab=（pending 待确认 / records 执行记录 / unknown 结果未知与对账），当前选中写进 ?act=，页码 ?page=&size=。
@@ -31,12 +32,12 @@ import {
 import { useAppStore } from '@/stores/app';
 import { isApiError } from '@/api/http';
 import {
-  dynamicApi, dynamicContextKey, listActionRuns, getActionRun, getActionMeta, confirmActionRun, approveActionRun, withdrawActionRun, resubmitActionRun, reconcileActionRun, queryActionRunResult, deleteActionRun,
+  dynamicApi, dynamicContextKey, listActionRuns, getActionRun, getActionMeta, confirmActionRun, approveActionRun, withdrawActionRun, resubmitActionRun, reconcileActionRun, queryActionRunResult, restoreActionLocalEffects, deleteActionRun,
   listLaunchActions, listActionTargets, stageActionRun, validateActionLaunch, type LaunchAction,
   type ActionMetaDto, type ActionRunDetailDto, type ActionRunDto, type ActionTab, type ActionCan,
 } from '@/api/dynamic';
 
-type ActionRecord = MockActionRecord & ActionReview & { lockVersion?: number; typeId?: string; confirmer?: string | null; can?: ActionCan; dispatchPhase?: 'queued' | 'claimed' | null; paramsUnavailable?: string | null };
+type ActionRecord = MockActionRecord & ActionReview & { lockVersion?: number; typeId?: string; confirmer?: string | null; can?: ActionCan; dispatchPhase?: 'queued' | 'claimed' | null; paramsUnavailable?: string | null; localEffectsState?: 'pending' | 'failed' | 'applied' | null; localEffectsError?: string | null; unknownEventState?: 'pending' | 'failed' | 'applied' | null; unknownEventError?: string | null };
 
 /** 页面内的动作状态（模拟后台：确认、撤回、重新提交、对账都会改它并写执行记录） */
 const LIST = ACTIONS;
@@ -45,6 +46,17 @@ const REAL_API = dynamicApi.isReal();
 const live = computed(() => REAL_API);
 const readFail = (e: unknown) => fail(e);
 const queryingReceipt = ref(false);
+const restoringLocal = ref(false);
+async function restoreLocal() {
+  const run = current.value, ctx = dynamicContextKey();
+  if (!live.value || !run?.can?.restoreLocalEffects || readonly.value || restoringLocal.value) return;
+  restoringLocal.value = true;
+  try {
+    const updated = await restoreActionLocalEffects(run.id);
+    if (ctx === dynamicContextKey()) await afterWrite(updated);
+  } catch (e) { if (ctx === dynamicContextKey()) fail(e); }
+  finally { restoringLocal.value = false; }
+}
 async function queryReceipt() {
   const run = current.value, ctx = dynamicContextKey();
   if (!live.value || !run?.can?.reconcile || readonly.value || queryingReceipt.value) return;
@@ -96,7 +108,7 @@ const actionSystems = computed<{ id: string; name: string }[]>(() => (live.value
 const callOf = (name: string, typeId?: string) => (live.value ? remote.meta?.actionMeta[typeId || name]?.call ?? '--' : ACTION_META[name as keyof typeof ACTION_META]?.call ?? '--');
 const systemText = (a: ActionRecord) => a.system || a.sysId || '—';
 const executionImpact = (a: ActionRecord) => {
-  return `执行前会重新校验权限、参数和版本，结果以动作记录为准。${a.sysId ? '涉及外部系统的写入需等待执行结果，结果未知时按幂等键对账，不自动重发写入。' : ''}`;
+  return `执行前会重新校验权限、参数和动作定义，结果以动作记录为准。${a.sysId ? '涉及外部系统的写入需等待执行结果，结果未知时按幂等键对账，不自动重发写入。' : ''}`;
 };
 
 const rows = computed(() => {
@@ -156,9 +168,11 @@ async function removeCurrent() {
 let listSeq = 0; let detailSeq = 0;
 let mounted = true;
 let listRequest: AbortController | undefined, detailRequest: AbortController | undefined, metaRequest: AbortController | undefined;
-onBeforeUnmount(() => { mounted = false; ++listSeq; ++detailSeq; listRequest?.abort(); detailRequest?.abort(); metaRequest?.abort(); });
+let detailPoll: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => { mounted = false; ++listSeq; ++detailSeq; clearTimeout(detailPoll); listRequest?.abort(); detailRequest?.abort(); metaRequest?.abort(); });
 async function loadList() {
   const seq = ++listSeq, ctx = dynamicContextKey();
+  const selected = selectedId.value;
   listRequest?.abort();
   if (!mounted) return;
   listRequest = new AbortController();
@@ -168,6 +182,7 @@ async function loadList() {
     if (!mounted || seq !== listSeq || ctx !== dynamicContextKey()) return;
     remote.items = r.items.map(toRec); remote.total = r.total; remote.counts = r.counts;
     if (r.page !== pq.page.value) pq.page.value = r.page;
+    if (selected && selected === selectedId.value) await loadDetail(selected);
   } catch (e) { if (mounted && seq === listSeq && ctx === dynamicContextKey() && (e as Error)?.name !== 'AbortError') { remote.items = []; remote.total = 0; readFail(e); } }
   finally { if (mounted && seq === listSeq) listLoading.value = false; }
 }
@@ -179,8 +194,19 @@ async function loadDetail(id = selectedId.value) {
   detailRequest = new AbortController();
   try {
     const d = await getActionRun(id, detailRequest.signal);
-    if (mounted && seq === detailSeq && ctx === dynamicContextKey()) remote.detail = toRec(d);
+    if (mounted && seq === detailSeq && ctx === dynamicContextKey() && id === selectedId.value) remote.detail = toRec(d);
   } catch (e) { if (mounted && seq === detailSeq && ctx === dynamicContextKey() && (e as Error)?.name !== 'AbortError') { remote.detail = null; readFail(e); } }
+}
+function scheduleDetailPoll() {
+  clearTimeout(detailPoll);
+  const run = current.value;
+  if (!mounted || !live.value || !run || !(run.status === '执行中' || run.dispatchPhase === 'queued' || run.dispatchPhase === 'claimed')) return;
+  const id = selectedId.value, ctx = dynamicContextKey();
+  detailPoll = setTimeout(async () => {
+    if (!mounted || id !== selectedId.value || ctx !== dynamicContextKey()) return;
+    try { if (!listLoading.value) await loadList(); }
+    finally { if (mounted && id === selectedId.value && ctx === dynamicContextKey()) scheduleDetailPoll(); }
+  }, 2000);
 }
 /** 写操作成功后：用返回的详情直接刷新右侧，再重拉列表（状态、计数、页签都可能变） */
 async function afterWrite(d?: ActionRunDetailDto) {
@@ -190,6 +216,7 @@ async function afterWrite(d?: ActionRunDetailDto) {
   if (ctx !== dynamicContextKey()) { const changed = new Error('操作时上下文已切换'); changed.name = 'DynamicContextChanged'; throw changed; }
 }
 if (live.value) {
+  watch([dynamicContextKey, selectedId, () => current.value?.status, () => current.value?.dispatchPhase], scheduleDetailPoll, { immediate: true, flush: 'sync' });
   watch(dynamicContextKey, () => { ++listSeq; ++detailSeq; listRequest?.abort(); detailRequest?.abort(); metaRequest?.abort(); remote.items = []; remote.total = 0; remote.detail = null; remote.meta = null; pinned.value = undefined; }, { flush: 'sync' });
   watch([dynamicContextKey, () => JSON.stringify([tab.value, actionName.value, system.value, status.value, searchKw.value]), pq.page, pq.size], (next, previous) => {
     if (previous?.length && next[0] === previous[0] && next[1] !== previous[1] && pq.page.value !== 1) { ++listSeq; listRequest?.abort(); return; }
@@ -208,10 +235,9 @@ const badge = (s: ActionStatus) => (s === '待确认' ? 'warning' : s === '失�
 /** 对象类型显示名：真接口取 /actions/meta 的对象类型目录，mock 取 OBJ_KIND_LABEL；未登记的类型显示编号 */
 const kindLabel = (k: ActionRecord['objKind']) => (live.value ? remote.meta?.objKindLabel?.[k] : (OBJ_KIND_LABEL as Record<string, string>)[k]) ?? k;
 const hasObjectRef = (kind: ActionRecord['objKind']) => live.value ? !!kind : hasObjRef(kind);
-const ruleVersion = (version: unknown) => version == null || version === '' ? '' : String(version).startsWith('v') ? String(version) : `v${version}`;
 const sourceText = (a: ActionRecord) =>
   typeof a.source === 'string' ? a.source
-  : a.source.type === '规则' ? `规则 ${a.source.ruleId} ${ruleVersion(a.source.ruleVersion)}${a.source.alertId ? ` · 告警 ${a.source.alertId}` : ''}`
+  : a.source.type === '规则' ? `规则 ${a.source.ruleId}${a.source.alertId ? ` · 告警 ${a.source.alertId}` : ''}`
   : a.source.type === '告警' ? `告警 ${a.source.alertId}`
   : a.source.type === '问数' ? `问数 · ${a.source.session} ${a.source.sessionTitle}`
   : a.source.type === '推演' ? `情景推演 · ${a.source.scenarioId} ${a.source.scenarioName}`
@@ -220,7 +246,7 @@ const sourceText = (a: ActionRecord) =>
 const confirmerOf = (a: ActionRecord) => a.confirmer ?? a.source.confirmer ?? a.initiator;
 const notMine = (a: ActionRecord) => live.value ? !a.can?.confirm : !!a.source.confirmer && a.source.confirmer !== ME.value;
 const notMineText = (a: ActionRecord) => live.value ? a.can?.reasons.confirm || '当前身份不能确认此动作' : `该动作由规则 ${a.source.ruleId} 暂存，指定确认人为 ${a.source.confirmer}，只有确认人可以确认提交或撤回`;
-const phaseText = (a: ActionRecord) => a.dispatchPhase === 'queued' ? '待执行' : a.dispatchPhase === 'claimed' ? '调用中' : a.status === '结果未知' ? '结果未知 · 待对账' : a.status === '审批中' ? '历史待处理' : a.status;
+const phaseText = (a: ActionRecord) => localEffectsPending(a) ? '外部成功 · 本体后续处理待核' : a.dispatchPhase === 'queued' ? '待执行' : a.dispatchPhase === 'claimed' ? '调用中' : a.status === '结果未知' ? '结果未知 · 待对账' : a.status === '审批中' ? '历史待处理' : a.status;
 const timeline = computed(() => (current.value?.log ?? []).map((l: ActionLog) => ({ time: l.desc ? `${l.time} · ${l.desc}` : l.time, text: l.text, status: l.status })));
 
 const columns = fitColumns([
@@ -257,7 +283,7 @@ async function submit() {
     target: `${kindLabel(a.objKind)} ${a.objLabel}`,
     fields: [
       { label: '参数', value: a.params },
-      { label: '来源', value: a.source.type === '告警' ? `${a.source.alertId}（${a.source.ruleId} ${a.source.ruleVersion}）` : sourceText(a) },
+      { label: '来源', value: a.source.type === '告警' ? `${a.source.alertId}（${a.source.ruleId}）` : sourceText(a) },
       { label: '确认人', value: confirmerOf(a) },
       { label: '外部系统', value: systemText(a) },
       { label: '幂等键', value: a.idemKey },
@@ -328,7 +354,7 @@ async function resubmit() {
     initiator: ME.value, retryOf: a.id, retriedAs: undefined, source: a.source.type === '告警' || a.source.type === '规则' ? { ...a.source, confirmer: undefined } : { type: '手动' },
     log: [
       { time: t, text: `重新提交自 ${a.id}（上次失败：${a.failReason ?? '--'}）`, desc: ME.value },
-      { time: t, text: `生成动作「${a.action}」· 动作类型 ${a.typeVersion}`, desc: `发起人 ${ME.value} · 幂等键 ${newKey}` },
+      { time: t, text: `生成动作「${a.action}」`, desc: `发起人 ${ME.value} · 幂等键 ${newKey}` },
       { time: t, text: `调用 ${a.system}：${ACTION_META[a.action].call}`, desc: `沿用原审批 ${a.approver}` },
       { time: t, text: `等待 ${a.system} 返回`, desc: waitingText(a.sysId), status: 'warn' },
     ],
@@ -477,7 +503,7 @@ const terminalText = computed(() => {
         </a-radio-group>
         <div class="ac-filters">
           <a-button v-if="live && remote.meta?.canManage" size="small" type="primary" :disabled="readonly" @click="openLaunch">发起动作</a-button>
-          <a-button v-if="live" size="small" :loading="listLoading" @click="loadList(); loadDetail()">刷新</a-button>
+          <a-button v-if="live" size="small" :loading="listLoading" @click="loadList()">刷新</a-button>
           <a-select v-model:value="actionName" size="small" class="ac-w140"
             :options="[{ value: '全部', label: '全部动作' }, ...actionNames.map((v) => ({ value: v, label: v }))]" />
           <a-select v-model:value="system" size="small" class="ac-w120"
@@ -515,17 +541,17 @@ const terminalText = computed(() => {
       <div class="ac-body scroll-area">
         <ActionReviewPanel v-if="live" v-bind="current" />
         <ActionEffects v-if="live" :run-id="current.id" />
-        <div v-if="!inList" class="t-12 c-3 ac-out">此动作已移出当前筛选（现为{{ current.status }}）</div>
+        <div v-if="!inList" class="t-12 c-3 ac-out">此动作已移出当前筛选（现为{{ phaseText(current) }}）</div>
         <a-descriptions :column="2" size="small" bordered :label-style="{ width: '96px' }">
           <a-descriptions-item label="编号" :span="2"><span class="num">{{ current.id }}</span><span class="c-3 num"> · {{ current.submittedAt }}</span></a-descriptions-item>
-          <a-descriptions-item label="动作" :span="2">{{ current.action }}<span class="c-3"> · 动作类型 {{ current.typeVersion }}</span></a-descriptions-item>
+          <a-descriptions-item label="动作" :span="2">{{ current.action }}</a-descriptions-item>
           <a-descriptions-item label="参数" :span="2">{{ current.paramsUnavailable || current.params || '—' }}</a-descriptions-item>
           <a-descriptions-item label="对象" :span="2">
             <span class="c-3">{{ kindLabel(current.objKind) }} </span><ObjRef v-if="current.objKind && current.objId && (live || hasObjectRef(current.objKind))" :kind="current.objKind" :id="current.objId">{{ current.objLabel }}</ObjRef><span v-else class="c-1">{{ current.objLabel }}</span>
           </a-descriptions-item>
           <a-descriptions-item label="来源" :span="2">
-            <template v-if="current.source.type === '告警'"><span class="num">告警 {{ current.source.alertId }}</span><span class="c-3"> · 规则 {{ current.source.ruleId }} {{ ruleVersion(current.source.ruleVersion) }}</span></template>
-            <template v-else-if="current.source.type === '规则'"><span class="num">规则 {{ current.source.ruleId }} {{ ruleVersion(current.source.ruleVersion) }}</span><span v-if="current.source.alertId" class="c-3 num"> · 告警 {{ current.source.alertId }}</span><span class="c-3"> · 命中后自动暂存</span></template>
+            <template v-if="current.source.type === '告警'"><span class="num">告警 {{ current.source.alertId }}</span><span class="c-3"> · 规则 {{ current.source.ruleId }}</span></template>
+            <template v-else-if="current.source.type === '规则'"><span class="num">规则 {{ current.source.ruleId }}</span><span v-if="current.source.alertId" class="c-3 num"> · 告警 {{ current.source.alertId }}</span><span class="c-3"> · 命中后自动暂存</span></template>
             <template v-else>{{ sourceText(current) }}</template>
           </a-descriptions-item>
           <a-descriptions-item label="发起人"><span class="ac-nowrap">{{ current.initiator }}</span></a-descriptions-item>
@@ -533,6 +559,11 @@ const terminalText = computed(() => {
           <a-descriptions-item label="幂等键" :span="2"><span class="num">{{ current.idemKey }}</span></a-descriptions-item>
           <a-descriptions-item label="外部系统"><span class="ac-nowrap">{{ systemText(current) }}</span></a-descriptions-item>
           <a-descriptions-item label="外部单号"><span class="num ac-nowrap">{{ current.extRef ?? '--' }}</span></a-descriptions-item>
+          <a-descriptions-item v-if="current.localEffectsState" label="本体后续处理" :span="2"><span :class="localEffectsPending(current) ? 'c-warning' : 'c-2'">{{ localEffectsText(current) }}</span></a-descriptions-item>
+          <a-descriptions-item v-if="current.unknownEventState" label="未知结果事件" :span="2">
+            <span>{{ current.unknownEventState === 'applied' ? '原未知结果事件已保留' : `原未知结果事件待恢复${current.unknownEventError ? `（${current.unknownEventError}）` : ''}` }}</span>
+            <a-button v-if="current.unknownEventState !== 'applied'" type="link" :disabled="readonly || !current.can?.restoreLocalEffects || restoringLocal" :loading="restoringLocal" @click="restoreLocal">恢复原未知事件</a-button>
+          </a-descriptions-item>
         </a-descriptions>
 
         <div class="t-14 fw-600 ac-sub">执行记录</div>
@@ -593,6 +624,10 @@ const terminalText = computed(() => {
           <a-button v-if="live" :disabled="readonly || !current.can?.reconcile || queryingReceipt" :loading="queryingReceipt" @click="queryReceipt">查询幂等回执</a-button>
         </template>
 
+        <template v-else-if="live && localEffectsPending(current)">
+          <span class="t-14 c-3 ac-foot-note">{{ localEffectsText(current) }}；仅恢复原动作的后续处理。</span>
+          <a-tooltip :title="current.can?.reasons.restoreLocalEffects"><a-button type="primary" :disabled="!current.can?.restoreLocalEffects || restoringLocal" :loading="restoringLocal" @click="restoreLocal">恢复本体后续处理</a-button></a-tooltip>
+        </template>
         <span v-else class="t-14 c-3">{{ terminalText }}</span>
       </div>
     </div>
@@ -626,7 +661,7 @@ const terminalText = computed(() => {
       :ok-button-props="{ disabled: readonly || !launchAction?.available || !launchObject }" @ok="launch">
       <a-form layout="vertical">
         <a-form-item label="动作类型">
-          <a-select v-model:value="launchType" :loading="launchLoading" placeholder="选择已发布动作" :options="launchOptions.map((a) => ({ value: a.id, label: `${a.name} · ${a.version}${a.reason ? ` · ${a.reason}` : ''}`, disabled: !a.available }))" />
+          <a-select v-model:value="launchType" :loading="launchLoading" placeholder="选择已发布动作" :options="launchOptions.map((a) => ({ value: a.id, label: `${a.name}${a.reason ? ` · ${a.reason}` : ''}`, disabled: !a.available }))" />
         </a-form-item>
         <a-form-item v-if="launchAction" label="目标对象">
           <a-input-search v-model:value="targetKw" placeholder="按对象编号查找" :disabled="targetLoading" />

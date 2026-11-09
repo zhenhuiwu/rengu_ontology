@@ -40,6 +40,8 @@ for (const changed of ['scope-round-trip', 'version']) {
     '@/api/http': { currentApiContext: () => context, isApiError: () => false },
     '@/api/assistant': { isAssistantPrefillCurrent: assistant.isAssistantPrefillCurrent, consumeAssistantPrefill: () => { const value = proposal; proposal = null; return value; } },
     '@/api/static': { invalidateStaticAfterWrite() {} },
+    '@/composables/useAssistantDraft': { useAssistantCurrentDefinition() {} },
+    '@/composables/useDefinitionDelete': { useDefinitionDelete: () => ({ error: vue.ref(''), allowed: vue.ref(false), busy: vue.ref(false) }) },
     '@/api/functions': { getFunction: async () => source, listFunctions: async () => ({ items: [], total: 0, page: 1 }), functionVersions: async () => ({ items: [], total: 0, page: 1 }) },
     '@/stores/confirm': { useConfirmStore: () => ({}) },
     '@/composables/useReadonly': { useReadonly: () => ({ readonly, reason: vue.ref('') }) },
@@ -58,26 +60,32 @@ for (const changed of ['scope-round-trip', 'version']) {
 }
 const app = vue.reactive({ ontologyId: '16', ontologyVersion: 'v2026.11.2', persona: 'admin' });
 const route = vue.reactive({ name: 'functions', fullPath: '/functions?ontology=16&fn=FN-001', query: { fn: 'FN-001' } });
-const lookup = deferred(), model = deferred();
+const firstModel = deferred(), model = deferred();
 const data = {};
 let modelCalls = 0;
 const build = load('components/BuildAssistant.vue', {
   vue: { ...vue, onMounted() {}, onBeforeUnmount() {} },
   'vue-router': { useRoute: () => route, useRouter: () => ({}) }, '@ant-design/icons-vue': {},
   '@/stores/app': { useAppStore: () => app }, '@/api/http': { currentApiContext: () => ({ ontologyId: app.ontologyId, demoAs: 'user-a' }) },
-  '@/api/functions': { getFunction: () => lookup.promise },
-  '@/api/assistant': { assistantVersionReady: () => true, clearAssistantPrefill() {}, putAssistantPrefill() {}, generateAssistantDraft: () => { modelCalls++; return model.promise; } },
-}, { sessionStorage: { getItem: key => data[key] ?? null, setItem: (key, value) => { data[key] = value; }, removeItem: key => { delete data[key]; } } }, 'export { prompt, editing, generate, loading };');
+  'ant-design-vue': { message: { success() {} } },
+  '@/api/static': { invalidateStaticAfterWrite() {} }, '@/api/action': { invalidateActionSnapshot() {} },
+  '@/api/releases': { loadReleases: async () => ({}) }, '@/composables/useAssistantDraft': { assistantFieldLabels: {} },
+  '@/api/assistant': { assistantVersionReady: () => true, assistantCurrentDefinition: () => ({ target: 'function', targetId: 'FN-001' }),
+    getAssistantEditBase: () => { throw Error('semantic routing cannot perform an implicit frontend lookup'); },
+    clearAssistantPrefill() {}, putAssistantPrefill() {}, generateAssistantDraft: () => { modelCalls++; return modelCalls === 1 ? firstModel.promise : model.promise; } },
+}, { window: { location: { origin: 'http://localhost' } }, sessionStorage: { getItem: key => data[key] ?? null, setItem: (key, value) => { data[key] = value; }, removeItem: key => { delete data[key]; } } }, 'export { prompt, editing, generate, loading };');
 build.page.prompt.value = '修改当前函数说明';
 const old = build.page.generate();
 route.query.form = 'new'; route.fullPath += '&form=new';
 build.page.prompt.value = '创建函数';
 const newer = build.page.generate();
-assert.equal(modelCalls, 1);
-lookup.resolve(source); await old;
-assert.equal(build.page.editing.value, null, 'late implicit source lookup must not rebind edit mode on the new-function form');
-assert.equal(build.page.loading.value, true, 'old lookup finally must not clear a newer generation loading state');
+assert.equal(modelCalls, 2);
+firstModel.resolve({ intent: 'edit_selected', target: 'function', fields: ['desc'], dropFields: [], draft: { desc: 'late patch' }, message: 'controlled', warnings: [],
+  edit: { targetId: source.id, version: source.version, lockVersion: source.lockVersion },
+  editBase: { target: 'function', targetId: source.id, version: source.version, lockVersion: source.lockVersion, name: source.name, base: source } }); await old;
+assert.equal(build.page.editing.value, null, 'late AI edit intent cannot bind the new page');
+assert.equal(build.page.loading.value, true, 'old model completion must not clear a newer generation loading state');
 assert.equal(data['ontology:assistant-edit:v1:user-a:16:functions'], undefined);
-model.resolve({ target: 'function', message: 'controlled', draft: {}, warnings: [] }); await newer;
+model.resolve({ intent: 'new_module', target: 'function', fields: ['name'], dropFields: [], message: 'controlled', draft: { name: 'new_function' }, warnings: [] }); await newer;
 build.stop();
 console.log('assistant discard-confirmation and implicit-edit async boundaries passed (no API/DB/model)');

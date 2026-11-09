@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 业务知识：左侧知识列表，右侧详情（内容 / 问数中的作用 / 引用 / 版本历史）。
+ * 业务知识：左侧知识列表，右侧详情（内容 / 问数中的作用 / 引用）。
  * 收录术语与同义词、业务规则与计算说明、财务日历与大促期、挂在对象和指标上的口径说明。
  * URL：?k= 选中条目，?tab= 页签，?q= / ?type= / ?st= 列表筛选，?view=draft 草稿视图，?ver= 历史版本只读。
  * 草稿逻辑用公共的 useDraftView('knowledge')：已发布只读，唯一入口“发起变更”；新建知识、停用都记入变更单，随整版发布生效。
@@ -11,7 +11,7 @@ import { message } from 'ant-design-vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { useReadonly } from '@/composables/useReadonly';
-import { useAssistantDraft } from '@/composables/useAssistantDraft';
+import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useAppStore } from '@/stores/app';
 import { useConfirmStore } from '@/stores/confirm';
@@ -100,7 +100,7 @@ watch(() => cur.value?.id, (id) => {
 }, { immediate: true });
 
 const tab = computed({
-  get: () => (route.query.tab as string) || 'content',
+  get: () => ['content', 'qa', 'refs'].includes(String(route.query.tab)) ? String(route.query.tab) : 'content',
   set: (v) => guard(() => { editing.value = false; setQ({ tab: v }); }),
 });
 const pick = (id: string) => guard(() => {
@@ -144,7 +144,7 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
   const ne: KEntry = {
     id: nid, name: '未命名知识', type: (ktype.value as KType) || '术语', status: '草稿', cr: crId, updatedAt: at, owner: by,
     definition: '', calc: '', synonyms: [], applies: [], period: '随下一次整版发布生效', maps: '', filters: [], tries: [], refs: [],
-    history: [{ ver: '—', cr: crId, status: '草稿', by, at, change: '新增（待填写）' }],
+    history: [],
   };
   entries.unshift(ne);
   router.replace({ query: { ...route.query, k: nid, tab: 'content', view: 'draft', type: undefined, st: undefined, q: undefined } })
@@ -418,7 +418,7 @@ const tryRows = computed<TryRow[]>(() => {
   });
   const m = METRIC_WORDS.find(([w]) => s.includes(w));
   const met = m ? METRICS.find((x) => x.id === m[1]) : undefined;
-  rows.push(met ? { k: '指标', v: `${met.name} ${met.version}` } : { k: '指标', v: '未识别到指标，问数会追问要看什么', cls: 'c-3' });
+  rows.push(met ? { k: '指标', v: met.name } : { k: '指标', v: '未识别到指标，问数会追问要看什么', cls: 'c-3' });
   const cal = [...hitIds].map((id) => entries.find((e) => e.id === id)!).find((e) => e.type === '财务日历' && e.periods?.length);
   const t = TIME_WORDS.find(([re]) => re.test(s));
   rows.push(cal && !t ? { k: '时间', v: `${cal.periods![cal.periods!.length > 2 ? 2 : cal.periods!.length - 1].start} 至 ${cal.periods![cal.periods!.length - 1].end}（${cal.name}）` }
@@ -434,16 +434,11 @@ const tryRows = computed<TryRow[]>(() => {
   return rows;
 });
 
-// —— 引用 / 版本历史 ——
+// —— 引用 ——
 const REF_PAGE = 8;
 const rpage = ref(1);
 watch(() => cur.value?.id, () => { rpage.value = 1; });
 const refsPage = useStaticPage<KEntry['refs'][number]>(() => targetId() ? `/knowledge/${encodeURIComponent(targetId())}/refs` : '', () => ({}), rpage, REF_PAGE, () => tab.value === 'refs' && !draftOnly.value);
-const hpage = ref(1);
-watch(selectedId, () => { hpage.value = 1; });
-const historySize = ref(10);
-watch(historySize, () => { hpage.value = 1; });
-const historyPage = useStaticPage<KEntry['history'][number]>(() => targetId() ? `/knowledge/${encodeURIComponent(targetId())}/history` : '', () => ({}), hpage, historySize, () => tab.value === 'history' && !draftOnly.value);
 const refRows = computed(() => isStaticReal() ? refsPage.items.value : (cur.value?.refs ?? []).slice((rpage.value - 1) * REF_PAGE, rpage.value * REF_PAGE));
 const refTotal = computed(() => isStaticReal() ? refsPage.total.value : cur.value?.refs.length ?? 0);
 const refCols = [{ title: '类型', dataIndex: 'type', width: 120 }, { title: '名称', key: 'name', width: 360 }, { title: '使用方式', dataIndex: 'note' }];
@@ -452,22 +447,6 @@ const refSummary = computed(() => {
   (cur.value?.refs ?? []).forEach((r) => m.set(r.type, (m.get(r.type) ?? 0) + 1));
   return [...m].map(([k, v]) => `${k} ${v}`).join(' · ');
 });
-const histRows = computed(() => {
-  const ver = app.viewVersion;
-  if (isStaticReal()) return historyPage.items.value;
-  const rows = cur.value?.history ?? [];
-  return readonly.value && ver ? rows.filter((h) => h.ver !== '—' && h.ver <= ver && h.status !== '草稿') : rows;
-});
-const histCols = [
-  { title: '本体发布', dataIndex: 'ver', width: 120 },
-  { title: '变更单', key: 'cr', width: 120 },
-  { title: '状态', key: 'status', width: 96 },
-  { title: '变更说明', dataIndex: 'change' },
-  { title: '操作人', dataIndex: 'by', width: 96 },
-  { title: '时间', dataIndex: 'at', width: 168 },
-];
-const crLink = (id: string) => router.push({ path: '/build/ontology/releases', query: { cr: id } });
-
 const canStop = computed(() => !readonly.value && view.value.status === '已发布' && !draftOnly.value);
 const canResolve = (a: KApply) => isStaticReal() ? !!a.id : (a.kind === 'metric' ? METRICS.some((m) => m.id === a.id) : Q_OBJECT_TYPES.some((t) => t.key === a.id));
 
@@ -516,6 +495,7 @@ const deletion = useDefinitionDelete('knowledge', {
     if (current()) await knowledgePage.reload();
   },
 });
+useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonly.value || newOpen.value || editing.value || saving.value || isDraft.value);
 </script>
 
 <template>
@@ -577,11 +557,10 @@ const deletion = useDefinitionDelete('knowledge', {
         <a-tab-pane key="content" tab="内容" />
         <a-tab-pane key="qa" tab="问数中的作用" />
         <a-tab-pane key="refs" tab="引用" />
-        <a-tab-pane key="history" tab="版本历史" />
       </a-tabs>
 
       <!-- 内容 -->
-      <div v-if="tab === 'content'" class="gl-body gl-two">
+      <div v-if="tab === 'content'" class="gl-body">
         <div class="gl-left">
           <div class="gl-sec t-14 fw-600 gl-sec-row">
             <span>知识内容</span>
@@ -610,14 +589,24 @@ const deletion = useDefinitionDelete('knowledge', {
               <a-tag v-if="mark('synonyms')" class="gl-diff">{{ mark('synonyms') }}</a-tag>
               <span v-if="conflictRows.length" class="t-12 c-1">{{ conflictRows.length }} 个词与其他知识冲突，见“问数中的作用”</span>
             </a-descriptions-item>
+            <a-descriptions-item label="适用范围" :span="2">
+              <span v-if="!appliesView.length" class="c-3">还没有关联对象或指标</span>
+              <div v-else class="gl-apply-list">
+                <div v-for="a in appliesView" :key="a.kind + a.id" class="gl-apply">
+                  <span class="t-12 c-3">{{ a.kind === 'metric' ? '指标' : '对象类型' }}</span>
+                  <span :class="a.mark === '删除' ? 'c-3 gl-del' : ''">
+                    <ObjRef v-if="canResolve(a) && a.mark !== '删除'" :kind="a.kind" :id="a.id">{{ a.name }}</ObjRef><template v-else>{{ a.name }}</template>
+                  </span>
+                  <span class="t-12 c-3 num">{{ a.id }}</span>
+                  <a-tag v-if="a.mark" class="gl-diff">{{ a.mark }}</a-tag>
+                </div>
+              </div>
+            </a-descriptions-item>
             <a-descriptions-item label="生效期">{{ view.period || '--' }}<a-tag v-if="mark('period')" class="gl-diff">{{ mark('period') }}</a-tag></a-descriptions-item>
             <a-descriptions-item label="负责人">{{ view.owner }}<a-tag v-if="mark('owner')" class="gl-diff">{{ mark('owner') }}</a-tag></a-descriptions-item>
             <a-descriptions-item label="状态">
               <span :class="view.status === '已停用' ? 'c-3' : 'c-1'">{{ view.status }}</span><a-tag v-if="mark('status')" class="gl-diff">{{ mark('status') }}</a-tag>
               <span v-if="mark('status') === '修改'" class="t-12 c-3">（已发布版：{{ cur.status }}）</span>
-            </a-descriptions-item>
-            <a-descriptions-item label="生效版本">
-              <span class="num">{{ cur.since ? `${cur.since} 起` : `未发布 · ${cur.cr} 草稿` }}{{ cur.stoppedIn ? `，${cur.stoppedIn} 停用` : '' }}</span>
             </a-descriptions-item>
           </a-descriptions>
           <a-form v-else layout="horizontal" :label-col="{ style: { width: '88px' } }" class="gl-form">
@@ -639,23 +628,6 @@ const deletion = useDefinitionDelete('knowledge', {
             <a-table :columns="[{ title: '名称', dataIndex: 'name', width: 160 }, { title: '开始', dataIndex: 'start', width: 140 }, { title: '结束', dataIndex: 'end', width: 140 }, { title: '说明', dataIndex: 'note' }]"
               :data-source="cur.periods" :pagination="false" size="small" :row-key="(r: any) => r.name + r.start" />
           </template>
-        </div>
-        <div class="gl-right">
-          <div class="gl-sec t-14 fw-600 gl-sec-row"><span>适用对象与指标</span><span class="t-12 c-3 fw-400">{{ view.applies.length }} 项</span></div>
-          <div v-if="!appliesView.length" class="t-14 c-3">还没有关联对象或指标</div>
-          <div v-for="a in appliesView" :key="a.kind + a.id" class="gl-apply">
-            <span class="t-12 c-3 gl-apply-kind">{{ a.kind === 'metric' ? '指标' : '对象类型' }}</span>
-            <span class="t-14" :class="a.mark === '删除' ? 'c-3 gl-del' : ''">
-              <ObjRef v-if="canResolve(a) && a.mark !== '删除'" :kind="a.kind" :id="a.id">{{ a.name }}</ObjRef><template v-else>{{ a.name }}</template>
-            </span>
-            <span class="t-12 c-3 num">{{ a.id }}</span>
-            <span class="gl-sp" />
-            <a-tag v-if="a.mark" class="gl-diff">{{ a.mark }}</a-tag>
-          </div>
-          <div class="gl-sec t-14 fw-600">问数如何使用</div>
-          <div class="t-14 c-2">识别“{{ words.slice(0, 4).join('”“') }}”后映射为 {{ view.maps || '--' }}{{ view.filters.length ? `，并默认加 ${view.filters.length} 个过滤条件` : '' }}。</div>
-          <AppPagination v-model:page="hpage" variant="full" :total="isStaticReal() ? historyPage.total.value : histRows.length" v-model:size="historySize" :empty="false" />
-        <div class="t-12 c-3">业务知识只随本体整版发布生效；问数始终使用已发布版本 {{ app.ontologyVersion }}。</div>
         </div>
       </div>
 
@@ -729,22 +701,6 @@ const deletion = useDefinitionDelete('knowledge', {
         <div class="t-12 c-3">修改或停用本条知识时，以上各项会出现在变更单的影响分析里；认证问答需要重新认证。</div>
       </div>
 
-      <!-- 版本历史 -->
-      <div v-else class="gl-body">
-        <a-alert v-if="historyPage.error.value" type="error" :message="historyPage.error.value" show-icon />
-        <a-table :columns="histCols" :data-source="isStaticReal() ? histRows : histRows.slice((hpage - 1) * historySize, hpage * historySize)" :loading="historyPage.loading.value" :pagination="false" size="middle" :row-key="(r: any) => r.ver + (r.cr ?? '') + r.at">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'cr'">
-              <a v-if="record.cr" class="num" @click="crLink(record.cr)">{{ record.cr }}</a>
-              <span v-else class="c-3">启用变更单前</span>
-            </template>
-            <template v-else-if="column.key === 'status'">
-              <span :class="record.status === '生效中' ? 'c-1' : 'c-3'">{{ record.status }}</span>
-            </template>
-          </template>
-        </a-table>
-        <div class="t-12 c-3">业务知识只随本体整版发布生效；回滚会生成新的变更单，随下一次发布生效。</div>
-      </div>
     </div>
   </div>
   <a-modal v-model:open="newOpen" title="新建业务知识" ok-text="保存" :confirm-loading="saving" :mask-closable="!saving" @ok="saveNew">
@@ -769,7 +725,7 @@ const deletion = useDefinitionDelete('knowledge', {
 .gl-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .gl-syn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .gl-pager { flex: 1; min-height: 0; }
-.gl-detail { flex: 1; min-width: 0; }
+.gl-detail { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .gl-head { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; flex: none; }
 .gl-head :deep(.ant-tag) { margin-inline-end: 0; }
 .gl-sp { flex: 1; }
@@ -787,8 +743,8 @@ const deletion = useDefinitionDelete('knowledge', {
 .gl-del { text-decoration: line-through; }
 .gl-form-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
 .gl-form :deep(.ant-form-item) { margin-bottom: 12px; }
-.gl-apply { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: var(--border); }
-.gl-apply-kind { width: 56px; flex: none; }
+.gl-apply-list { display: flex; flex-direction: column; gap: 8px; }
+.gl-apply { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; overflow-wrap: anywhere; }
 .gl-conflict { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: var(--border); border-radius: var(--radius); }
 .gl-cw { flex: none; }
 .gl-try-in { display: flex; gap: 8px; }

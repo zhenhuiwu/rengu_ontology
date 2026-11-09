@@ -9,6 +9,7 @@ import { useReadonly } from '@/composables/useReadonly';
 import { confirmDiscard, useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import type { DefinitionProperty } from '@/api/definitionForms';
 import type { LcState, LcTransition } from '@/mock/lifecycle';
+import LifecycleContractEditor from './LifecycleContractEditor.vue';
 
 const props = defineProps<{ open: boolean; objectId: string; lifecycle: LifecycleDto | null; readonly: boolean }>();
 const emit = defineEmits<{ 'update:open': [value: boolean]; saved: [ver: string] }>();
@@ -20,7 +21,8 @@ const loading = ref(false), saving = ref(false), loadError = ref(''), saveError 
 const fields = ref<DefinitionProperty[]>([]);
 const releaseLock = ref(0), expectedVersion = ref(0), initial = ref('');
 const originalStates = ref(new WeakSet<LcState>());
-type Choice = { id: string; name: string; object: string };
+type Choice = { id: string; name: string; object: string; params?: { api: string; name: string }[] };
+const contractProblems = reactive<Record<string, string>>({});
 const catalog = ref<{ actions: Choice[]; events: Choice[] }>({ actions: [], events: [] });
 const catalogLoading = ref(false), catalogError = ref('');
 let sequence = 0, disposed = false, controller: AbortController | undefined;
@@ -51,6 +53,7 @@ const problem = computed(() => {
     if (form.states.find(s => s.key === t.from)?.kind === '终态') return '终态不能设置离开的迁移';
     if (!t.by.trim()) return '请填写触发来源';
     if (t.trigger === '事件' && !t.eventId || t.trigger === '动作' && !t.actionId) return '请选择触发的事件或动作';
+    if (contractProblems[`${t.id}:guard`] || contractProblems[`${t.id}:effect`]) return contractProblems[`${t.id}:guard`] || contractProblems[`${t.id}:effect`];
   }
   return '';
 });
@@ -92,6 +95,7 @@ async function load() {
   const seq = ++sequence, key = context(); controller?.abort(); controller = new AbortController();
   loading.value = true; saving.value = false; loadError.value = ''; saveError.value = ''; catalogError.value = ''; catalogLoading.value = false;
   fields.value = []; catalog.value = { actions: [], events: [] };
+  for (const key of Object.keys(contractProblems)) delete contractProblems[key];
   expectedVersion.value = props.lifecycle?.version ?? 0;
   const lc = props.lifecycle;
   Object.assign(form, { field: lc?.field ?? '', desc: lc?.desc ?? '',
@@ -192,10 +196,11 @@ async function save() {
                 <a-input v-else v-model:value="transition.by" :aria-label="`触发来源 ${index + 1}`" :maxlength="200" placeholder="操作或任务名称" />
               </a-form-item>
             </div>
-            <div class="lce-basics">
-              <a-form-item label="条件说明"><a-input v-model:value="transition.guard" :aria-label="`条件说明 ${index + 1}`" :maxlength="2000" /></a-form-item>
-              <a-form-item label="结果说明"><a-input v-model:value="transition.effect" :aria-label="`结果说明 ${index + 1}`" :maxlength="2000" /></a-form-item>
-            </div>
+            <LifecycleContractEditor v-model:value="transition.guard" kind="guard" :fields="fields" :state-field="form.field"
+              @problem="contractProblems[`${transition.id}:guard`] = $event" />
+            <LifecycleContractEditor v-model:value="transition.effect" kind="effect" :fields="fields" :state-field="form.field"
+              :params="catalog.actions.find(action => action.id === transition.actionId)?.params"
+              @problem="contractProblems[`${transition.id}:effect`] = $event" />
           </div>
           <a-alert v-if="catalogError" type="error" show-icon :message="catalogError"><template #action><a-button size="small" @click="loadCatalog">重试</a-button></template></a-alert>
           <div v-if="problem && !loading" class="t-12 c-3 lce-validation">{{ problem }}</div>

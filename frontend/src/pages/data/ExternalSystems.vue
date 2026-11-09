@@ -1,24 +1,15 @@
 <script setup lang="ts">
-/**
- * 外部系统：动作写回用到的系统（CRM、WMS、短信、顺丰……）。
- * 左侧系统列表，右侧配置（地址、认证、幂等、超时 / 重试）+ 最近调用（simple 分页，按结果筛选）。
- * 调用结果颜色按时间线规则：成功 灰、结果未知 橙、失败 红。点“详情”打开调用抽屉（?call=），结果未知不在本页重试：写回调用到动作中心对账（?tab=unknown&act=），通知类不支持幂等的人工核对。
- * 关联动作：按动作类型的 sysId（mock/actionEvent.ts）过滤得到，点动作名进动作类型；不做写回的集成（短信、企业微信、顺丰、美团）显示用途。
- * 新建 / 编辑系统：配置抽屉（?edit=EXT-WMS / ?edit=new），保存前确认。
- * URL：?sys=EXT-WMS&result=失败&call=WMS-00012&edit=EXT-WMS
- * 真接口（开关 integration，src/api/integration.ts）：系统列表、关联动作、新建 / 编辑、测试调用、
- * 最近调用（筛选 / 分页 / 详情）、人工核对都走后台（writeback_call 表，见 action-event-api.md §3.1）。
- * 真实读取失败由共享错误处理提示，不切演示数据；写操作失败保留当前数据。
- */
+/** 系统列表 → 基本信息 / 接口 / 调用；接口编辑使用独立全量版本快照，未知结果只对账。 */
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { fitColumns } from '@/tableColumns';
 import { QuestionCircleOutlined } from '@ant-design/icons-vue';
 import AppPagination from '@/components/AppPagination.vue';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import ActionHttpMappingEditor from '@/pages/ontology/ActionHttpMappingEditor.vue';
 import SourceDatabaseBindingModal from './SourceDatabaseBindingModal.vue';
-import { getHttpEndpoints, saveHttpEndpoints, type HttpEndpoint, type HttpEndpointSet } from '@/api/integration';
+import { getHttpEndpoints, queryHttpEndpoints, saveHttpEndpoints, type HttpEndpoint, type HttpEndpointSet } from '@/api/integration';
 import { useConfirmStore } from '@/stores/confirm';
 import { useAuthStore } from '@/stores/auth';
 import { useReadonly } from '@/composables/useReadonly';
@@ -38,6 +29,12 @@ const auth = useAuthStore();
 const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '');
 const setQuery = (patch: Record<string, string | undefined>) => router.replace({ query: { ...route.query, ...patch } });
 const { readonly, reason } = useReadonly();
+const selectedId = computed(() => q('sys'));
+type DetailTab = 'overview' | 'endpoints' | 'calls';
+const activeTab = computed<DetailTab>(() => q('call') ? 'calls' : ['endpoints', 'calls'].includes(q('tab')) ? q('tab') as DetailTab : 'overview');
+const openSystem = (id: string) => setQuery({ sys: id, tab: 'overview', call: undefined, edit: undefined, result: undefined });
+const backToList = () => setQuery({ sys: undefined, tab: undefined, call: undefined, edit: undefined, result: undefined });
+const changeTab = (tab: string) => setQuery({ tab, call: undefined });
 
 // 系统列表：直接包装共享的 EXT_SYSTEMS（本次会话里新建 / 编辑后，动作类型页的写回目标也能看到）
 // 真接口：列表取后台（不改共享的 mock 数组），加载前用空表单占位
@@ -46,8 +43,12 @@ const systems = real ? reactive<(ExtSystem & Pick<ExtSystemDto, 'actionCount'>)[
 const apiFail = (e: unknown) => { message.error(isApiError(e) ? `${e.message}（${e.code}）` : String(e)); };
 const authorization = ref<Awaited<ReturnType<typeof getActionAuthorizations>> | null>(null);
 const authorizationSystem = ref('');
+const authorizationBusy = ref(false);
 async function openAuthorization() {
-  try { const id = selected.value.id; const key = JSON.stringify(currentApiContext()); const data = await getActionAuthorizations(id); if (key !== JSON.stringify(currentApiContext()) || id !== selected.value.id) return; authorizationSystem.value = id; authorization.value = data; } catch (e) { apiFail(e); }
+  if (!real || readonly.value || !selected.value.id || authorizationBusy.value) return;
+  const id = selected.value.id, key = JSON.stringify(currentApiContext()); authorizationBusy.value = true;
+  try { const data = await getActionAuthorizations(id); if (key !== JSON.stringify(currentApiContext()) || id !== selected.value.id || readonly.value) return; authorizationSystem.value = id; authorization.value = data; } catch (e) { if (key === JSON.stringify(currentApiContext()) && id === selected.value.id) apiFail(e); }
+  finally { authorizationBusy.value = false; }
 }
 function toggleAuthorization(action: { id: string; version: string }, checked: boolean) {
   if (!authorization.value) return;
@@ -59,39 +60,57 @@ function renewAuthorization(action: { id: string; version: string }) {
   if (entry) entry.version = action.version;
 }
 async function saveAuthorization() {
-  if (!authorization.value) return;
+  if (!authorization.value || readonly.value || authorizationBusy.value || authorizationSystem.value !== selectedId.value) return;
   if (authorization.value.selected.some(s => authorization.value!.actions.some(a => a.id === s.id && a.version !== s.version))) { message.warning('存在旧版本动作授权，请逐项更新至当前版本后再保存'); return; }
-  try { await saveActionAuthorizations(authorizationSystem.value, { version: authorization.value.version, actions: authorization.value.selected.filter(s => authorization.value!.actions.some(a => a.id === s.id)) }); authorization.value = null; message.success('动作授权已保存'); } catch (e) { apiFail(e); }
+  const id = authorizationSystem.value, key = JSON.stringify(currentApiContext()); authorizationBusy.value = true;
+  try { await saveActionAuthorizations(id, { version: authorization.value.version, actions: authorization.value.selected.filter(s => authorization.value!.actions.some(a => a.id === s.id)) }); if (key === JSON.stringify(currentApiContext()) && id === selectedId.value) { authorization.value = null; message.success('动作授权已保存'); } } catch (e) { if (key === JSON.stringify(currentApiContext()) && id === selectedId.value) apiFail(e); }
+  finally { authorizationBusy.value = false; }
 }
-/** 后台没起来：页面按 mock 渲染（读取不再发请求） */
+/** 真实读取失败保留错误态，不切换为演示数据。 */
 const live = computed(() => real);
 const contextKey = () => JSON.stringify(currentApiContext());
 watch(contextKey, () => { authorization.value = null; authorizationSystem.value = ''; });
 const systemPage = ref(1), systemTotal = ref(0), systemsContext = ref('');
+const systemViewport = ref<HTMLElement | null>(null);
+const { size: systemSize, mode: systemSizeMode } = useAdaptivePageSize({ container: systemViewport, rowHeight: 66, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40 });
+const systemKeyword = ref(''), systemSearch = ref(''), systemsLoading = ref(false), systemsError = ref('');
+const errorText = (e: unknown) => isApiError(e) ? `${e.message}（${e.code}）` : e instanceof Error ? e.message : String(e);
+function searchSystems() { systemKeyword.value = systemSearch.value.trim(); systemPage.value = 1; }
+const filteredSystems = computed(() => systems.filter(s => !systemKeyword.value || [s.name, s.id, s.vendor].some(v => v.toLowerCase().includes(systemKeyword.value.toLowerCase()))));
+const systemRows = computed(() => real ? systems : paginate(filteredSystems.value, { page: systemPage.value, size: systemSize.value }).items);
+const systemCount = computed(() => real ? systemTotal.value : filteredSystems.value.length);
+watch(systemSize, () => { systemPage.value = 1; });
 let systemSeq = 0;
 async function loadSystems() {
   const seq = ++systemSeq, key = contextKey();
   if (!real) return;
   if (systemsContext.value !== key) { systems.splice(0); systemTotal.value = 0; systemsContext.value = key; }
-  try { const result = await queryExtSystems(systemPage.value, 10);
-    if (seq !== systemSeq || key !== contextKey()) return;
+  systemsLoading.value = false;
+  if (selectedId.value) return;
+  systemsLoading.value = true; systemsError.value = '';
+  try { const result = await queryExtSystems(systemPage.value, systemSize.value, { kw: systemKeyword.value });
+    if (seq !== systemSeq || key !== contextKey() || selectedId.value) return;
     systems.splice(0, systems.length, ...result.items); systemTotal.value = result.total;
     if (result.page !== systemPage.value) systemPage.value = result.page;
-  } catch (e) { if (seq === systemSeq && key === contextKey()) apiFail(e); }
+  } catch (e) { if (seq === systemSeq && key === contextKey() && !selectedId.value) { systemsError.value = errorText(e); systems.splice(0); } }
+  finally { if (seq === systemSeq && key === contextKey()) systemsLoading.value = false; }
 }
-if (real) watch([contextKey, systemPage], loadSystems, { immediate: true });
+if (real) watch([contextKey, selectedId, systemPage, systemSize, systemKeyword], loadSystems, { immediate: true });
 const LOADING: ExtSystem = { id: '', name: '', vendor: '', category: '', endpoint: '', auth: '', authDetail: '', idempotent: false, idemKey: '-', timeoutMs: 0, maxRetry: 0, retry: '', rateLimit: '', owner: '', status: '正常', env: '' };
 const realDetail = ref<{ key: string; system: ExtSystem }>();
-const selectedId = computed(() => q('sys') || (systemsContext.value === contextKey() ? systems[0]?.id : ''));
-const selected = computed<ExtSystem>(() => real ? realDetail.value?.key === contextKey() && realDetail.value.system.id === selectedId.value ? realDetail.value.system : LOADING : systems.find((s) => s.id === q('sys')) ?? systems[0] ?? LOADING);
+const selected = computed<ExtSystem>(() => real ? realDetail.value?.key === contextKey() && realDetail.value.system.id === selectedId.value ? realDetail.value.system : LOADING : systems.find((s) => s.id === selectedId.value) ?? LOADING);
 const realLinked = ref<{ key: string; sysId: string; items: LinkedActionTypeDto[] } | null>(null);
+const detailLoading = ref(false), detailError = ref('');
 let linkedSeq = 0;
 async function loadLinked(id: string) {
   const seq = ++linkedSeq, key = contextKey(); realLinked.value = null; realDetail.value = undefined;
+  detailLoading.value = false; detailError.value = '';
   if (!real || !id) return;
+  detailLoading.value = true;
   try { const d = await getExtSystem(id); if (seq !== linkedSeq || key !== contextKey() || selectedId.value !== id) return;
     realLinked.value = { key, sysId: d.id, items: d.actionTypes }; realDetail.value = { key, system: d };
-  } catch (e) { if (seq === linkedSeq && key === contextKey()) apiFail(e); }
+  } catch (e) { if (seq === linkedSeq && key === contextKey() && selectedId.value === id) detailError.value = errorText(e); }
+  finally { if (seq === linkedSeq && key === contextKey()) detailLoading.value = false; }
 }
 if (real) watch([selectedId, contextKey], ([id]) => loadLinked(id ?? ''), { immediate: true });
 /** 关联动作：动作类型里 sysId 指向该系统的（名称与动作类型页完全一致） */
@@ -127,43 +146,39 @@ function samplesOf(a: ActionType): ExtSample[] {
   return runsOf(a.id).filter((x) => DONE.includes(x.status)).map((x) => fromRun(a, x));
 }
 const actionCount = (sys: ExtSystem & Pick<ExtSystemDto, 'actionCount'>) => (live.value ? sys.actionCount ?? 0 : ACTION_TYPES.filter((a) => a.sysId === sys.id).length);
-// 状态点：正常 / 停用 灰，降级 红（有失败调用）；橙色只留给 待确认 / 结果未知，不用绿、蓝
-const statusBadge = (s: ExtSystem['status']) => ('default' as const);
 const resultText = (r: CallResult) => (r === '结果未知' ? '结果未知 · 待对账' : r);
 
 // 调用记录：本页内可改（重试 / 核对后结果会变）
 const overrides = ref<Record<string, Partial<ExtCall>>>({});
 const calls = computed(() => (real ? [] : extCalls(selected.value, opsOf(selected.value))).map((c) => ({ ...c, ...overrides.value[c.id] })));
-const counts = computed(() => {
-  if (live.value) return realPage.value?.key === contextKey() && realPage.value.sysId === selected.value.id ? realPage.value.counts : { 全部: 0, 成功: 0, 失败: 0, 结果未知: 0 };
-  const m: Record<string, number> = { 全部: calls.value.length, 成功: 0, 失败: 0, 结果未知: 0 };
-  calls.value.forEach((c) => { m[c.result] += 1; });
-  return m;
-});
 const result = computed({ get: () => q('result') || '全部', set: (v: string) => setQuery({ result: v === '全部' ? undefined : v }) });
 const filtered = computed(() => calls.value.filter((c) => result.value === '全部' || c.result === result.value));
-const SIZE = 10;
 const page = ref(1);
-watch([() => selected.value.id, result], () => { page.value = 1; });
-const paged = computed(() => (live.value ? { items: realPage.value?.key === contextKey() && realPage.value.sysId === selected.value.id ? realPage.value.items : [] } : paginate(filtered.value, { page: page.value, size: SIZE })));
+const callsViewport = ref<HTMLElement | null>(null);
+const { size: callsSize, mode: callsSizeMode } = useAdaptivePageSize({ container: callsViewport, rowHeight: 48, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40 });
+watch([selectedId, result, callsSize], () => { page.value = 1; });
+const paged = computed(() => (live.value ? { items: realPage.value?.key === contextKey() && realPage.value.sysId === selected.value.id ? realPage.value.items : [] } : paginate(filtered.value, { page: page.value, size: callsSize.value })));
 const callTotal = computed(() => (live.value ? realPage.value?.key === contextKey() && realPage.value.sysId === selected.value.id ? realPage.value.total : 0 : filtered.value.length));
 /** 真接口：当前系统 × 结果 × 页 的一页调用（counts 也取后台）；seq 防止切换快时旧响应覆盖新的 */
 const realPage = ref<(ExtCallPage & { sysId: string; key: string }) | null>(null);
 const callsLoading = ref(false);
+const callsError = ref('');
 const callsTick = ref(0);
 let callsSeq = 0;
 async function loadCalls() {
-  const seq = ++callsSeq, sysId = selected.value.id, key = contextKey();
-  if (!real || !sysId) return;
+  const seq = ++callsSeq, sysId = selectedId.value, key = contextKey();
+  callsLoading.value = false; callsError.value = '';
+  if (realPage.value?.sysId !== sysId || realPage.value?.key !== key) realPage.value = null;
+  if (!real || !sysId || activeTab.value !== 'calls') return;
   callsLoading.value = true;
-  try { const r = await listExtCalls(sysId, { result: result.value, page: page.value, size: SIZE });
-    if (seq !== callsSeq || key !== contextKey() || selected.value.id !== sysId) return;
+  try { const r = await listExtCalls(sysId, { result: result.value, page: page.value, size: callsSize.value });
+    if (seq !== callsSeq || key !== contextKey() || selectedId.value !== sysId || activeTab.value !== 'calls') return;
     realPage.value = { ...r, sysId, key };
     if (r.page !== page.value) page.value = r.page;
-  } catch (e) { if (seq === callsSeq && key === contextKey()) apiFail(e); }
+  } catch (e) { if (seq === callsSeq && key === contextKey()) callsError.value = errorText(e); }
   finally { if (seq === callsSeq && key === contextKey()) callsLoading.value = false; }
 }
-if (real) watch([() => selected.value.id, contextKey, result, page, callsTick], loadCalls, { immediate: true });
+if (real) watch([selectedId, activeTab, contextKey, result, page, callsSize, callsTick], loadCalls, { immediate: true });
 
 const tl = (r: CallResult) => (r === '成功' ? 'tl-normal' : r === '结果未知' ? 'tl-attention' : 'tl-failed');
 const cols = fitColumns([
@@ -178,23 +193,46 @@ const cols = fitColumns([
   { title: '结果', key: 'result', width: 150 },
   { title: '操作', key: 'op', width: 60 },
 ]);
+const systemColumns = fitColumns([
+  { title: '系统名称 / 编号', key: 'name', width: 210, ellipsis: true },
+  { title: '类别', key: 'category', dataIndex: 'category', width: 100, ellipsis: true },
+  { title: '系统地址', key: 'endpoint', width: 270, ellipsis: true },
+  { title: '环境', key: 'env', width: 80 },
+  { title: '状态', key: 'status', width: 90 },
+  { title: '关联动作', key: 'actionCount', width: 90 },
+  { title: '负责人', key: 'owner', dataIndex: 'owner', width: 100, ellipsis: true },
+  { title: '操作', key: 'op', width: 70 },
+]);
+const endpointColumns = fitColumns([
+  { title: '接口名称 / 标识', key: 'name', width: 190, ellipsis: true },
+  { title: '用途', key: 'purpose', width: 110 },
+  { title: '请求地址', key: 'request', width: 250, ellipsis: true },
+  { title: '说明', key: 'description', dataIndex: 'description', width: 180, ellipsis: true },
+  { title: '关联动作', key: 'linked', width: 180, ellipsis: true },
+  { title: '操作', key: 'op', width: 70 },
+]);
+const endpointActions = (item: HttpEndpoint) => realLinked.value?.items.filter(a => a.httpEndpointId ? a.httpEndpointId === item.id : a.endpoint === `${item.method} ${item.path}`).map(a => a.name).join('、') || '暂无关联动作';
 
 // 调用详情抽屉
 /** 真接口：抽屉按 ?call= 取详情（只认当前系统的调用，同 mock） */
 const realCall = ref<ExtCall | null>(null);
+const callLoading = ref(false), callError = ref('');
 let callSeq = 0; const callContext = ref('');
 async function loadCall(id: string) {
   const seq = ++callSeq, key = contextKey(); realCall.value = null; callContext.value = key;
-  if (!real || !id) return;
-  try { const c = await getWritebackCall(id); if (seq === callSeq && key === contextKey() && q('call') === id) realCall.value = c; }
-  catch (e) { if (seq === callSeq && key === contextKey()) apiFail(e); }
+  const sysId = selectedId.value; callLoading.value = false; callError.value = '';
+  if (!real || !id || !sysId || activeTab.value !== 'calls') return;
+  callLoading.value = true;
+  try { const c = await getWritebackCall(id); if (seq === callSeq && key === contextKey() && q('call') === id && sysId === selectedId.value) { if (c.sysId !== sysId) callError.value = '该调用不属于当前系统'; else realCall.value = c; } }
+  catch (e) { if (seq === callSeq && key === contextKey()) callError.value = errorText(e); }
+  finally { if (seq === callSeq && key === contextKey()) callLoading.value = false; }
 }
-if (real) watch([() => q('call'), contextKey], ([id]) => loadCall(id), { immediate: true });
+if (real) watch([() => q('call'), selectedId, activeTab, contextKey], ([id]) => loadCall(id), { immediate: true });
 
 const call = computed(() => (live.value
   ? (callContext.value === contextKey() && realCall.value && realCall.value.id === q('call') && realCall.value.sysId === selected.value.id ? realCall.value : null)
   : calls.value.find((c) => c.id === q('call')) ?? null));
-const openCall = (id: string) => setQuery({ call: id });
+const openCall = (id: string) => setQuery({ tab: 'calls', call: id });
 const closeCall = () => setQuery({ call: undefined });
 const reqBody = (_c: ExtCall) => '未保存原始请求体';
 const respBody = (_c: ExtCall) => '未保存原始响应体；请查看返回信息和已记录的 HTTP 状态';
@@ -265,38 +303,79 @@ async function testCall() {
 }
 
 const endpointSet = ref<HttpEndpointSet | null>(null);
+const endpointRows = ref<HttpEndpoint[]>([]), endpointTotal = ref(0), endpointPage = ref(1);
+const endpointSearch = ref(''), endpointKeyword = ref('');
+const endpointPurpose = ref<'' | HttpEndpoint['purpose']>('');
+const endpointLoading = ref(false), endpointError = ref(''), endpointConflict = ref(false);
+const endpointScope = ref('');
+const endpointViewport = ref<HTMLElement | null>(null);
+const { size: endpointSize, mode: endpointSizeMode } = useAdaptivePageSize({ container: endpointViewport, rowHeight: 66, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40 });
+function searchEndpoints() { endpointKeyword.value = endpointSearch.value.trim(); endpointPage.value = 1; }
+watch([selectedId, endpointKeyword, endpointPurpose, endpointSize], () => { endpointPage.value = 1; });
 const endpointEdit = ref<HttpEndpoint | null>(null);
 const endpointOldId = ref('');
 const endpointBusy = ref(false);
+const endpointEditSystem = ref(''), endpointEditContext = ref('');
 const endpointParams = ref<string[]>([]);
 const endpointObjectFields = ref<string[]>([]);
 const endpointMappingEditor = ref<{ validate: () => boolean } | null>(null);
 let endpointSeq = 0;
 async function loadEndpoints() {
-  const id = selected.value.id, key = contextKey(), seq = ++endpointSeq;
-  endpointSet.value = null; endpointEdit.value = null;
-  if (!real || !id) return;
-  try { const data = await getHttpEndpoints(id); if (seq === endpointSeq && id === selected.value.id && key === contextKey()) endpointSet.value = data; }
-  catch (e) { if (seq === endpointSeq && key === contextKey()) apiFail(e); }
+  const id = selectedId.value, key = contextKey(), seq = ++endpointSeq;
+  endpointLoading.value = false; endpointError.value = '';
+  const scope = `${key}:${id}`;
+  if (endpointScope.value !== scope) { endpointRows.value = []; endpointTotal.value = 0; endpointScope.value = scope; }
+  if (!real || !id || activeTab.value !== 'endpoints' || !selected.value.id || selected.value.endpoint.startsWith('database://')) return;
+  endpointLoading.value = true;
+  try {
+    const data = await queryHttpEndpoints(id, { page: endpointPage.value, size: endpointSize.value, kw: endpointKeyword.value, purpose: endpointPurpose.value || undefined });
+    if (seq !== endpointSeq || id !== selectedId.value || key !== contextKey() || activeTab.value !== 'endpoints') return;
+    endpointRows.value = data.items; endpointTotal.value = data.total;
+    if (data.page !== endpointPage.value) endpointPage.value = data.page;
+  } catch (e) { if (seq === endpointSeq && key === contextKey()) endpointError.value = errorText(e); }
+  finally { if (seq === endpointSeq && key === contextKey()) endpointLoading.value = false; }
 }
-watch([() => selected.value.id, contextKey], loadEndpoints, { immediate: true });
-function editEndpoint(row?: HttpEndpoint) {
+watch([selectedId, () => selected.value.id, activeTab, contextKey, endpointPage, endpointSize, endpointKeyword, endpointPurpose], loadEndpoints, { immediate: true });
+let endpointEditSeq = 0;
+watch([selectedId, contextKey], () => {
+  ++endpointEditSeq; endpointSet.value = null; endpointEdit.value = null; endpointBusy.value = false;
+  endpointEditSystem.value = ''; endpointEditContext.value = ''; endpointConflict.value = false;
+  endpointSearch.value = ''; endpointKeyword.value = ''; endpointPurpose.value = ''; endpointPage.value = 1;
+  authorization.value = null; databaseBindingOpen.value = false;
+});
+async function editEndpoint(row?: HttpEndpoint) {
+  const id = selectedId.value, key = contextKey();
+  if (!real || readonly.value || !id || endpointBusy.value) return;
+  const seq = ++endpointEditSeq;
+  endpointBusy.value = true;
+  try {
+    const full = await getHttpEndpoints(id);
+    if (seq !== endpointEditSeq || id !== selectedId.value || key !== contextKey() || readonly.value) return;
+    const current = row ? full.endpoints.find(item => item.id === row.id) : undefined;
+    if (row && !current) { message.warning('该接口已被删除，请刷新接口列表'); await loadEndpoints(); return; }
+    if (!row && full.endpoints.length >= 32) { message.warning('每个系统最多配置 32 个接口'); return; }
+    endpointSet.value = JSON.parse(JSON.stringify(full));
+    endpointEditSystem.value = id; endpointEditContext.value = key; endpointConflict.value = false;
   endpointOldId.value = row?.id ?? '';
-  endpointEdit.value = row ? JSON.parse(JSON.stringify(row)) : { id: '', name: '', description: '', purpose: 'action', method: 'POST', path: '', httpMapping: null };
+  endpointEdit.value = current ? JSON.parse(JSON.stringify(current)) : { id: '', name: '', description: '', purpose: 'action', method: 'POST', path: '', httpMapping: null };
   endpointParams.value = (endpointEdit.value?.httpMapping?.request ?? []).map((r: any) => r.source).filter((v: unknown): v is string => typeof v === 'string' && v.startsWith('params.')).map((v: string) => v.slice(7));
   endpointObjectFields.value = (endpointEdit.value?.httpMapping?.request ?? []).map((r: any) => r.source).filter((v: unknown): v is string => typeof v === 'string' && v.startsWith('object.')).map((v: string) => v.slice(7));
+  } catch (e) { if (seq === endpointEditSeq && key === contextKey()) apiFail(e); }
+  finally { if (seq === endpointEditSeq && key === contextKey()) endpointBusy.value = false; }
 }
 async function persistEndpoint(remove = false) {
-  const row = endpointEdit.value, set = endpointSet.value, id = selected.value.id, key = contextKey();
-  if (!row || !set || endpointBusy.value) return;
+  const row = endpointEdit.value, set = endpointSet.value, id = endpointEditSystem.value, key = endpointEditContext.value, seq = endpointEditSeq;
+  const current = () => seq === endpointEditSeq && key === contextKey() && id === selectedId.value && !readonly.value;
+  if (!row || !set || endpointBusy.value || endpointConflict.value || !current()) return;
   if (!remove && (!/^[a-z][a-z0-9_]{0,63}$/.test(row.id) || !row.name.trim() || !/^\/(?!\/)[^?#\s]*$/.test(row.path))) { message.warning('请填写有效的接口标识、名称和同源路径'); return; }
   if (!remove && row.purpose === 'action' && endpointMappingEditor.value && !endpointMappingEditor.value.validate()) { message.warning('请完善请求和响应字段映射'); return; }
   if (!remove && set.endpoints.some(x => x.id === row.id && x.id !== endpointOldId.value)) { message.warning('接口标识已存在'); return; }
   const endpoints = set.endpoints.filter(x => x.id !== endpointOldId.value);
   if (!remove) endpoints.push({ ...row, name: row.name.trim(), httpMapping: row.purpose === 'probe' ? null : row.httpMapping });
   endpointBusy.value = true;
-  try { const result = await saveHttpEndpoints(id, { version: set.version, endpoints }); if (key === contextKey() && id === selected.value.id) { endpointSet.value = result; endpointEdit.value = null; message.success('接口配置已保存'); } }
-  catch (e) { apiFail(e); } finally { endpointBusy.value = false; }
+  try { await saveHttpEndpoints(id, { version: set.version, endpoints }); if (current()) { endpointSet.value = null; endpointEdit.value = null; message.success('接口配置已保存'); await loadEndpoints(); await loadLinked(id); } }
+  catch (e) { if (current()) { if (isApiError(e) && e.status === 409) endpointConflict.value = true; apiFail(e); } }
+  finally { if (seq === endpointEditSeq && key === contextKey()) endpointBusy.value = false; }
 }
 
 // 新建 / 编辑外部系统（?edit=EXT-WMS / ?edit=new）
@@ -394,9 +473,8 @@ async function saveEdit() {
     try { saved = isNew ? await createExtSystem(body) : await updateExtSystem(before!.id, body); } catch (e) { if (current()) apiFail(e); return; }
     if (!current()) return;
     formSnap.value = JSON.stringify(form);
-    setQuery({ edit: undefined, sys: saved.id });
-    await loadSystems();
-    await loadLinked(saved.id);
+    await setQuery({ edit: undefined, sys: saved.id, tab: 'overview', call: undefined });
+    if (!isNew) await loadLinked(saved.id);
     message.success(isNew ? `已新建外部系统：${saved.name}` : `已保存：${saved.name}`);
     return;
   }
@@ -406,19 +484,19 @@ async function saveEdit() {
     systems.push(next);
   } else Object.assign(before!, next);
   formSnap.value = JSON.stringify(form);
-  setQuery({ edit: undefined, sys: next.id });
+  setQuery({ edit: undefined, sys: next.id, tab: 'overview', call: undefined });
   message.success(isNew ? `已新建外部系统：${next.name}` : `已保存：${next.name}`);
   } finally { savingEdit.value = false; }
 }
 const deletion = useDefinitionDelete('external', {
   target: () => selected.value.id ? { id: selected.value.id, name: `${selected.value.name}（${selected.value.id}）` } : undefined,
-  enabled: () => real && !readonly.value && !editKey.value && !savingEdit.value && !endpointEdit.value && !probe.value && !authorization.value,
+  enabled: () => real && !readonly.value && !editKey.value && !savingEdit.value && !endpointEdit.value && !endpointBusy.value && !probe.value && !authorization.value && !authorizationBusy.value && !databaseBindingOpen.value,
   context: contextKey,
   afterDelete: async (id, current) => {
     ++linkedSeq; ++callsSeq; ++callSeq;
     systems.splice(0, systems.length, ...systems.filter(item => item.id !== id));
     realDetail.value = undefined; realLinked.value = null; realPage.value = null; realCall.value = null;
-    await setQuery({ sys: undefined, call: undefined, edit: undefined, result: undefined });
+    await setQuery({ sys: undefined, tab: undefined, call: undefined, edit: undefined, result: undefined });
     if (current()) await loadSystems();
   },
 });
@@ -426,106 +504,96 @@ const deletion = useDefinitionDelete('external', {
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-tooltip v-if="real" :title="readonly ? reason : deletion.error.value || '删除当前外部系统'"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除</a-button></a-tooltip>
-    <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly" @click="openEdit('new')">新建外部系统</a-button></a-tooltip>
+    <a-tooltip v-if="!selectedId" :title="reason"><a-button type="primary" :disabled="readonly" @click="openEdit('new')">新建外部系统</a-button></a-tooltip>
   </Teleport>
-  <a-alert v-if="deletion.error.value" type="error" :message="deletion.error.value" show-icon />
   <div class="ex">
-    <div class="panel ex-list side-list">
-      <div class="panel-head">
-        <span class="t-16 fw-600">外部系统</span>
-        <span class="t-12 c-3">共 {{ real ? systemTotal : systems.length }} 个</span>
+    <section v-if="!selectedId" class="panel ex-list" aria-label="外部系统列表">
+      <div class="ex-section-head">
+        <h2>外部系统</h2>
+        <a-input-search v-model:value="systemSearch" class="ex-search" placeholder="搜索系统名称、编号或供应商" allow-clear @search="searchSystems" @change="!systemSearch && searchSystems()" />
       </div>
-      <div class="ex-items side-list-items">
-        <div v-for="s in systems" :key="s.id" class="ex-item side-list-item" :class="{ on: s.id === selected.id, active: s.id === selected.id }" @click="setQuery({ sys: s.id, result: undefined, call: undefined })">
-          <div class="ex-l1 side-list-row" :title="`${s.name} · ${s.vendor} · ${s.env} · ${actionCount(s) ? actionCount(s) + ' 个动作' : '无动作写回'} · ${s.idempotent ? '支持幂等' : '不支持幂等'}`">
-            <span class="t-14 ex-ellip side-list-name">{{ s.name }}</span>
-            <a-tooltip :title="s.status === '降级' ? '最近 6 次调用有失败 / 结果未知' : undefined"><a-badge :status="statusBadge(s.status)" :text="s.status" class="ex-badge" /></a-tooltip>
-          </div>
-        </div>
-      </div>
-      <div v-if="real && systemTotal > 10" class="side-list-foot"><AppPagination v-model:page="systemPage" variant="simple" :total="systemTotal" :size="10" unit="个" /></div>
-    </div>
-
-    <div v-if="!real || selected.id" class="panel ex-detail">
-      <div class="ex-head">
-        <div class="ex-title">
-          <span class="t-20 fw-600 c-1 ex-ellip" :title="selected.name">{{ selected.name }}</span>
-          <a-tag>{{ selected.category }}</a-tag>
-          <a-tag>{{ selected.env }}</a-tag>
-          <a-badge :status="statusBadge(selected.status)" :text="selected.status" />
-          <span v-if="selected.status === '降级'" class="t-12 c-2">最近 6 次调用有失败 / 结果未知；结果未知不自动重试，需对账</span>
-        </div>
-        <a-space>
-          <a-tooltip v-if="!selected.endpoint.startsWith('database://')" :title="readonly ? reason : !real ? testUnavailable : undefined"><a-button :disabled="!real || readonly || !selected.id || selected.status === '停用'" :loading="testing" @click="testCall">测试调用</a-button></a-tooltip>
-          <a-button v-if="real && !selected.endpoint.startsWith('database://')" :disabled="readonly || !selected.id" :loading="probeBusy" @click="openProbe">探测配置</a-button>
-          <a-tooltip :title="reason"><a-button :disabled="readonly" @click="openEdit(selected.id)">编辑</a-button></a-tooltip>
-          <a-button v-if="real && !selected.endpoint.startsWith('database://')" :disabled="readonly" @click="openAuthorization">动作授权</a-button>
-          <a-button v-if="real && selected.endpoint.startsWith('database://')" :disabled="readonly" @click="databaseBindingOpen = true">数据库写回授权</a-button>
-        </a-space>
-      </div>
-      <div class="ex-cfg">
-        <a-descriptions :column="3" bordered size="small" class="ex-desc">
-          <a-descriptions-item label="接口地址" :span="2"><span class="num">{{ selected.endpoint }}</span></a-descriptions-item>
-          <a-descriptions-item label="供应商">{{ selected.vendor }}</a-descriptions-item>
-          <a-descriptions-item label="认证方式">{{ selected.auth }}</a-descriptions-item>
-          <a-descriptions-item v-if="selected.auth !== '无需授权'" label="凭证" :span="2"><span class="num">{{ selected.authDetail }}</span></a-descriptions-item>
-          <a-descriptions-item label="幂等">
-            <span v-if="selected.idempotent">支持 · <span class="num">{{ selected.idemKey }}</span></span>
-            <span v-else class="c-2">不支持（从不重试；结果未知需人工对账）</span>
-          </a-descriptions-item>
-          <a-descriptions-item label="超时"><span class="num">{{ selected.timeoutMs / 1000 }} 秒</span></a-descriptions-item>
-          <a-descriptions-item label="限流">{{ selected.rateLimit }}</a-descriptions-item>
-          <a-descriptions-item label="重试策略" :span="2">{{ selected.retry }}</a-descriptions-item>
-          <a-descriptions-item label="负责人">{{ selected.owner }}</a-descriptions-item>
-          <a-descriptions-item label="关联动作" :span="3">
-            <template v-if="linked.length">
-              <router-link v-for="a in linked" :key="a.id" :to="{ path: '/build/ontology/action-types', query: { action: a.id } }" class="ex-act">{{ a.name }}</router-link>
-            </template>
-            <span v-else-if="selected.usage" class="c-2">暂无关联动作类型 · {{ selected.usage.text }}</span>
-            <span v-else class="c-3">暂无关联动作类型</span>
-          </a-descriptions-item>
-        </a-descriptions>
-      </div>
-      <div v-if="real && !selected.endpoint.startsWith('database://')" class="ex-interfaces">
-        <div class="ex-calls-head"><span class="t-16 fw-600">系统接口</span><a-button size="small" :disabled="readonly || !endpointSet" @click="editEndpoint()">新建接口</a-button></div>
-        <div v-if="!endpointSet?.endpoints.length" class="c-3 ex-interface-empty">暂无接口。添加只读探测或业务执行接口。</div>
-        <div v-for="item in endpointSet?.endpoints" :key="item.id" class="ex-interface-row">
-          <div><strong>{{ item.name }}</strong><span class="c-3"> · {{ item.purpose === 'probe' ? '只读探测' : '业务执行' }}</span><div class="num c-2">{{ item.method }} {{ item.path }}</div><div v-if="item.description" class="c-3">{{ item.description }}</div></div>
-          <div class="c-3">{{ realLinked?.items.filter(a => a.httpEndpointId ? a.httpEndpointId === item.id : a.endpoint === `${item.method} ${item.path}`).map(a => a.name).join('、') || '暂无关联动作' }}</div>
-          <a-button size="small" :disabled="readonly" @click="editEndpoint(item)">配置</a-button>
-        </div>
-      </div>
-      <div v-if="real && selected.endpoint.startsWith('database://')" class="ex-interfaces">
-        <div class="ex-calls-head"><span class="t-16 fw-600">数据库写回</span></div>
-        <p class="c-3">通过“数据库写回授权”配置独立写账号、目标对象、固定动作版本与字段映射。业务更新与幂等回执在同一源事务提交；结果未知只对账，不重发。</p>
-      </div>
-      <div class="ex-calls-head">
-        <span class="t-16 fw-600">最近调用</span>
-        <a-radio-group v-model:value="result" size="small" button-style="solid">
-          <a-radio-button v-for="k in ['全部', '成功', '失败', '结果未知']" :key="k" :value="k">{{ k }}</a-radio-button>
-        </a-radio-group>
-      </div>
-      <div class="ex-table paged-scroll">
-        <a-table size="small" row-key="id" :columns="cols" :loading="callsLoading" :data-source="paged.items" :pagination="false">
+      <a-alert v-if="systemsError" type="error" :message="systemsError" show-icon class="ex-alert"><template #action><a-button size="small" @click="loadSystems">重试</a-button></template></a-alert>
+      <div ref="systemViewport" class="ex-table paged-scroll">
+        <a-table size="small" table-layout="fixed" row-key="id" :columns="systemColumns" :data-source="systemRows" :loading="systemsLoading" :pagination="false" class="ex-systems-table" :locale="{ emptyText: systemsError ? '加载失败，请重试' : systemKeyword ? '没有符合搜索条件的系统' : '暂无外部系统' }">
           <template #bodyCell="{ column, record }">
-            <span v-if="column.key === 'time'" class="num">{{ record.time }}</span>
-            <span v-else-if="column.key === 'target'" class="num">{{ record.target }}</span>
-            <span v-else-if="column.key === 'idemKey'" class="num c-3">{{ record.idemKey ?? EMPTY }}</span>
-            <span v-else-if="column.key === 'ms'" class="num">{{ record.ms }} ms</span>
-            <span v-else-if="column.key === 'attempt'" class="num c-2">{{ record.attempt }}</span>
-            <span v-else-if="column.key === 'http'" class="num" :class="record.http && record.http !== 200 ? 'tl-failed' : ''">{{ record.http ?? EMPTY }}</span>
-            <a-tooltip v-else-if="column.key === 'actor'" :title="record.actor" placement="topLeft"><span class="ex-ell">{{ record.actor }}</span></a-tooltip>
-            <span v-else-if="column.key === 'result'" class="ex-res" :class="tl(record.result)"><QuestionCircleOutlined v-if="record.result === '结果未知'" /><span v-else class="ex-dot" />{{ resultText(record.result) }}</span>
-            <a v-else-if="column.key === 'op'" @click="openCall(record.id)">详情</a>
+            <template v-if="column.key === 'name'"><a-button type="link" class="ex-name" @click="openSystem(record.id)">{{ record.name }}</a-button><div class="num c-3 ex-cell-sub">{{ record.id }}</div></template>
+            <span v-else-if="column.key === 'endpoint'" class="num ex-ell" :title="record.endpoint">{{ record.endpoint }}</span>
+            <a-tag v-else-if="column.key === 'env'">{{ record.env }}</a-tag>
+            <span v-else-if="column.key === 'status'" class="ex-status" :class="{ 'tl-failed': record.status === '降级' }"><span class="ex-dot" />{{ record.status }}</span>
+            <span v-else-if="column.key === 'actionCount'" class="num">{{ actionCount(record) }}</span>
+            <a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" @click="openSystem(record.id)">详情</a-button>
           </template>
         </a-table>
       </div>
-      <AppPagination v-model:page="page" variant="simple" :total="callTotal" :size="SIZE" unit="次调用" class="ex-pager" />
-    </div>
+      <AppPagination v-model:page="systemPage" v-model:size="systemSize" v-model:mode="systemSizeMode" :total="systemCount" :empty="false" unit="个系统" class="ex-pager" />
+    </section>
+
+    <section v-else class="panel ex-detail" aria-label="外部系统详情">
+      <div class="ex-detail-head">
+        <a-button type="text" class="ex-back" @click="backToList">← 返回系统列表</a-button>
+        <div class="ex-title"><h2>{{ selected.name || selectedId }}</h2><span v-if="selected.id" class="ex-status" :class="{ 'tl-failed': selected.status === '降级' }"><span class="ex-dot" />{{ selected.status }}</span><a-tag v-if="selected.id">{{ selected.env }}</a-tag></div>
+        <div class="c-3 ex-detail-meta"><span class="num">{{ selectedId }}</span><template v-if="selected.id"> · {{ selected.category }} · {{ selected.vendor }}</template></div>
+      </div>
+      <a-tabs :active-key="activeTab" class="ex-tabs" @change="changeTab"><a-tab-pane key="overview" tab="基本信息" /><a-tab-pane key="endpoints" tab="系统接口" /><a-tab-pane key="calls" tab="调用记录" /></a-tabs>
+      <div v-if="detailLoading" class="ex-detail-loading"><a-skeleton active :paragraph="{ rows: 7 }" /></div>
+      <div v-else-if="detailError" class="ex-detail-loading"><a-alert type="error" :message="detailError" show-icon><template #action><a-button size="small" @click="loadLinked(selectedId)">重试</a-button></template></a-alert></div>
+      <template v-else-if="selected.id">
+        <div v-if="activeTab === 'overview'" class="ex-overview">
+          <div class="ex-overview-grid">
+            <section class="ex-info-card">
+              <div class="ex-card-head"><h3>基本资料</h3><a-button :disabled="readonly" @click="openEdit(selected.id)">编辑信息</a-button></div>
+              <dl class="ex-facts"><div><dt>系统名称</dt><dd>{{ selected.name }}</dd></div><div><dt>系统编号</dt><dd class="num">{{ selected.id }}</dd></div><div><dt>类别</dt><dd>{{ selected.category }}</dd></div><div><dt>供应商 / 产品</dt><dd>{{ selected.vendor }}</dd></div><div><dt>运行环境</dt><dd>{{ selected.env }}</dd></div><div><dt>负责人</dt><dd>{{ selected.owner || '—' }}</dd></div></dl>
+            </section>
+            <section class="ex-info-card">
+              <div class="ex-card-head"><h3>连接与认证</h3><a-button v-if="real && !selected.endpoint.startsWith('database://')" :disabled="readonly" @click="openAuthorization">动作授权</a-button><a-button v-if="real && selected.endpoint.startsWith('database://')" :disabled="readonly" @click="databaseBindingOpen = true">数据库写回授权</a-button></div>
+              <dl class="ex-facts ex-facts-wide"><div><dt>系统基础地址</dt><dd class="num">{{ selected.endpoint }}</dd></div><div><dt>认证方式</dt><dd>{{ selected.auth }}</dd></div><div v-if="selected.auth !== '无需授权'"><dt>凭证说明</dt><dd>{{ selected.authDetail || '—' }}</dd></div></dl>
+              <p v-if="selected.endpoint.startsWith('database://')" class="ex-note">数据库写回使用独立授权的写账号、固定动作版本和字段映射。</p>
+              <div v-else class="ex-probe-tools"><a-button v-if="real" :disabled="readonly" :loading="probeBusy" @click="openProbe">探测配置</a-button><a-tooltip :title="readonly ? reason : !real ? testUnavailable : undefined"><a-button :disabled="!real || readonly || selected.status === '停用'" :loading="testing" @click="testCall">测试调用</a-button></a-tooltip></div>
+            </section>
+            <section class="ex-info-card">
+              <div class="ex-card-head"><h3>调用策略</h3></div>
+              <dl class="ex-facts"><div><dt>幂等支持</dt><dd>{{ selected.idempotent ? '支持' : '不支持' }}</dd></div><div><dt>幂等键</dt><dd class="num">{{ selected.idempotent ? selected.idemKey : '—' }}</dd></div><div><dt>请求超时</dt><dd class="num">{{ selected.timeoutMs / 1000 }} 秒</dd></div><div><dt>限流</dt><dd>{{ selected.rateLimit || '—' }}</dd></div><div class="ex-fact-full"><dt>重试策略</dt><dd>{{ selected.retry || retryText(selected) }}</dd></div></dl>
+              <p class="ex-note">结果未知时停止重试，先核实对方处理结果，再进行人工对账。</p>
+            </section>
+            <section class="ex-info-card">
+              <div class="ex-card-head"><h3>关联动作</h3><span class="c-3">{{ linked.length }} 个动作</span></div>
+              <div v-if="linked.length" class="ex-linked"><router-link v-for="a in linked" :key="a.id" :to="{ path: '/build/ontology/action-types', query: { action: a.id } }" class="ex-action-link"><span>{{ a.name }}</span><span class="num c-3">{{ a.id }} ↗</span></router-link></div>
+              <p v-else class="ex-note ex-no-actions">{{ selected.usage?.text || '暂无关联动作类型' }}</p>
+            </section>
+          </div>
+          <div v-if="real" class="ex-danger-zone"><strong>删除系统</strong><a-tooltip :title="readonly ? reason : deletion.error.value"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除系统</a-button></a-tooltip></div>
+          <a-alert v-if="deletion.error.value" type="error" :message="deletion.error.value" show-icon />
+        </div>
+
+        <template v-else-if="activeTab === 'endpoints'">
+          <div v-if="selected.endpoint.startsWith('database://')" class="ex-tab-empty"><h3>数据库写回授权</h3><p class="c-3">数据库系统通过授权管理目标对象、动作版本与字段映射；业务更新和幂等回执在同一源事务提交。</p><a-button :disabled="readonly || !real" @click="databaseBindingOpen = true">管理数据库写回授权</a-button></div>
+          <div v-else-if="!real" class="ex-tab-empty"><a-empty description="演示系统暂无可配置的接口目录" /></div>
+          <template v-else>
+            <div class="ex-toolbar"><a-input-search v-model:value="endpointSearch" class="ex-search" placeholder="搜索接口名称、标识或路径" allow-clear @search="searchEndpoints" @change="!endpointSearch && searchEndpoints()" /><a-select v-model:value="endpointPurpose" aria-label="接口用途" class="ex-purpose" :options="[{value:'',label:'全部用途'},{value:'probe',label:'只读探测'},{value:'action',label:'业务执行'}]" /><span class="ex-spacer" /><a-button type="primary" :disabled="readonly || endpointBusy" :loading="endpointBusy && !endpointEdit" @click="editEndpoint()">新建接口</a-button></div>
+            <a-alert v-if="endpointError" type="error" :message="endpointError" show-icon class="ex-alert"><template #action><a-button size="small" @click="loadEndpoints">重试</a-button></template></a-alert>
+            <div ref="endpointViewport" class="ex-table paged-scroll"><a-table size="small" table-layout="fixed" row-key="id" :columns="endpointColumns" :data-source="endpointRows" :loading="endpointLoading" :pagination="false" class="ex-endpoints-table" :locale="{ emptyText: endpointError ? '加载失败，请重试' : endpointKeyword || endpointPurpose ? '没有符合筛选条件的接口' : '暂无接口，可新建只读探测或业务执行接口' }">
+              <template #bodyCell="{ column, record }"><template v-if="column.key === 'name'"><strong class="ex-ell" :title="record.name">{{ record.name }}</strong><div class="num c-3 ex-cell-sub">{{ record.id }}</div></template><a-tag v-else-if="column.key === 'purpose'">{{ record.purpose === 'probe' ? '只读探测' : '业务执行' }}</a-tag><span v-else-if="column.key === 'request'" class="num ex-ell" :title="`${record.method} ${record.path}`">{{ record.method }} {{ record.path }}</span><span v-else-if="column.key === 'linked'" class="ex-ell" :title="endpointActions(record)">{{ endpointActions(record) }}</span><a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" :disabled="readonly || endpointBusy" @click="editEndpoint(record)">配置</a-button></template>
+            </a-table></div>
+            <AppPagination v-model:page="endpointPage" v-model:size="endpointSize" v-model:mode="endpointSizeMode" :total="endpointTotal" :empty="false" unit="个接口" class="ex-pager" />
+          </template>
+        </template>
+
+        <template v-else-if="activeTab === 'calls'">
+          <div class="ex-toolbar"><span class="c-2">调用结果</span><a-radio-group v-model:value="result" button-style="solid"><a-radio-button v-for="k in ['全部', '成功', '失败', '结果未知']" :key="k" :value="k">{{ k }}</a-radio-button></a-radio-group><span class="ex-spacer" /><a-button :loading="callsLoading" @click="loadCalls">刷新</a-button></div>
+          <a-alert v-if="callsError" type="error" :message="callsError" show-icon class="ex-alert"><template #action><a-button size="small" @click="loadCalls">重试</a-button></template></a-alert>
+          <div ref="callsViewport" class="ex-table paged-scroll"><a-table size="small" table-layout="fixed" row-key="id" :columns="cols" :loading="callsLoading" :data-source="paged.items" :pagination="false" class="ex-calls-table" :locale="{ emptyText: callsError ? '加载失败，请重试' : result === '全部' ? '暂无调用记录' : '暂无该结果的调用记录' }">
+            <template #bodyCell="{ column, record }"><span v-if="column.key === 'time'" class="num">{{ record.time }}</span><span v-else-if="column.key === 'target'" class="num">{{ record.target }}</span><span v-else-if="column.key === 'idemKey'" class="num c-3">{{ record.idemKey ?? EMPTY }}</span><span v-else-if="column.key === 'ms'" class="num">{{ record.ms }} ms</span><span v-else-if="column.key === 'attempt'" class="num c-2">{{ record.attempt }}</span><span v-else-if="column.key === 'http'" class="num" :class="record.http && record.http !== 200 ? 'tl-failed' : ''">{{ record.http ?? EMPTY }}</span><a-tooltip v-else-if="column.key === 'actor'" :title="record.actor" placement="topLeft"><span class="ex-ell">{{ record.actor }}</span></a-tooltip><span v-else-if="column.key === 'result'" class="ex-res" :class="tl(record.result)"><QuestionCircleOutlined v-if="record.result === '结果未知'" /><span v-else class="ex-dot" />{{ resultText(record.result) }}</span><a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" @click="openCall(record.id)">详情</a-button></template>
+          </a-table></div>
+          <AppPagination v-model:page="page" v-model:size="callsSize" v-model:mode="callsSizeMode" :total="callTotal" :empty="false" unit="次调用" class="ex-pager" />
+        </template>
+      </template>
+      <a-empty v-else description="未找到该外部系统" class="ex-tab-empty" />
+    </section>
   </div>
 
-  <a-drawer :open="!!call" :width="560" :title="call ? `调用详情 · ${call.id}` : ''" @close="closeCall">
+  <a-drawer :open="!!selectedId && !!q('call')" :width="560" :title="`调用详情 · ${q('call')}`" @close="closeCall">
+    <a-skeleton v-if="callLoading" active />
+    <a-alert v-else-if="callError" type="error" :message="callError" show-icon><template #action><a-button size="small" @click="loadCall(q('call'))">重试</a-button></template></a-alert>
     <template v-if="call">
       <div class="ex-dr-status" :class="tl(call.result)"><QuestionCircleOutlined v-if="call.result === '结果未知'" /><span v-else class="ex-dot" /><span class="t-16 fw-600">{{ resultText(call.result) }}</span></div>
       <div v-if="call.result === '结果未知'" class="t-12 c-2 ex-dr-note">
@@ -596,20 +664,21 @@ const deletion = useDefinitionDelete('external', {
       </div>
     </template>
   </a-drawer>
-  <a-modal :open="!!endpointEdit" title="配置系统接口" :width="720" ok-text="保存" :confirm-loading="endpointBusy" @cancel="endpointEdit = null" @ok="persistEndpoint()">
+  <a-modal :open="!!endpointEdit" title="配置系统接口" :width="720" :body-style="{ maxHeight: '65vh', overflowY: 'auto' }" ok-text="保存" :confirm-loading="endpointBusy" :ok-button-props="{ disabled: readonly || endpointConflict }" :closable="!endpointBusy" :mask-closable="!endpointBusy" @cancel="endpointEdit = null" @ok="persistEndpoint()">
     <a-form v-if="endpointEdit" layout="vertical">
-      <div class="ex-row"><a-form-item class="ex-f1" label="接口名称" required><a-input v-model:value="endpointEdit.name" maxlength="64" /></a-form-item><a-form-item class="ex-f1" label="接口标识" required extra="小写字母开头，可含数字和下划线"><a-input v-model:value="endpointEdit.id" :disabled="!!endpointOldId" /></a-form-item></div>
+      <a-alert v-if="endpointConflict" type="warning" message="接口目录已被其他人修改。当前输入已保留，请复制需要保留的内容，关闭后重新打开以读取最新版本。" show-icon style="margin-bottom: 16px" />
+      <div class="ex-row"><a-form-item class="ex-f1" label="接口名称" required><a-input v-model:value="endpointEdit.name" :maxlength="64" /></a-form-item><a-form-item class="ex-f1" label="接口标识" required extra="小写字母开头，可含数字和下划线"><a-input v-model:value="endpointEdit.id" :disabled="!!endpointOldId" /></a-form-item></div>
       <div class="ex-row"><a-form-item class="ex-f1" label="用途"><a-select v-model:value="endpointEdit.purpose" :options="[{value:'probe',label:'只读探测'}, {value:'action',label:'业务执行'}]" @change="endpointEdit.method = endpointEdit.purpose === 'probe' ? 'GET' : 'POST'" /></a-form-item><a-form-item class="ex-f1" label="方法"><a-select v-model:value="endpointEdit.method" :options="(endpointEdit.purpose === 'probe' ? ['GET'] : ['POST','PUT','PATCH']).map(v => ({value:v,label:v}))" /></a-form-item><a-form-item class="ex-f2" label="相对路径" required extra="附加到系统基础路径，例如基础地址 /api 加上 /health 得到 /api/health"><a-input v-model:value="endpointEdit.path" placeholder="例如 /health" /></a-form-item></div>
       <a-form-item label="用途说明"><a-textarea v-model:value="endpointEdit.description" :rows="2" :maxlength="500" /></a-form-item>
       <template v-if="endpointEdit.purpose === 'action'"><a-form-item label="动作参数 API 名" extra="需要引用动作参数时填写；参数必须在动作中存在"><a-select v-model:value="endpointParams" mode="tags" placeholder="输入后按回车添加" /></a-form-item><a-form-item label="对象属性 API 名" extra="须为动作目标对象中有读取权限的属性"><a-select v-model:value="endpointObjectFields" mode="tags" placeholder="输入后按回车添加" /></a-form-item><ActionHttpMappingEditor ref="endpointMappingEditor" v-model="endpointEdit.httpMapping" :params="endpointParams.map(v => ({api:v,name:v}))" :object-fields="endpointObjectFields" /></template>
       <p class="t-12 c-3">业务接口还需为已发布动作配置授权，部署网络白名单仍生效。</p>
-      <a-popconfirm v-if="endpointOldId" title="删除后关联该接口的动作将无法继续执行，确定删除？" @confirm="persistEndpoint(true)"><a-button danger :disabled="endpointBusy">删除接口</a-button></a-popconfirm>
+      <a-popconfirm v-if="endpointOldId" title="删除后关联该接口的动作将无法继续执行，确定删除？" @confirm="persistEndpoint(true)"><a-button danger :disabled="readonly || endpointBusy || endpointConflict">删除接口</a-button></a-popconfirm>
     </a-form>
   </a-modal>
-  <a-modal :open="!!probe" title="只读探测配置" ok-text="保存" :confirm-loading="probeBusy" :closable="!probeBusy" :mask-closable="!probeBusy" @cancel="probe = null" @ok="saveProbe">
+  <a-modal :open="!!probe" title="只读探测配置" ok-text="保存" :ok-button-props="{ disabled: readonly }" :confirm-loading="probeBusy" :closable="!probeBusy" :mask-closable="!probeBusy" @cancel="probe = null" @ok="saveProbe">
     <template v-if="probe"><p class="t-12 c-3">系统基础地址：{{ probe.endpoint }}</p><a-form-item label="探测路径" extra="可留空以关闭探测；路径附加在系统基础地址之后。探测需部署网络授权，业务动作授权另行配置。"><a-input v-model:value="probe.probePath" placeholder="例如 /health" /></a-form-item></template>
   </a-modal>
-  <a-modal :open="!!authorization" title="动作授权" ok-text="保存授权" @cancel="authorization = null" @ok="saveAuthorization">
+  <a-modal :open="!!authorization" title="动作授权" ok-text="保存授权" :confirm-loading="authorizationBusy" :ok-button-props="{ disabled: readonly }" :closable="!authorizationBusy" :mask-closable="!authorizationBusy" @cancel="authorization = null" @ok="saveAuthorization">
     <template v-if="authorization">
       <p>请选择已发布动作及部署允许的目标路径。动作发布新版本后需重新确认授权。</p>
       <div v-for="a in authorization.actions" :key="a.id" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px">
@@ -624,49 +693,88 @@ const deletion = useDefinitionDelete('external', {
 </template>
 
 <style scoped>
-.ex-auth-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-.ex-auth-row :deep(.ant-select) { min-width: 200px; flex: 1; }
-.ex { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.ex-list { flex: none; }
-.ex-items { flex: 1; min-height: 0; }
-.ex-l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ex-cat { flex: none; min-width: 36px; text-align: center; border: var(--border); border-radius: 4px; color: var(--g8); line-height: 18px; padding: 0 4px; }
-.ex-ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.ex-badge { margin-left: auto; flex: none; }
-.ex-item :deep(.ant-badge-status-text) { color: var(--g9); font-size: 12px; line-height: 18px; font-weight: 400; }
-.ex-detail { flex: 1; min-width: 0; }
-.ex-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 20px 10px; min-width: 0; }
-.ex-title { display: flex; flex: 1 1 480px; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
-.ex-title > .ex-ellip { max-width: 100%; }
-.ex-head :deep(.ant-space) { flex-wrap: wrap; }
-.ex-cfg { padding: 0 20px; flex: none; }
+.ex { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.ex-list, .ex-detail { flex: 1; min-width: 0; overflow: hidden; }
+.ex h2, .ex h3, .ex p { margin: 0; }
+.ex h2 { font-size: var(--fs-20); font-weight: 600; line-height: 28px; color: var(--g10); }
+.ex h3 { font-size: var(--fs-16); font-weight: 600; line-height: 24px; }
+.ex-section-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 24px; flex: none; }
+.ex-search { width: 340px; max-width: 100%; flex: 0 1 340px; }
+.ex-name { height: auto; padding: 0; text-align: left; max-width: 100%; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ex-row-link { height: auto; padding: 0; }
+.ex-systems-table :deep(.ant-table) { min-width: 1080px; }
+.ex-endpoints-table :deep(.ant-table) { min-width: 1000px; }
+.ex-calls-table :deep(.ant-table) { min-width: 1180px; }
+.ex-cell-sub { font-size: var(--fs-12); line-height: 18px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-status { display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; font-size: var(--fs-14); color: var(--g8); }
+.ex-status.tl-failed { color: var(--error); }
+.ex-table { flex: 1; min-height: 0; min-width: 0; padding: 0 24px; }
+.ex-list .ex-table :deep(.ant-table-tbody > tr.ant-table-row > td), .ex-detail .ex-table :deep(.ant-table-tbody > tr.ant-table-row > td) { padding-top: 13px; padding-bottom: 13px; }
+.ex-table :deep(.ant-table-thead > tr > th) { font-size: var(--fs-12); font-weight: 500; color: var(--g8); background: var(--g2); }
+.ex-table :deep(.ant-table-tbody > tr > td) { font-size: var(--fs-14); }
+.ex-systems-table :deep(.ant-table-placeholder .ant-table-cell) { color: var(--g9); }
+/* Keep pagination clear of the fixed build-assistant launcher. */
+.ex-pager { flex: none; padding: 10px 160px 14px 24px; border-top: var(--border); }
+.ex-alert { margin: 0 24px 16px; flex: none; }
+.ex-detail-head { flex: none; padding: 16px 24px 0; }
+.ex-back { padding: 0; margin-bottom: 14px; height: 24px; color: var(--g8); }
+.ex-title { display: flex; align-items: center; gap: 14px; min-width: 0; flex-wrap: wrap; }
+.ex-title h2 { overflow-wrap: anywhere; }
+.ex-title :deep(.ant-tag) { margin: 0; }
+.ex-detail-meta { margin-top: 7px; font-size: var(--fs-12); line-height: 20px; overflow-wrap: anywhere; }
+.ex-tabs { flex: none; padding: 0 24px; margin-top: 12px; }
+.ex-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
+.ex-tabs :deep(.ant-tabs-content-holder) { display: none; }
+.ex-detail-loading { padding: 32px 24px; overflow: auto; }
+.ex-overview { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 24px; background: var(--g2); }
+.ex-overview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.ex-info-card { min-width: 0; background: var(--g1); border: var(--border); border-radius: var(--radius); padding: 20px 22px; }
+.ex-card-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; min-height: 32px; margin-bottom: 18px; }
+.ex-card-head > h3 { flex: 1; min-width: 0; }
+.ex-card-head > :deep(.ant-btn) { flex: none; }
+.ex-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 24px; margin: 0; }
+.ex-facts > div { min-width: 0; }
+.ex-facts dt { color: var(--g8); font-size: var(--fs-12); line-height: 18px; margin-bottom: 5px; }
+.ex-facts dd { margin: 0; color: var(--g10); font-size: var(--fs-14); line-height: 21px; overflow-wrap: anywhere; }
+.ex-facts-wide, .ex-facts .ex-fact-full { grid-column: 1 / -1; }
+.ex-facts-wide { grid-template-columns: minmax(0, 1fr); }
+.ex-probe-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 20px; padding-top: 16px; border-top: var(--border); }
+.ex p.ex-note { color: var(--g8); font-size: var(--fs-12); line-height: 21px; margin-top: 18px; }
+.ex p.ex-no-actions { padding: 16px 0 24px; margin-top: 0; }
+.ex-linked { display: flex; flex-direction: column; gap: 0; }
+.ex-action-link { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: var(--border); font-size: var(--fs-14); }
+.ex-action-link:last-child { border-bottom: 0; }
+.ex-action-link > span { min-width: 0; overflow-wrap: anywhere; }
+.ex-action-link > span + span { flex: none; font-size: var(--fs-12); }
+.ex-danger-zone { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-top: 20px; padding: 20px 22px; border: var(--border); border-radius: var(--radius); background: var(--g1); font-size: var(--fs-14); }
+.ex-overview > :deep(.ant-alert) { margin-top: 16px; }
+.ex-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 20px 24px; }
+.ex-purpose { width: 140px; }
+.ex-spacer { flex: 1; }
+.ex-tab-empty { flex: 1; overflow: auto; padding: 32px 24px; }
+.ex-tab-empty p { margin: 12px 0 20px; max-width: 720px; line-height: 24px; }
+.ex-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ex-res { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ex-dot { display: inline-block; width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }
+.ex-dr-status { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.ex-dr-note { margin-bottom: 16px; padding: 10px 12px; background: var(--g2); border-radius: var(--radius); }
 .ex-desc :deep(.ant-descriptions-item-label) { width: 120px; }
 .ex-desc :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
 .ex-desc :deep(.ant-descriptions-item-content) { overflow-wrap: anywhere; }
-.ex-interfaces { padding: 0 20px; flex: none; max-height: 280px; overflow: auto; }
-.ex-interfaces .ex-calls-head { padding: 14px 0 8px; }
-.ex-interface-empty { padding: 10px 0; }
-.ex-interface-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 9px 0; border-bottom: var(--border); }
-.ex-interface-row > div { min-width: 0; overflow-wrap: anywhere; }
-.ex-calls-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px 8px; flex: none; }
-.ex-table { flex: 1; min-height: 0; padding: 0 20px; }
-.ex-pager { padding: 6px 20px 8px; }
-.ex-res { display: inline-flex; align-items: center; gap: 6px; }
-.ex-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.ex-dr-status { display: flex; align-items: center; gap: 8px; }
-.ex-dr-msg { margin: 4px 0 12px 16px; }
-.ex-dr-note { margin: -4px 0 12px 16px; padding: 8px 12px; background: var(--g2); border-radius: var(--radius); }
 .ex-dr-sub { margin: 16px 0 6px; }
 .ex-pre { background: var(--g2); border: var(--border); border-radius: var(--radius); padding: 8px 12px; margin: 0; color: var(--g9); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ex-foot { display: flex; justify-content: flex-end; }
 .ex-foot-gap { gap: 8px; align-items: center; }
 .ex-err { margin-right: auto; }
-.ex-act { margin-right: 12px; color: var(--brand); }
 .ex-row { display: flex; gap: 12px; }
 .ex-f1 { flex: 1; min-width: 0; }
 .ex-f2 { flex: 2; min-width: 0; }
 .ex-w { width: 100%; }
 .ex-used { margin-top: 6px; }
 .ex-form :deep(.ant-form-item) { margin-bottom: 12px; }
-.ex-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1050px) {
+  .ex-overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .ex-section-head { flex-wrap: wrap; gap: 16px; }
+  .ex-section-head .ex-search { flex: 1 1 300px; }
+}
 </style>

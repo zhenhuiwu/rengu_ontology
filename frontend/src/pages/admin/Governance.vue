@@ -92,7 +92,7 @@ const vocabularySections = [{ key: 'classes', title: '分类集合' }, { key: 'l
                 <a-input v-model:value="item.name" :disabled="locked" placeholder="显示名称" aria-label="显示名称" />
                 <a-button type="text" danger :disabled="locked" @click="draft[section.key].splice(index, 1)">移除</a-button>
               </div>
-              <a-empty v-if="!draft[section.key].length" description="尚未声明" />
+              <p v-if="!draft[section.key].length" class="gov-empty">尚未声明</p>
             </section>
           </div>
         </a-tab-pane>
@@ -109,7 +109,7 @@ const vocabularySections = [{ key: 'classes', title: '分类集合' }, { key: 'l
             </a-form>
             <a-button type="text" danger :disabled="locked" @click="draft.grants.splice(index, 1)">移除授权</a-button>
           </div>
-          <a-empty v-if="!draft.grants.length" description="尚未授予用途权限" />
+          <p v-if="!draft.grants.length" class="gov-empty">尚未授予用途权限</p>
         </a-tab-pane>
         <a-tab-pane key="resources" tab="资源策略">
           <div class="gov-resource">
@@ -128,7 +128,7 @@ const vocabularySections = [{ key: 'classes', title: '分类集合' }, { key: 'l
               <a-form-item label="依赖确认或降级依据"><a-textarea v-model:value="current.reason" :disabled="locked" :rows="3" :maxlength="512" /></a-form-item>
               <a-button danger :disabled="locked" @click="removeResource">移除本资源策略</a-button>
             </a-form>
-            <a-empty v-else description="选择或添加资源策略" />
+            <p v-else class="gov-empty">选择或添加资源策略</p>
           </div>
         </a-tab-pane>
         <a-tab-pane key="downgrades" tab="允许的降级">
@@ -139,7 +139,7 @@ const vocabularySections = [{ key: 'classes', title: '分类集合' }, { key: 'l
             <a-form-item label="允许移除分类"><a-select v-model:value="rule.remove_classes" mode="multiple" :disabled="locked" :options="options(draft.classes)" /></a-form-item>
             <a-button type="text" danger :disabled="locked" @click="draft.downgrades.splice(index, 1)">移除</a-button>
           </div>
-          <a-empty v-if="!draft.downgrades.length" description="未允许任何降级" />
+          <p v-if="!draft.downgrades.length" class="gov-empty">未允许任何降级</p>
         </a-tab-pane>
         <a-tab-pane key="effective" tab="生效结果与传播依据">
           <a-space wrap style="margin-bottom:16px"><a-input-search v-model:value="effectiveSearch" placeholder="搜索资源" style="width:260px" /><a-select v-model:value="checkRole" :options="options(document?.roles ?? [])" placeholder="核对角色" style="width:180px" /><a-select v-model:value="checkPurpose" :options="options(document?.definition.purposes ?? [])" placeholder="核对用途" style="width:180px" /><a-select v-model:value="checkOperation" :options="operationOptions" style="width:150px" /><span v-if="dirty" class="c-3">核对结果按已保存策略计算</span></a-space>
@@ -159,7 +159,8 @@ const vocabularySections = [{ key: 'classes', title: '分类集合' }, { key: 'l
 .gov-tools,.gov-section { display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .gov-section { margin-bottom:16px; }.gov-section h3 { margin:0; font-size:15px; }
 .gov-vocab { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
-.gov-card { border:1px solid var(--border); border-radius:8px; padding:20px; background:var(--surface,transparent); margin-bottom:16px; }
+.gov-card { border:var(--border); border-radius:8px; padding:20px; background:var(--surface,transparent); margin-bottom:16px; }
+.gov-empty { margin:0; padding:24px 16px; color:var(--g8); text-align:center; }
 .gov-vocab-row { display:flex; gap:8px; align-items:center; margin-bottom:12px; }
 .gov-vocab-row .ant-input { min-width:0; }.gov-vocab-row .ant-btn { flex-shrink:0; }
 .gov-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 20px; }

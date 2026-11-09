@@ -12,6 +12,8 @@ function load(path, imports, expose = '') {
   const exports = {};
   const { outputText } = ts.transpileModule(`${source}\n${expose}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   runInNewContext(outputText, { exports, sessionStorage: imports.sessionStorage, require: (name) => {
+    if (name === '@/utils/dateTime') return load('utils/dateTime.ts', {});
+    if (name === '@/utils/eventOutcome') return load('utils/eventOutcome.ts', {});
     if (name in imports) return imports[name];
     if (name === 'vue') return vue;
     if (name.endsWith('.vue')) return {};

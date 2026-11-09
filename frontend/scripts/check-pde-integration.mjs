@@ -13,6 +13,8 @@ function load(path, imports) {
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const exports = {};
   runInNewContext(outputText, { exports, require: (name) => {
+    if (name === '@/utils/dateTime') return load('utils/dateTime.ts', {});
+    if (name === '@/utils/eventOutcome') return load('utils/eventOutcome.ts', {});
     if (name === 'vue') return require('vue');
     assert.ok(name in imports, `Missing test dependency ${name} in ${fileURLToPath(new URL(path, import.meta.url))}`);
     return imports[name];

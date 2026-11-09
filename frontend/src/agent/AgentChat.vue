@@ -9,7 +9,7 @@ const route = useRoute(), router = useRouter();
 let storage: Storage | undefined;
 try { storage = window.sessionStorage; } catch { /* Private browsing can disable storage. */ }
 const chat = createAgentChat(undefined, storage);
-const { config, ontologyId, turns, draft, pendingQuestion, loading, sending, error } = chat;
+const { config, ontologyId, turns, draft, pendingQuestion, loading, sending, needsSync, error } = chat;
 const messages = ref<HTMLElement | null>(null);
 const choosing = ref(false);
 const navy = computed(() => route.query.theme === 'navy' || route.query.theme === 'dark');
@@ -17,7 +17,7 @@ const embedded = window.parent !== window;
 const externalClose = computed(() => embedded && route.query.embed !== '1');
 const selected = computed(() => config.value?.selected);
 const choices = computed(() => config.value?.workspaces.map(w => ({ value: String(w.id), label: w.label })) ?? []);
-const canSend = computed(() => !!selected.value && !loading.value && !sending.value && !!draft.value.trim());
+const canSend = computed(() => !!selected.value && !loading.value && !sending.value && !needsSync.value && !!draft.value.trim());
 let parentOrigin = '';
 try { const source = new URL(document.referrer); if (/^https?:$/.test(source.protocol)) parentOrigin = source.origin; } catch { /* Standalone document. */ }
 function notify(type: 'rengu-agent:close' | 'rengu-agent:ready') { if (embedded && parentOrigin) window.parent.postMessage({ type }, parentOrigin); }
@@ -70,7 +70,7 @@ onBeforeUnmount(() => { chat.dispose(); window.removeEventListener('keydown', es
           <div class="agent-question"><span class="agent-question-bubble">{{ turn.question }}</span></div>
           <div class="agent-response">
             <span class="agent-response-label t-12 c-3">智能问数</span>
-            <AgentAnswer :turn="turn" :busy="sending" :navy="navy" @clarify="chat.send" />
+            <AgentAnswer :turn="turn" :busy="sending" :navy="navy" :clarify-disabled="loading || needsSync || turn.id !== turns[turns.length - 1]?.id" @clarify="chat.send" />
           </div>
         </article>
         <div v-if="pendingQuestion" class="agent-turn">
@@ -80,7 +80,8 @@ onBeforeUnmount(() => { chat.dispose(); window.removeEventListener('keydown', es
         <div v-if="error" class="agent-error" role="alert">
           <a-alert type="error" show-icon :message="error" />
           <div class="agent-error-actions">
-            <a-button size="small" @click="chat.load(route.query.ontology)">重试连接</a-button>
+            <a-button v-if="needsSync" size="small" :loading="loading" :disabled="loading" @click="chat.syncSession()">同步会话</a-button>
+            <a-button v-else-if="!selected" size="small" @click="chat.load(route.query.ontology)">重试连接</a-button>
             <a-button v-if="!selected" size="small" type="text" @click="chooseOther">选择其他本体</a-button>
           </div>
         </div>

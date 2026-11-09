@@ -1,18 +1,21 @@
 <script setup lang="ts">
 /**
- * 指标口径：左侧指标列表，右侧详情。页签：定义 / 允许的维度 / 版本历史 / 引用与影响。
+ * 指标口径：左侧指标列表，右侧详情。页签：定义 / 允许的维度 / 引用与影响。
  * 选中指标写进 ?metric=，页签写进 ?tab=。
  */
 import { computed, reactive, ref, shallowRef, watch, onBeforeUnmount } from 'vue';
 import { currentApiContext } from '@/api/http';
 import { useRoute, useRouter } from 'vue-router';
 import AppPagination from '@/components/AppPagination.vue';
-import { METRIC_LIST as MOCK_LIST, METRIC_DEF, METRIC_DIMS, METRIC_VERSIONS, METRIC_REFS, type MetricListItem as M } from '@/mock/metricCatalog';
-import { isStaticReal, fetchMetricGroups, staticContextKey, fetchStaticDetail, rollbackMetric } from '@/api/static';
+import { useDefinitionVersion } from '@/composables/useDefinitionVersion';
+import { METRIC_LIST as MOCK_LIST, METRIC_DEF, METRIC_DIMS, METRIC_REFS, type MetricListItem as M } from '@/mock/metricCatalog';
+import { isStaticReal, fetchMetricGroups, staticContextKey, fetchStaticDetail } from '@/api/static';
 import DraftBanner from './parts/DraftBanner.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
 import DefinitionEditor from './parts/DefinitionEditor.vue';
-import { useAssistantDraft } from '@/composables/useAssistantDraft';
+import MetricsQueryDrawer from './parts/MetricsQueryDrawer.vue';
+import type { RelationMetricPlan } from '@/api/definitionForms';
+import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import { loadDraftState } from './parts/useDraftView';
 import { useDraftView, draftOf } from './parts/useDraftView';
 import { useStaticCr, useRealCrRecords, activeTargetCr, draftFields } from './parts/useStaticCr';
@@ -45,7 +48,7 @@ const route = useRoute();
 const router = useRouter();
 const selected = computed(() => (route.query.metric as string) || (isStaticReal() ? firstId.value : 'gmv'));
 const tab = computed({
-  get: () => typeof route.query.tab === 'string' && ['def', 'dims', 'versions', 'refs'].includes(route.query.tab) ? route.query.tab : 'def',
+  get: () => typeof route.query.tab === 'string' && ['def', 'dims', 'refs'].includes(route.query.tab) ? route.query.tab : 'def',
   set: (v) => router.replace({ query: { ...route.query, tab: v } }),
 });
 const pick = (id: string) => router.replace({ query: { ...route.query, metric: id, view: undefined } });
@@ -56,34 +59,23 @@ const { draft, isDraft: draftIsDraft, editTip, readonly, reason, setView } = dv;
 const cr = useStaticCr('metric', () => ({ id: isStaticReal() ? selected.value : publishedCurrent.value.id, name: publishedCurrent.value.name }), dv, workflow.reload);
 const newTarget = computed(() => !!cr.head.value?.targets.find((t) => t.kind === 'metric' && t.id === selected.value)?.isNew);
 const isDraft = computed(() => draftIsDraft.value || (isStaticReal() && !readonly.value && !!draft.value && newTarget.value));
+const definitionVersion = useDefinitionVersion(() => isDraft.value);
 const canEdit = computed(() => isDraft.value && (!isStaticReal() || cr.head.value?.status === '草稿' && !cr.loading.value && !cr.error.value));
 const cur = computed<M>(() => isStaticReal() && isDraft.value ? { ...publishedCurrent.value, ...draftFields(cr.items.value, 'def') } as M : publishedCurrent.value);
 const definitionOpen = ref(false), newDefinition = ref(false);
+const queryOpen = ref(false);
+function openQuery() { queryOpen.value = true; }
+watch(() => JSON.stringify([selected.value, staticContextKey()]), () => { queryOpen.value = false; });
 function openDefinition(isNew = false) { if (readonly.value) return; newDefinition.value = isNew; definitionOpen.value = true; }
 const assistantDraft = ref<Record<string, unknown>>();
 watch(definitionOpen, open => { if (!open) assistantDraft.value = undefined; });
 useAssistantDraft(['metric'], () => readonly.value || definitionOpen.value, (draft, target) => { assistantDraft.value = { ...draft, ...(target === 'dictionary' ? { kind: '码表' } : {}) }; openDefinition(true); });
 async function definitionSaved(result: { id: string; crId: string; published?: boolean }) { if (result.published) { await router.replace({ query: { ...route.query, metric: result.id, view: undefined } }); await metricPage.reload(); return; } const key = staticContextKey(); await loadDraftState(true); if (key !== staticContextKey()) return; await router.replace({ query: { ...route.query, metric: result.id, view: 'draft' } }); if (key === staticContextKey()) { await cr.reload(); if (key === staticContextKey()) await workflow.reload(); } }
-const rollbackPending = ref<{ id: string; ver: string; key: string }>();
-const rollbackBusy = ref(false);
-async function start(opts: { join?: string; title?: string; desc?: string }) {
-  if (!isStaticReal() || !rollbackPending.value) return cr.start(opts);
-  const pending = rollbackPending.value;
-  if (readonly.value || rollbackBusy.value || pending.key !== staticContextKey() || pending.id !== cur.value.id) return;
-  rollbackBusy.value = true;
-  try {
-    const result = await rollbackMetric(pending.id, pending.ver, opts);
-    if (!result || pending.key !== staticContextKey() || pending.id !== cur.value.id) return;
-    changeOpen.value = false; rollbackPending.value = undefined;
-    message.success(`已记入 ${result.crId}，发布前当前口径继续生效`);
-    await definitionSaved({ id: pending.id, crId: result.crId });
-  } catch (e) { if (pending.key === staticContextKey() && pending.id === cur.value.id) message.error(e instanceof Error ? e.message : String(e)); }
-  finally { if (pending.key === staticContextKey()) rollbackBusy.value = false; }
-}
+const start = cr.start;
 const changeOpen = ref(false);
 const changeTarget = ref('');
-const openChange = (name: string) => { rollbackPending.value = undefined; changeTarget.value = name; changeOpen.value = true; };
-watch(() => JSON.stringify([staticContextKey(), selected.value]), () => { changeOpen.value = false; rollbackPending.value = undefined; rollbackBusy.value = false; });
+const openChange = (name: string) => { changeTarget.value = name; changeOpen.value = true; };
+watch(() => JSON.stringify([staticContextKey(), selected.value]), () => { changeOpen.value = false; });
 const group = ref('全部');
 let groupsSeq = 0;
 async function loadGroups() {
@@ -118,11 +110,9 @@ const list = computed(() => isStaticReal() ? metricPage.items.value : filtered.v
 const listTotal = computed(() => isStaticReal() ? metricPage.total.value : filtered.value.length);
 // 定义 / 允许的维度 / 口径版本 / 引用：mock 只有一份（所有指标共用）；真接口按选中指标取（GET /metrics/{id}、/versions、/refs）
 const metricDetailError = ref('');
-const rawDefinition = shallowRef<{ formula?: string; execDef?: { defaultRange?: { kind: string; days: number } | null }; variants?: { code: string; label: string; default: boolean; api?: string; version?: string }[] }>({});
+const rawDefinition = shallowRef<{ formula?: string; execDef?: { defaultRange?: { kind: string; days: number } | null; relationPlan?: RelationMetricPlan | null }; variants?: { code: string; label: string; default: boolean; api?: string; version?: string }[] }>({});
 const DEF = shallowRef([...METRIC_DEF]);
 const DIMS = shallowRef([...METRIC_DIMS]);
-type MetricVersion = (typeof METRIC_VERSIONS)[number] & { canRollback?: boolean; rollbackUnavailable?: string; baseline?: boolean };
-const VERSIONS = shallowRef<MetricVersion[]>([...METRIC_VERSIONS]);
 const REFS = shallowRef([...METRIC_REFS]);
 if (isStaticReal()) {
   let detailSeq = 0;
@@ -133,7 +123,7 @@ if (isStaticReal()) {
   watch(metricDetailKey, async () => {
     const seq = ++detailSeq, key = staticContextKey(), id = publishedCurrent.value?.id;
     metricDetailError.value = '';
-    DEF.value = []; DIMS.value = []; VERSIONS.value = []; REFS.value = []; rawDefinition.value = {};
+    DEF.value = []; DIMS.value = []; REFS.value = []; rawDefinition.value = {};
     if (!id || newTarget.value || (route.query.view === 'draft' && workflow.loading.value)
       || (draft.value && (cr.loading.value || !cr.head.value || cr.error.value))) return;
     try {
@@ -155,8 +145,9 @@ const FORMULA = computed(() => {
   return formula == null || formula === '' ? '尚未配置公式' : String(formula);
 });
 const DISPLAY_DEF = computed(() => {
-  if (!isStaticReal()) return DEF.value;
-  const rows = DEF.value.map(row => ({ ...row }));
+  const rows = DEF.value.filter(row => !['生效版本', '口径版本', '版本'].includes(row.k)
+    && (!isStaticReal() || row.k !== '关系聚合')).map(row => ({ ...row }));
+  if (!isStaticReal()) return rows;
   const rangeText = (value: unknown) => {
     if (value == null) return '未设置';
     const range = value as { kind?: string; days?: number };
@@ -179,6 +170,10 @@ const DISPLAY_DEF = computed(() => {
   return rows;
 });
 
+const RELATION_PLAN = computed(() => {
+  const fields = isDraft.value ? draftFields(cr.items.value, 'def') : {};
+  return ('relationPlan' in fields ? fields.relationPlan : rawDefinition.value.execDef?.relationPlan) as RelationMetricPlan | null | undefined;
+});
 const VARIANTS = computed(() => isStaticReal() && isDraft.value ? (draftFields(cr.items.value, 'def').variants ?? rawDefinition.value.variants ?? []) as NonNullable<typeof rawDefinition.value.variants> : rawDefinition.value.variants ?? []);
 const DISPLAY_DIMS = computed(() => isStaticReal() && isDraft.value && Array.isArray(draftFields(cr.items.value, 'def').dims) ? (draftFields(cr.items.value, 'def').dims as string[]).map((name) => DIMS.value.find((d) => d.dim === name) ?? { dim: name, hier: '', obj: '', def: '', note: '' }) : DIMS.value);
 const DENY = [
@@ -187,30 +182,11 @@ const DENY = [
 ];
 
 
-const verPage = ref(1);
 const refPage = ref(1);
-watch(selected, () => { verPage.value = 1; refPage.value = 1; });
-const verSize = ref(10);
-watch(verSize, () => { verPage.value = 1; });
-const versionRows = useStaticPage<MetricVersion>(() => selected.value ? `/metrics/${encodeURIComponent(selected.value)}/versions` : '', () => ({}), verPage, verSize, () => tab.value === 'versions' && !newTarget.value);
+watch(selected, () => { refPage.value = 1; });
 const refSize = ref(10);
 watch(refSize, () => { refPage.value = 1; });
 const referenceRows = useStaticPage<(typeof METRIC_REFS)[number]>(() => selected.value ? `/metrics/${encodeURIComponent(selected.value)}/refs` : '', () => ({}), refPage, refSize, () => tab.value === 'refs' && !newTarget.value);
-const confirm = useConfirmStore();
-async function rollback(v: MetricVersion) {
-  if (readonly.value || rollbackBusy.value || (isStaticReal() && !v.canRollback)) return;
-  const key = staticContextKey(), id = cur.value.id;
-  const ok = await confirm.ask({
-    title: '回滚口径版本', target: `${cur.value.name} · 回滚到 ${v.ver}（${v.release}）`,
-    fields: [{ label: '当前生效', value: isStaticReal() ? cur.value.version : VERSIONS.value.find((x) => x.status === '生效中')?.ver ?? '--' }, { label: '回滚到', value: v.ver }],
-    impact: '回滚会生成一个新的变更单，经评审后随下一次本体整版发布生效；发布前当前口径继续生效。',
-    okText: '生成变更单',
-  });
-  if (ok && !readonly.value && key === staticContextKey() && id === cur.value.id) {
-    openChange(`${cur.value.name}（${cur.value.api}）回滚到 ${v.ver}`);
-    if (isStaticReal()) rollbackPending.value = { id, ver: v.ver, key };
-  }
-}
 const dimCols = [
   { title: '维度', dataIndex: 'dim', width: 88 },
   { title: '层级', dataIndex: 'hier' },
@@ -219,13 +195,11 @@ const dimCols = [
   { title: '说明', dataIndex: 'note', ellipsis: { showTitle: true } },
 ];
 const verCols = [
-  { title: '口径版本', dataIndex: 'ver', width: 96 },
-  { title: '本体发布', dataIndex: 'release', width: 120 },
   { title: '状态', key: 'status', width: 96 },
   { title: '变更说明', dataIndex: 'change' },
-  { title: '发布人', dataIndex: 'by', width: 96 },
+  { title: isStaticReal() ? '记录人' : '发布人', dataIndex: 'by', width: 96 },
   { title: isStaticReal() ? '记录时间' : '发布时间', dataIndex: 'at', width: 168 },
-  { title: '操作', key: 'op', width: 120 },
+  { title: '操作', key: 'op', width: 180 },
 ];
 const refCols = [
   { title: '类型', dataIndex: 'type', width: 96 },
@@ -234,7 +208,7 @@ const refCols = [
 ];
 const deletion = useDefinitionDelete('metric', {
   target: () => cur.value.name ? { id: cur.value.id, name: `${cur.value.name}（${cur.value.api}）` } : undefined,
-  enabled: () => isStaticReal() && !readonly.value && !definitionOpen.value && !newTarget.value && !rollbackBusy.value,
+  enabled: () => isStaticReal() && !readonly.value && !definitionOpen.value && !newTarget.value,
   context: staticContextKey,
   afterDelete: async (id, current) => {
     const index = LIST.findIndex(item => item.id === id); if (index >= 0) LIST.splice(index, 1);
@@ -245,6 +219,7 @@ const deletion = useDefinitionDelete('metric', {
     if (current()) await loadGroups();
   },
 });
+useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.value || definitionOpen.value || isDraft.value);
 </script>
 
 <template>
@@ -267,7 +242,7 @@ const deletion = useDefinitionDelete('metric', {
         <li v-for="m in list" :key="m.id" class="side-list-item" :class="{ active: m.id === cur.id }" :title="`${m.name} · ${m.api} · ${m.group}`" @click="pick(m.id)">
           <div class="mt-row side-list-row">
             <span class="t-14 mt-name mt-ell side-list-name">{{ m.name }}</span>
-            <span class="t-12 num side-list-meta" :class="shownStatus(m) === '审核中' ? 'c-warning' : 'c-3'">{{ shownStatus(m) === '已发布' ? '' : shownStatus(m) + ' · ' }}{{ m.version }}</span>
+            <span class="t-12 side-list-meta" :class="shownStatus(m) === '审核中' ? 'c-warning' : 'c-3'">{{ shownStatus(m) }}</span>
           </div>
         </li>
       </ul>
@@ -283,17 +258,16 @@ const deletion = useDefinitionDelete('metric', {
         <span class="t-16 fw-600 c-1">{{ cur.name }}</span>
         <span class="t-14 c-3 num">{{ cur.api }} · {{ cur.unit }}</span>
         <a-tag :color="statusColor(cur)">{{ shownStatus(cur) }}</a-tag>
-        <span class="t-14 c-3">口径 {{ cur.version }}</span>
         <span v-if="cur.review" class="t-12 c-3">变更单 <a @click="router.push({ path: '/build/ontology/releases', query: { cr: cur.review.cr } })">{{ cur.review.cr }}</a> {{ cur.review.note }}</span>
         <a-segmented v-if="draft && !readonly && !newTarget" size="small" :value="isDraft ? 'draft' : 'published'"
           :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
           @change="(v: any) => setView(v)" />
         <span class="mt-sp" />
+        <a-button v-if="isStaticReal() && !isDraft && !newTarget && cur.name" @click="openQuery()">查询</a-button>
       </div>
       <a-tabs v-model:activeKey="tab" class="mt-tabs">
         <a-tab-pane key="def" tab="定义" />
         <a-tab-pane key="dims" tab="允许的维度" />
-        <a-tab-pane key="versions" tab="版本历史" />
         <a-tab-pane key="refs" tab="引用与影响" />
       </a-tabs>
 
@@ -304,11 +278,18 @@ const deletion = useDefinitionDelete('metric', {
             <a-tooltip :title="readonly ? reason : ''"><a-button size="small" :disabled="readonly" @click="isStaticReal() && openDefinition()">编辑定义</a-button></a-tooltip>
           </div>
           <div class="mt-formula t-14 num">{{ FORMULA }}</div>
+          <p v-if="isStaticReal()" class="t-12 c-3">{{ definitionVersion }}</p>
           <a-descriptions v-if="isStaticReal()" :column="{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }" bordered size="small" class="mt-desc"><a-descriptions-item label="分组">{{ cur.group }}</a-descriptions-item><a-descriptions-item label="负责人">{{ cur.owner }}</a-descriptions-item></a-descriptions>
           <a-descriptions :column="{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }" bordered size="small" class="mt-desc" :label-style="{ width: '96px', whiteSpace: 'nowrap' }">
             <a-descriptions-item v-for="d in DISPLAY_DEF" :key="d.k" :label="d.k"><span class="mt-ell" :title="d.v">{{ d.v }}</span></a-descriptions-item>
           </a-descriptions>
-          <template v-if="isStaticReal()"><div class="mt-sec t-14 fw-600">口径变体</div><a-empty v-if="!VARIANTS.length" description="未配置口径变体" /><div v-for="v in VARIANTS" :key="v.code" class="t-14 mt-variant">{{ v.label }} · {{ v.code }} · {{ v.api }} · {{ v.version }} {{ v.default ? '· 同名默认' : '' }}</div></template>
+          <template v-if="RELATION_PLAN">
+            <div class="mt-sec t-14 fw-600">关系聚合</div>
+            <p class="t-12 c-3">起始对象 {{ RELATION_PLAN.root.objectType }} · {{ RELATION_PLAN.joins.length }} 条关联</p>
+            <div v-for="measure in RELATION_PLAN.measures" :key="measure.id" class="mt-plan-measure"><strong>{{ measure.id }}</strong> · {{ measure.aggregation }}({{ measure.expression || '贡献行' }})<span class="t-12 c-3">贡献粒度 {{ measure.grain.join(' × ') }} · {{ measure.allocation === 'per_group' ? '每组独立' : '禁止跨组' }}</span></div>
+            <p class="t-12 c-3">可查询分组 {{ RELATION_PLAN.dimensions.map(d => d.label).join('、') || '未配置' }}</p>
+          </template>
+          <template v-if="isStaticReal()"><div class="mt-sec t-14 fw-600">口径变体</div><a-empty v-if="!VARIANTS.length" description="未配置口径变体" /><div v-for="v in VARIANTS" :key="v.code" class="t-14 mt-variant">{{ v.label }} · {{ v.code }} · {{ v.api }} {{ v.default ? '· 同名默认' : '' }}</div></template>
           <div class="mt-sec t-14 fw-600">允许的维度</div>
           <a-table class="mt-dim-table" :columns="dimCols" :data-source="DISPLAY_DIMS" :pagination="false" :scroll="{ x: 680 }" size="small" row-key="dim" />
         </div>
@@ -319,22 +300,6 @@ const deletion = useDefinitionDelete('metric', {
         <a-table class="mt-dim-table" :columns="dimCols" :data-source="DISPLAY_DIMS" :pagination="false" :scroll="{ x: 680 }" size="middle" row-key="dim" />
         <div v-if="!isStaticReal()" class="mt-sec t-14 fw-600">不允许的维度</div>
         <a-table v-if="!isStaticReal()" :columns="[{ title: '维度', dataIndex: 'dim', width: 120 }, { title: '原因', dataIndex: 'reason' }]" :data-source="DENY" :pagination="false" size="middle" row-key="dim" />
-      </div>
-
-      <div v-else-if="tab === 'versions'" class="mt-body">
-        <a-alert v-if="versionRows.error.value" type="error" :message="versionRows.error.value" show-icon />
-        <a-table :columns="verCols" :data-source="isStaticReal() ? versionRows.items.value : VERSIONS.slice((verPage - 1) * verSize, verPage * verSize)" :loading="versionRows.loading.value" :pagination="false" size="middle" row-key="ver">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'status'">
-              <a-badge status="default" :text="record.status" />
-            </template>
-            <template v-else-if="column.key === 'op'">
-              <a-space><a-tooltip title="暂未开放"><span class="c-3">对比</span></a-tooltip><a v-if="record.status !== '生效中' && !readonly && (!isStaticReal() || record.canRollback)" @click="rollback(record)">回滚</a><a-tooltip v-else-if="record.status !== '生效中'" :title="readonly ? reason : record.rollbackUnavailable || '未保存该版本定义'"><span class="c-3">回滚</span></a-tooltip></a-space>
-            </template>
-          </template>
-        </a-table>
-        <AppPagination v-model:page="verPage" variant="full" :total="isStaticReal() ? versionRows.total.value : VERSIONS.length" v-model:size="verSize" unit="条" :empty="false" />
-        <div class="t-12 c-3 mt-note">口径版本只随本体整版发布生效；回滚会生成一个新的变更单，经评审后随下一次发布生效。<template v-if="isStaticReal()">标为基线的记录保存的是变更前定义，时间为实际登记时间。</template></div>
       </div>
 
       <div v-else class="mt-body">
@@ -349,11 +314,13 @@ const deletion = useDefinitionDelete('metric', {
       </div>
     </div>
   </div>
+  <MetricsQueryDrawer v-if="queryOpen" v-model:open="queryOpen" :id="cur.id" :name="cur.name" :dimensions="RELATION_PLAN?.dimensions" />
   <DefinitionEditor :assistant-draft="newDefinition ? assistantDraft : undefined" v-model:open="definitionOpen" kind="metric" :target-id="newDefinition ? undefined : cur.id" :cr-id="newDefinition || !isDraft ? undefined : draft?.id" :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'metric' && t.id === cur.id)?.isNew" @saved="definitionSaved" />
-  <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" :close-on-ok="!rollbackPending" :busy="rollbackBusy" @ok="start" />
+  <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="start" />
 </template>
 
 <style scoped>
+.mt-plan-measure { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; overflow-wrap: anywhere; }
 .mt { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
 .mt-list { flex: none; }
 .mt-filter { padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 8px; flex: none; }
@@ -378,7 +345,6 @@ const deletion = useDefinitionDelete('metric', {
 .mt-desc.ant-descriptions :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
 .mt-desc :deep(.ant-descriptions-item-content) { min-width: 0; overflow-wrap: anywhere; }
 .mt-desc .mt-ell { white-space: normal; overflow-wrap: anywhere; }
-.mt-dim-table :deep(.ant-table-content > table) { min-width: 680px !important; }
 .mt-ell { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
 .mt-note { margin-top: 4px; }
 

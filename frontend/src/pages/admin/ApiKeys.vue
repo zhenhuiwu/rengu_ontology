@@ -78,6 +78,8 @@ const qref = (k: string, d = '全部') => computed({ get: () => q(k) || d, set: 
 const statusF = qref('status');
 const scopeF = qref('scope');
 const kw = qref('kw', '');
+const searchText = ref(kw.value);
+watch(kw, value => { searchText.value = value; });
 const tableEl = ref<HTMLElement | null>(null);
 const pq = usePagedQuery({ defaultSize: 18, filters: [statusF, scopeF, kw], adaptive: { container: tableEl, rowHeight: 48, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 56, min: 5, max: 50 } });
 const rows = computed(() => keys.value.filter((k) =>
@@ -412,7 +414,7 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
     <a-alert v-if="loadError || metaError" type="error" show-icon :message="loadError || metaError" />
     <div class="ak-toolbar">
       <div class="ak-filters">
-        <a-input-search :value="kw" placeholder="名称 / 前缀 / 创建人" class="ak-search" allow-clear aria-label="搜索密钥" @search="(v: string) => (kw = v)" />
+        <a-input-search v-model:value="searchText" placeholder="名称 / 前缀 / 创建人" class="ak-search" allow-clear aria-label="搜索密钥" @search="(v: string) => (kw = v)" />
         <a-select v-model:value="statusF" class="ak-w120" aria-label="密钥状态" :options="['全部', '有效', '即将过期', '已过期', '已吊销'].map((v) => ({ value: v, label: v === '全部' ? '全部状态' : v }))" />
         <a-select v-model:value="scopeF" class="ak-w140" aria-label="权限范围" :options="[{ value: '全部', label: '全部权限范围' }, ...scopeOptions]" />
       </div>
@@ -665,7 +667,6 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
 .ak-summary { display: flex; flex-wrap: wrap; gap: 20px; flex: none; padding: 0 24px 16px; }
 .ak-empty { margin: auto; padding: 32px; }
 .ak-table { flex: 1; min-width: 0; min-height: 0; padding: 0 24px; }
-.ak-table :deep(.ant-table-content > table) { min-width: 1440px !important; }
 .ak-pager { min-height: 56px; padding: 8px 24px; border-top: var(--border); }
 .ak-w120 { width: 120px; }
 .ak-table :deep(td) { white-space: nowrap; }

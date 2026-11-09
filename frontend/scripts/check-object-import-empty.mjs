@@ -27,12 +27,13 @@ dirty.value = true; open.value = true; await out.navigate();
 assert.equal(calls.length, 1); assert.equal(open.value, true);
 const hint = source.split('\n').find((line) => line.includes('class="t-12 c-3 import-empty"'));
 const render = Function('Vue', compile(hint, { mode: 'function', prefixIdentifiers: true }).code)(vue);
-async function html(tables, loading = false) {
-  const app = vue.createSSRApp({ setup: () => ({ datasource: 'WF-SOURCE', tables, loading, error: '', goToSource() {} }), render });
+async function html(tables, loading = false, nativeSource = false) {
+  const app = vue.createSSRApp({ setup: () => ({ datasource: 'WF-SOURCE', nativeSource, tables, loading, error: '', goToSource() {} }), render });
   app.component('a-button', { setup: (_, { slots }) => () => vue.h('button', slots.default?.()) });
   return renderToString(app);
 }
 assert.ok((await html([])).includes('尚未获取库表，请先测试连接'));
 assert.ok(!(await html(['store'])).includes('尚未获取库表'));
 assert.ok(!(await html([], true)).includes('尚未获取库表'));
+assert.ok((await html([], false, true)).includes('尚未获取索引'));
 console.log('Object import empty-state and scoped navigation checks passed.');

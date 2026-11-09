@@ -22,7 +22,7 @@ async function load() {
 watch([() => props.ruleId, dynamicContextKey, page], load, { immediate: true });
 const labels: Record<string, string> = { pending: '待运行', done: '已完成', partial: '部分完成', failed: '运行失败', skipped: '已跳过' };
 const cols = [{ title: '计划时间', dataIndex: 'scheduledAt', key: 'scheduledAt', width: 170 },
-  { title: '版本', key: 'version', width: 72 }, { title: '状态', key: 'state', width: 110 },
+  { title: '状态', key: 'state', width: 110 },
   { title: '计算结果', key: 'result' }, { title: '详情', key: 'detail', width: 110 }];
 </script>
 
@@ -33,9 +33,8 @@ const cols = [{ title: '计划时间', dataIndex: 'scheduledAt', key: 'scheduled
     <div class="paged-scroll">
       <a-table :columns="cols" :data-source="rows" :pagination="false" :loading="loading" :expanded-row-keys="expanded" :show-expand-column="false" row-key="id" size="middle" :locale="{emptyText:'暂无定时运行记录'}">
         <template #bodyCell="{column,record}">
-          <template v-if="column.key === 'version'">v{{ record.ruleVersion }}</template>
-          <template v-else-if="column.key === 'state'"><a-tag :color="record.state === 'failed' ? 'error' : record.state === 'partial' ? 'warning' : 'default'">{{ labels[record.state] ?? record.state }}</a-tag></template>
-          <template v-else-if="column.key === 'result'"><span v-if="record.result" class="t-12">候选 {{ record.result.candidates ?? '—' }} · 已计算 {{ record.result.evaluated ?? '—' }} · 无法计算 {{ record.result.unknown ?? '—' }} · 告警 {{ record.result.alerts ?? '—' }} · 去重 {{ record.result.deduped ?? '—' }}</span><span v-else class="c-3">{{ record.error ?? '待产生结果' }}</span></template>
+          <template v-if="column.key === 'state'"><a-tag :color="record.state === 'failed' ? 'error' : record.state === 'partial' ? 'warning' : 'default'">{{ labels[record.state] ?? record.state }}</a-tag></template>
+          <template v-else-if="column.key === 'result'"><span v-if="record.result" class="t-12">候选 {{ record.result.candidates ?? '—' }} · 已计算 {{ record.result.evaluated ?? '—' }} · 无法计算 {{ record.result.unknown ?? '—' }} · 告警 {{ record.result.alerts ?? '—' }} · 通知 {{ record.result.notifications ?? '—' }} · 去重 {{ record.result.deduped ?? '—' }}</span><span v-else class="c-3">{{ record.error ?? '待产生结果' }}</span></template>
           <template v-else-if="column.key === 'detail'"><a-button size="small" type="link" @click="expanded = expanded.includes(record.id) ? expanded.filter(id => id !== record.id) : [...expanded, record.id]">{{ expanded.includes(record.id) ? '收起' : '展开' }}</a-button></template>
         </template>
         <template #expandedRowRender="{record}"><a-descriptions :column="2" size="small"><a-descriptions-item label="开始">{{ record.startedAt ?? '—' }}</a-descriptions-item><a-descriptions-item label="结束">{{ record.finishedAt ?? '—' }}</a-descriptions-item><a-descriptions-item label="原因">{{ record.error ?? '—' }}</a-descriptions-item><a-descriptions-item label="动作">{{ record.result?.actionStatus ?? '—' }}</a-descriptions-item></a-descriptions></template>

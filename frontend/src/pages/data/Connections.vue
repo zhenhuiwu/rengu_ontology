@@ -10,11 +10,14 @@ import { computed, reactive, ref, watch, onScopeDispose } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
+import { formatDateTime } from '@/utils/dateTime';
 import InfoTip from '@/components/InfoTip.vue';
 import ObjectMappingModal from '@/pages/ontology/parts/ObjectMappingModal.vue';
 import GovernedBindingModal from './GovernedBindingModal.vue';
+import MirrorHistoryDrawer from './MirrorHistoryDrawer.vue';
 import ExternalReadBindingModal from './ExternalReadBindingModal.vue';
 import CdcEventMappingModal from './CdcEventMappingModal.vue';
+import SourceSyncPanel from './SourceSyncPanel.vue';
 import { fetchDatasourceMappings, type DatasourceMapping } from '@/api/objectImport';
 import { useConfirmStore } from '@/stores/confirm';
 import { useAuthStore } from '@/stores/auth';
@@ -26,15 +29,19 @@ import {
   type Datasource, type DsType, type DsStatus, type DsTable,
 } from '@/mock/datasources';
 import { currentApiContext, isApiError } from '@/api/http';
+import { currentWorkspace } from '@/api/workspaces';
+import { useAppStore } from '@/stores/app';
 import {
   isDataReal, queryDatasources, queryDsTables, queryDsRuns, getDatasource, createDatasource, updateDatasource, deleteDatasource,
-  testDatasource, testDatasourceParams, listDatasourceSchemas, refreshDatasourceTables, getObjectMirror, startObjectMirror, cancelObjectMirror, listObjectMirrorRuns, getMirrorScheduler, type MirrorRun, type MirrorState, type DatasourceWrite,
+  testDatasource, testDatasourceParams, listDatasourceSchemas, refreshDatasourceTables, getObjectMirror, listObjectMirrorRuns, getMirrorScheduler, type MirrorRun, type MirrorState, type DatasourceWrite,
   getObjectCdc, probeObjectCdc, planObjectCdc, installObjectCdc, enableObjectCdc, pauseObjectCdc, resumeObjectCdc, consumeObjectCdcOnce, type CdcState, type CdcProbe, type CdcPlan,
 } from '@/api/datasources';
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const app = useAppStore();
+const workersPaused = computed(() => app.workspace?.workersPaused === true);
 const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '');
 const setQuery = (patch: Record<string, string | undefined>) =>
   router.replace({ query: { ...route.query, ...patch } });
@@ -91,13 +98,15 @@ watch(() => q('ds'), (id) => {
   if (i >= 0) listPage.value = Math.floor(i / LIST_SIZE) + 1;
 }, { immediate: true });
 const tab = computed<string>({
-  get: () => (['params', 'tables', 'sync'].includes(q('tab')) ? q('tab') : 'params'),
+  get: () => (['params', 'tables', 'sync'].includes(q('tab')) && !(selected.value?.type === 'Elasticsearch' && q('tab') === 'sync') ? q('tab') : 'params'),
   set: (v: string) => setQuery({ tab: v === 'params' ? undefined : v }),
 });
 const select = (id: string) => setQuery({ ds: id });
 
 const statusBadge = (s: DsStatus) => (s === '异常' ? 'error' : 'default');
-const typeShort: Record<DsType, string> = { PostgreSQL: 'PG', '达梦 DM8': 'DM8', '人大金仓 KingbaseES': 'KES', MySQL: 'MySQL', ERP: 'ERP' };
+const typeShort: Record<DsType, string> = { PostgreSQL: 'PG', '达梦 DM8': 'DM8', '人大金仓 KingbaseES': 'KES', MySQL: 'MySQL', ERP: 'ERP', Elasticsearch: 'ES' };
+const nativeSource = computed(() => selected.value?.type === 'Elasticsearch');
+const externalType = computed(() => ['达梦 DM8', 'MySQL', 'Elasticsearch'].includes(selected.value?.type ?? ''));
 
 // ---------- 详情：连接参数 ----------
 const jdbc = (d: Datasource) => ({
@@ -106,6 +115,7 @@ const jdbc = (d: Datasource) => ({
   '人大金仓 KingbaseES': `jdbc:kingbase8://${d.host}:${d.port}/${d.database}`,
   MySQL: `jdbc:mysql://${d.host}:${d.port}/${d.database}?useSSL=${d.ssl}`,
   ERP: `https://${d.host}/openapi/${d.database.toLowerCase()}`,
+  Elasticsearch: `${d.ssl ? 'https' : 'http'}://${d.host}:${d.port}`,
 }[d.type]);
 
 // ---------- 详情：库表（simple 分页） ----------
@@ -118,6 +128,7 @@ const tableLoading = ref(false);
 const mappings = ref<DatasourceMapping[]>([]);
 const mappingError = ref(''), mappingOpen = ref(false), mappingTable = ref<DsTable>();
 const governedOpen = ref(false), governedObject = ref('');
+watch([() => selected.value?.id, contextKey], () => { governedOpen.value = false; governedObject.value = ''; });
 function mappedObjects(table: DsTable) { return mappings.value.filter((m) => m.schema === table.schema && m.table === table.name); }
 function editMapping(table: DsTable) { if (!real.value || readonly.value) return; mappingTable.value = table; mappingOpen.value = true; }
 let tableSeq = 0;
@@ -137,11 +148,11 @@ watch([() => selected.value?.id, contextKey, tab, tablePage, tableKw], loadTable
 let mappingSeq = 0;
 async function loadMappings() {
   const n = ++mappingSeq, key = contextKey(), id = selected.value?.id; mappings.value = []; mappingError.value = '';
-  if (!real.value || !id) return;
+  if (!real.value || !id || tab.value !== 'tables') return;
   try { const rows = await fetchDatasourceMappings(id); if (n === mappingSeq && key === contextKey()) mappings.value = rows; }
   catch (e) { if (n === mappingSeq && key === contextKey()) mappingError.value = `映射加载失败：${e instanceof Error ? e.message : String(e)}`; }
 }
-watch([() => selected.value?.id, contextKey], () => { mappingOpen.value = false; void loadMappings(); }, { immediate: true });
+watch([() => selected.value?.id, contextKey, tab], () => { mappingOpen.value = false; void loadMappings(); }, { immediate: true });
 const tableSource = (d: Datasource): DsTable[] => !real.value ? dsTables(d) : realTables.value?.id === d.id && realTables.value.key === contextKey() ? realTables.value.items : [];
 const tables = computed(() => (selected.value ? tableSource(selected.value) : []).filter((t) => real.value || !tableKw.value || t.name.toLowerCase().includes(tableKw.value.toLowerCase()) || t.comment.includes(tableKw.value)));
 const tableTotal = computed(() => real.value ? realTables.value?.key === contextKey() && realTables.value.id === selected.value?.id ? realTables.value.total : 0 : tables.value.length);
@@ -152,7 +163,7 @@ const loadedRunsKey = ref(''); let runSeq = 0;
 watch([runsKey, runPage, tab], async () => {
   const n = ++runSeq, key = runsKey(), id = selected.value?.id;
   if (loadedRunsKey.value !== key) { runTotal.value = 0; realRuns.value = []; loadedRunsKey.value = key; }
-  if (!real.value || !id || tab.value !== 'sync') return;
+  if (!real.value || !id || tab.value !== 'sync' || ['达梦 DM8', 'MySQL'].includes(selected.value?.type ?? '')) return;
   try { const result = await queryDsRuns(id, runPage.value, 10); if (n !== runSeq || key !== runsKey()) return;
     realRuns.value = result.items; runTotal.value = result.total; if (runPage.value !== result.page) runPage.value = result.page;
   } catch (e) { if (n === runSeq && key === runsKey()) apiFail('加载同步记录', e); }
@@ -160,16 +171,16 @@ watch([runsKey, runPage, tab], async () => {
 watch(runsKey, () => { runPage.value = 1; });
 const syncRuns = computed(() => real.value ? loadedRunsKey.value === runsKey() ? realRuns.value : [] : selected.value?.runs ?? []);
 
-const tableCols = [
+const tableCols = computed(() => [
   { title: 'Schema', dataIndex: 'schema', key: 'schema', width: 110 },
-  { title: '表名', dataIndex: 'name', key: 'name', width: 200, ellipsis: true },
+  { title: nativeSource.value ? '索引名' : '表名', dataIndex: 'name', key: 'name', width: 200, ellipsis: true },
   { title: '说明', dataIndex: 'comment', key: 'comment', width: 140, ellipsis: true },
-  { title: '行数', key: 'rows', width: 120, align: 'right' as const },
+  { title: nativeSource.value ? '文档数' : '行数', key: 'rows', width: 120, align: 'right' as const },
   { title: '字段数', dataIndex: 'cols', key: 'cols', width: 80, align: 'right' as const },
   { title: '映射对象类型', key: 'objectType', width: 220, ellipsis: true },
   { title: '配置', key: 'mappingActions', width: 90 },
   { title: '最近更新', key: 'updatedAt', width: 150 },
-];
+].filter(column => !nativeSource.value || column.key !== 'schema'));
 
 const schemaOpen = ref(false), schemaBusy = ref(false), schemas = ref<string[]>([]), chosenSchemas = ref<string[]>([]), schemaTarget = ref('');
 async function openSchemas() {
@@ -187,8 +198,18 @@ async function refreshSchemas() {
   catch (e) { if (ctx === contextKey()) apiFail('更新库表目录', e); } finally { schemaBusy.value = false; }
 }
 watch(contextKey, () => { schemaOpen.value = false; });
+async function refreshIndices() {
+  const id = selected.value?.id, key = contextKey();
+  if (!real.value || !nativeSource.value || !id || readonly.value || schemaBusy.value) return;
+  schemaBusy.value = true;
+  try { await refreshDatasourceTables(id); if (key !== contextKey() || id !== selected.value?.id) return; message.success('索引目录已更新'); await loadTables(); }
+  catch (e) { if (key === contextKey()) apiFail('更新索引目录', e); }
+  finally { schemaBusy.value = false; }
+}
 
-const mirrorObjects = computed(() => Array.from(new Map(mappings.value.map(m => [m.objectId, m])).values()));
+const syncPanel = ref<InstanceType<typeof SourceSyncPanel>>();
+const cdcName = ref('');
+async function onBindingSaved() { await loadMappings(); await syncPanel.value?.refresh(); }
 const cdcStates = ref<Record<string, CdcState>>({});
 const cdcErrors = ref<Record<string, string>>({});
 const cdcBusy = ref(''), cdcDetail = ref('');
@@ -199,17 +220,16 @@ const cdcCurrent = computed(() => cdcStates.value[cdcDetail.value]);
 const cdcBinlog = computed(() => selected.value?.type === 'MySQL');
 const mysqlServerId = ref(160081);
 const cdcEventMappingOpen = ref(false);
-const cdcObject = computed(() => mirrorObjects.value.find(o => o.objectId === cdcDetail.value));
-const cdcActive = (id: string) => !!cdcStates.value[id]?.enabled;
+const cdcObject = computed(() => cdcDetail.value ? { objectId: cdcDetail.value, name: cdcName.value || cdcDetail.value } : undefined);
 let cdcSeq = 0, cdcPending = false, pollingDisposed = false;
 async function loadCdc(poll = false) {
   if ((poll && cdcPending) || pollingDisposed) return;
   const n = ++cdcSeq;
   const key = contextKey(), ds = selected.value?.id;
-  if (!real.value || !['达梦 DM8', 'MySQL'].includes(selected.value?.type ?? '') || tab.value !== 'sync') { cdcPending = false; return; }
+  if (!real.value || !['达梦 DM8', 'MySQL'].includes(selected.value?.type ?? '') || tab.value !== 'sync' || !cdcDetail.value) { cdcPending = false; return; }
   cdcPending = true;
   try {
-    const objects = mirrorObjects.value;
+    const objects = [{ objectId: cdcDetail.value }];
     const results = await Promise.allSettled(objects.map(o => getObjectCdc(o.objectId)));
     if (pollingDisposed || n !== cdcSeq || key !== contextKey() || ds !== selected.value?.id || tab.value !== 'sync') return;
     const states: Record<string, CdcState> = {}, errors: Record<string, string> = {};
@@ -217,34 +237,46 @@ async function loadCdc(poll = false) {
     cdcStates.value = states; cdcErrors.value = errors;
   } finally { if (n === cdcSeq) cdcPending = false; }
 }
-watch([contextKey, () => selected.value?.id, tab, mirrorObjects], () => { cdcStates.value = {}; cdcErrors.value = {}; cdcProbes.value = {}; cdcDetail.value = ''; cdcPlan.value = undefined; void loadCdc(); }, { immediate: true });
+watch([contextKey, () => selected.value?.id, tab], () => { ++cdcSeq; cdcPending = false; cdcBusy.value = ''; cdcStates.value = {}; cdcErrors.value = {}; cdcProbes.value = {}; cdcDetail.value = ''; cdcPlan.value = undefined; }, { immediate: true });
 const cdcTimer = window.setInterval(() => { if (!document.hidden) void loadCdc(true); }, 3000);
 onScopeDispose(() => window.clearInterval(cdcTimer));
-function openCdc(id: string) { cdcDetail.value = id; mysqlServerId.value = cdcStates.value[id]?.serverId ?? 160081; cdcPlan.value = undefined; }
+async function openCdc(id: string, name = id) {
+  const key = contextKey(); cdcName.value = name; cdcDetail.value = id; cdcPlan.value = undefined;
+  const [, mirror] = await Promise.allSettled([loadCdc(), getObjectMirror(id)]);
+  if (key !== contextKey() || cdcDetail.value !== id) return;
+  mysqlServerId.value = cdcStates.value[id]?.serverId ?? 160081;
+  if (mirror.status === 'fulfilled') mirrorStates.value[id] = mirror.value;
+  else { cdcErrors.value[id] = '镜像状态暂不可用，请重新打开 CDC 配置'; cdcDetail.value = ''; apiFail('加载镜像状态', mirror.reason); }
+}
 async function cdcAction(action: 'probe' | 'plan' | 'install' | 'enable' | 'pause' | 'resume' | 'reinitialize' | 'consume') {
   const id = cdcDetail.value, state = cdcStates.value[id], key = contextKey();
   if (!id || !state || state.supported !== true || cdcBusy.value || (readonly.value && action !== 'probe')) return;
+  if (workersPaused.value && ['enable', 'resume', 'reinitialize', 'consume'].includes(action)) { message.warning('当前本体后台任务已暂停，请先启用本体自动化'); return; }
   if (['plan', 'enable', 'resume', 'reinitialize', 'consume'].includes(action) && state.version == null) { message.warning('请先配置读取授权'); return; }
   if (action === 'install' && !cdcPlan.value) return;
   if (['install', 'enable', 'pause', 'reinitialize'].includes(action)) {
-    const impact = action === 'install' ? cdcBinlog.value ? '确认复制server-id与授权表；只验证现有binlog，不在源库创建触发器或表。' : '将在此对象绑定的源表安装事务触发器及专用捕获资源。仅执行下方已预览的 SQL。' : action === 'pause' ? cdcBinlog.value ? '暂停消费并保留提交游标；日志保留不足时须重建基线。' : '暂停读取和应用增量，源端触发器继续捕获变更，待处理记录将保留。' : action === 'reinitialize' ? '重新执行初始同步，再应用捕获的增量；同步期间读取结果可能尚未完整。' : '先执行初始同步，再持续应用已捕获的增量。';
+    const impact = action === 'install' ? cdcBinlog.value ? '确认复制server-id与授权表；只验证现有binlog，不在源库创建触发器或表。' : '将在源表安装新代次事务触发器及专用日志，记录每次变更的授权字段前后值，增加源事务写入量。历史从安装后开始，旧日志和待确认记录保留。请核对下方 SQL 后安装。' : action === 'pause' ? cdcBinlog.value ? '暂停消费并保留提交游标；日志保留不足时须重建基线。' : '暂停读取和应用增量，源端触发器继续捕获变更，待处理记录将保留。' : action === 'reinitialize' ? '重新执行初始同步，再应用捕获的增量；同步期间读取结果可能尚未完整。' : '先执行初始同步，再持续应用已捕获的增量。';
     if (!await useConfirmStore().ask({ title: action === 'install' ? cdcBinlog.value ? '确认 MySQL binlog 订阅' : '安装事务触发器 CDC' : action === 'pause' ? '暂停 CDC 消费' : action === 'reinitialize' ? '重新初始化 CDC' : '启用 CDC', target: cdcObject.value?.name || id, fields: action === 'install' ? [{ label: '源表', value: `${cdcPlan.value?.capture.schema || ''}.${cdcPlan.value?.capture.table || ''}` }] : undefined, impact, okText: '确认执行' })) return;
-    if (key !== contextKey() || id !== cdcDetail.value || readonly.value || cdcStates.value[id]?.supported !== true) return;
+    if (key !== contextKey() || id !== cdcDetail.value || readonly.value || cdcStates.value[id]?.supported !== true || (workersPaused.value && action !== 'install' && action !== 'pause')) return;
   }
   cdcBusy.value = action;
   try {
     if (action === 'probe') { const result = await probeObjectCdc(id); if (key === contextKey() && id === cdcDetail.value) cdcProbes.value[id] = result; }
-    else if (action === 'plan') { const result = await planObjectCdc(id, state.version!, cdcBinlog.value ? mysqlServerId.value : undefined); if (key === contextKey() && id === cdcDetail.value) { cdcPlan.value = result; cdcPlanVersion.value = state.version!; } }
+    else if (action === 'plan') { const result = await planObjectCdc(id, state.version!, cdcBinlog.value ? mysqlServerId.value : undefined, !cdcBinlog.value && state.enabled); if (key === contextKey() && id === cdcDetail.value) { cdcPlan.value = result; cdcPlanVersion.value = state.version!; } }
     else if (action === 'install') { await installObjectCdc(id, cdcPlanVersion.value, cdcPlan.value!.planDigest); if (key === contextKey() && id === cdcDetail.value) cdcPlan.value = undefined; }
     else if (action === 'pause') await pauseObjectCdc(id);
     else if (action === 'resume') await resumeObjectCdc(id, state.version!);
     else if (action === 'consume') await consumeObjectCdcOnce(id, state.version!);
     else await enableObjectCdc(id, state.version!, action === 'reinitialize', mirrorBatch.value);
-    if (key === contextKey()) { await loadCdc(); await loadMirrors(); }
-  } catch (e) { if (key === contextKey()) apiFail('CDC 操作', e); } finally { cdcBusy.value = ''; }
+    if (key === contextKey()) { await loadCdc(); await syncPanel.value?.refresh(); }
+  } catch (e) { if (key === contextKey()) apiFail('CDC 操作', e); } finally { if (key === contextKey()) cdcBusy.value = ''; }
 }
 const cdcRecovery: Record<string, string> = { install: '请检测能力并预览安装 SQL，再确认安装捕获。', enable: '请确认源捕获已安装后启用。', resume: '源连接恢复后，可恢复消费。', reinitialize: '请先核对源表和读取授权，重新预览并安装捕获，再重新初始化。' };
 const cdcSql = computed(() => !cdcPlan.value ? '' : Array.isArray(cdcPlan.value.sql) ? cdcPlan.value.sql.join(';\n\n') : cdcPlan.value.sql);
+async function prepareCaptureInstall() {
+  await cdcAction('pause');
+  if (cdcCurrent.value && !cdcCurrent.value.enabled) await cdcAction('plan');
+}
 const cdcFenceSql = computed(() => cdcPlan.value?.bootstrapFenceSql ? `${cdcPlan.value.bootstrapFenceSql.replace(/;\s*$/, '')};\nCOMMIT;` : '');
 function downloadCdcSql() {
   const plan = cdcPlan.value;
@@ -256,29 +288,8 @@ function downloadCdcSql() {
   const link = document.createElement('a'); link.href = url; link.download = `cdc-${cdcDetail.value.replace(/[^a-zA-Z0-9_-]/g, '_')}.sql`; link.click(); URL.revokeObjectURL(url);
 }
 const mirrorStates = ref<Record<string, MirrorState>>({});
-const mirrorErrors = ref<Record<string, string>>({});
 const schedulerState = ref<{ active: boolean; lastHeartbeat: string | null; error: string | null } | null>(null);
-const mirrorBusy = ref('');
 const mirrorBatch = ref(100);
-let mirrorSeq = 0, mirrorPending = false;
-async function loadMirrors(poll = false) {
-  if ((poll && mirrorPending) || pollingDisposed) return;
-  const n = ++mirrorSeq, key = contextKey(), ds = selected.value?.id;
-  if (!real.value || !['达梦 DM8', 'MySQL'].includes(selected.value?.type ?? '') || tab.value !== 'sync') { mirrorPending = false; return; }
-  mirrorPending = true;
-  try {
-    const objects = mirrorObjects.value;
-    const results = await Promise.allSettled(objects.map(m => getObjectMirror(m.objectId)));
-    if (pollingDisposed || n !== mirrorSeq || key !== contextKey() || ds !== selected.value?.id || tab.value !== 'sync') return;
-    const states: Record<string, MirrorState> = {}, errors: Record<string, string> = {};
-    results.forEach((result, index) => { const id = objects[index]!.objectId;
-      if (result.status === 'fulfilled') states[id] = result.value;
-      else errors[id] = isApiError(result.reason) ? result.reason.message : '同步状态暂不可用，请刷新重试';
-    });
-    mirrorStates.value = states; mirrorErrors.value = errors;
-  } finally { if (n === mirrorSeq) mirrorPending = false; }
-}
-watch([contextKey, () => selected.value?.id, tab, mirrorObjects], () => { mirrorStates.value = {}; mirrorErrors.value = {}; void loadMirrors(); }, { immediate: true });
 let schedulerSeq = 0, schedulerPending = false;
 async function loadScheduler(poll = false) {
   if ((poll && schedulerPending) || pollingDisposed) return;
@@ -293,25 +304,11 @@ async function loadScheduler(poll = false) {
 watch([contextKey, tab], () => { schedulerState.value = null; void loadScheduler(); }, { immediate: true });
 const schedulerTimer = window.setInterval(() => { if (!document.hidden) void loadScheduler(true); }, 10000);
 onScopeDispose(() => window.clearInterval(schedulerTimer));
-const mirrorTimer = window.setInterval(() => { if (!document.hidden && (Object.keys(mirrorErrors.value).length || Object.values(cdcStates.value).some(x => x.enabled) || Object.values(mirrorStates.value).some(x => x.status === 'queued' || x.status === 'running'))) void loadMirrors(true); }, 2500);
-onScopeDispose(() => window.clearInterval(mirrorTimer));
-onScopeDispose(() => { pollingDisposed = true; ++cdcSeq; ++mirrorSeq; ++schedulerSeq; });
-async function runMirror(id: string) {
-  const state = mirrorStates.value[id];
-  if (readonly.value || mirrorBusy.value || !state || state.migrationRequired || mirrorActive(state) || cdcActive(id)) return;
-  const key = contextKey(), ds = selected.value?.id; mirrorBusy.value = id;
-  try { await startObjectMirror(id, { maxRows: mirrorBatch.value, restart: state.status !== 'not_started' && !state.resumable }); if (key === contextKey() && ds === selected.value?.id) { message.info(state.resumable ? '已提交继续同步任务' : '已提交同步任务，将自动读取至本轮完成'); await loadMirrors(); } }
-  catch (e) { if (key === contextKey()) apiFail('启动数据同步', e); } finally { mirrorBusy.value = ''; }
-}
-async function cancelMirror(id: string) {
-  if (readonly.value || mirrorBusy.value || !mirrorActive(mirrorStates.value[id]) || cdcActive(id)) return;
-  const key = contextKey(), ds = selected.value?.id; mirrorBusy.value = id;
-  try { await cancelObjectMirror(id); if (key === contextKey() && ds === selected.value?.id) { message.info('已请求取消，保留已完成的数据'); await loadMirrors(); } }
-  catch (e) { if (key === contextKey()) apiFail('取消同步', e); } finally { mirrorBusy.value = ''; }
-}
+onScopeDispose(() => { pollingDisposed = true; ++cdcSeq; ++schedulerSeq; });
 const mirrorHistory = ref(''), mirrorHistoryPage = ref(1), mirrorHistoryTotal = ref(0), mirrorHistoryRows = ref<MirrorRun[]>([]), mirrorHistoryBusy = ref(false);
+const dataHistoryOpen = ref(false);
 const mirrorHistoryState = computed(() => mirrorStates.value[mirrorHistory.value]);
-watch([contextKey, () => selected.value?.id], () => { mirrorHistory.value = ''; });
+watch([contextKey, () => selected.value?.id], () => { mirrorHistory.value = ''; dataHistoryOpen.value = false; });
 let mirrorHistorySeq = 0;
 watch([mirrorHistory, mirrorHistoryPage, contextKey], async ([id]) => {
   const n = ++mirrorHistorySeq, key = contextKey(); mirrorHistoryRows.value = []; mirrorHistoryTotal.value = 0;
@@ -321,14 +318,13 @@ watch([mirrorHistory, mirrorHistoryPage, contextKey], async ([id]) => {
   catch (e) { if (n === mirrorHistorySeq && key === contextKey()) apiFail('加载同步记录', e); }
   finally { if (n === mirrorHistorySeq) mirrorHistoryBusy.value = false; }
 });
-function showMirrorHistory(id: string) { mirrorHistoryPage.value = 1; mirrorHistory.value = id; }
+async function showMirrorHistory(id: string) { const key = contextKey(); mirrorHistoryPage.value = 1; mirrorHistory.value = id; try { const state = await getObjectMirror(id); if (key === contextKey() && mirrorHistory.value === id) mirrorStates.value[id] = state; } catch (e) { if (key === contextKey()) apiFail('加载镜像详情', e); } }
 const runLabels: Record<string, string> = { queued: '排队中', running: '同步中', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
 const mirrorActive = (state?: MirrorState) => state?.status === 'queued' || state?.status === 'running';
 const mirrorNeedsReview = (state?: MirrorState) => !!state && !state.migrationRequired && (state.stale || (state.restartRequired && !state.complete));
 const mirrorText = (state?: MirrorState) => !state ? '状态加载中' : state.migrationRequired ? '需升级数据库' : mirrorNeedsReview(state) ? '需核对读取配置' : state.status === 'not_started' ? '未同步' : state.status === 'succeeded' ? state.complete ? state.deletionsAligned === true ? '本轮已完成' : '扫描完成 · 删除待核对' : '尚未完整同步' : `${runLabels[state.status]}${state.complete ? '' : ' · 尚未完整同步'}`;
 const mirrorUpgradeMessage = '数据库尚未完成 0048 增量升级，请联系管理员应用该迁移，完成后刷新状态；无需重建或解除源绑定。';
-const mirrorAction = (state?: MirrorState) => state?.resumable ? '继续同步' : state?.status === 'not_started' ? '同步数据' : state?.complete ? '更新镜像' : '重新同步';
-function mirrorTime(value?: string | null) { if (!value) return EMPTY; const date = new Date(value); return Number.isNaN(date.getTime()) ? EMPTY : date.toLocaleString('zh-CN', { hour12: false }); }
+function mirrorTime(value?: string | null) { return value ? formatDateTime(value) : EMPTY; }
 
 // ---------- 测试连接 ----------
 const testing = ref(false);
@@ -400,6 +396,56 @@ const formInit = ref('');
 const formMode = computed(() => (q('form') === 'new' || q('form') === 'edit' ? q('form') : ''));
 const formDirty = computed(() => !!formMode.value && JSON.stringify(form) !== formInit.value);
 const guard = useUnsavedGuard(formDirty);
+const workspaceRole = ref('');
+const roleError = ref('');
+let roleSeq = 0, roleKey = '', rolePending = false;
+function mirrorType(type: DsType = form.type) { return type === '达梦 DM8' || type === 'MySQL'; }
+function validCron(value: string) { return value.trim().split(/\s+/).length === 5; }
+function effectiveRole() {
+  const id = String(currentApiContext().ontologyId ?? '');
+  const cached = app.workspace;
+  if (cached && String(cached.id) === id) return cached.role;
+  if (roleError.value || roleKey !== contextKey()) return '';
+  return workspaceRole.value;
+}
+async function loadWorkspaceRole() {
+  const key = contextKey();
+  const id = String(currentApiContext().ontologyId ?? '');
+  const cached = app.workspace;
+  if (cached && String(cached.id) === id) {
+    roleSeq++; rolePending = false; roleKey = key; roleError.value = ''; workspaceRole.value = '';
+    return;
+  }
+  if (rolePending && roleKey === key) return;
+  const request = ++roleSeq;
+  roleKey = key; rolePending = true; roleError.value = ''; workspaceRole.value = '';
+  if (!real.value || !id) { if (request === roleSeq) rolePending = false; return; }
+  try {
+    const value = await currentWorkspace(id);
+    if (request !== roleSeq || key !== contextKey() || String(value.id) !== id) return;
+    workspaceRole.value = value.role;
+  } catch (e) {
+    if (request !== roleSeq || key !== contextKey()) return;
+    workspaceRole.value = '';
+    roleError.value = isApiError(e) ? e.message || e.code : e instanceof Error ? e.message : '无法确认工作空间权限';
+  } finally { if (request === roleSeq) rolePending = false; }
+}
+const mirrorLocked = computed(() => !!roleError.value || effectiveRole() !== 'owner');
+const mirrorModeOptions = computed(() => {
+  const options: { value: Form['mode']; label: string; disabled?: boolean }[] = [
+    { value: '手动', label: '手动' },
+    { value: '定时全量', label: '定时全量', disabled: mirrorLocked.value },
+    { value: '实时（CDC）', label: '实时（CDC）', disabled: mirrorLocked.value },
+  ];
+  if (form.mode === '定时增量') options.unshift({ value: '定时增量', label: '定时增量（请改选）', disabled: true });
+  return options;
+});
+const syncModeHelp = computed(() => {
+  const parts = [];
+  if (form.mode === '定时增量') parts.push('该方式已停用，请改选手动、定时全量或实时（CDC）后再保存');
+  if (roleError.value) parts.push(roleError.value);
+  return parts.join('；');
+});
 watch([formMode, () => formMode.value === 'edit' ? selected.value?.id : '', contextKey], ([m]) => {
   const d = selected.value;
   Object.assign(form, m === 'edit' && d ? {
@@ -408,9 +454,16 @@ watch([formMode, () => formMode.value === 'edit' ? selected.value?.id : '', cont
     ssl: d.ssl, owner: d.owner, mode: d.sync.mode, cron: d.sync.cron,
   } : blank());
   formInit.value = JSON.stringify(form);
+  if (m) void loadWorkspaceRole();
+  else { roleSeq++; roleKey = ''; rolePending = false; roleError.value = ''; }
 }, { immediate: true });
-watch(() => form.type, (t, old) => { if (old && form.port === DS_DEFAULT_PORT[old]) form.port = DS_DEFAULT_PORT[t]; if (old && t === '达梦 DM8' && formMode.value === 'new') { form.ssl = false; form.mode = '实时（CDC）'; form.cron = '-'; } });
-watch(() => form.mode, (mode) => { if (form.type === '达梦 DM8' && mode === '定时全量' && (!form.cron || form.cron === '-')) form.cron = '0 * * * *'; });
+watch(() => form.type, (t, old) => {
+  if (old && form.port === DS_DEFAULT_PORT[old]) form.port = DS_DEFAULT_PORT[t];
+  if (old && formMode.value === 'new' && mirrorType(t)) { if (t === '达梦 DM8') form.ssl = false; form.mode = '手动'; form.cron = '-'; }
+  if (t === 'Elasticsearch') { if (formMode.value === 'new') { form.database = '*'; form.ssl = false; } form.mode = '手动'; form.cron = '-'; }
+  else if (old === 'Elasticsearch' && formMode.value === 'new' && form.database === '*') form.database = '';
+});
+watch(() => form.mode, (mode) => { if (mirrorType() && mode === '定时全量' && (!form.cron || form.cron === '-')) form.cron = '0 * * * *'; });
 const openForm = (m: 'new' | 'edit') => setQuery({ form: m });
 const closeForm = async () => { if (formDirty.value && !(await confirmDiscard())) return; setQuery({ form: undefined }); };
 const formTesting = ref(false);
@@ -442,7 +495,7 @@ async function formTest() {
 const writeBody = (): DatasourceWrite => ({
   name: form.name, type: form.type, host: form.host, port: form.port, database: form.database, user: form.user, password: form.password,
   compatMode: form.compatMode, databaseMode: form.databaseMode, erpSystem: form.erpSystem, appId: form.appId,
-  ssl: form.ssl, owner: form.owner, mode: form.mode, cron: form.cron,
+  ssl: form.ssl, owner: form.owner, mode: form.type === 'Elasticsearch' ? '手动' : form.mode, cron: form.type === 'Elasticsearch' ? '-' : form.cron,
 });
 const saving = ref(false);
 async function saveReal() {
@@ -474,7 +527,12 @@ async function saveReal() {
 function save() {
   if (readonly.value || saving.value) return;
   if (!form.name || !form.host || !form.user || (form.type !== '达梦 DM8' && !form.database)) { message.warning('请填写名称、主机、用户名及所需的数据库'); return; }
-  if (form.type === '达梦 DM8' && !['手动', '定时全量', '实时（CDC）'].includes(form.mode)) { message.warning('请选择手动、定时全量或实时（CDC）同步'); return; }
+  if (mirrorType()) {
+    if (form.mode === '定时增量') { message.warning('该同步方式已停用，请改选手动、定时全量或实时（CDC）'); return; }
+    if (form.mode !== '手动' && form.mode !== '定时全量' && form.mode !== '实时（CDC）') { message.warning('请选择手动、定时全量或实时（CDC）同步'); return; }
+    if (form.mode !== '手动' && (roleError.value || effectiveRole() !== 'owner')) { message.warning(roleError.value || '只有工作空间所有者可以保存定时全量或实时（CDC）'); return; }
+    if (form.mode === '定时全量' && !validCron(form.cron)) { message.warning('定时全量需要有效的五段 Cron，例如 0 * * * *'); return; }
+  }
   if (formMode.value === 'new' && !form.password) { message.warning('请填写密码'); return; }
   if (real.value) { void saveReal(); return; }
   const extra = { compatMode: form.type === '达梦 DM8' ? form.compatMode : undefined, databaseMode: form.type === '人大金仓 KingbaseES' ? form.databaseMode : undefined, erpSystem: form.type === 'ERP' ? form.erpSystem : undefined, appId: form.type === 'ERP' ? form.appId : undefined };
@@ -516,7 +574,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
       </div>
       <div class="cn-filter">
         <a-select v-model:value="type" size="small" class="cn-w140" :options="['全部', ...DS_TYPES].map((v) => ({ value: v, label: v === '全部' ? '全部类型' : v }))" />
-        <a-input-search v-model:value="kw" size="small" placeholder="名称 / 主机 / 库名" />
+        <a-input-search v-model:value="kw" size="small" placeholder="名称 / 主机 / 库名或索引" />
       </div>
       <div class="cn-items side-list-items">
         <div
@@ -530,7 +588,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
           </div>
         </div>
       </div>
-      <div class="side-list-foot"><AppPagination v-model:page="listPage" variant="simple" :total="real ? listTotal : filtered.length" :size="LIST_SIZE" unit="个" /></div>
+      <div class="side-list-foot"><AppPagination v-model:page="listPage" variant="simple" :total="real ? listTotal : filtered.length" :size="LIST_SIZE" unit="个" :empty="!!selected" /></div>
     </div>
 
     <!-- 右：详情 -->
@@ -554,7 +612,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
       </div>
       <a-tabs v-model:activeKey="tab" class="cn-tabs">
         <a-tab-pane key="params" tab="连接参数" />
-        <a-tab-pane key="tables" tab="库表" />
+        <a-tab-pane key="tables" :tab="nativeSource ? '索引' : '库表'" />
         <a-tab-pane v-if="real && ['达梦 DM8', 'MySQL'].includes(selected.type)" key="sync" tab="同步计划" />
       </a-tabs>
       <a-alert v-if="selected.lastTest?.msg.includes('库表清单刷新失败')" type="warning" :message="selected.lastTest.msg" show-icon style="margin: 12px 16px" />
@@ -563,19 +621,19 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <a-descriptions :column="2" bordered size="small" class="cn-desc">
           <a-descriptions-item label="类型">{{ selected.type }}</a-descriptions-item>
           <a-descriptions-item :label="selected.type === 'ERP' ? '接口地址' : '主机 : 端口'"><span class="num">{{ selected.host }}:{{ selected.port }}</span></a-descriptions-item>
-          <a-descriptions-item :label="selected.type === 'ERP' ? '账套 / 应用' : '数据库'"><span class="num">{{ selected.database }}</span></a-descriptions-item>
+          <a-descriptions-item :label="nativeSource ? '索引范围' : selected.type === 'ERP' ? '账套 / 应用' : '数据库'"><span class="num">{{ selected.database }}</span></a-descriptions-item>
           <a-descriptions-item label="用户名"><span class="num">{{ selected.user }}</span></a-descriptions-item>
           <a-descriptions-item label="密码"><span class="num">••••••••</span><span class="t-12 c-3 cn-gap">已加密保存，不回显</span></a-descriptions-item>
-          <a-descriptions-item label="SSL">{{ selected.ssl ? '启用' : '未启用' }}</a-descriptions-item>
+          <a-descriptions-item :label="nativeSource ? 'TLS' : 'SSL'">{{ selected.ssl ? '启用' : '未启用' }}</a-descriptions-item>
           <a-descriptions-item v-if="selected.type === '达梦 DM8'" label="兼容模式" :span="2">{{ selected.compatMode }}</a-descriptions-item>
           <a-descriptions-item v-if="selected.type === '人大金仓 KingbaseES'" label="database_mode" :span="2">{{ selected.databaseMode }}</a-descriptions-item>
           <a-descriptions-item v-if="selected.type === 'ERP'" label="ERP 系统">{{ selected.erpSystem }}</a-descriptions-item>
           <a-descriptions-item v-if="selected.type === 'ERP'" label="应用 ID"><span class="num">{{ selected.appId }}</span></a-descriptions-item>
-          <a-descriptions-item label="连接串" :span="2"><span class="num">{{ jdbc(selected) }}</span></a-descriptions-item>
+          <a-descriptions-item :label="nativeSource ? '服务地址' : '连接串'" :span="2"><span class="num">{{ jdbc(selected) }}</span></a-descriptions-item>
           <a-descriptions-item label="连接池">{{ real ? '—' : '最小 2 · 最大 16 · 空闲 10 分钟回收' }}</a-descriptions-item>
           <a-descriptions-item label="超时">{{ real ? '—' : '连接 10 秒 · 查询 300 秒' }}</a-descriptions-item>
           <a-descriptions-item label="读写">只读（数据接入只查询，不写回源库）</a-descriptions-item>
-          <a-descriptions-item label="数据同步">平台后台托管，连接页只负责连接、库表和读取授权</a-descriptions-item>
+          <a-descriptions-item :label="nativeSource ? '数据读取' : '数据同步'">{{ nativeSource ? '按读取授权直接查询 Elasticsearch' : '平台后台托管，连接页只负责连接、库表和读取授权' }}</a-descriptions-item>
         </a-descriptions>
       </div>
 
@@ -583,7 +641,8 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <a-alert v-if="mappingError" type="warning" :message="mappingError" show-icon />
         <div class="cn-tbar">
           <a-button v-if="real && selected.type === '达梦 DM8'" size="small" :disabled="readonly" :loading="schemaBusy" @click="openSchemas">选择 Schema 并更新目录</a-button>
-          <a-input-search v-model:value="tableKw" size="small" placeholder="表名 / 说明" class="cn-w200" />
+          <a-button v-if="real && nativeSource" size="small" :disabled="readonly" :loading="schemaBusy" @click="refreshIndices">刷新索引目录</a-button>
+          <a-input-search v-model:value="tableKw" size="small" :placeholder="nativeSource ? '索引名 / 说明' : '表名 / 说明'" class="cn-w200" />
         </div>
         <div class="paged-scroll cn-tscroll">
           <a-table size="small" :row-key="(r: { schema: string; name: string }) => r.schema + '.' + r.name" :columns="tableCols" :data-source="tablesPaged.items" :pagination="false" :scroll="{ x: 1110 }" table-layout="fixed">
@@ -604,20 +663,12 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
             </template>
           </a-table>
         </div>
-        <AppPagination v-model:page="tablePage" variant="simple" :total="tableTotal" :size="TABLE_SIZE" unit="张表" class="cn-tpager" />
+        <AppPagination v-model:page="tablePage" variant="simple" :total="tableTotal" :size="TABLE_SIZE" :unit="nativeSource ? '个索引' : '张表'" class="cn-tpager" />
       </div>
 
-      <div v-else class="cn-body cn-sync">
-        <template v-if="real && ['达梦 DM8', 'MySQL'].includes(selected.type)">
-          <div class="cn-mirror-head"><strong>镜像同步</strong><span class="c-3">定时调度：{{ schedulerState?.active ? '运行中' : '未运行或状态不可用' }}</span><a-button size="small" @click="loadMirrors()">刷新状态</a-button></div>
-          <div v-if="!mirrorObjects.length" class="c-3">请先导入对象并配置只读列授权。</div>
-          <div v-for="obj in mirrorObjects" :key="obj.objectId" class="cn-mirror-row">
-            <div class="cn-mirror-summary"><strong>{{ obj.name }}</strong><div class="t-12 c-3">{{ mirrorErrors[obj.objectId] ? '状态暂不可用' : mirrorText(mirrorStates[obj.objectId]) }}<template v-if="mirrorStates[obj.objectId]"> · 已处理 {{ fmtInt(mirrorStates[obj.objectId].processed) }} 行 · 当前镜像 {{ fmtInt(mirrorStates[obj.objectId].currentStored) }} 行</template></div><div v-if="mirrorStates[obj.objectId]?.dataCheckedAt" class="t-12 c-3">源数据核验：{{ mirrorTime(mirrorStates[obj.objectId].dataCheckedAt) }}<span v-if="mirrorStates[obj.objectId]?.dataUpdatedAt"> · 镜像写入：{{ mirrorTime(mirrorStates[obj.objectId].dataUpdatedAt) }}</span></div><div v-if="mirrorNeedsReview(mirrorStates[obj.objectId])" class="t-12">连接、读取授权或源结构已变化，核对后重新同步。</div><div v-if="mirrorStates[obj.objectId]?.migrationRequired || mirrorErrors[obj.objectId] || mirrorStates[obj.objectId]?.error" class="tl-failed t-12">{{ mirrorStates[obj.objectId]?.migrationRequired ? mirrorUpgradeMessage : mirrorErrors[obj.objectId] || mirrorStates[obj.objectId].error }}</div></div>
-            <div v-if="selected.type === '达梦 DM8'" class="cn-cdc-summary t-12"><strong>事务触发器 CDC</strong> · {{ cdcErrors[obj.objectId] || (cdcStates[obj.objectId] ? cdcPhase[cdcStates[obj.objectId].phase] || cdcStates[obj.objectId].phase : '状态加载中') }}<template v-if="cdcStates[obj.objectId]?.installed"> · 待处理 {{ cdcStates[obj.objectId].pendingCount ?? '未测得' }} 条 · 最近应用 {{ mirrorTime(cdcStates[obj.objectId].lastAppliedAt) }} · 采集{{ cdcStates[obj.objectId].workerActive ? '运行中' : '未运行' }}</template><div v-if="cdcStates[obj.objectId]?.error" class="tl-failed">{{ cdcStates[obj.objectId].error }}</div></div>
-            <div class="cn-mirror-actions"><a-tooltip title="每批行数；提交后自动读取至本轮完成"><a-input-number v-model:value="mirrorBatch" aria-label="同步批量行数" :min="1" :max="1000" size="small" /></a-tooltip><a-button size="small" :loading="mirrorBusy === obj.objectId && !mirrorActive(mirrorStates[obj.objectId])" :disabled="readonly || !!mirrorBusy || !mirrorStates[obj.objectId] || mirrorStates[obj.objectId]?.migrationRequired || mirrorActive(mirrorStates[obj.objectId]) || cdcActive(obj.objectId)" @click="runMirror(obj.objectId)">{{ mirrorAction(mirrorStates[obj.objectId]) }}</a-button><a-tooltip v-if="mirrorActive(mirrorStates[obj.objectId])" :title="cdcActive(obj.objectId) ? '请在配置 CDC 中暂停消费' : undefined"><a-button size="small" :loading="mirrorBusy === obj.objectId" :disabled="readonly || !!mirrorBusy || cdcActive(obj.objectId)" @click="cancelMirror(obj.objectId)">{{ cdcActive(obj.objectId) ? '请先暂停 CDC' : '取消同步' }}</a-button></a-tooltip><a-button v-if="mirrorNeedsReview(mirrorStates[obj.objectId])" size="small" :disabled="readonly" @click="governedObject = obj.objectId; governedOpen = true">核对读取授权</a-button><a-button size="small" @click="showMirrorHistory(obj.objectId)">全量详情与记录</a-button><a-button v-if="['达梦 DM8', 'MySQL'].includes(selected.type)" size="small" @click="openCdc(obj.objectId)">配置 CDC</a-button></div>
-          </div>
-          <p class="t-12 c-3">{{ selected.type === '达梦 DM8' ? '全量同步与 CDC 可分别配置；CDC 消费运行时请先暂停，再执行同一对象的全量同步。' : 'MySQL 可配置binlog CDC；未启用CDC时使用显式镜像扫描，视图只支持镜像。' }}</p>
-        </template>
+      <div v-else class="cn-body cn-sync" :class="{ 'cn-sync-fixed': real && ['达梦 DM8', 'MySQL'].includes(selected.type) }">
+        <SourceSyncPanel v-if="real && ['达梦 DM8', 'MySQL'].includes(selected.type)" ref="syncPanel" :datasource-id="selected.id" :scheduler-active="schedulerState?.active" @configure-cdc="openCdc" @configure-binding="id => { governedObject = id; governedOpen = true; }" @history="showMirrorHistory" />
+        <template v-else>
         <a-descriptions :column="2" bordered size="small" class="cn-desc">
           <a-descriptions-item label="同步方式">{{ selected.sync.mode }}</a-descriptions-item>
           <a-descriptions-item v-if="real && ['达梦 DM8', 'MySQL'].includes(selected.type)" label="定时计划">{{ selected.sync.mirrorScheduleEnabled ? (schedulerState?.active ? '已启用' : '已配置，调度服务不可用') : selected.sync.mode === '实时（CDC）' ? (['达梦 DM8', 'MySQL'].includes(selected.type) ? 'CDC 按对象单独启用；视图仅支持镜像' : '该源 CDC 通道尚未实现，无法启用') : selected.sync.mode === '手动' ? '未启用' : '未启用，请重新保存配置' }}</a-descriptions-item>
@@ -638,17 +689,18 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
           <span class="c-3">{{ r.msg }}</span>
         </div>
         <AppPagination v-if="real" v-model:page="runPage" variant="simple" :total="runTotal" :size="10" unit="次" />
+        </template>
       </div>
     </div>
-    <div v-else class="panel cn-detail"><a-empty description="没有数据源" class="cn-empty" /></div>
+    <div v-else class="panel cn-detail"><a-empty :description="kw.trim() || type !== '全部' ? '没有符合条件的数据源' : '没有数据源'" class="cn-empty" /></div>
   </div>
 
-  <ObjectMappingModal v-if="selected && mappingTable" v-model:open="mappingOpen" :datasource-id="selected.id" :datasource-name="selected.name" :schema="mappingTable.schema" :table="mappingTable.name" :current-object-id="mappedObjects(mappingTable)[0]?.objectId" @saved="loadMappings" />
+  <ObjectMappingModal v-if="selected && mappingTable" v-model:open="mappingOpen" :datasource-id="selected.id" :datasource-name="selected.name" :datasource-type="selected.type" :schema="mappingTable.schema" :table="mappingTable.name" :current-object-id="mappedObjects(mappingTable)[0]?.objectId" @saved="onBindingSaved" />
   <a-modal :open="!!cdcDetail" :title="cdcCurrent?.supported ? cdcBinlog ? 'MySQL binlog CDC' : '事务触发器 CDC' : 'CDC 能力状态'" :z-index="900" :width="880" :footer="null" :closable="!cdcBusy" :mask-closable="!cdcBusy" :keyboard="!cdcBusy" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }" @cancel="cdcDetail = ''">
     <p class="cn-cdc-source">{{ cdcObject?.name }} · {{ cdcDetail }}</p>
-    <p v-if="cdcCurrent?.supported && !cdcBinlog" class="t-12 c-3">按键读取源当前态的 CDC 不能保证保留两次读取间的中间状态；需要完整转换历史时，请接入保存每次变化的源事件或审计日志。</p>
     <a-alert v-if="cdcErrors[cdcDetail]" type="error" :message="cdcErrors[cdcDetail]" show-icon />
     <template v-if="cdcCurrent">
+      <a-tag v-if="workersPaused" color="warning">本体同步已暂停</a-tag>
       <p v-if="cdcBinlog" class="t-12">只消费已COMMIT的ROW/FULL行镜像；首次一致快照交叠回放到栅栏后发布。日志断档或DDL变化将停止并要求重建基线。</p>
       <a-form-item v-if="cdcBinlog && cdcCurrent.supported" label="此订阅独有的复制 server-id" extra="须不同于源服务器及其他复制客户端，不能复用其他订阅的server-id"><a-input-number v-model:value="mysqlServerId" :min="1" :max="4294967295" :precision="0" :disabled="!!cdcBusy || cdcCurrent.enabled" /></a-form-item>
       <p v-if="cdcCurrent.supported && selected?.sync.mode !== '实时（CDC）'" class="t-12">启用前，请先编辑数据源，将同步方式保存为“实时（CDC）”；保存不会自动安装或启用任何对象。</p>
@@ -661,30 +713,33 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <a-descriptions-item label="最早待处理时长">{{ cdcCurrent.sourcePendingAgeSeconds == null ? '未测得' : `${Math.ceil(cdcCurrent.sourcePendingAgeSeconds)} 秒` }}</a-descriptions-item><a-descriptions-item label="最近源触发时间">{{ mirrorTime(cdcCurrent.lastSourceEventAt) }}</a-descriptions-item>
         <a-descriptions-item label="采集心跳">{{ mirrorTime(cdcCurrent.heartbeatAt) }}</a-descriptions-item><a-descriptions-item label="最近观测">{{ mirrorTime(cdcCurrent.lastObservedAt) }}</a-descriptions-item>
         <a-descriptions-item label="捕获代次">{{ cdcCurrent.sourceGeneration || EMPTY }}</a-descriptions-item><a-descriptions-item label="待确认应用">{{ cdcCurrent.pendingAckCount ?? EMPTY }}</a-descriptions-item>
+        <a-descriptions-item label="变更历史">{{ cdcCurrent.rowImagesAvailable ? '逐次授权字段前后值' : '当前状态观测' }}</a-descriptions-item><a-descriptions-item v-if="!cdcBinlog" label="捕获协议">{{ cdcCurrent.captureSchemaVersion ? `v${cdcCurrent.captureSchemaVersion}` : '尚未安装' }}</a-descriptions-item>
       </a-descriptions>
       <p v-if="cdcCurrent.phase === 'paused'" class="t-12 c-3">{{ cdcBinlog ? '已暂停消费并保留binlog提交位置；若日志已清理，恢复时会要求重新建立基线。' : '已暂停增量消费，源端触发器仍捕获变更；恢复后继续处理积压。' }}</p>
       <p v-if="cdcCurrent.restartRequired" class="t-12">绑定或源结构已变化，请核对读取授权与源表，重新预览并确认安装后，再重新初始化。</p>
       <div v-if="cdcCurrent.supported" class="cn-cdc-actions">
         <a-button :loading="cdcBusy === 'probe'" :disabled="!!cdcBusy || cdcCurrent.migrationRequired" @click="cdcAction('probe')">检测 CDC 能力</a-button>
-        <a-button v-if="cdcBinlog && cdcCurrent.installed" :disabled="!!cdcBusy || !cdcCurrent.version" @click="cdcEventMappingOpen = true">行事实事件映射</a-button>
-        <a-button :loading="cdcBusy === 'plan'" :disabled="readonly || !!cdcBusy || cdcCurrent.migrationRequired || cdcProbes[cdcDetail]?.supported !== true || cdcCurrent.enabled" @click="cdcAction('plan')">{{ cdcBinlog ? '预览订阅配置' : '预览安装 SQL' }}</a-button>
-        <a-button v-if="cdcCurrent.installed && !cdcCurrent.enabled && cdcCurrent.phase !== 'paused' && !cdcCurrent.restartRequired" type="primary" :disabled="readonly || !!cdcBusy || cdcCurrent.migrationRequired || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'enable'" @click="cdcAction('enable')">启用 CDC</a-button>
+        <a-button v-if="cdcCurrent.rowImagesAvailable && cdcCurrent.installed" :disabled="!!cdcBusy || !cdcCurrent.version" @click="cdcEventMappingOpen = true">行事实事件映射</a-button>
+        <a-button :loading="cdcBusy === 'plan'" :disabled="readonly || !!cdcBusy || cdcCurrent.migrationRequired || cdcProbes[cdcDetail]?.supported !== true || (cdcBinlog && cdcCurrent.enabled)" @click="cdcAction('plan')">{{ cdcBinlog ? '预览订阅配置' : cdcCurrent.captureUpgradeRequired ? '预览完整变更捕获升级' : '预览安装 SQL' }}</a-button>
+        <a-button v-if="cdcCurrent.installed && !cdcCurrent.enabled && cdcCurrent.phase !== 'paused' && !cdcCurrent.restartRequired" type="primary" :disabled="workersPaused || readonly || !!cdcBusy || cdcCurrent.migrationRequired || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'enable'" @click="cdcAction('enable')">启用 CDC</a-button>
         <a-button v-if="cdcCurrent.enabled" :disabled="readonly || !!cdcBusy" :loading="cdcBusy === 'pause'" @click="cdcAction('pause')">暂停消费</a-button>
-        <a-button v-if="cdcCurrent.enabled" :disabled="readonly || !!cdcBusy" :loading="cdcBusy === 'consume'" @click="cdcAction('consume')">推进当前对象</a-button>
-        <a-button v-if="cdcCurrent.phase === 'paused' && !cdcCurrent.restartRequired && cdcCurrent.recoveryAction !== 'reinitialize'" type="primary" :disabled="readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'resume'" @click="cdcAction('resume')">恢复消费</a-button>
-        <a-button v-if="cdcCurrent.installed && (cdcCurrent.restartRequired || cdcCurrent.recoveryAction === 'reinitialize') && !cdcCurrent.enabled" :disabled="readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'reinitialize'" @click="cdcAction('reinitialize')">重新初始化</a-button>
+        <a-button v-if="cdcCurrent.enabled" :disabled="workersPaused || readonly || !!cdcBusy" :loading="cdcBusy === 'consume'" @click="cdcAction('consume')">推进当前对象</a-button>
+        <a-button v-if="cdcCurrent.phase === 'paused' && !cdcCurrent.restartRequired && cdcCurrent.recoveryAction !== 'reinitialize'" type="primary" :disabled="workersPaused || readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'resume'" @click="cdcAction('resume')">恢复消费</a-button>
+        <a-button v-if="cdcCurrent.installed && (cdcCurrent.restartRequired || cdcCurrent.recoveryAction === 'reinitialize') && !cdcCurrent.enabled" :disabled="workersPaused || readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'reinitialize'" @click="cdcAction('reinitialize')">重新初始化</a-button>
       </div>
       <p v-if="cdcProbes[cdcDetail]" class="cn-cdc-source">{{ cdcProbes[cdcDetail].message || cdcProbes[cdcDetail].error || cdcProbes[cdcDetail].details?.error || cdcProbes[cdcDetail].details?.message || (cdcProbes[cdcDetail].supported ? '当前对象支持事务触发器 CDC' : '当前对象不支持 CDC') }}<template v-if="cdcProbes[cdcDetail].requiredPrivileges?.length"> · 所需权限：{{ cdcProbes[cdcDetail].requiredPrivileges?.join('、') }}</template></p>
       <template v-if="cdcCurrent.supported && cdcPlan">
         <p class="cn-cdc-source">源表：{{ cdcPlan.capture.schema }}.{{ cdcPlan.capture.table }}。将创建下列 SQL 中的捕获资源，请核对后安装。</p>
         <p v-if="cdcBinlog" class="t-12">不执行源DDL；确认后可启用此授权表的binlog订阅。</p><pre v-else class="cn-cdc-sql">{{ cdcSql }}</pre>
         <template v-if="cdcPlan.bootstrapFenceSql"><p class="t-12">安装后事务栅栏：请求源表排他锁，成功后 COMMIT 释放锁；存在未结束事务或缺少 LOCK 权限时，须处理后重试同一安装计划。</p><pre class="cn-cdc-sql">{{ cdcFenceSql }}</pre></template>
-        <div class="cn-cdc-actions"><a-button v-if="!cdcBinlog" @click="downloadCdcSql">下载 SQL</a-button><a-button type="primary" :disabled="readonly || !!cdcBusy || cdcCurrent.enabled || cdcCurrent.version !== cdcPlanVersion" :loading="cdcBusy === 'install'" @click="cdcAction('install')">{{ cdcBinlog ? '确认订阅配置' : '确认安装源捕获' }}</a-button></div>
+        <div class="cn-cdc-actions"><a-button v-if="!cdcBinlog" @click="downloadCdcSql">下载 SQL</a-button><a-button v-if="cdcPlan.previewOnly" :disabled="readonly || !!cdcBusy" @click="prepareCaptureInstall">暂停消费并准备安装</a-button><a-button v-else type="primary" :disabled="readonly || !!cdcBusy || cdcCurrent.enabled || cdcCurrent.version !== cdcPlanVersion" :loading="cdcBusy === 'install'" @click="cdcAction('install')">{{ cdcBinlog ? '确认订阅配置' : '确认安装源捕获' }}</a-button></div>
       </template>
     </template>
   </a-modal>
   <CdcEventMappingModal v-if="cdcDetail && cdcCurrent?.version" v-model:open="cdcEventMappingOpen" :object-id="cdcDetail" :version="cdcCurrent.version" :paused="!cdcCurrent.enabled" />
-  <a-modal :open="!!mirrorHistory" title="数据同步运行记录" :footer="null" :width="760" @cancel="mirrorHistory = ''">
+  <MirrorHistoryDrawer v-model:open="dataHistoryOpen" :object-code="mirrorHistory" :readonly="readonly || effectiveRole() !== 'owner'" />
+  <a-modal :open="!!mirrorHistory" title="数据同步运行记录" :footer="null" :width="760" @cancel="mirrorHistory = '';dataHistoryOpen=false">
+    <a-button style="margin-bottom:16px" @click="dataHistoryOpen=true">历史数据</a-button>
     <a-descriptions v-if="mirrorHistoryState" :column="2" size="small" class="cn-mirror-details">
       <a-descriptions-item label="当前状态">{{ mirrorText(mirrorHistoryState) }}</a-descriptions-item><a-descriptions-item label="已处理 / 当前镜像">{{ fmtInt(mirrorHistoryState.processed) }} / {{ fmtInt(mirrorHistoryState.currentStored) }} 行</a-descriptions-item>
       <a-descriptions-item label="源数据核验">{{ mirrorTime(mirrorHistoryState.dataCheckedAt) }}</a-descriptions-item><a-descriptions-item label="镜像数据写入">{{ mirrorTime(mirrorHistoryState.dataUpdatedAt) }}</a-descriptions-item>
@@ -702,8 +757,8 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
     <a-select v-model:value="chosenSchemas" mode="multiple" show-search :options="schemas.map(s => ({value:s,label:s}))" style="width:100%" placeholder="选择 1 至 32 个 Schema" />
     <p v-if="!schemas.length" class="t-12 c-3">此连接没有可访问的 Schema。</p>
   </a-modal>
-  <ExternalReadBindingModal v-if="governedObject && ['达梦 DM8', 'MySQL'].includes(selected?.type ?? '')" v-model:open="governedOpen" :object-id="governedObject" @saved="loadMirrors()" />
-  <GovernedBindingModal v-else-if="governedObject" v-model:open="governedOpen" :object-id="governedObject" />
+  <ExternalReadBindingModal v-if="governedObject && externalType" v-model:open="governedOpen" :object-id="governedObject" :datasource-type="selected?.type" @saved="onBindingSaved" />
+  <GovernedBindingModal v-else-if="governedObject" v-model:open="governedOpen" :object-id="governedObject" @saved="loadTables()" />
   <a-drawer
     :open="!!formMode" :width="560" :title="formMode === 'edit' ? `编辑连接 · ${selected?.name ?? ''}` : '新建数据连接'"
     :mask-closable="true" @close="closeForm"
@@ -722,7 +777,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <a-form-item v-else-if="form.type === 'ERP'" label="ERP 系统">
           <a-select v-model:value="form.erpSystem" :options="ERP_SYSTEMS.map((v) => ({ value: v, label: v }))" />
         </a-form-item>
-        <a-form-item v-else label="SSL"><a-switch v-model:checked="form.ssl" /></a-form-item>
+        <a-form-item v-else :label="form.type === 'Elasticsearch' ? 'TLS' : 'SSL'"><a-switch v-model:checked="form.ssl" /></a-form-item>
       </div>
       <a-form-item v-if="form.type === '达梦 DM8'" label="SSL" extra="当前尚不支持验证达梦 TLS；开启时连接测试将被阻止。"><a-switch v-model:checked="form.ssl" /></a-form-item>
       <div class="cn-form-row">
@@ -730,7 +785,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <a-form-item label="端口" required><a-input-number v-model:value="form.port" :min="1" :max="65535" class="cn-full" /></a-form-item>
       </div>
       <div class="cn-form-row">
-        <a-form-item :label="form.type === 'ERP' ? '账套 / 应用' : form.type === '达梦 DM8' ? '限定 Schema（可选）' : '数据库'" :required="form.type !== '达梦 DM8'" :extra="form.type === '达梦 DM8' ? '填写后只使用该 Schema，名称大小写须与源端一致；留空时在库表页面选择。' : undefined"><a-input v-model:value="form.database" /></a-form-item>
+        <a-form-item :label="form.type === 'Elasticsearch' ? '索引范围' : form.type === 'ERP' ? '账套 / 应用' : form.type === '达梦 DM8' ? '限定 Schema（可选）' : '数据库'" :required="form.type !== '达梦 DM8'" :extra="form.type === '达梦 DM8' ? '填写后只使用该 Schema，名称大小写须与源端一致；留空时在库表页面选择。' : undefined"><a-input v-model:value="form.database" :placeholder="form.type === 'Elasticsearch' ? '*' : undefined" /></a-form-item>
         <a-form-item v-if="form.type === 'ERP'" label="应用 ID"><a-input v-model:value="form.appId" /></a-form-item>
         <a-form-item v-else label="负责人"><a-input v-model:value="form.owner" /></a-form-item>
       </div>
@@ -740,7 +795,13 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
           <a-input-password v-model:value="form.password" :placeholder="formMode === 'edit' ? '不修改请留空' : ''" autocomplete="new-password" />
         </a-form-item>
       </div>
-      <p class="t-12 c-3">数据同步由平台后台统一托管，连接页不再要求配置同步方式或频率。保存后密码加密保存，不再显示。</p>
+      <div v-if="form.type === '达梦 DM8' || form.type === 'MySQL'" class="cn-form-row">
+        <a-form-item label="同步方式" :help="syncModeHelp || undefined" :validate-status="form.mode === '定时增量' || roleError ? 'warning' : undefined">
+          <a-select v-model:value="form.mode" :options="mirrorModeOptions" />
+        </a-form-item>
+        <a-form-item v-if="form.mode === '定时全量'" label="Cron" required><a-input v-model:value="form.cron" placeholder="0 * * * *" /></a-form-item>
+      </div>
+      <p class="t-12 c-3">保存后密码加密保存，不再显示。</p>
     </a-form>
     <template #footer>
       <div class="cn-foot">
@@ -783,6 +844,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
 .cn-body { flex: 1; min-height: 0; padding: 16px 20px; }
 .cn-sync { overflow-y: auto; }
+.cn-sync-fixed { display: flex; overflow: hidden; }
 .cn-mirror-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
 .cn-mirror-head > strong { margin-right: auto; }
 .cn-mirror-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 12px 0; border-bottom: var(--border); }
@@ -794,7 +856,6 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-col { display: flex; flex-direction: column; padding-bottom: 6px; }
 .cn-tbar { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 8px; }
 .cn-tscroll { flex: 1; min-height: 0; min-width: 0; }
-.cn-tscroll :deep(.ant-table-content > table) { min-width: 1110px !important; }
 /* Keep the table pager outside the fixed build-assistant launcher's 118px + edge/gap area. */
 .cn-tpager { padding: 6px 160px 0 0; }
 .cn-desc :deep(.ant-descriptions-item-label) { width: 140px; }

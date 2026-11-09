@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Approved definition forms. All writes are CR sections; no runtime metrics or arbitrary SQL. */
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, toRaw, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
@@ -11,6 +11,8 @@ import { listDatasources, listDsTables } from '@/api/datasources';
 import type { Datasource, DsTable } from '@/mock/datasources';
 import { definitionChoices, definitionDetail, definitionProperties, definitionContext, saveDefinition, type DefinitionKind, type DefinitionValues, type DefinitionProperty, type DefinitionOption } from '@/api/definitionForms';
 import { fetchCR, fetchCRItems, fetchCurrentAfterWrite, isStaticReal } from '@/api/static';
+import RelationMetricEditor from './RelationMetricEditor.vue';
+import type { RelationMetricPlan } from '@/api/definitionForms';
 import { draftFields, draftRows } from './useStaticCr';
 const props = defineProps<{ kind: DefinitionKind; targetId?: string; crId?: string; newTarget?: boolean; assistantDraft?: Record<string, unknown> }>();
 const open = defineModel<boolean>('open', { default: false });
@@ -45,7 +47,22 @@ const propTypeOptions = [
 ].map(([value, label]) => ({ value, label: `${label} ${value}` }));
 const visibilityOptions = [{ value: 'prominent', label: '突出' }, { value: 'normal', label: '普通' }, { value: 'hidden', label: '隐藏' }];
 const properties = ref<DefinitionProperty[]>([]), sourceProperties = ref<DefinitionProperty[]>([]);
-const choices = reactive<{ owners: DefinitionOption[]; objects: DefinitionOption[]; metrics: DefinitionOption[]; dimensions: DefinitionOption[]; metricGroups: string[] }>({ owners: [], objects: [], metrics: [], dimensions: [], metricGroups: [] });
+const choices = reactive<{ owners: DefinitionOption[]; objects: DefinitionOption[]; metrics: DefinitionOption[]; links: DefinitionOption[]; relationCatalogError: string; dimensions: DefinitionOption[]; metricGroups: string[] }>({ owners: [], objects: [], metrics: [], links: [], relationCatalogError: '', dimensions: [], metricGroups: [] });
+const relationPlan = computed(() => values.relationPlan as RelationMetricPlan | null | undefined);
+const relationValidation = ref('');
+const relationFields = ref<{ value: string; label: string; type: string }[]>([]);
+const relationMode = computed({ get: () => relationPlan.value ? 'relation' : 'formula', set: (mode: string) => {
+  values.relationPlan = mode === 'relation' ? { schema: 1, root: { alias: 'base', objectType: '' }, joins: [], measures: [{ id: 'm1', aggregation: 'sum', expression: '', grain: ['base'], allocation: 'exclusive' }], dimensions: [] } : null;
+  relationValidation.value = ''; relationFields.value = [];
+} });
+function insertMeasure(id: string) {
+  if (readonly.value || loading.value || busy.value || !visible.value) return;
+  const text = String(values.formula ?? '');
+  const start = Math.min(formulaSelection.value?.start ?? text.length, text.length);
+  const end = Math.min(formulaSelection.value?.end ?? start, text.length);
+  values.formula = text.slice(0, start) + id + text.slice(end);
+  formulaSelection.value = { start: start + id.length, end: start + id.length };
+}
 const metricReference = ref(''), metricOperation = ref('');
 const metricAmount = ref<number | null>(1), metricPrecision = ref<number | null>(2);
 const formulaElement = ref<HTMLTextAreaElement>(), formulaSelection = ref<{ start: number; end: number }>();
@@ -58,7 +75,6 @@ const metricOperations = [
 const referenceCandidates = computed(() => choices.metrics.filter(m => m.status === '已发布' && m.api && m.version
   && !['current', '草稿'].includes(m.version) && m.id !== props.targetId && m.api !== values.api));
 const referencedMetric = computed(() => referenceCandidates.value.find(m => m.id === metricReference.value));
-const referenceVersions = computed(() => referencedMetric.value?.version ? [{ value: referencedMetric.value.version, label: referencedMetric.value.version }] : []);
 function buildMetricExpression(metric: DefinitionOption | undefined, operation: string, amount?: number | null): string {
   if (!metric?.api || !metric.version || metric.status !== '已发布' || ['current', '草稿'].includes(metric.version)) return '';
   const quoted = (value: string) => `'${value.replace(/'/g, "''")}'`;
@@ -113,7 +129,7 @@ async function load() {
   metricReference.value = ''; metricOperation.value = ''; metricAmount.value = 1; metricPrecision.value = 2;
   formulaSelection.value = undefined; formulaElement.value = undefined;
   sources.value = []; catalogTables.value = []; sourcesError.value = ''; catalogError.value = ''; catalogSeq++;
-  const defaults: DefinitionValues = { name: '', api: props.targetId ?? '', group: '', owner: '', domain: '', desc: '', conflict: '用户编辑优先', source: '', table: '', pk: '', sync: '', unit: '', version: 'v1', formula: '', timeField: '', defaultFilter: '', defaultRange: null, dims: [], kind: '维度', object: '', attr: '', column: '', valueSrc: '', levels: [], variants: [] };
+  const defaults: DefinitionValues = { name: '', api: props.targetId ?? '', group: '', owner: '', domain: '', desc: '', conflict: '用户编辑优先', source: '', table: '', pk: '', sync: '', unit: '', version: 'v1', formula: '', timeField: '', defaultFilter: '', defaultRange: null, relationPlan: null, dims: [], kind: '维度', object: '', attr: '', column: '', valueSrc: '', levels: [], variants: [] };
   Object.keys(values).forEach((k) => delete values[k]); Object.assign(values, defaults);
   properties.value = []; openProp.value = null; variants.value = []; levels.value = []; original.value = undefined; originalProperties.value = [];
   try {
@@ -160,9 +176,10 @@ async function load() {
     initialSnapshot.value = formSignature();
     if (!props.targetId && props.assistantDraft) {
       const draft = props.assistantDraft;
-      for (const field of ['name', 'api', 'group', 'domain', 'desc', 'pk', 'unit', 'formula', 'timeField', 'kind', 'object', 'attr'] as const) {
+      for (const field of ['name', 'api', 'group', 'domain', 'desc', 'pk', 'unit', 'formula', 'timeField', 'defaultFilter', 'kind', 'object', 'attr'] as const) {
         if (typeof draft[field] === 'string') values[field] = draft[field];
       }
+      if (props.kind === 'metric' && draft.relationPlan && typeof draft.relationPlan === 'object' && !Array.isArray(draft.relationPlan)) values.relationPlan = structuredClone(toRaw(draft.relationPlan));
       if (props.kind === 'object' && Array.isArray(draft.properties)) {
         properties.value = draft.properties.filter(p => p && typeof p === 'object').map(p => ({
           api: String(p.api ?? ''), name: String(p.name ?? ''), type: String(p.type ?? 'string'),
@@ -284,6 +301,8 @@ const validation = computed(() => {
     if (new Set(levels.value.map((l) => l.api)).size !== levels.value.length || new Set(levels.value.map((l) => l.name)).size !== levels.value.length) return '层级API名和名称分别不能重复';
   }
   if (props.kind === 'metric') {
+    if (relationPlan.value && choices.relationCatalogError) return choices.relationCatalogError;
+    if (relationPlan.value && relationValidation.value) return relationValidation.value;
     const range = defaultRange.value;
     if (range != null && (range.kind !== 'rolling_days' || !Number.isInteger(range.days) || Number(range.days) < 1 || Number(range.days) > 93 || Object.keys(range).some(key => !['kind', 'days'].includes(key)))) return '默认时间范围须明确填写1至93天';
     if ([values.timeField, values.defaultFilter].some((v) => String(v ?? '').length > 256 || String(v ?? '').includes('\u0000'))) return '时间字段和默认过滤最多256字';
@@ -407,30 +426,34 @@ async function save() {
           </div>
         </template>
         <template v-else-if="kind === 'metric'">
-          <div class="definition-grid"><a-form-item label="单位"><a-input v-model:value="values.unit" :maxlength="16" /></a-form-item><a-form-item label="口径版本"><a-input v-model:value="values.version" :maxlength="16" /></a-form-item></div>
-          <a-form-item label="公式（口径定义）">
-            <div class="metric-inserter">
+          <a-form-item label="单位"><a-input v-model:value="values.unit" :maxlength="16" /></a-form-item>
+          <a-form-item label="计算方式"><a-select v-model:value="relationMode" :options="[{ value: 'formula', label: '公式或引用指标' }, { value: 'relation', label: '关系明细聚合' }]" /></a-form-item>
+          <a-alert v-if="relationPlan && choices.relationCatalogError" type="error" :message="choices.relationCatalogError" show-icon />
+          <RelationMetricEditor v-if="relationPlan && !loading" :plan="relationPlan" :objects="choices.objects" :links="choices.links" :disabled="readonly || busy || !!error" @fields="relationFields = $event" @invalid="relationValidation = $event" />
+          <a-form-item :label="relationPlan ? '最终公式' : '公式（口径定义）'">
+            <a-space v-if="relationPlan" wrap class="metric-measures"><a-button v-for="measure in relationPlan.measures" :key="measure.id" size="small" @click="insertMeasure(measure.id)">插入 {{ measure.id }}</a-button><span class="t-12 c-3">支持度量编码四则运算及 COALESCE、ABS、ROUND</span></a-space>
+            <div v-else class="metric-inserter">
               <div class="metric-inserter-controls">
                 <a-select v-model:value="metricReference" aria-label="引用已发布指标" show-search option-filter-prop="label" allow-clear placeholder="引用已发布指标" :options="referenceCandidates.map(m => ({ value: m.id, label: `${m.name}（${m.api}）` }))" />
-                <a-select :value="referencedMetric?.version" aria-label="固定指标版本" :options="referenceVersions" :disabled="!referencedMetric" placeholder="固定版本" />
                 <a-select v-model:value="metricOperation" aria-label="指标引用运算" :options="metricOperations" />
                 <a-button :disabled="!metricExpression || readonly || loading || busy || !!error" @click="insertMetricReference">插入</a-button>
               </div>
               <div v-if="windowOperations.includes(metricOperation) || metricOperation === 'ROUND'" class="metric-inserter-parameter">
                 <label v-if="metricOperation === 'ROUND'">小数位数<a-input-number v-model:value="metricPrecision" aria-label="小数位数" :min="0" :max="10" :precision="0" /></label>
                 <label v-else>窗口期数<a-input-number v-model:value="metricAmount" aria-label="窗口期数" :min="1" :max="93" :precision="0" /></label>
-                <span v-if="metricOperation !== 'ROUND'" class="t-12 c-3">按试算选择的时间粒度计算，需要时间序列。</span>
+                <span v-if="metricOperation !== 'ROUND'" class="t-12 c-3">按查询选择的时间粒度计算，需要时间序列。</span>
               </div>
               <code v-if="metricExpression" class="metric-inserter-preview num">{{ metricExpression }}</code>
             </div>
             <a-textarea v-model:value="values.formula" :rows="3" placeholder="填写指标计算公式" @focus="captureFormulaSelection" @click="captureFormulaSelection" @keyup="captureFormulaSelection" @select="captureFormulaSelection" @input="captureFormulaSelection" />
-            <span class="t-12 c-3">在公式光标处插入，可先选中待替换内容。引用绑定所示已发布版本。</span>
+            <span class="t-12 c-3">在公式光标处插入，可先选中待替换内容。{{ relationPlan ? '最终公式引用上方度量编码。' : '引用所选指标的当前已发布定义。' }}</span>
           </a-form-item>
-          <div class="definition-grid"><a-form-item label="时间字段" extra="时间范围使用此字段；格式 对象API.属性API"><a-input v-model:value="values.timeField" :maxlength="256" placeholder="对象API.属性API" allow-clear /></a-form-item><a-form-item label="默认过滤" extra="问题里没写时自动加上；多个条件用；分隔"><a-input v-model:value="values.defaultFilter" :maxlength="256" placeholder="对象API.属性API = 值" allow-clear /></a-form-item></div>
+          <div class="definition-grid"><a-form-item label="时间字段" :extra="relationPlan ? '时间范围使用所选对象字段' : '时间范围使用此字段；格式 对象API.属性API'"><a-select v-if="relationPlan" v-model:value="values.timeField" :options="relationFields.filter(f => ['date', 'timestamp', 'datetime', '日期', '日期时间'].includes(f.type))" show-search option-filter-prop="label" placeholder="选择关系图中的时间字段" allow-clear /><a-input v-else v-model:value="values.timeField" :maxlength="256" placeholder="对象API.属性API" allow-clear /></a-form-item><a-form-item label="默认过滤" extra="问题里没写时自动加上；多个条件用；分隔"><a-input v-model:value="values.defaultFilter" :maxlength="256" placeholder="对象API.属性API = 值" allow-clear /></a-form-item></div>
+          <a-form-item v-if="relationPlan" label="向默认过滤插入字段"><a-select :value="undefined" :options="relationFields" show-search option-filter-prop="label" placeholder="选择真实对象属性" @change="(field: string) => values.defaultFilter = `${values.defaultFilter || ''}${field}`" /></a-form-item>
           <div class="definition-grid"><a-form-item label="缺少时间时" extra="发布后，提问未指定时间时使用；未设置则追问"><a-select v-model:value="defaultRangeMode" :options="[{ value: 'none', label: '未设置' }, { value: 'rolling_days', label: '最近若干天（含今天）' }]" /></a-form-item><a-form-item v-if="defaultRangeMode === 'rolling_days'" label="天数" required><a-input-number v-model:value="defaultRangeDays" :min="1" :max="93" :precision="0" placeholder="填写天数" /></a-form-item></div>
           <a-form-item label="允许维度"><a-select v-model:value="values.dims" mode="multiple" :options="dimensionOptions" /></a-form-item>
           <div class="definition-heading"><span class="t-14 fw-600">口径变体</span><a-button size="small" :disabled="variants.length >= 32" @click="variants.push({ code: '', label: '', default: !variants.length })">新增变体</a-button></div>
-          <div v-for="(v, i) in variants" :key="i" class="definition-variant"><a-select v-model:value="v.code" :options="metricOptions" placeholder="已发布指标" /><a-input v-model:value="v.label" placeholder="口径标签" :maxlength="64" /><span class="t-12 c-3">{{ variantTarget(v.code)?.api ?? '—' }} · {{ variantTarget(v.code)?.version ?? '—' }}</span><a-radio :checked="v.default" @change="setDefault(i)">默认</a-radio><a-button size="small" @click="variants.splice(i, 1)">移除</a-button></div>
+          <div v-for="(v, i) in variants" :key="i" class="definition-variant"><a-select v-model:value="v.code" :options="metricOptions" placeholder="已发布指标" /><a-input v-model:value="v.label" placeholder="口径标签" :maxlength="64" /><span class="t-12 c-3">{{ variantTarget(v.code)?.api ?? '—' }}</span><a-radio :checked="v.default" @change="setDefault(i)">默认</a-radio><a-button size="small" @click="variants.splice(i, 1)">移除</a-button></div>
         </template>
         <template v-else>
           <a-alert v-if="assistantSourceHint" type="warning" :message="assistantSourceHint" show-icon />
@@ -469,8 +492,9 @@ async function save() {
 .definition-variant { display: grid; grid-template-columns: 240px 180px 1fr auto auto; gap: 8px; align-items: center; margin-bottom: 12px; }
 .definition-footer > span { flex: 1; }
 .definition-row .definition-grid { row-gap: 12px; margin-bottom: 12px; }
+.metric-measures { margin-bottom: 8px; }
 .metric-inserter { display: grid; gap: 8px; margin-bottom: 8px; padding: 12px; border: var(--border); border-radius: var(--radius); background: var(--g2); }
-.metric-inserter-controls { display: grid; grid-template-columns: minmax(180px, 1fr) 112px minmax(156px, .7fr) auto; gap: 8px; }
+.metric-inserter-controls { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(156px, .7fr) auto; gap: 8px; }
 .metric-inserter-controls > * { min-width: 0; }
 .metric-inserter-parameter, .metric-inserter-parameter label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .metric-inserter-preview { color: var(--c-2); overflow-wrap: anywhere; }

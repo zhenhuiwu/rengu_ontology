@@ -46,7 +46,7 @@ const paging = useAdaptivePageSize({
   onSizeChange: () => { page.value = 1; },
 });
 const pageSize = paging.size;
-const { sessions: mockList, activeId: active, newSession, real, live, detail, listTick, favTick, newSessionReal, creating } = useQaSession();
+const { sessions: mockList, activeId: active, newSession, real, live, detail, listTick, favTick, newSessionReal, creating, loading, updatingScope } = useQaSession();
 /* 自动和手动条数都进入真实列表请求；不按已返回行数反推容器容量。 */
 const contextKey = () => { const c = currentApiContext(); return JSON.stringify([c.ontologyId, c.demoAs, c.ver, c.previewAs]); };
 const filterKey = () => JSON.stringify([contextKey(), kw.value.trim(), range.value]);
@@ -109,7 +109,7 @@ async function doDelete(id: string) {
 const sc = useScopeCaliber();
 const pvScope = usePreview().scopeOf;
 async function onNew() {
-  if (readonly.value) return;
+  if (readonly.value || (real && (creating.value || loading.value || updatingScope.value))) return;
   kw.value = ''; range.value = 'all'; page.value = 1;
   // 新会话沿用当前会话的范围口径；没有就用默认范围 / 第一个口径（后台口径目前只收 不含税/含税，见 handoff）
   if (real) await newSessionReal(detail.value?.scope || sc.defaultScope(pvScope), detail.value?.caliber || (sc.caliberOpts.value[0]?.value ?? ''));
@@ -152,7 +152,7 @@ async function load() {
     // 删除末页或总数改变时收敛；不以旧页响应覆盖用户随后选中的会话。
     const last = Math.max(1, Math.ceil(r.total / query.size));
     if (query.page > last) { page.value = last; return; }
-    if (!selected && active.value === selected && r.items.length) active.value = r.items[0].id;
+    if (!creating.value && !selected && active.value === selected && r.items.length) active.value = r.items[0].id;
   } catch (e) { if (valid()) { srv.value = { ...srv.value, items: [], key }; readErr('会话列表')(e); } }
 }
 async function loadShortcuts() {
@@ -201,7 +201,7 @@ watch([kw, range], () => { if (page.value !== 1) page.value = 1; });
 <template>
   <section ref="panelEl" class="panel qa-sessions">
     <a-tooltip :title="reason">
-      <a-button block type="primary" class="qa-ss-new" :disabled="readonly" :loading="creating" @click="onNew">
+      <a-button block type="primary" class="qa-ss-new" :disabled="readonly || (real && (loading || updatingScope))" :loading="creating" @click="onNew">
         <template #icon><PlusOutlined /></template>新建会话
       </a-button>
     </a-tooltip>

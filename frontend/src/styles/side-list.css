@@ -1,5 +1,5 @@
 /* Shared master-detail list panel: object types, links, actions, metrics, dimensions, knowledge, events, rules. */
-.side-list { width: 300px; flex: none; align-self: flex-start; max-height: 100%; border-radius: 8px; }
+.side-list { width: 300px; flex: none; align-self: stretch; min-height: 0; max-height: 100%; border-radius: 8px; }
 .side-list-wide { width: 360px; }
 
 .side-list-items { list-style: none; margin: 0; padding: 4px 10px 8px; flex: 1; min-height: 0; overflow: auto; }

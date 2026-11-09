@@ -116,7 +116,7 @@ export const withSystem = (d: ActionTypeDef): ActionType => {
 export const ACTION_TYPES: ActionType[] = DEFS.map(withSystem);
 export const actionTypeById = (id: string) => ACTION_TYPES.find((a) => a.id === id);
 /** 写回目标可选的外部系统（草稿里编辑写回用）：EXT_SYSTEMS 里生产环境、支持写回的系统 */
-export const writebackSystems = () => EXT_SYSTEMS.filter((s) => s.env === '生产' && s.status !== '停用');
+export const writebackSystems = () => EXT_SYSTEMS.filter((s) => (s.env === '生产' || s.env === '测试' && s.endpoint.startsWith('database://')) && s.status !== '停用');
 export const extSystemOf = (a: ActionType) => extSystemById(a.sysId);
 /** 规则生成的动作：发起人 = 规则，确认人 = 具体的人 */
 export const ruleConfirmer = (rule: string) => RULE_CONFIRMER[rule] ?? '';

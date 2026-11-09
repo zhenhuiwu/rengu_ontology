@@ -6,6 +6,7 @@
  */
 import InfoTip from '@/components/InfoTip.vue';
 import { useAppStore } from '@/stores/app';
+import { useDefinitionVersion } from '@/composables/useDefinitionVersion';
 import { currentApiContext } from '@/api/http';
 import { computed, reactive, ref, watch, onBeforeUnmount, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -14,7 +15,7 @@ import HoverCard from '@/components/HoverCard.vue';
 import DraftBanner from './parts/DraftBanner.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
 import DefinitionEditor from './parts/DefinitionEditor.vue';
-import { useAssistantDraft } from '@/composables/useAssistantDraft';
+import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import ObjectImportDrawer from './parts/ObjectImportDrawer.vue';
 import { recollectObjectMetadata, type MetadataDiff } from '@/api/objectImport';
 import { loadDraftState } from './parts/useDraftView';
@@ -35,7 +36,6 @@ import { useStaticPage } from './parts/useStaticPage';
 import MetricsTab from './parts/object/MetricsTab.vue';
 import ViewsTab from './parts/object/ViewsTab.vue';
 import PermissionsTab from './parts/object/PermissionsTab.vue';
-import HistoryTab from './parts/object/HistoryTab.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { crsOf, metricsOf } from './parts/object/objectGov';
 import ObjBehaviorLifecycle from './parts/object/ObjBehaviorLifecycle.vue';
@@ -67,7 +67,6 @@ const TABS: ObjTab[] = [
   { key: 'metrics', label: '指标', phase: 'governance', component: MetricsTab },
   { key: 'views', label: '视图', phase: 'governance', component: ViewsTab },
   { key: 'permissions', label: '权限', phase: 'governance', component: PermissionsTab },
-  { key: 'history', label: '版本历史', phase: 'governance', component: HistoryTab },
 ];
 const PHASES = [{ key: 'def', title: '定义' }, { key: 'behavior', title: '行为' }, { key: 'governance', title: '使用与治理' }] as const;
 const TAB_GROUPS = PHASES.map((g) => ({ key: g.key, title: g.title, tabs: TABS.filter((t) => t.phase === g.key).map((t) => ({ key: t.key, title: t.label })) }))
@@ -103,7 +102,7 @@ const route = useRoute();
 const router = useRouter();
 const selected = computed(() => (route.query.type as string) || (isStaticReal() ? firstId.value : 'order'));
 const tab = computed({
-  get: () => (route.query.tab as string) || 'overview',
+  get: () => TABS.some(item => item.key === route.query.tab) ? route.query.tab as string : 'overview',
   set: (v) => router.replace({ query: { ...route.query, tab: v, p: undefined } }),
 });
 const curTab = computed(() => TABS.find((t) => t.key === tab.value));
@@ -188,7 +187,7 @@ async function deleteCurrentObject() {
     const versions = await objectDeleteVersions(id);
     if (key !== staticContextKey() || id !== current.value.id) return;
     const ok = await confirm.ask({ title: '删除对象类型', target: `${current.value.name}（${current.value.api}）`, okText: '删除', danger: true,
-      impact: '删除立即生效，历史版本保留；源数据库中的表和数据不会删除。存在引用时无法删除。' });
+      impact: '删除立即生效，历史修改记录保留；源数据库中的表和数据不会删除。存在引用时无法删除。' });
     if (!ok || key !== staticContextKey() || id !== current.value.id) return;
     await deleteObjectType(id, versions);
     const i = TYPES.findIndex(t => t.id === id); if (i >= 0) TYPES.splice(i, 1);
@@ -204,7 +203,7 @@ async function discardDraft() {
   if (!d) return;
   const id = current.value.id;
   const ok = await confirm.ask({ title: '放弃草稿', target: `${d.id} · ${current.value.name}`, okText: '放弃', danger: true,
-    impact: '丢弃本对象在草稿里的全部改动（含已保存的），已发布版本不受影响。' });
+    impact: '丢弃本对象在草稿里的全部改动（含已保存的），当前已生效内容保留。' });
   if (ok && current.value.id === id && await cr.discard()) delete ADDED[id];
 }
 const PROPS = computed<P[]>(() => {
@@ -234,7 +233,7 @@ async function saveAdd() {
   const rows = [{ key: p.api, op: 'add' as const, after: { ...p, required: addForm.required }, type: '属性', field: `${p.name} ${p.api}`, afterText: `${p.name}（${p.type}）` }];
   let ok = false;
   if (directPropertyEdit.value) {
-    if (addLock.value === undefined) { message.error('版本信息未加载，请重新打开编辑'); return; }
+    if (addLock.value === undefined) { message.error('编辑基线尚未加载，请重新打开编辑'); return; }
     const key = staticContextKey(), id = current.value.id; addSaving.value = true;
     try { await applyModelChange({ kind: 'object', id, isNew: false }, [{ section: 'properties', rows }], addLock.value); if (key === staticContextKey() && id === current.value.id) { await propPage.reload(); ok = true; } }
     catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
@@ -383,15 +382,21 @@ const qo = computed(() => {
   return { owner: String(fields.owner ?? '—'), source: String(fields.sourceName ?? fields.source ?? '—'), cutoff: String(fields.cutoff ?? '—') };
 });
 const sourceDb = computed(() => isStaticReal() ? String(realDetail.value.db ?? '—') : dbOf(qo.value?.source));
+const sourceSummary = computed(() => {
+  const source = qo.value?.source;
+  if (!source || source === '—' || source === '--') return '未设置';
+  return !sourceDb.value || ['—', '--'].includes(sourceDb.value) ? source : `${source}（${sourceDb.value}）`;
+});
 const titleProp = computed(() => PROPS.value.find((p) => p.title));
-/** 当前版本 / 最近修改：最近一张已发布的变更单；没有就取迁移前最后一次修订 */
+/** 演示数据的最近修订；真实工作修订与正式发布分别展示。 */
 const lastRev = computed(() => {
-  if (isStaticReal()) return { ver: app.viewVersion ?? app.ontologyVersion, by: '未提供', time: '未提供' };
   const cr = crsOf(current.value.id).find((u) => u.cr.release)?.cr;
   if (cr) return { ver: cr.release!, by: cr.owner, time: cr.updatedAt };
   const h = legacyRevs(current.value.id, current.value.name)[0];
   return { ver: h.version, by: h.author, time: h.time };
 });
+const definitionVersion = useDefinitionVersion(() => isDraft.value);
+const currentVersionText = computed(() => isStaticReal() ? definitionVersion.value : '已生效');
 const usedMetrics = computed(() => isStaticReal() ? runtime.value?.metrics ?? [] : metricsOf(current.value.id).map((u) => u.m));
 const actionCount = computed(() => isStaticReal() ? runtime.value?.actions ?? null : PERM_OBJECTS.find((o) => o.name === current.value.name)?.actions.length ?? 0);
 const ruleCount = computed(() => isStaticReal() ? runtime.value?.rules ?? null : RULE_DEFS.filter((r) => r.objKind === current.value.id).length);
@@ -405,6 +410,7 @@ const mappingPage = useStaticPage<(typeof MAP_ALL.value)[number]>(() => selected
 const mrows = computed(() => isStaticReal() ? mappingPage.items.value : MAP_ALL.value.slice((mpage.value - 1) * MPAGE, mpage.value * MPAGE));
 watch(cr.items, () => { if (isStaticReal()) { void propPage.reload(); void mappingPage.reload(); } });
 onBeforeUnmount(() => { ++detailSeq; ++runtimeSeq; ++linksSeq; });
+useAssistantCurrentDefinition('object', () => selected.value, () => readonly.value || definitionOpen.value || importOpen.value || addOpen.value || bulkOpen.value || isDraft.value);
 </script>
 
 <template>
@@ -463,12 +469,12 @@ onBeforeUnmount(() => { ++detailSeq; ++runtimeSeq; ++linksSeq; });
             <a-descriptions-item label="负责人">{{ qo?.owner ?? '--' }}</a-descriptions-item>
             <a-descriptions-item label="主键">{{ pkProp ? `${pkProp.name}（${pkProp.api}）` : '--' }}</a-descriptions-item>
             <a-descriptions-item label="标题属性">{{ titleProp?.name ?? '--' }}</a-descriptions-item>
-            <a-descriptions-item label="数据源">{{ qo?.source ?? '--' }}（{{ sourceDb }}）</a-descriptions-item>
-            <a-descriptions-item label="同步方式">{{ meta.sync }}</a-descriptions-item>
+            <a-descriptions-item label="数据源">{{ sourceSummary }}</a-descriptions-item>
+            <a-descriptions-item label="同步方式">{{ meta.sync || '未设置' }}</a-descriptions-item>
             <a-descriptions-item label="冲突策略">{{ meta.conflict }}</a-descriptions-item>
             <a-descriptions-item label="生命周期">{{ meta.lifecycle }}</a-descriptions-item>
-            <a-descriptions-item label="当前版本"><span v-if="newTarget">草稿待发布</span><template v-else>随本体发布 <span class="num">{{ lastRev.ver }}</span> 生效</template></a-descriptions-item>
-            <a-descriptions-item label="最近修改"><span v-if="isStaticReal()">请查看版本历史页签</span><template v-else>{{ lastRev.by }} · <span class="num">{{ lastRev.time }}</span></template></a-descriptions-item>
+            <a-descriptions-item label="生效状态" :span="isStaticReal() ? 2 : 1"><span v-if="newTarget">草稿待发布</span><span v-else>{{ currentVersionText }}</span></a-descriptions-item>
+            <a-descriptions-item v-if="!isStaticReal()" label="最近修改">{{ lastRev.by }} · <span class="num">{{ lastRev.time }}</span></a-descriptions-item>
             <a-descriptions-item label="描述" :span="2">{{ meta.desc }}</a-descriptions-item>
           </a-descriptions>
           <div class="t-14 fw-600">问数示例问题</div>
@@ -487,7 +493,7 @@ onBeforeUnmount(() => { ++detailSeq; ++runtimeSeq; ++linksSeq; });
           <a-alert v-if="runtime?.errors.length" type="warning" :message="runtime.errors.join('；')" show-icon />
           <div class="t-14 fw-600">使用情况</div>
           <dl class="ot-stat">
-            <dt class="t-14 c-3">关系</dt><dd class="t-14 num">{{ LINKS.length }} 条</dd>
+            <dt class="t-14 c-3">关系</dt><dd class="t-14 num">{{ isStaticReal() ? realDetail.relationCount ?? '—' : LINKS.length }} 条</dd>
             <dt class="t-14 c-3">引用的指标</dt><dd class="t-14 num">
               <template v-if="usedMetrics.length">
                 <template v-for="(m, i) in usedMetrics.slice(0, 2)" :key="m.id"><template v-if="i">、</template><HoverCard kind="metric" :id="m.id">{{ m.name }}</HoverCard></template>
@@ -574,11 +580,11 @@ onBeforeUnmount(() => { ++detailSeq; ++runtimeSeq; ++linksSeq; });
       <div v-else-if="tab === 'mapping'" class="ot-body">
         <a-alert v-if="mappingPage.error.value" type="error" :message="mappingPage.error.value" show-icon />
         <a-descriptions :column="4" bordered size="small">
-          <a-descriptions-item label="数据源">{{ qo?.source ?? '--' }}</a-descriptions-item>
-          <a-descriptions-item label="数据库">{{ sourceDb }}</a-descriptions-item>
+          <a-descriptions-item label="数据源">{{ !qo?.source || ['—', '--'].includes(qo.source) ? '未设置' : qo.source }}</a-descriptions-item>
+          <a-descriptions-item label="数据库">{{ !sourceDb || ['—', '--'].includes(sourceDb) ? '未设置' : sourceDb }}</a-descriptions-item>
           <a-descriptions-item label="源表">{{ srcTable }}</a-descriptions-item>
           <a-descriptions-item label="主键映射">{{ pkProp ? `${pkProp.source} → ${pkProp.name}` : '--' }}</a-descriptions-item>
-          <a-descriptions-item label="同步方式">{{ meta.sync }}</a-descriptions-item>
+          <a-descriptions-item label="同步方式">{{ meta.sync || '未设置' }}</a-descriptions-item>
           <a-descriptions-item label="增量字段">{{ isStaticReal() ? '—' : fullSync ? '--（全量同步）' : 'update_time' }}</a-descriptions-item>
           <a-descriptions-item label="最近同步">
             <span v-if="freshFail" class="c-error">{{ lastSync }} · 延迟（{{ freshFail.actual }}）</span>

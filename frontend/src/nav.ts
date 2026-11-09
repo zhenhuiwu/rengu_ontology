@@ -13,6 +13,7 @@ export interface NavPage {
   group?: string;        // 模块内分组（本体模块：资源/语义/自动化/问数调优/发布）
   note?: string;         // v5 里的说明，占位页展示
   component?: () => Promise<unknown>; // 已设计的页面；不填则用占位页
+  permissionKey?: string;
 }
 export interface NavModule { key: string; title: string; icon: string; pages: NavPage[] }
 export interface NavArea { key: 'use' | 'build' | 'admin'; title: string; modules: NavModule[] }
@@ -41,17 +42,19 @@ export const NAV: NavArea[] = [
       { key: 'ontology', title: '本体', icon: 'ApartmentOutlined', pages: [
         { key: 'ontology-overview', title: '本体总览', path: '/build/ontology/overview', phase: 1, group: '资源', note: '关系图谱', component: () => import('@/pages/ontology/OntologyOverview.vue') },
         { key: 'ontology-lineage', title: '数据血缘', path: '/build/ontology/lineage', phase: 1, group: '资源', note: '可见定义的来源字段与上下游依据', component: () => import('@/pages/ontology/Lineage.vue') },
-        { key: 'object-types', title: '对象类型', path: '/build/ontology/object-types', phase: 1, group: '资源', note: '页签分三组：定义（概览、属性、关系、数据源与映射）、行为（生命周期、动作、自动化）、使用与治理（指标、视图、权限、版本历史）', component: () => import('@/pages/ontology/ObjectTypes.vue') },
+        { key: 'object-types', title: '对象类型', path: '/build/ontology/object-types', phase: 1, group: '资源', note: '页签分三组：定义（概览、属性、关系、数据源与映射）、行为（生命周期、动作、自动化）、使用与治理（指标、视图、权限）', component: () => import('@/pages/ontology/ObjectTypes.vue') },
+        { key: 'object-interfaces', title: '共享属性与接口', path: '/build/ontology/interfaces', phase: 1, group: '资源', permissionKey: 'object-types', component: () => import('@/pages/ontology/ObjectInterfaces.vue') },
         { key: 'link-types', title: '关系类型', path: '/build/ontology/link-types', phase: 1, group: '资源', component: () => import('@/pages/ontology/LinkTypes.vue') },
         { key: 'action-types', title: '动作类型', path: '/build/ontology/action-types', phase: 3, group: '资源', note: '页签：参数、提交条件、写回模式、执行记录', component: () => import('@/pages/ontology/ActionTypes.vue') },
         { key: 'functions', title: '函数', path: '/build/ontology/functions', phase: 3, group: '资源' },
-        { key: 'metrics', title: '指标口径', path: '/build/ontology/metrics', phase: 1, group: '语义', note: '允许的维度、版本历史', component: () => import('@/pages/ontology/Metrics.vue') },
-        { key: 'dimensions', title: '维度与字典', path: '/build/ontology/dimensions', phase: 1, group: '语义', note: '页签：定义、取值字典、同义词与问数映射、使用情况、版本历史', component: () => import('@/pages/ontology/Dimensions.vue') },
-        { key: 'glossary', title: '业务知识', path: '/build/ontology/glossary', phase: 1, group: '语义', note: '同义词、术语；页签：内容、问数中的作用、引用、版本历史', component: () => import('@/pages/ontology/Glossary.vue') },
+        { key: 'metrics', title: '指标口径', path: '/build/ontology/metrics', phase: 1, group: '语义', note: '定义、允许的维度、引用与影响', component: () => import('@/pages/ontology/Metrics.vue') },
+        { key: 'dimensions', title: '维度与字典', path: '/build/ontology/dimensions', phase: 1, group: '语义', note: '页签：定义、取值字典、同义词与问数映射、使用情况', component: () => import('@/pages/ontology/Dimensions.vue') },
+        { key: 'glossary', title: '业务知识', path: '/build/ontology/glossary', phase: 1, group: '语义', note: '同义词、术语；页签：内容、问数中的作用、引用', component: () => import('@/pages/ontology/Glossary.vue') },
         { key: 'event-types', title: '事件类型', path: '/build/ontology/event-types', phase: 2, group: '自动化', component: () => import('@/pages/ontology/EventTypes.vue') },
         { key: 'rules', title: '规则与自动化', path: '/build/ontology/rules', phase: 2, group: '自动化', component: () => import('@/pages/ontology/Rules.vue') },
         { key: 'qa-tuning', title: '问数调优', path: '/build/ontology/qa-tuning', phase: 1, group: '调优', note: '页签：认证问答、评测题库、反馈与纠错；高频问题推荐第二期', component: () => import('@/pages/ontology/QaTuning.vue') },
         { key: 'releases', title: '变更与发布', path: '/build/ontology/releases', phase: 1, group: '发布', note: '依赖图（血缘和影响分析合一）、版本对比、评审', component: () => import('@/pages/ontology/Releases.vue') },
+        { key: 'delivery', title: '集合与交付', path: '/build/ontology/delivery', phase: 1, group: '发布', permissionKey: 'releases', component: () => import('@/pages/ontology/DeliveryCenter.vue') },
       ] },
     ],
   },
@@ -87,6 +90,6 @@ export const OBJECT_TYPE_TAB_GROUPS = [
   ] },
   { key: 'governance', title: '使用与治理', tabs: [
     { key: 'metrics', title: '指标' }, { key: 'views', title: '视图' },
-    { key: 'permissions', title: '权限' }, { key: 'history', title: '版本历史' },
+    { key: 'permissions', title: '权限' },
   ] },
 ];

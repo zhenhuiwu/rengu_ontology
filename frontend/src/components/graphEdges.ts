@@ -207,12 +207,14 @@ export function positionGraphLabels(graph: Graph) {
     const view = graph.findViewByCell(edge);
     const label = edge.getLabelAt(0);
     const base = edge.getProp<LabelPositionObject>('labelPosition');
-    if (!view?.isEdgeView() || !label || !base || !view.sourcePoint || !view.targetPoint) continue;
+    if (!view?.isEdgeView() || view.cell !== edge || !label || !base || !view.sourcePoint || !view.targetPoint) continue;
     const path = [view.sourcePoint, ...view.routePoints, view.targetPoint];
     const size = view.container.querySelector<SVGGElement>('[data-index="0"]')?.getBBox();
     const width = (size?.width ?? 60) + 8, height = (size?.height ?? 18) + 4;
     if (edge.getProp('relationship') === true) {
       let placement: { box: Box; position: LabelPositionObject } | undefined;
+      let currentBox: Box | undefined;
+      const currentPosition = typeof label.position === 'object' ? label.position : base;
       for (const shift of [0, -18, 18, -36, 36, -60, 60, -84, 84]) {
         for (const distance of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
           const point = view.getPointAtRatio(distance), tangent = view.getTangentAtRatio(distance);
@@ -223,6 +225,7 @@ export function positionGraphLabels(graph: Graph) {
           const h = Math.abs(sin) * width + Math.abs(cos) * height;
           const x = point.x - sin * shift, y = point.y + cos * shift;
           const box = { x: x - w / 2, y: y - h / 2, width: w, height: h };
+          if (distance === (currentPosition.distance ?? 0.5) && shift === (currentPosition.offset ?? 0)) currentBox = box;
           const hitsNode = nodes.some((node) => {
             const dx = node.x + node.width / 2 - x, dy = node.y + node.height / 2 - y;
             const localX = Math.abs(dx * cos + dy * sin), localY = Math.abs(-dx * sin + dy * cos);
@@ -237,7 +240,7 @@ export function positionGraphLabels(graph: Graph) {
       if (placement) {
         occupied.push(placement.box);
         if (JSON.stringify(label.position) !== JSON.stringify(placement.position)) edge.setLabelAt(0, { ...label, position: placement.position });
-      }
+      } else if (currentBox) occupied.push(currentBox);
       continue;
     }
     const offset = typeof base.offset === 'object' ? base.offset : { x: 0, y: -12 };
@@ -252,9 +255,10 @@ export function positionGraphLabels(graph: Graph) {
 
 export function fitGraphContent(graph: Graph, padding = 32, maxScale = 1) {
   const labels = positionGraphLabels(graph);
-  let area = graph.getContentArea({ useCellGeometry: false });
+  // Model geometry belongs to the current cells even while same-ID views are being replaced.
+  let area = graph.getContentArea({ useCellGeometry: true });
   // Labels render asynchronously; include their new positions before the DOM catches up.
   for (const label of labels) area = area.union(label);
   const relationship = graph.getEdges().some((edge) => edge.getProp('relationship') === true);
-  graph.zoomToRect(area, { padding, maxScale: relationship ? 1 : maxScale, minScale: relationship ? 0.86 : undefined });
+  graph.zoomToRect(area, { padding, maxScale: relationship ? 1 : maxScale });
 }

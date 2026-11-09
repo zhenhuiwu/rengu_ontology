@@ -5,7 +5,7 @@
  * 注意：布局里不用 overflow:hidden 兜底，超出一屏会真实撑出滚动条，验收脚本才能发现。
  * DetailDrawer / ConfirmActionModal 全站各挂一个。
  */
-import { computed, watch } from 'vue';
+import { computed, watch, ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute } from 'vue-router';
 import TopBar from './TopBar.vue';
 import SideNav from './SideNav.vue';
@@ -23,7 +23,13 @@ import { clearAssistantPrefill } from '@/api/assistant';
 const route = useRoute();
 const app = useAppStore();
 const workspaceKey = computed(() => app.workspaceEpoch);
-watch(workspaceKey, clearAssistantPrefill);
+const definitionRefresh = ref(0);
+function refreshDefinition(event: Event) {
+  if ((event as CustomEvent).detail?.path === route.fullPath) definitionRefresh.value++;
+}
+onMounted(() => window.addEventListener('assistant-definition-saved', refreshDefinition));
+onBeforeUnmount(() => window.removeEventListener('assistant-definition-saved', refreshDefinition));
+watch(workspaceKey, () => clearAssistantPrefill());
 const page = computed(() => PAGES.find((p) => p.key === route.meta.navKey));
 const title = computed(() => (route.meta.title as string) ?? page.value?.title ?? '');
 const crumbs = computed(() => {
@@ -49,7 +55,7 @@ const crumbs = computed(() => {
           <a-result v-else-if="app.workspaceError && route.name !== 'workspaces'" status="error" title="无法进入本体工作空间" :sub-title="app.workspaceError">
             <template #extra><a-button type="primary" @click="$router.push({ name: 'workspaces' })">选择本体工作空间</a-button></template>
           </a-result>
-          <router-view v-else :key="workspaceKey" />
+          <router-view v-else :key="`${workspaceKey}:${definitionRefresh}`" />
         </div>
       </main>
     </div>

@@ -88,69 +88,95 @@ assert.equal(staticCalls.length, 1);
 assert.equal(staticCalls[0][0], 'workspace9@v1');
 stop();
 
-// Execute the actual overview/tab loaders and guard, including publication refresh and late failures.
-const loaderNames = new Set(['guard', 'loadOverview', 'ruleTabDataKey', 'loadStaged', 'loadVersions']);
+// Execute the actual summary loader and its guard with delayed responses and failures.
+const loaderNames = new Set(['guard', 'loadOverview']);
 const loaderNodes = syntax.statements.filter(node =>
-  ts.isVariableStatement(node) && node.declarationList.declarations.some(d => loaderNames.has(d.name.getText()))
-  || ts.isFunctionDeclaration(node) && node.name?.text === 'watchRuleTabData');
-assert.equal(loaderNodes.length, 6);
-const scope = ref('workspace8'), id = ref('R1'), activeTab = ref('cond');
-const actionReads = [], versionReads = [], hitReads = [], failures = [];
-const tabRemote = reactive({ detail: null, hits7: 0, recent: [], staged: [], versions: [] });
-const loaderSandbox = { watch, mounted: true, realId: id, tab: activeTab, remote: tabRemote,
+  ts.isVariableStatement(node) && node.declarationList.declarations.some(d => loaderNames.has(d.name.getText())));
+assert.equal(loaderNodes.length, 2);
+const scope = ref('workspace8'), id = ref('');
+const hitReads = [], failures = [];
+const overviewRemote = reactive({ hits7: 0 });
+const loaderSandbox = { mounted: true, realId: id, remote: overviewRemote,
   dynamicContextKey: () => scope.value, readFail: error => failures.push(error),
-  listRuleHits: async (...args) => { hitReads.push(args); return { total: 4, items: ['recent'] }; },
-  listRuleActionRuns: rule => new Promise((resolve, reject) => actionReads.push({ scope: scope.value, rule, resolve, reject })),
-  listRuleVersions: rule => new Promise((resolve, reject) => versionReads.push({ scope: scope.value, rule, resolve, reject })),
+  listRuleHits: (...args) => new Promise((resolve, reject) => hitReads.push({ scope: scope.value, args, resolve, reject })),
 };
 vm.createContext(loaderSandbox);
 vm.runInContext(ts.transpileModule(loaderNodes.map(node => node.getText()).join('\n'), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText, loaderSandbox);
-const stopTabs = loaderSandbox.watchRuleTabData();
-await vm.runInContext('loadOverview()', loaderSandbox);
-assert.equal(hitReads.length, 2);
-assert.equal(actionReads.length + versionReads.length, 0);
-assert.equal(tabRemote.hits7, 4);
-tabRemote.detail = { id: 'R1', version: 1, draft: null, displayStatus: '已发布', cr: null };
-await settle();
-assert.equal(actionReads.length + versionReads.length, 0);
-activeTab.value = 'action';
-await settle();
-assert.equal(actionReads.length, 1);
-assert.equal(versionReads.length, 0);
-tabRemote.detail = { ...tabRemote.detail, version: 2 };
-await settle();
-assert.equal(actionReads.length, 2); // Publishing while this tab is open reloads its own data.
-actionReads[0].resolve({ items: ['old-version'] });
-await settle();
-assert.equal(tabRemote.staged.length, 0);
-actionReads[1].resolve({ items: ['current-version'] });
-await settle();
-assert.equal(tabRemote.staged[0], 'current-version');
-activeTab.value = 'versions';
-await settle();
-assert.equal(versionReads.length, 1);
-tabRemote.detail = { ...tabRemote.detail, version: 3 };
-await settle();
-assert.equal(versionReads.length, 2);
-versionReads[1].reject(new Error('active read failed'));
-await settle();
-assert.equal(failures.length, 1); // Current failures remain visible through the page error handler.
-tabRemote.detail = null; scope.value = 'workspace9'; id.value = 'R2';
-tabRemote.detail = { id: 'R2', version: 1, draft: null, displayStatus: '已发布', cr: null };
-await settle();
-assert.equal(versionReads.at(-1).scope, 'workspace9');
-assert.equal(versionReads.at(-1).rule, 'R2');
-versionReads[0].resolve(['old-rule']);
-await settle();
-assert.equal(tabRemote.versions.length, 0);
-versionReads.at(-1).resolve(['current-rule']);
-await settle();
-assert.equal(tabRemote.versions[0], 'current-rule');
-stopTabs();
+const loadOverview = () => vm.runInContext('loadOverview()', loaderSandbox);
+await loadOverview();
+assert.equal(hitReads.length, 0, 'an empty selection cannot request summary data');
+id.value = 'R1';
+const firstSummary = loadOverview();
+assert.equal(hitReads.length, 1);
+assert.deepEqual(JSON.parse(JSON.stringify(hitReads[0].args)), ['R1', '7d', 1, 1], 'overview retains only the required summary count');
+hitReads[0].resolve({ total: 4, items: [] }); await firstSummary;
+assert.equal(overviewRemote.hits7, 4);
+
+const olderSummary = loadOverview(), olderRead = hitReads.at(-1);
+const newerSummary = loadOverview();
+hitReads.at(-1).resolve({ total: 8 }); await newerSummary;
+olderRead.resolve({ total: 99 }); await olderSummary;
+assert.equal(overviewRemote.hits7, 8, 'a late success cannot overwrite a newer summary');
+
+const staleFailure = loadOverview(), staleRead = hitReads.at(-1);
+const currentSummary = loadOverview();
+staleRead.reject(new Error('superseded failure')); await staleFailure;
+assert.equal(failures.length, 0, 'a superseded failure must remain silent');
+hitReads.at(-1).resolve({ total: 9 }); await currentSummary;
+assert.equal(overviewRemote.hits7, 9);
+const failedSummary = loadOverview();
+const currentError = new Error('active summary failed');
+hitReads.at(-1).reject(currentError); await failedSummary;
+assert.equal(failures[0], currentError, 'the active request still reports its error');
+
+const oldContext = loadOverview(), oldContextRead = hitReads.at(-1);
+scope.value = 'workspace9'; id.value = 'R2';
+const nextContext = loadOverview();
+assert.equal(hitReads.at(-1).scope, 'workspace9');
+assert.equal(hitReads.at(-1).args[0], 'R2');
+hitReads.at(-1).resolve({ total: 12 }); await nextContext;
+oldContextRead.resolve({ total: 100 }); await oldContext;
+assert.equal(overviewRemote.hits7, 12, 'another workspace cannot replace the current summary');
+const changedContext = loadOverview();
+scope.value = 'workspace10';
+hitReads.at(-1).reject(new Error('old workspace failure')); await changedContext;
+assert.equal(failures.length, 1, 'a context change invalidates errors even before the next request');
+const oldRule = loadOverview();
+id.value = 'R3';
+hitReads.at(-1).resolve({ total: 500 }); await oldRule;
+assert.equal(overviewRemote.hits7, 12, 'changing the selected rule invalidates its pending summary');
+
+const unmountedSummary = loadOverview();
+loaderSandbox.mounted = false;
+hitReads.at(-1).resolve({ total: 700 }); await unmountedSummary;
+assert.equal(overviewRemote.hits7, 12, 'an unmounted page ignores pending successes');
+const requestCount = hitReads.length;
+await loadOverview();
+assert.equal(hitReads.length, requestCount, 'an unmounted page cannot start another request');
 const script = compileScript(descriptor, { id: 'rules-lazy' });
 const template = compileTemplate({ source: descriptor.template.content, filename: filename.pathname,
   id: 'rules-lazy', compilerOptions: { bindingMetadata: script.bindings } });
 assert.equal(template.errors.length, 0);
-console.log('Rules lazy catalogs/tab reads/SFC passed: overview hits only; demand, write refresh, errors, scope, version and history preserved.');
+assert.doesNotMatch(descriptor.template.content, /最近命中|命中历史|hitOpen|tab === 'hits'/);
+assert.match(descriptor.styles[0].content, /\.ru-list\s*\{[^}]*align-self:\s*stretch/);
+assert.doesNotMatch(descriptor.scriptSetup.content, /getRuleHit|remote\.(?:hits\b|recent\b|hit\b)/);
+assert.doesNotMatch(descriptor.scriptSetup.content, /listRuleActionRuns|\bstagedOf\b|\bloadStaged\b|\bwatchRuleTabData\b|\bruleTabDataKey\b|remote\.staged\b/);
+assert.doesNotMatch(descriptor.template.content, /已暂存的动作|stagedPending|staged\.slice|ru-act-right|ru-st-o/);
+const tabs = syntax.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(d => d.name.getText() === 'TABS')).getText();
+assert.doesNotMatch(tabs, /'hits'/, 'legacy hit-history URLs fall back to conditions');
+
+const noticeFile = parse(fs.readFileSync(new URL('../src/components/NoticeList.vue', import.meta.url), 'utf8')).descriptor;
+const noticeSyntax = ts.createSourceFile('NoticeList.ts', noticeFile.scriptSetup.content, ts.ScriptTarget.Latest, true);
+const pick = noticeSyntax.statements.find(node => ts.isFunctionDeclaration(node) && node.name.text === 'pick').getText();
+const routes = [];
+const noticeSandbox = { mock: false, real: true, busy: ref(false), loading: ref(false), error: ref(''),
+  listSequence: 0, mutationSequence: 0, notificationContextKey: () => 'workspace8',
+  app: { ontologyId: '8' }, router: { push: async target => routes.push(target) }, emit() {},
+  markNotificationRead: () => { throw Error('already-read notice must not write'); } };
+vm.createContext(noticeSandbox);
+vm.runInContext(ts.transpileModule(pick, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText, noticeSandbox);
+await noticeSandbox.pick({ id: 'N-read', kind: 'rule', objId: 'R1', hitId: 'H-old', read: true });
+assert.deepEqual(JSON.parse(JSON.stringify(routes)), [{ name: 'rules', query: { ontology: '8', rule: 'R1' } }]);
+console.log('Rules lazy catalogs/summary guard/SFC passed: removed hit and staged views, notice routing, demand, latest response, errors, scope, rule, unmount and fixed-call guards preserved.');

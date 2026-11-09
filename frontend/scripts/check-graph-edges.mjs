@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+const Point = { create: point => ({ x: point.x, y: point.y }) };
+class Rectangle {
+  constructor(x, y, width, height) { Object.assign(this, { x, y, width, height }); }
+  static create(box) { return new Rectangle(box.x, box.y, box.width, box.height); }
+  moveAndExpand(delta) {
+    this.x += delta.x; this.y += delta.y; this.width += delta.width; this.height += delta.height;
+    return this;
+  }
+  getCenter() { return { x: this.x + this.width / 2, y: this.y + this.height / 2 }; }
+  union(box) {
+    const x = Math.min(this.x, box.x), y = Math.min(this.y, box.y);
+    return new Rectangle(x, y, Math.max(this.x + this.width, box.x + box.width) - x, Math.max(this.y + this.height, box.y + box.height) - y);
+  }
+}
 
 const source = await readFile(new URL('../src/components/graphEdges.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } });
@@ -35,7 +50,7 @@ assert.ok(parallel.get('one').labelPosition.offset.x < 0 && parallel.get('two').
 let updates = 0;
 const edge = { label: { position: { distance: 0.5 } }, getLabelAt() { return this.label; },
   getProp: () => ({ offset: { x: 0, y: -12 } }), setLabelAt(_index, label) { this.label = label; updates++; } };
-const view = { isEdgeView: () => true, sourcePoint: { x: 0, y: 0 }, targetPoint: { x: 200, y: 100 },
+const view = { cell: edge, isEdgeView: () => true, sourcePoint: { x: 0, y: 0 }, targetPoint: { x: 200, y: 100 },
   routePoints: [{ x: 100, y: 0 }, { x: 100, y: 100 }], container: { querySelector: () => ({ getBBox: () => ({ width: 60, height: 18 }) }) } };
 const graph = { getNodes: () => [], getEdges: () => [edge], findViewByCell: () => view };
 positionGraphLabels(graph); positionGraphLabels(graph);
@@ -88,6 +103,56 @@ assert.ok(placement.box.y > 60);
 let fitOptions;
 let includedLabels = 0;
 fitGraphContent({ ...graph, getContentArea: (options) => { fitOptions = options; return { union() { includedLabels++; return this; } }; }, zoomToRect() {} });
-assert.equal(fitOptions.useCellGeometry, false);
+assert.equal(fitOptions.useCellGeometry, true);
 assert.equal(includedLabels, 1);
+assert.deepEqual(positionGraphLabels({ ...graph, findViewByCell: () => ({ ...view, cell: { ...edge } }) }), [], 'same-ID stale views cannot supply label geometry');
+
+// Exhausting collision candidates still includes the label that remains on the graph.
+const crowdedEdge = { ...edge, label: { position: { distance: 0.5, offset: 0 } },
+  getProp: key => key === 'relationship' ? true : { distance: 0.5, offset: 0 },
+};
+const crowdedView = { ...view, cell: crowdedEdge,
+  getPointAtRatio: ratio => ({ x: ratio * 200, y: 0 }),
+  getTangentAtRatio: () => ({ start: { x: 0, y: 0 }, end: { x: 200, y: 0 } }),
+};
+const crowdedLabels = positionGraphLabels({ getNodes: () => [{ getBBox: () => new Rectangle(-1000, -1000, 2000, 2000) }],
+  getEdges: () => [crowdedEdge], findViewByCell: () => crowdedView });
+assert.equal(crowdedLabels.length, 1);
+assert.equal(crowdedEdge.label.position.distance, 0.5);
+
+// Use the installed X6 fit/centering implementation against a 61-node model.
+const transformSource = await readFile(new URL('../node_modules/@antv/x6/src/graph/transform.ts', import.meta.url), 'utf8');
+const transformTree = ts.createSourceFile('transform.ts', transformSource, ts.ScriptTarget.Latest, true);
+const transformClass = transformTree.statements.find(n => ts.isClassDeclaration(n) && n.name.text === 'TransformManager');
+const methods = transformClass.members.filter(n => ['scaleContentToFitImpl', 'zoomToRect', 'centerPoint'].includes(n.name?.getText(transformTree))).map(n => n.getText(transformTree)).join('\n');
+const transformJs = ts.transpileModule(`class Fit { ${methods} }; globalThis.Fit = Fit;`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+const env = { Point, Rectangle, NumberExt: { normalizeSides: n => ({ top: n, right: n, bottom: n, left: n }), clamp: (n, min, max) => Math.max(min, Math.min(max, n)) } };
+runInNewContext(transformJs, env);
+const transform = new env.Fit();
+let scale = { sx: 1, sy: 1 }, translation = { tx: 0, ty: 0 }, zoomOptions, fittedArea;
+transform.options = { x: 0, y: 0, width: 1200, height: 700 };
+transform.graph = { options: transform.options, localToGraph: area => area };
+transform.getScale = () => scale;
+transform.getTranslation = () => translation;
+transform.getComputedSize = () => transform.options;
+transform.scale = (sx, sy) => { scale = { sx, sy }; };
+transform.translate = (tx, ty) => { translation = { tx, ty }; };
+const largeNodes = Array.from({ length: 61 }, (_, i) => ({ getBBox: () => new Rectangle((i % 7) * 200, Math.floor(i / 7) * 200, 72, 72) }));
+fitGraphContent({ getNodes: () => largeNodes, getEdges: () => [crowdedEdge], findViewByCell: () => undefined,
+  getContentArea: options => {
+    assert.equal(options.useCellGeometry, true, 'fit must use the replacement model before its SVG mounts');
+    return largeNodes.map(node => node.getBBox()).reduce((area, box) => area.union(box));
+  },
+  zoomToRect: (area, options) => { fittedArea = area; zoomOptions = options; transform.zoomToRect(area, options); },
+});
+assert.equal(zoomOptions.minScale, undefined);
+assert.ok(scale.sx < 0.86, 'large relationships must be able to fit below the old floor');
+for (const node of largeNodes) {
+  const box = node.getBBox();
+  assert.ok(box.x * scale.sx + translation.tx >= 32 - 1e-6);
+  assert.ok(box.y * scale.sy + translation.ty >= 32 - 1e-6);
+  assert.ok((box.x + box.width) * scale.sx + translation.tx <= 1200 - 32 + 1e-6);
+  assert.ok((box.y + box.height) * scale.sy + translation.ty <= 700 - 32 + 1e-6);
+}
+assert.equal(fittedArea.height, 1672);
 console.log('Graph edge tracks: OK');

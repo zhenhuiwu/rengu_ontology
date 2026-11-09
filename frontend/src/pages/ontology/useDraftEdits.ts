@@ -13,7 +13,7 @@
  */
 import { computed, reactive, watch, type Ref } from 'vue';
 import { currentApiContext } from '@/api/http';
-import { message } from 'ant-design-vue';
+import { message, Modal } from 'ant-design-vue';
 import { useRouter } from 'vue-router';
 import type { DraftCR } from '@/mock/releases';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
@@ -184,13 +184,19 @@ export function useDraftEdits(o: DraftEditsOptions) {
 
   async function save() {
     const d = o.draft.value;
+    const context = JSON.stringify([currentApiContext(), o.targetId()]);
+    const reportFailure = (title: string, cause: unknown) => {
+      if (context === JSON.stringify([currentApiContext(), o.targetId()])) {
+        Modal.error({ title, content: errText(cause), okText: '知道了' });
+      }
+    };
     if (direct.value) {
       if (busy) return;
       const changes = sections.map((x) => ({ section: x.name, rows: x.changes() })).filter((x) => x.rows.length);
       if (!changes.length) { message.info('没有需要保存的改动'); return; }
       busy = true;
       try { await o.writer!.save('', changes); }
-      catch (e) { message.error(`保存失败：${errText(e)}`); return; }
+      catch (e) { reportFailure('保存失败', e); return; }
       finally { busy = false; }
       // 以服务端为准：清掉本地基线，再让页面重新拉取定义
       Object.keys({ ...saved, ...working }).filter((k) => k.startsWith(prefix())).forEach((k) => { delete saved[k]; delete working[k]; });
@@ -202,7 +208,7 @@ export function useDraftEdits(o: DraftEditsOptions) {
       if (busy) return;
       const changes = sections.map((x) => ({ section: x.name, rows: x.changes() })).filter((x) => x.rows.length);
       busy = true;
-      try { if (changes.length) await o.writer!.save(d.id, changes); } catch (e) { message.error(`保存草稿失败：${errText(e)}`); return; } finally { busy = false; }
+      try { if (changes.length) await o.writer!.save(d.id, changes); } catch (e) { reportFailure('保存草稿失败', e); return; } finally { busy = false; }
     }
     Object.keys(working).filter((k) => k.startsWith(prefix())).forEach((k) => { saved[k] = working[k]; delete working[k]; });
     message.success('已保存到草稿');

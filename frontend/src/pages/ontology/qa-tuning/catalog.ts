@@ -11,7 +11,7 @@ export function metricOf(key: string) {
   const m = remote.value.find((x) => x.key === key || x.code === key);
   return m ? { ...m, drawerId: m.code } : { key, name: `${key}（指标不可用）`, version: '', drawerId: undefined, cr: undefined };
 }
-export const metricLabel = (key: string) => { const m = metricOf(key); return `${m.name} ${m.version}`.trim(); };
+export const metricLabel = (key: string) => metricOf(key).name;
 export function planText(plan?: SemPlan | null): string {
   if (!plan) return '';
   return [metricLabel(plan.metric), plan.dims?.length ? `按 ${plan.dims.join('、')}` : '汇总', plan.time, plan.filter, plan.sort].filter(Boolean).join(' · ');

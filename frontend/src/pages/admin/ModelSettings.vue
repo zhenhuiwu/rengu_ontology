@@ -36,7 +36,6 @@ const errText = (e: unknown) => isApiError(e) ? `${e.message}（${e.code}）` : 
 const identity = () => currentApiContext().demoAs ?? '';
 const context = () => JSON.stringify(currentApiContext());
 const emptyKey = () => { for (const row of items.value) { row.apiKey = ''; row.changeKey = false; } };
-const usageDescription = (usage: string) => usage === 'qa' ? '理解问题，生成查询与动作建议' : '辅助创建和修改本体定义';
 const providerOptions = [{ value: 'openai', label: 'OpenAI 兼容服务' }, { value: 'ollama', label: 'Ollama' }];
 const filterModel = (input: string, option: { value: string }) => option.value.toLowerCase().includes(input.toLowerCase());
 function reusableKey(row: ModelDraft, requirePresent = true): boolean {
@@ -138,28 +137,22 @@ async function discard(row: ModelDraft) {
 
 <template>
   <div class="models">
-    <div class="models-tools"><span class="t-12 c-2">平台共用配置</span><a-button size="small" :disabled="loading || !!saving" @click="reload">重新加载</a-button></div>
+    <div class="models-tools">
+      <a-segmented v-if="active" :value="active.usage" :options="items.map(row => ({ value: row.usage, payload: row }))" aria-label="模型用途" @change="(value: any) => selected = value">
+        <template #label="{ payload: row }"><span class="model-usage-title">{{ row.usage === 'qa' ? '问数解析' : '本体构建助手' }}<span v-if="dirtyRow(row)" class="model-dirty" aria-label="有未保存修改" /></span></template>
+      </a-segmented>
+      <a-button size="small" :disabled="loading || !!saving" @click="reload">重新加载</a-button>
+    </div>
     <a-alert v-if="error" type="error" show-icon :message="error" />
     <a-spin :spinning="loading" class="models-loading">
       <div v-if="active" class="models-shell">
-        <nav class="model-usages" aria-label="模型用途">
-          <button v-for="row in items" :key="row.usage" type="button" class="model-usage" :class="{ selected: active.usage === row.usage }" :aria-current="active.usage === row.usage ? 'page' : undefined" @click="selected = row.usage">
-            <span class="model-usage-title t-14 fw-600">{{ row.usage === 'qa' ? '问数解析' : '本体构建助手' }}<span v-if="dirtyRow(row)" class="model-dirty" aria-label="有未保存修改" /></span>
-            <span class="t-12 c-2">{{ usageDescription(row.usage) }}</span>
-            <span class="t-12" :class="row.enabled ? 'c-2' : 'c-3'">{{ row.enabled ? '已启用' : '已停用' }}</span>
-          </button>
-        </nav>
         <section class="model-panel" :aria-label="active.label">
-          <header class="model-heading">
-            <div><h2 class="t-20 fw-600 c-1">{{ active.usage === 'qa' ? '问数解析' : '本体构建助手' }}</h2><p class="t-12 c-2">{{ usageDescription(active.usage) }}</p></div>
-            <div class="model-source"><a-tag>{{ active.source === 'database' ? '平台配置' : '部署配置' }}</a-tag><span v-if="active.updatedAt" class="t-12 c-3">最近修改：{{ active.updatedAt }}</span></div>
-          </header>
           <a-form layout="vertical" :disabled="!editable" class="model-body">
             <div class="model-service">
               <h3 class="t-14 fw-600 c-1 model-section-title">服务与模型</h3>
               <a-form-item label="服务类型"><a-select :value="active.provider" :options="providerOptions" @change="(value: unknown) => changeProvider(active!, value)" /></a-form-item>
               <a-form-item label="服务地址" required><a-input v-model:value="active.baseUrl" :maxlength="1000" class="num" autocomplete="off" :placeholder="active.provider === 'ollama' ? 'http://localhost:11434' : 'https://api.openai.com/v1'" /></a-form-item>
-              <a-form-item label="模型名称" required extra="直接输入，或检测连接后从服务提供的模型中选择">
+              <a-form-item label="模型名称" required extra="可手动输入或检测连接后选择">
                 <a-auto-complete v-model:value="active.model" :options="connections[active.usage]?.modelOptions ?? []" :filter-option="filterModel" :show-action="['focus']" class="model-full"><a-input :maxlength="128" autocomplete="off" placeholder="输入模型名称" class="num" /></a-auto-complete>
               </a-form-item>
               <a-button :loading="testing === active.usage" :disabled="!editable || !!testing" @click="testConnection(active)">检测连接并读取模型</a-button>
@@ -178,7 +171,7 @@ async function discard(row: ModelDraft) {
               <div class="model-runtime"><a-form-item label="请求超时"><a-input-number v-model:value="active.timeoutSec" :min="5" :max="300" addon-after="秒" /></a-form-item><a-form-item label="状态"><a-switch v-model:checked="active.enabled" checked-children="启用" un-checked-children="停用" /></a-form-item></div>
             </div>
           </a-form>
-          <footer class="model-actions"><span class="t-12 c-2">{{ dirtyRow(active) ? '有未保存修改' : '配置已同步' }}</span><a-button :disabled="!editable || !dirtyRow(active)" @click="discard(active)">放弃修改</a-button><a-tooltip :title="disabledReason"><a-button type="primary" :disabled="!editable || !dirtyRow(active)" :loading="saving === active.usage" @click="save(active)">保存配置</a-button></a-tooltip></footer>
+          <footer class="model-actions"><div class="model-save-status"><span class="t-12 c-2">{{ dirtyRow(active) ? '有未保存修改' : '配置已同步' }}</span><span v-if="active.updatedAt" class="t-12 c-3">最近修改 {{ active.updatedAt }}</span></div><a-button :disabled="!editable || !dirtyRow(active)" @click="discard(active)">放弃修改</a-button><a-tooltip :title="disabledReason"><a-button type="primary" :disabled="!editable || !dirtyRow(active)" :loading="saving === active.usage" @click="save(active)">保存配置</a-button></a-tooltip></footer>
         </section>
       </div>
       <a-empty v-else-if="!loading && !error" description="暂无模型配置" />
@@ -187,27 +180,17 @@ async function discard(row: ModelDraft) {
 </template>
 
 <style scoped>
-.models { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
-.models-tools, .model-heading, .model-key, .model-runtime, .model-actions { display: flex; align-items: center; gap: 12px; }
-.models-tools { justify-content: space-between; }
-.models-shell { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 24px; align-items: start; }
-.model-usages { display: flex; flex-direction: column; gap: 8px; }
-.model-usage { appearance: none; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--g9); padding: 16px; display: flex; flex-direction: column; gap: 8px; text-align: left; cursor: pointer; font: inherit; }
-.model-usage:hover { background: var(--g2); }
-.model-usage.selected { background: var(--brand-bg); border-color: var(--brand); }
-.model-usage:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.models { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 12px 24px 24px; display: flex; flex-direction: column; gap: 24px; }
+.model-key, .model-runtime, .model-actions { display: flex; align-items: center; gap: 12px; }
+.models-tools { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.models-shell { min-width: 0; }
 .model-usage-title { display: flex; align-items: center; gap: 8px; }
 .model-dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
-.model-panel { min-width: 0; border: var(--border); border-radius: var(--radius); background: var(--g1); }
-.model-heading { justify-content: space-between; align-items: flex-start; padding: 24px; border-bottom: var(--border); gap: 20px; }
-.model-heading h2, .model-heading p { margin: 0; }
-.model-heading p { margin-top: 8px; }
-.model-source { display: flex; align-items: flex-end; flex-direction: column; gap: 8px; }
-.model-source :deep(.ant-tag) { margin: 0; }
-.model-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; padding: 24px; }
+.model-panel { min-width: 0; }
+.model-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 40px; padding: 0 0 24px; }
 .model-service, .model-access { min-width: 0; }
-.model-access { border-left: var(--border); padding-left: 32px; }
-.model-section-title { margin: 0 0 24px; }
+.model-access { border-left: var(--border); padding-left: 40px; }
+.model-section-title { margin: 0 0 20px; }
 .model-full { width: 100%; }
 .model-runtime { gap: 24px; align-items: flex-start; flex-wrap: wrap; }
 .model-key { align-items: flex-start; flex-direction: column; }
@@ -215,9 +198,9 @@ async function discard(row: ModelDraft) {
 .model-connection { margin-top: 12px; color: var(--success); overflow-wrap: anywhere; }
 .model-connection.failed { color: var(--error); }
 .model-connection-note { display: block; color: var(--warning); margin-top: 4px; }
-.model-actions { justify-content: flex-end; padding: 16px 24px; border-top: var(--border); }
-.model-actions > span { margin-right: auto; }
-@media (max-width: 1600px) { .models-shell { grid-template-columns: 184px minmax(0, 1fr); gap: 16px; } .model-body { gap: 24px; } .model-access { padding-left: 24px; } }
-@media (max-width: 1450px) { .model-body { grid-template-columns: minmax(0, 1fr); } .model-access { padding: 24px 0 0; border-left: 0; border-top: var(--border); } .model-heading { flex-wrap: wrap; } .model-source { align-items: flex-start; } }
-@media (max-width: 900px) { .models-shell { grid-template-columns: minmax(0, 1fr); } .model-usages { flex-direction: row; } .model-usage { flex: 1; } }
+.model-actions { justify-content: flex-end; padding: 16px 0 0; border-top: var(--border); }
+.model-save-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-right: auto; }
+@media (max-width: 1600px) { .model-body { gap: 24px; } .model-access { padding-left: 24px; } }
+@media (max-width: 1100px) { .model-body { grid-template-columns: minmax(0, 1fr); } .model-access { padding: 24px 0 0; border-left: 0; border-top: var(--border); } }
+@media (max-width: 760px) { .models { padding: 12px 16px 16px; } .model-actions { flex-wrap: wrap; } .model-save-status { flex-basis: 100%; } }
 </style>

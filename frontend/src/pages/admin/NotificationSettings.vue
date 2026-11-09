@@ -6,8 +6,8 @@ import { loadNotificationSettings } from '@/api/settings';
 const loading = ref(false), ready = ref(false), error = ref('');
 const types = ref<string[]>([]);
 const enabled = ref(false), externalConfigured = ref(false);
-const typeLabel = (source: string) => source === 'cr-review' ? '历史变更通知' : source === 'page-subscription' ? '页面订阅' : source;
-const typeDescription = (source: string) => source === 'cr-review' ? '历史变更记录相关消息' : source === 'page-subscription' ? '已订阅页面的更新消息' : '';
+const typeLabel = (source: string) => source === 'cr-review' ? '历史变更通知' : source === 'page-subscription' ? '页面订阅' : source === 'rule-hit' ? '规则命中通知' : source;
+const typeDescription = (source: string) => source === 'cr-review' ? '历史变更记录相关消息' : source === 'page-subscription' ? '已订阅页面的更新消息' : source === 'rule-hit' ? '规则命中后送达指定收件人的站内通知' : '';
 let sequence = 0;
 const identity = () => currentApiContext().demoAs;
 async function load() {

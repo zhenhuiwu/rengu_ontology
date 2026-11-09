@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { apiClient, currentApiContext, isApiError, type PageResult } from '@/api/http';
-import { actionContextKey, crWriteOn, crStart, crErrText, fetchCR, fetchCRItems, saveCRItems, crChanges, type CRKind } from '@/api/action';
+import { actionContextKey, loadWritebackSystems, crWriteOn, crStart, crErrText, fetchCR, fetchCRItems, saveCRItems, crChanges, type CRKind } from '@/api/action';
 import { useReadonly } from '@/composables/useReadonly';
 import { useConfirmStore } from '@/stores/confirm';
 import { applyModelChange, fetchCurrentAfterWrite } from '@/api/static';
@@ -110,6 +110,7 @@ async function load() {
     const [people, first] = await Promise.all([
       api.get<{ id: string; name: string }[]>('/build/owners', { ...options, query: { ...options.query, kind: props.kind } }),
       api.get<PageResult<{ id: string; name: string; api: string; status?: string }>>('/object-types', { ...options, query: { ...options.query, page: 1, size: 200 } }),
+      props.kind === 'action' ? loadWritebackSystems() : Promise.resolve(),
     ]);
     if (key !== actionContextKey() || !open.value) return;
     const all = [...first.items];

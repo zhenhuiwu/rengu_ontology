@@ -6,9 +6,10 @@ import { BarChart, LineChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components';
 import VChart from 'vue-echarts';
 import type { PublicTurn } from './api';
+import { formatTableValue } from '@/utils/dateTime';
 
 register([SVGRenderer, BarChart, LineChart, GridComponent, TooltipComponent, LegendComponent]);
-const props = defineProps<{ turn: PublicTurn; busy: boolean; navy: boolean }>();
+const props = defineProps<{ turn: PublicTurn; busy: boolean; navy: boolean; clarifyDisabled?: boolean }>();
 const emit = defineEmits<{ (e: 'clarify', question: string): void }>();
 const text = computed(() => props.turn.answer?.text ?? props.turn.text ?? [props.turn.lead, props.turn.bold, props.turn.tail].filter(Boolean).join(''));
 const table = computed(() => props.turn.answer?.table);
@@ -19,7 +20,7 @@ const showTable = computed(() => {
   return !(t && t.items.length === 1 && t.total === 1 && t.columns.length === 1 && answerText && t.items[0][t.columns[0].key] === answerText);
 });
 const columns = computed(() => table.value?.columns.map(c => ({ title: c.title, dataIndex: c.key, key: c.key, align: c.align === 'right' ? 'right' as const : 'left' as const })) ?? []);
-const rows = computed(() => table.value?.items.map((row, index) => ({ ...row, __agentRow: index })) ?? []);
+const rows = computed(() => table.value?.items.map((row, index) => ({ ...row, ...Object.fromEntries(table.value!.columns.map(col => [col.key, formatTableValue(row[col.key], col.dataType)])), __agentRow: index })) ?? []);
 const chartData = computed(() => {
   const t = table.value;
   if (!t?.items.length) return null;
@@ -27,27 +28,29 @@ const chartData = computed(() => {
   const labels = t.columns.filter(c => t.items.every(r => typeof r[c.key] === 'string' && String(r[c.key]).trim()));
   if (labels.length !== 1 || !numeric.length || numeric.length + labels.length !== t.columns.length) return null;
   const names = t.items.map(r => String(r[labels[0].key]));
-  return new Set(names).size === names.length ? { names, numeric } : null;
+  return new Set(names).size === names.length ? { names, numeric, labelType: labels[0].dataType } : null;
 });
+const categoryLabel = (value: unknown) => String(formatTableValue(value, chartData.value?.labelType));
 const chartOption = computed(() => ({
   color: ['#3B82F6', '#7aa3e5', '#8EA0C0'],
   textStyle: { color: props.navy ? '#D5DEEE' : '#595959', fontFamily: 'sans-serif', fontSize: 12 },
   tooltip: { trigger: 'axis', renderMode: 'richText' },
   legend: { show: (chartData.value?.numeric.length ?? 0) > 1, textStyle: { color: props.navy ? '#D5DEEE' : '#595959' } },
   grid: { left: 12, right: 12, top: 40, bottom: 12, containLabel: true },
-  xAxis: { type: 'category', data: chartData.value?.names ?? [], axisLabel: { hideOverlap: true, color: props.navy ? '#B7C4DA' : '#595959' } },
+  xAxis: { type: 'category', data: chartData.value?.names ?? [], axisLabel: { formatter: categoryLabel, hideOverlap: true, color: props.navy ? '#B7C4DA' : '#595959' }, axisPointer: { label: { formatter: (params: { value: unknown }) => categoryLabel(params.value) } } },
   yAxis: { type: 'value', axisLabel: { color: props.navy ? '#B7C4DA' : '#595959' }, splitLine: { lineStyle: { color: props.navy ? '#3A4C70' : '#e5e6e8' } } },
   series: chartData.value?.numeric.map(c => ({ name: c.title, type: view.value === 'line' ? 'line' : 'bar', barMaxWidth: 40, data: table.value?.items.map(r => r[c.key] ?? null) })) ?? [],
 }));
-function clarify(label: string) { emit('clarify', label); }
+function clarify(label: string) { if (!props.busy && !props.clarifyDisabled) emit('clarify', label); }
 function cell(value: unknown) { return value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value); }
 </script>
 
 <template>
   <div class="agent-answer">
     <div v-if="text" class="agent-answer-text">{{ text }}</div>
+    <div v-if="turn.answer?.sourceLabel" class="agent-answer-source t-12 c-3">来源：{{ turn.answer.sourceLabel }}</div>
     <div v-if="turn.answer?.card === 'clarify'" class="agent-options">
-      <a-button v-for="(option, index) in turn.answer.clarify?.options ?? []" :key="index" :disabled="busy" @click="clarify(option.label)">{{ option.label }}</a-button>
+      <a-button v-for="(option, index) in turn.answer.clarify?.options ?? []" :key="index" :disabled="busy || clarifyDisabled" @click="clarify(option.label)">{{ option.label }}</a-button>
     </div>
     <section v-if="table && showTable" class="agent-result" :aria-label="table.title || '查询结果'">
       <div class="agent-result-head">
@@ -67,6 +70,7 @@ function cell(value: unknown) { return value == null ? '—' : typeof value === 
 <style scoped>
 .agent-answer { min-width: 0; }
 .agent-answer-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.agent-answer-source { margin-top: 4px; }
 .agent-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .agent-options :deep(.ant-btn) { height: auto; min-height: 36px; white-space: normal; text-align: left; }
 .agent-result { min-width: 0; margin-top: 16px; border: var(--border); border-radius: var(--radius); overflow: hidden; }

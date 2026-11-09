@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reviewFields } from '@/pages/ops/actionReview';
+import { actionDispatching, actionPhaseText, canQueryReceipt } from '@/pages/ops/localEffects';
 /**
  * 智能助手（/use/qa/workbench）。
  * 布局：会话列表 | 对话（唯一滚动区）+ 输入框 | 当前对象与可执行动作。
@@ -21,6 +22,7 @@ import { useQaSession, errText } from './useQaSession';
 import { ensureScopeOptions, useScopeCaliber } from './qaScope';
 import { metaContextKey } from '@/pages/objects/objMeta';
 import * as qaApi from '@/api/qa';
+import { currentApiContext } from '@/api/http';
 import QaSessionPanel from './components/QaSessionPanel.vue';
 import QaConversation from './components/QaConversation.vue';
 import QaComposer from './components/QaComposer.vue';
@@ -99,7 +101,7 @@ async function refreshAction(turnId: string, quiet = false) {
 }
 async function queryActionResult(turnId: string) {
   const run = actionRuns.value[turnId], context = actionContext;
-  if (!run || run.status !== '结果未知' || readonly.value || actionBusy.value || actionIssues.value[turnId]) return;
+  if (!run || !canQueryReceipt(run) || readonly.value || actionBusy.value || actionIssues.value[turnId]) return;
   actionBusy.value = true;
   try {
     const updated = await qaApi.queryActionResult(run.id, qaApi.qaRequestOptions());
@@ -107,28 +109,40 @@ async function queryActionResult(turnId: string) {
   } catch (e) { if (context === actionContext) message.error(`查询幂等回执失败：${errText(e)}`); }
   finally { actionBusy.value = false; }
 }
+async function restoreActionLocalEffects(turnId: string) {
+  const run = actionRuns.value[turnId], context = actionContext;
+  if (!run?.can?.restoreLocalEffects || readonly.value || actionBusy.value || actionIssues.value[turnId]) return;
+  actionBusy.value = true;
+  try {
+    const updated = await qaApi.restoreActionLocalEffects(run.id, qaApi.qaRequestOptions());
+    if (context === actionContext && actionRuns.value[turnId] === run) rememberAction(turnId, updated);
+  } catch (e) { if (context === actionContext) message.error(`恢复本体效果失败：${errText(e)}`); }
+  finally { actionBusy.value = false; }
+}
 let actionTimer: ReturnType<typeof setInterval> | undefined;
-watch(() => Object.values(actionRuns.value).some((run) => run.status === '执行中'), (running) => {
+watch(() => Object.values(actionRuns.value).some(actionDispatching), (running) => {
   if (actionTimer) clearInterval(actionTimer);
   actionTimer = running ? setInterval(() => {
-    for (const [id, run] of Object.entries(actionRuns.value)) if (run.status === '执行中') void refreshAction(id, true);
+    for (const [id, run] of Object.entries(actionRuns.value)) if (actionDispatching(run)) void refreshAction(id, true);
   }, 5000) : undefined;
 }, { immediate: true });
 onBeforeUnmount(() => { if (actionTimer) clearInterval(actionTimer); });
 /* 真接口：范围/口径跟着当前会话（W3）；用户改了才 PATCH（W4），系统提示由后台作为 system 轮次追加 */
 let syncing = false, quietSeq = 0, scopeSeq = 0;
-onBeforeUnmount(() => { ++scopeSeq; });
+onBeforeUnmount(() => { ++scopeSeq; sess.updatingScope.value = false; });
 async function setQuiet(s: string, c: string) { const n = ++quietSeq; syncing = true; scope.value = s; caliber.value = c; await nextTick(); if (n === quietSeq) syncing = false; }
 const fromSession = (d: { scope: string | null; caliber: string | null }) => setQuiet(sc.normScope(d.scope) || sc.defaultScope(pv.scopeOf), d.caliber ?? '');
 watch([scope, caliber], async ([s, c]) => {
-  if (syncing || readonly.value) return;
+  if (syncing || readonly.value || sess.creating.value || sess.loading.value) return;
   if (!sess.real) { tips.value.push(`从这里开始按 ${sc.levelName.value} = ${s}${sc.showCaliber.value ? `、口径 = ${c}` : ''} 回答`); return; }
   const d = sess.detail.value;
   if (!d || (sc.normScope(d.scope) === s && (d.caliber ?? '') === c)) return;
   const n = ++scopeSeq, key = metaContextKey(), id = sess.activeId.value;
-  const valid = () => n === scopeSeq && key === metaContextKey() && id === sess.activeId.value && scope.value === s && caliber.value === c;
+  const valid = () => n === scopeSeq && key === metaContextKey() && id === sess.activeId.value && !sess.creating.value && !sess.loading.value && scope.value === s && caliber.value === c;
+  sess.updatingScope.value = true;
   try { const result = await qaApi.patchSession(d.id, { scope: s, caliber: c }, qaApi.qaRequestOptions()); if (valid()) sess.detail.value = result; }
   catch (e) { if (valid()) { message.error(`修改范围口径失败：${errText(e)}`); await fromSession(d); } }
+  finally { if (n === scopeSeq) sess.updatingScope.value = false; }
 });
 /* 选项加载完：有会话按会话，否则按默认范围 / 第一个口径（不触发提示和 PATCH） */
 watch(metaContextKey, async () => {
@@ -140,14 +154,22 @@ watch(metaContextKey, async () => {
   return setQuiet(sc.defaultScope(pv.scopeOf), sc.caliberOpts.value[0]?.value ?? '');
 }, { immediate: true });
 if (sess.real) {
+  const routeMatchesContext = () => !route.query.ontology || route.query.ontology === currentApiContext().ontologyId;
   watch(() => sess.detail.value, (d) => { if (d) fromSession(d); });
-  watch([metaContextKey, () => sess.activeId.value], () => { ++scopeSeq; });
+  watch([metaContextKey, () => sess.activeId.value, sess.creating, sess.loading], () => { ++scopeSeq; sess.updatingScope.value = false; }, { flush: 'sync' });
   const q = route.query.session;
-  if (typeof q === 'string' && q) sess.activeId.value = q;
+  if (routeMatchesContext() && typeof q === 'string' && q) sess.activeId.value = q;
   watch(sess.activeId, id => {
+    if (!routeMatchesContext()) return;
     if ((route.query.session ?? '') === id) return;
     router.replace({ query: { ...route.query, session: id || undefined } });
   }, { immediate: true });
+  watch(() => [route.query.ontology, route.query.session], ([, value]) => {
+    if (!routeMatchesContext()) return;
+    sess.activeId.value = typeof value === 'string' ? value : '';
+  });
+  // Returning from another page must recover turns completed after a stream was cancelled.
+  onMounted(() => { if (routeMatchesContext() && !sess.sending.value && !sess.loading.value) void sess.loadDetail(); });
 }
 /* 真接口（W16）：申请的是点了「申请权限」的那一轮；刷新后（?apply=1 复现）按本会话最后一个未申请的越权轮次 [推断] */
 const applyTurn = ref('');
@@ -180,14 +202,14 @@ const ACTION_PARAMS = '面额 ¥30，满 ¥199 可用，有效期 14 天';
 const ACTION_TARGET = { kind: '客户群', id: 'SEG-EC-60D', label: '华东大区 · 近 60 天未复购' };
 function actionFields(run?: qaApi.QaActionRun) {
   if (sess.real && run) return [
-    { label: '动作类型', value: `${run.action} ${run.typeVersion ?? ''}`.trim() },
+    { label: '动作类型', value: run.action },
     { label: '目标', value: [run.objKind, run.objLabel, run.objId].filter(Boolean).join(' · ') || '—' }, { label: '参数', value: run.paramsUnavailable || run.params || '—' },
     { label: '执行位置', value: run.system ?? '本体内部' },
     { label: '幂等键', value: run.idemKey },
     ...reviewFields(run),
   ];
   return [
-    { label: '动作类型', value: run ? `${run.action} ${run.typeVersion ?? ''}`.trim() : '发放复购召回优惠券 v3' },
+    { label: '动作类型', value: run ? run.action : '发放复购召回优惠券' },
     { label: '参数', value: run?.params ?? ACTION_PARAMS },
     { label: '影响', value: '3,812 位客户（已排除 30 天内已领券 214 人）' },
     { label: '预算', value: '营销预算 -¥114,360' },
@@ -270,40 +292,22 @@ async function runAction(reuseId?: string, suggest?: qaApi.QaActionSuggest, turn
     setConfirmQuery(false);
     if (readonly.value) return;
     if (!run) { if (ok) { submitted.value = true; message.success('演示动作已确认'); } return; }
+    if (!ok) return;
     try {
-      if (ok) {
-        // X2 已包含执行提交；需审批时保留审批中，不自动 approve。
-        const r = await qaApi.confirmAction(run.id, options);
-        if (context !== `${metaContextKey()}|${sess.activeId.value}`) return;
-        rememberAction(turnId, r);
-        if (turnId && actionIssues.value[turnId]) { message.warning(actionIssues.value[turnId]); return; }
-        if (r.status === '结果未知' && turnId) {
-          const tid = turnId;
-          // The backend dispatches immediately after commit; poll briefly so
-          // the card reaches 已对账 without waiting for a manual refresh.
-          let attempts = 0;
-          const timer = window.setInterval(() => {
-            attempts += 1;
-            if (context !== `${metaContextKey()}|${sess.activeId.value}`
-              || attempts > 10 || actionRuns.value[tid]?.status !== '结果未知') {
-              window.clearInterval(timer);
-              return;
-            }
-            void refreshAction(tid, true);
-          }, 1000);
-        }
-        submitted.value = true; submittedRun.value = { id: r.id, approver: r.approver };
-        if (r.status === '成功') message.success('动作执行成功');
-        else if (r.status === '失败' || r.status === '结果未知') message.warning(`动作${r.status}，请查看当前对话中的状态`);
-        else message.info(`已提交（${r.status}），结果会显示在当前对话中`);
-      } else {
-        // X2b：确认卡取消 → 已撤回 [推断]
-        const r = await qaApi.withdrawAction(run.id, '确认卡取消', options);
-        if (context === `${metaContextKey()}|${sess.activeId.value}`) rememberAction(turnId, r);
-      }
+      // 关闭确认卡只离开对话框，不撤回已暂存记录；执行只来自“确认并执行”。
+      const r = await qaApi.confirmAction(run.id, options);
+      if (context !== `${metaContextKey()}|${sess.activeId.value}`) return;
+      rememberAction(turnId, r);
+      if (turnId && actionIssues.value[turnId]) { message.warning(actionIssues.value[turnId]); return; }
+      // The shared timer reads only queued/claimed/executing platform runs; final UNKNOWN stays manual.
+      submitted.value = true; submittedRun.value = { id: r.id, approver: r.approver };
+      if (actionDispatching(r)) message.info(`动作${actionPhaseText(r)}，结果会显示在当前对话中`);
+      else if (r.status === '成功') message.success('动作执行成功');
+      else if (r.status === '失败' || r.status === '结果未知') message.warning(`动作${r.status}，请查看当前对话中的状态`);
+      else message.info(`已提交（${r.status}），结果会显示在当前对话中`);
     } catch (e) {
       try { const r = await qaApi.getAction(run.id, options); if (context === `${metaContextKey()}|${sess.activeId.value}`) rememberAction(turnId, r); } catch { /* 保留已知状态，避免猜测结果。 */ }
-      if (context === `${metaContextKey()}|${sess.activeId.value}`) message.error(`${ok ? '提交' : '撤回'}请求未确认：${errText(e)}，请核对原动作状态`);
+      if (context === `${metaContextKey()}|${sess.activeId.value}`) message.error(`提交请求未确认：${errText(e)}，请核对原动作状态`);
     }
   } finally { actionBusy.value = false; }
 }
@@ -318,10 +322,13 @@ onMounted(() => {
 <template>
   <div class="qa-wb">
     <QaSessionPanel @panel="(v) => (panel = v)" />
-    <section class="panel qa-center">
+    <section class="panel qa-center" :aria-busy="sess.creating.value || sess.loading.value" :inert="sess.loading.value">
       <div v-if="pv.active.value" class="qa-pv t-12 c-2">{{ pv.userName.value }} 的数据范围：{{ pvText }}。回答只含范围内的数据，预览中不能追问和发起动作。</div>
-      <QaConversation :applied="applied" :tips="tips" :action-runs="actionRuns" :action-issues="actionIssues" :action-busy="actionBusy" @refresh-action="(tid: string) => refreshAction(tid)" @query-action="queryActionResult" @suggest="(a?: qaApi.QaActionSuggest, tid?: string) => runAction(undefined, a, tid)" @apply="openApply" />
+      <div v-if="sess.creating.value" class="qa-session-pending" role="status"><a-spin /><span class="t-12 c-2">正在新建会话…</span></div>
+      <template v-else>
+      <QaConversation :applied="applied" :tips="tips" :action-runs="actionRuns" :action-issues="actionIssues" :action-busy="actionBusy" @refresh-action="(tid: string) => refreshAction(tid)" @query-action="queryActionResult" @restore-local-effects="restoreActionLocalEffects" @suggest="(a?: qaApi.QaActionSuggest, tid?: string) => runAction(undefined, a, tid)" @apply="openApply" />
       <QaComposer v-model:scope="scope" v-model:caliber="caliber" />
+      </template>
     </section>
     <QaObjectPanel v-if="!sess.real" :pending="pending" :submitted="submitted" :run="submittedRun" :highlight="highlight" @run="runAction()" @detail="drawer.open('region', REGION_EC.id)" />
   </div>
@@ -332,6 +339,7 @@ onMounted(() => {
 <style scoped>
 .qa-wb { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
 .qa-center { flex: 1; background: var(--g3); }
+.qa-session-pending { flex: 1; display: flex; align-items: center; justify-content: center; gap: 12px; }
 .qa-share { display: flex; gap: 8px; width: 360px; }
 .qa-share-tip { margin-top: 8px; }
 .qa-pv { flex: none; padding: 8px 16px; border-bottom: var(--border); background: var(--g2); }

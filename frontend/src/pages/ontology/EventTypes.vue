@@ -1,17 +1,17 @@
 <script setup lang="ts">
 /**
- * 事件类型：左侧事件列表，右侧详情。页签：概览 / 载荷字段 / 订阅方 / 近期事件 / 版本历史。
+ * 事件类型：左侧事件列表，右侧详情。页签：概览 / 载荷字段 / 订阅方 / 近期事件。
  * URL：?event= 选中项，?tab= 页签，?fpage/fsize 载荷字段分页，?range= 时间范围 + ?epage= 近期事件分页，?view=draft 草稿，?ver= 历史版本只读。
  * 真接口（开关 action 打开）：左侧列表（来源 / 关键字 / 分页）走 GET /event-types；详情（含 specific）、载荷字段、订阅方、
- * 版本历史走 api/action.ts 的快照；近期事件（GET /event-types/{id}/events，按时间范围 / 结果 / 页码取）、
- * 概览的最近事件 / 运行健康 / 近 14 天事件数（…/events 第 1 页、…/stats）按选中类型取，真模式加载或失败为空态。
+ * 近期事件（GET /event-types/{id}/events，按时间范围 / 结果 / 页码取）、
+ * 概览的运行健康 / 近 14 天事件数（…/stats）按选中类型取，真模式加载或失败为空态。
  * 规则名、草稿写入（versioning）仍读 mock。
  */
 import PayloadSchemaEditor from './PayloadSchemaEditor.vue';
 import PayloadValueEditor from './PayloadValueEditor.vue';
 import { computed, reactive, ref, watch, onScopeDispose } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { message } from 'ant-design-vue';
+import { Empty, message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
 import InfoTip from '@/components/InfoTip.vue';
 import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
@@ -24,6 +24,8 @@ import { usePagedQuery } from '@/composables/usePagedQuery';
 import { useDebouncedRef } from '@/composables/useDebouncedRef';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useConfirmStore } from '@/stores/confirm';
+import { useAppStore } from '@/stores/app';
+import { eventOutcomeText } from '@/utils/eventOutcome';
 import { GRAY } from '@/theme';
 import { paginate } from '@/mock/paginate';
 import { fmtInt } from '@/mock/format';
@@ -35,14 +37,14 @@ import {
 import DraftBanner from './parts/DraftBanner.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
 import NewActionEventForm from './parts/NewActionEventForm.vue';
-import { useAssistantDraft } from '@/composables/useAssistantDraft';
+import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import { useDraftView, draftOf, forgetTarget } from './parts/useDraftView';
 import { draftFields, useStaticCr } from './parts/useStaticCr';
 import { useDraftEdits, type DiffRow } from './useDraftEdits';
 import { isApiError } from '@/api/http';
 import {
-  actionApi, actionContextKey, snapshotReady, loadSnapshot, invalidateActionSnapshot, eventDetailReady, loadEventDetail, listEventPayload, listEventTypes, eventTypes, payloadOf, subscribersOf, eventVersionsOf, type EventTypeRow,
-  listEvents, getEventStats, simulateEvent, type EventSimulation, type EventStats, crWriter, crStart, crErrText, crWriteOn, crRestore, crChanges,
+  actionApi, actionContextKey, snapshotReady, loadSnapshot, invalidateActionSnapshot, eventDetailReady, loadEventDetail, listEventPayload, listEventTypes, eventTypes, payloadOf, subscribersOf, type EventTypeRow,
+  listEvents, getEventStats, settleInertEvents, simulateEvent, type EventSimulation, type EventStats, crWriter, crStart, crErrText, crWriteOn, crRestore, crChanges,
 } from '@/api/action';
 import type { EventRecord } from '@/api/action';
 
@@ -50,6 +52,7 @@ const route = useRoute();
 const router = useRouter();
 const drawer = useDrawer();
 const confirm = useConfirmStore();
+const app = useAppStore();
 
 /* 左侧列表 */
 const source = ref('全部');
@@ -101,7 +104,7 @@ const cur = computed<EventType>(() => {
 const RESET = { view: undefined, fpage: undefined, fsize: undefined, epage: undefined };
 const statusColor = (s: EventType['status']) => (s === '变更中' ? 'warning' : 'default');
 
-const TABS = ['overview', 'payload', 'subs', 'recent', 'exceptions', 'versions'];
+const TABS = ['overview', 'payload', 'subs', 'recent', 'exceptions'];
 const tab = computed({
   get: () => (TABS.includes(route.query.tab as string) ? (route.query.tab as string) : 'overview'),
   set: (v) => router.replace({ query: { ...route.query, ...RESET, view: route.query.view, tab: v === 'overview' ? undefined : v } }),
@@ -155,7 +158,12 @@ async function saveDedup() {
   } finally { dedupSaving.value = false; }
 }
 watch([actionContextKey, () => cur.value.id], () => { dedupOpen.value = false; });
-const de = useDraftEdits({ draft, isDraft, editTip: viewTip, targetId: () => cur.value.id, targetName: () => `${cur.value.name}（${cur.value.api}）`, writer: crWriter('event', crTarget), ready: () => ready.value, direct: real, readonly, onSaved: async () => { const id = cur.value.id; invalidateActionSnapshot(); await loadEventDetail(id, true); } });
+const de = useDraftEdits({ draft, isDraft, editTip: viewTip, targetId: () => cur.value.id, targetName: () => `${cur.value.name}（${cur.value.api}）`, writer: crWriter('event', crTarget), ready: () => ready.value, direct: real, readonly, onSaved: async () => {
+  const key = actionContextKey(), id = cur.value.id;
+  invalidateActionSnapshot();
+  try { await loadEventDetail(id, true); }
+  finally { if (mounted && key === actionContextKey()) deleteTick.value++; }
+} });
 /** 放弃草稿（确认卡在 useDraftEdits.discard）：写库模式下删库成功后用 cancel 撤掉本对象在登记表里的登记并切回已发布版；开关关着同以前（mock 登记不动） */
 const onDiscard = () => de.discard(() => { const d = draft.value; if (crWriteOn() && d) cancel(d.id); else setView('published'); });
 /* 刷新后恢复（写库模式）：按库里的草稿登记重新登记本页对象，库里已没有的 mock 登记去掉；本对象的草稿行由 useDraftEdits 读回 */
@@ -284,21 +292,21 @@ async function submitSimulation() {
 /* 概览 */
 const subs = computed(() => flat(subSec.rows.value));
 const liveSubs = computed(() => subs.value.filter((x) => x._mark !== '删除'));
-/* 真接口：选中类型的运行健康 + 趋势、最近 5 条事件；类型或上下文对不上时保持空态 */
-const rt = reactive<{ key: string; typeId: string; stats: EventStats | null; top: EventRecord[]; err: string }>({ key: '', typeId: '', stats: null, top: [], err: '' });
-/* 非“后台没起来”的报错：在最近事件 / 统计区显示单行错误 + 重试，不再只给空列表 */
+/* 真接口：选中类型的运行健康和趋势；类型或上下文对不上时保持空态 */
+const rt = reactive<{ key: string; typeId: string; stats: EventStats | null; err: string }>({ key: '', typeId: '', stats: null, err: '' });
+/* 统计加载失败时显示错误和重试。 */
 let rtSeq = 0;
 async function loadRt(id: string) {
   const k = ++rtSeq; const key = actionContextKey();
-  Object.assign(rt, { key, typeId: id, stats: null, top: [], err: '' });
+  Object.assign(rt, { key, typeId: id, stats: null, err: '' });
   if (!mounted || !real || !ready.value || !id) return;
   try {
-    const [stats, top] = await Promise.all([getEventStats(id), listEvents(id, { range: '7d', page: 1, size: 5 })]);
-    if (mounted && k === rtSeq && key === actionContextKey() && id === cur.value.id) Object.assign(rt, { typeId: id, stats, top: top.items, err: '' });
+    const stats = await getEventStats(id);
+    if (mounted && k === rtSeq && key === actionContextKey() && id === cur.value.id) Object.assign(rt, { typeId: id, stats, err: '' });
   } catch (e) {
     if (!mounted || k !== rtSeq || key !== actionContextKey() || id !== cur.value.id) return;
     const err = apiMsg(e);
-    Object.assign(rt, { typeId: id, stats: null, top: [], err });
+    Object.assign(rt, { typeId: id, stats: null, err });
   }
 }
 if (real) watch([() => cur.value.id, actionContextKey, ready], () => loadRt(cur.value.id), { immediate: true });
@@ -314,7 +322,6 @@ const chartOption = computed(() => ({
   series: [{ name: '事件数', type: 'bar', barWidth: 10, data: daily.value.map((d) => d.value), itemStyle: { color: GRAY.g7 } }],
 }));
 const recentAll = computed(() => eventsOf(cur.value.id));
-const recentTop = computed(() => (live.value ? (rtOn.value ? rt.top : []) : recentAll.value.slice(0, 5)));
 const health = computed(() => {
   if (live.value) { const s = rtOn.value ? rt.stats : null; return { total: s?.total ?? 0, dedup: s?.dedup ?? 0, failed: s?.failed ?? 0, partial: s?.partial ?? 0, pending: s?.pending ?? 0, p95: s?.p95 ?? null }; }
   const rows = recentAll.value;
@@ -322,6 +329,27 @@ const health = computed(() => {
   return { total: rows.length, dedup: c('已去重'), failed: c('投递失败'), partial: c('部分投递'), pending: 0,
     p95: rows.length ? [...rows].sort((a, b) => a.latencyMs - b.latencyMs)[Math.floor(rows.length * 0.95)]?.latencyMs ?? 0 : 0 };
 });
+
+/* 无订阅历史状态核对 */
+const inertBusy = ref(false);
+const canSettleInert = computed(() => real && !readonly.value && ready.value && !!cur.value.id
+  && app.workspace?.role === 'owner' && !dirty.value && !inertBusy.value);
+async function settleInert() {
+  if (!canSettleInert.value) return;
+  const id = cur.value.id, key = actionContextKey();
+  const current = () => mounted && key === actionContextKey() && id === cur.value.id;
+  if (!await confirm.ask({ title: '核对无订阅事件', target: cur.value.name,
+    impact: '核对本事件类型的全部历史，不受当前筛选影响；仅整理接收时无任何订阅、且从未创建投递记录的待投递事件。不发送或重放事件，不执行规则和动作，每次最多200条。' })
+    || !current() || !canSettleInert.value) return;
+  inertBusy.value = true;
+  try {
+    const result = await settleInertEvents(id);
+    if (!current()) return;
+    message.success(`已核对 ${result.settled} 条无订阅事件${result.hasMore ? '，仍有记录，可再次核对' : ''}`);
+    await Promise.all([loadRt(id), loadRecent(true)]);
+  } catch (e) { if (current()) message.error(`核对失败：${apiMsg(e)}`); }
+  finally { inertBusy.value = false; }
+}
 
 /* 载荷字段 */
 const fq = usePagedQuery({ defaultSize: real ? 10 : 12, prefix: 'f' });
@@ -422,17 +450,6 @@ const recentCols = [
 ];
 const outcomeBadge = (o: EventRecord['outcome']) => (o === '投递失败' ? 'error' : o === '待投递' ? 'warning' : 'default');
 
-/* 版本历史 */
-const versions = computed(() => eventVersionsOf(cur.value));
-const verCols = [
-  { title: '版本', dataIndex: 'ver', width: 80 },
-  { title: '本体发布', dataIndex: 'release', width: 120 },
-  { title: '状态', key: 'status', width: 96 },
-  { title: '变更说明', dataIndex: 'change', ellipsis: { showTitle: true } },
-  { title: '发布人', dataIndex: 'by', width: 96 },
-  { title: '发布时间', dataIndex: 'at', width: 160 },
-  { title: '操作', key: 'op', width: 110 },
-];
 const deletion = useDefinitionDelete('event', {
   target: () => cur.value.id ? { id: cur.value.id, name: `${cur.value.name}（${cur.value.api}）` } : undefined,
   enabled: () => real && !readonly.value && ready.value && !dirty.value && !createOpen.value && !dedupOpen.value,
@@ -446,6 +463,7 @@ const deletion = useDefinitionDelete('event', {
     if (current()) deleteTick.value++;
   },
 });
+useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value || createOpen.value || dirty.value || isDraft.value);
 </script>
 
 <template>
@@ -455,8 +473,7 @@ const deletion = useDefinitionDelete('event', {
   </Teleport>
 
   <a-alert v-if="deletion.error.value" type="error" :message="deletion.error.value" show-icon />
-  <a-empty v-if="live && ready && !cur.id" description="暂无事件类型或所选类型不存在" />
-  <div v-else-if="!ready" class="panel et-wait">
+  <div v-if="!ready" class="panel et-wait">
     <span v-if="loadErr" class="c-3">事件类型加载失败：{{ loadErr }}</span><a-spin v-else />
   </div>
   <div v-else class="et">
@@ -466,29 +483,33 @@ const deletion = useDefinitionDelete('event', {
         <a-select v-model:value="source" :options="sources.map((g) => ({ value: g, label: g === '全部' ? '全部来源' : g }))" class="et-sel" />
         <a-spin v-if="listLoading" size="small" />
       </div>
-      <ul class="et-items side-list-items" :aria-busy="listLoading" :class="{ 'et-items-loading': listLoading }">
+      <ul class="et-items side-list-items" :aria-busy="listLoading" :class="{ 'et-items-loading': listLoading, 'et-items-empty': !list.length }">
+        <li v-if="!listLoading && !list.length"><a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" description="没有匹配的事件类型" /></li>
         <a-tooltip v-for="e in list" :key="e.id" placement="right" :mouse-enter-delay="0.4" :title="`${e.api} · ${e.source} · ${e.object}`">
           <li class="side-list-item" :class="{ active: e.id === cur.id }" @click="pick(e.id)">
             <div class="et-row side-list-row">
               <span class="t-14 et-name side-list-name">{{ e.name }}</span>
-              <span class="t-12 num side-list-meta" :class="e.status === '变更中' ? 'c-warning' : 'c-3'">{{ e.status === '已发布' ? '' : e.status + ' · ' }}{{ e.version }}</span>
+              <span v-if="e.status !== '已发布'" class="t-12 side-list-meta" :class="e.status === '变更中' ? 'c-warning' : 'c-3'">{{ e.status }}</span>
             </div>
           </li>
         </a-tooltip>
       </ul>
       <div class="et-foot side-list-foot">
-        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="LPAGE" unit="个事件" class="et-pager" empty-text="没有匹配的事件类型" />
+        <span v-if="!listTotal" class="t-12 c-3 num">共 0 个事件</span>
+        <AppPagination v-else v-model:page="lpage" variant="simple" :total="listTotal" :size="LPAGE" unit="个事件" class="et-pager" />
       </div>
     </div>
 
-    <div class="panel et-detail">
+    <div v-if="live && !cur.id" class="panel et-detail et-wait">
+      <a-empty description="暂无事件类型或所选类型不存在" />
+    </div>
+    <div v-else class="panel et-detail">
       <DraftBanner v-if="isDraft && bannerDraft" :draft="bannerDraft"
         @submit="de.submit()" @discard="onDiscard()" />
       <div class="et-head">
         <span class="t-16 fw-600 c-1">{{ cur.name }}</span>
         <span class="t-14 c-3 num">{{ cur.api }}</span>
         <span class="t-14 c-2">{{ cur.source }} · {{ cur.object }}</span>
-        <span class="t-14 c-3">{{ cur.version }}</span>
         <a-tag :color="statusColor(cur.status)">{{ cur.status }}</a-tag>
         <a-segmented v-if="draft && !readonly" size="small" :value="isDraft ? 'draft' : 'published'"
           :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
@@ -505,7 +526,6 @@ const deletion = useDefinitionDelete('event', {
         <a-tab-pane key="subs" tab="订阅方" />
         <a-tab-pane key="recent" tab="近期事件" />
         <a-tab-pane v-if="real" key="exceptions" tab="投递异常" />
-        <a-tab-pane key="versions" tab="版本历史" />
       </a-tabs>
 
       <!-- 概览 -->
@@ -530,27 +550,6 @@ const deletion = useDefinitionDelete('event', {
             <a-descriptions-item label="保留期">{{ cur.retention }}</a-descriptions-item>
             <a-descriptions-item label="近 7 天">{{ fmtInt(weekly) }} 条</a-descriptions-item>
           </a-descriptions>
-          <div class="et-sec t-14 fw-600 et-sec-row">
-            <span>订阅方 {{ liveSubs.length }} 个<InfoTip text="完整列表见“订阅方”页签" /></span>
-          </div>
-          <div v-for="s in liveSubs.slice(0, 4)" :key="s._key" class="et-sub">
-            <span class="t-12 c-3 et-sub-k">{{ s.kind }}</span>
-            <span class="t-14 c-1 et-sub-n">
-              <template v-if="s.ruleId"><ObjRef kind="rule" :id="s.ruleId">{{ s.ruleId }}</ObjRef></template><span :class="{ 'et-gap': s.ruleId }">{{ s.name }}</span>
-            </span>
-            <span class="t-12" :class="s.status === '异常' ? 'c-warning' : 'c-3'">{{ s.status }}</span>
-          </div>
-          <div class="et-sec t-14 fw-600 et-sec-row">
-            <span>最近事件<InfoTip text="完整事件流见“近期事件”页签；点事件编号查看投递过程" /></span>
-          </div>
-          <div v-if="rtErr" class="et-err t-12"><span class="c-error et-err-m" :title="rtErr">最近事件加载失败：{{ rtErr }}</span><a-button size="small" @click="loadRt(cur.id)">重试</a-button></div>
-          <div v-for="r in recentTop" :key="r.id" class="et-ev">
-            <a class="t-14 num et-event-id" :title="r.id" @click="drawer.open('event', r.id)">{{ r.id }}</a>
-            <span class="t-12 c-2 num">{{ r.at }}</span>
-            <span class="t-12 c-2 et-ev-s" :title="r.summary">{{ r.summary }}</span>
-            <span class="t-12" :class="r.outcome === '投递失败' ? 'c-error' : 'c-3'">{{ r.outcome }}</span>
-          </div>
-          <div v-if="!recentTop.length && !rtErr" class="t-12 c-3">{{ cur.status === '草稿' ? '草稿未发布，暂无事件' : '所选时间范围内暂无事件' }}</div>
         </div>
         <div class="et-ov-right">
           <div class="et-sec t-14 fw-600"><span>近 14 天事件数</span><span class="fw-400 c-2"> · 截至 {{ asOf }}</span></div>
@@ -637,6 +636,7 @@ const deletion = useDefinitionDelete('event', {
           <a-segmented v-model:value="range" :options="RANGES" size="small" />
           <a-segmented v-model:value="outcome" :options="OUTCOMES" size="small" />
           <InfoTip text="事件流按时间倒序，点事件编号查看投递过程" />
+          <span class="et-sp" /><a-button v-if="real && app.workspace?.role === 'owner'" size="small" :disabled="!canSettleInert" :loading="inertBusy" @click="settleInert">核对无订阅事件</a-button>
         </div>
         <div v-if="recentErr" class="et-err t-12"><span class="c-error et-err-m" :title="recentErr">近期事件加载失败：{{ recentErr }}</span><a-button size="small" @click="loadRecent(true)">重试</a-button></div>
         <div class="paged-scroll">
@@ -650,7 +650,7 @@ const deletion = useDefinitionDelete('event', {
               </template>
               <template v-else-if="column.key === 'subs'"><span class="num">{{ record.subscribers }}</span></template>
               <template v-else-if="column.key === 'lat'"><span class="num">{{ record.latencyMs == null ? '未知' : `${record.latencyMs} 毫秒` }}</span></template>
-              <template v-else-if="column.key === 'outcome'"><a-badge :status="outcomeBadge(record.outcome)" :text="record.outcome" /></template>
+              <template v-else-if="column.key === 'outcome'"><a-badge :status="outcomeBadge(record.outcome)" :text="eventOutcomeText(record)" /></template>
             </template>
           </a-table>
         </div>
@@ -663,20 +663,6 @@ const deletion = useDefinitionDelete('event', {
         <DeliveryExceptions :key="cur.id" :type-id="cur.id" />
       </div>
 
-      <!-- 版本历史 -->
-      <div v-else class="et-body">
-        <div class="paged-scroll">
-        <a-table :columns="verCols" :data-source="versions" :pagination="false" size="middle" row-key="ver">
-          <template #headerCell="{ column }"><template v-if="column.dataIndex === 'change'">变更说明<InfoTip text="载荷只能新增可选字段；删除或改类型属于不兼容变更，需要所有订阅方确认后随整版发布" /></template></template>
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'status'"><a-badge status="default" :text="record.status" /></template>
-            <template v-else-if="column.key === 'op'">
-              <a-space><a-tooltip title="版本对比暂未开放"><a class="et-dis">对比</a></a-tooltip><a-tooltip v-if="record.status !== '生效中'" :title="readonly ? reason : '回滚暂未开放'"><a class="et-dis">回滚</a></a-tooltip></a-space>
-            </template>
-          </template>
-        </a-table>
-        </div>
-      </div>
     </div>
   </div>
   <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="onStart" />
@@ -699,7 +685,7 @@ const deletion = useDefinitionDelete('event', {
       <PayloadSchemaEditor v-if="editor.open && editor.sec === 'payload'" :node="editor.form" :disabled="!canEdit" />
       <div v-if="editor.sec === 'payload' && ['对象', '数组'].includes(editor.form.type)" class="t-12 c-3">示例用于模拟触发，请填写与定义一致的 JSON 值。</div>
     </a-form>
-    <div class="t-12 c-3">点“保存”立即生效并生成新版本。</div>
+    <div class="t-12 c-3">点“保存”立即生效并记录修改。</div>
   </a-modal>
   <a-modal v-model:open="simulationOpen" title="模拟触发" ok-text="触发测试" :confirm-loading="simulating" @ok="submitSimulation">
     <p class="t-12 c-3">填写测试载荷；必填项需填写，嵌套必填项由服务端校验。</p>
@@ -725,15 +711,15 @@ const deletion = useDefinitionDelete('event', {
 <style scoped>
 .et-event-id { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .et { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.et-list { flex: none; }
+.et-list { flex: none; align-self: stretch; }
 .et-wait { display: flex; align-items: center; justify-content: center; min-height: 240px; }
 .et-filter { padding: 12px 12px 8px; display: flex; gap: 8px; flex: none; }
 .et-kw { flex: 1; min-width: 0; }
 .et-sel { width: 108px; flex: none; }
 .et-items { flex: 1; min-height: 0; }
+.et-items-empty { display: flex; align-items: center; justify-content: center; }
 .et-items-loading { opacity: .6; pointer-events: none; }
 .et-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.et-sub-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .et-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .et-pager { flex: 1; min-height: 0; }
 .et-detail { flex: 1; min-width: 0; }
@@ -759,14 +745,10 @@ const deletion = useDefinitionDelete('event', {
 .et-desc :deep(.ant-descriptions-item-content) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .et-pg-nt > :deep(.num:first-child) { display: none; }
 .et-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.et-sub { display: grid; grid-template-columns: 72px 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: var(--border); }
 .et-empty { margin-top: 32px; }
+.et-dis { color: var(--g7); cursor: not-allowed; }
 .et-tool { display: flex; align-items: center; gap: 8px; flex: none; }
 .et-gap { margin-left: 4px; }
-.et-ev { display: grid; grid-template-columns: minmax(0, 190px) 150px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-width: 0; padding: 6px 0; border-bottom: var(--border); }
-.et-ev-s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 900px) { .et-ev { grid-template-columns: minmax(0, 1fr) auto; } }
 .et-form :deep(.ant-form-item) { margin-bottom: 12px; }
 :deep(.et-del td) { text-decoration: line-through; color: var(--g7); }
-.et-dis { color: var(--g7); cursor: not-allowed; }
 </style>

@@ -167,7 +167,7 @@ async function submit() {
           <div class="trial-ref"><a-input v-model:value="alertId" readonly allow-clear placeholder="可选择当前告警" /><a-button @click="choose('$alert', '告警')">选择告警</a-button></div>
         </a-form-item>
         <a-form-item v-for="p in params" :key="p.api" :label="`${p.name} · ${p.api}`" :required="p.required" :validate-status="errors[p.api] ? 'error' : undefined" :help="errors[p.api]">
-          <span v-if="isComputed(p)" class="c-2">由已绑定函数版本计算</span>
+          <span v-if="isComputed(p)" class="c-2">由已绑定函数计算</span>
           <div v-else-if="isRef(p)" class="trial-ref">
             <a-select v-if="isList(p)" v-model:value="values[p.api]" mode="multiple" :open="false" :options="(values[p.api] ?? []).map((v: string) => ({ value: v, label: v }))" placeholder="请选择对象" />
             <a-input v-else v-model:value="values[p.api]" readonly allow-clear placeholder="请选择对象" />

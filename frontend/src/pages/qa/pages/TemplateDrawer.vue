@@ -14,7 +14,7 @@ const real = qaReal();
 const SIZE = 6; const page = ref(1);
 watch(() => props.tpl?.id, () => { page.value = 1; });
 const cards = computed(() => (props.tpl?.cards ?? []).slice((page.value - 1) * SIZE, page.value * SIZE));
-const calibers = computed(() => [...new Set((props.tpl?.cards ?? []).map((c) => `${c.metric} ${c.version}`))]);
+const calibers = computed(() => [...new Set((props.tpl?.cards ?? []).map((c) => c.metric).filter(Boolean))]);
 </script>
 
 <template>
@@ -32,7 +32,7 @@ const calibers = computed(() => [...new Set((props.tpl?.cards ?? []).map((c) => 
         <span><span class="c-3">使用</span> <span class="num">{{ tpl.uses }}</span> 次</span>
         <span><span class="c-3">更新</span> <span class="num">{{ tpl.updatedAt }}</span></span>
       </div>
-      <div class="td-row"><span class="c-3 t-12">口径版本</span><a-tag v-for="c in calibers" :key="c">{{ c }}</a-tag></div>
+      <div class="td-row"><span class="c-3 t-12">包含指标</span><a-tag v-for="c in calibers" :key="c">{{ c }}</a-tag></div>
       <div class="td-grid"><CardPreview v-for="(c, i) in cards" :key="c.key" :card="c" :structure-only="real" :index="(page - 1) * SIZE + i + 1" /></div>
       <AppPagination v-model:page="page" variant="simple" :total="tpl.cards.length" :size="SIZE" unit="张卡片" />
     </div>

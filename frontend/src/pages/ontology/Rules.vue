@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import InfoTip from '@/components/InfoTip.vue';
+import { useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
+import AutomationDrawer from './parts/AutomationDrawer.vue';
 import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
 /**
- * 规则与自动化：左侧规则列表，右侧详情。页签：条件 / 触发方式 / 动作 / 命中历史 / 回放试跑 / 版本历史。
+ * 规则与自动化：左侧规则列表，右侧详情。页签：条件 / 触发方式 / 动作 / 定时运行 / 回放试跑。
  * URL：?rule= 选中项，?tab= 页签，?view=draft 草稿，?ver= 历史版本只读；
- *      命中历史 ?hrange= + ?hpage/hsize，命中详情抽屉 ?hit=；回放试跑 ?rrange= ?rver= ?run=1 + ?rpage/rsize。
+ *      回放试跑 ?rrange= ?rver= ?run=1 + ?rpage/rsize。
  * 已发布版本只读，改规则只能“发起变更”进草稿。执行方式受规则和动作策略共同约束。
- * 开关 dynamic 走真接口时（src/api/dynamic.ts）：列表 / 筛选 / 详情与草稿 / 确认人与取值来源 / 命中历史与命中抽屉 /
- * 回放试跑 / 版本历史 / 已暂存的动作都取后台，“保存到草稿”调 PUT /rules/{id}/draft；否则保持原 mock 逻辑。
+ * 开关 dynamic 走真接口时（src/api/dynamic.ts）：列表 / 筛选 / 详情与草稿 / 确认人与取值来源 / 近 7 天命中统计 /
+ * 回放试跑取后台，“保存到草稿”调 PUT /rules/{id}/draft；否则保持原 mock 逻辑。
  * 变更单（useDraftView / CHANGE_REQUESTS）、动作类型 / 事件类型 / 指标目录仍由各自模块提供。
  */
 import { computed, reactive, ref, watch, onMounted, onScopeDispose } from 'vue';
@@ -15,37 +17,33 @@ import { consumeAssistantPrefill, type AssistantTarget } from '@/api/assistant';
 import { fallBackIfDown } from '@/api/fallback';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
-import { QuestionCircleOutlined } from '@ant-design/icons-vue';
 import AppPagination from '@/components/AppPagination.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import HoverCard from '@/components/HoverCard.vue';
-import StatusTimeline from '@/components/StatusTimeline.vue';
 import { usePagedQuery } from '@/composables/usePagedQuery';
 import { useReadonly } from '@/composables/useReadonly';
 import { paginate } from '@/mock/paginate';
 import { fmtInt } from '@/mock/format';
-import { alertTimeline } from '@/mock/dynamic';
 import { metricById as mockMetricById } from '@/mock/metrics';
 import { METRIC_LIST } from '@/mock/metricCatalog';
-import { ACTIONS } from '@/mock/actions';
-import { actionApi, actionTypes, eventTypes, paramsOf, loadActionParams, loadSnapshot, snapshotReady, actionContextKey } from '@/api/action';
+import { actionApi, actionTypes, eventTypes, paramsOf, loadActionParams, loadActionDetail, actionDetailReady, loadSnapshot, snapshotReady, actionContextKey } from '@/api/action';
 import { isStaticReal, loadStatic, getObjectTypeMeta, OBJECT_TYPE_LIST } from '@/api/static';
 import {
-  RULE_DEFS, RULE_DRAFTS, CONFIRMERS, MAPPING_SOURCES, hitsOf, stagedOf, replay, ruleVersions, objKindLabel, dedupeReason,
-  type RuleDef, type AutoStage, type Hit,
+  RULE_DEFS, RULE_DRAFTS, CONFIRMERS, MAPPING_SOURCES, hitsOf, replay, objKindLabel, dedupeReason,
+  type RuleDef, type AutoStage,
 } from '@/mock/rules';
 import RuleDefinitionEditor from './parts/RuleDefinitionEditor.vue';
 import RuleScheduleRuns from './parts/RuleScheduleRuns.vue';
+import { ruleEventWiring } from './parts/ruleEventWiring';
+import { initialLiteral, mappingSourceOptions, mappingText, numericLiteral, ruleMappingSources, validLiteral, validMappingSource } from './parts/ruleMapping';
 import { useDraftView, draftOf, forgetTarget } from './parts/useDraftView';
 import { useConfirmStore } from '@/stores/confirm';
 import { useAppStore } from '@/stores/app';
 import { CHANGE_REQUESTS } from '@/mock/changes';
-import type { ActionRecord } from '@/mock/actions';
-import type { Alert } from '@/mock/dynamic';
 import { currentApiContext, isApiError } from '@/api/http';
 import {
-  dynamicApi, dynamicContextKey, listRules, getRule, getRulesMeta, saveRuleDraft, createRule, openRuleDraft, discardRuleDraft, removeCRTarget, CR_WRITE, crOpen, crDropEmpty, crErrText, listRuleHits, getRuleHit, replayRule, listRuleVersions, listRuleActionRuns, getRuleVersionSnapshot, restoreRuleVersion,
-  type RuleDto, type RuleHitDetailDto, type ReplayDto, type RuleVersionDto, type HitDim, type ReplaySampleDto,
+  dynamicApi, dynamicContextKey, listRules, getRule, getRulesMeta, saveRuleDraft, createRule, openRuleDraft, discardRuleDraft, removeCRTarget, CR_WRITE, crOpen, crDropEmpty, crErrText, listRuleHits, replayRule,
+  type RuleDto, type ReplayDto, type HitDim, type ReplaySampleDto,
   emptyRuleMeta, type RuleDefinitionPatch,
 } from '@/api/dynamic';
 
@@ -71,12 +69,12 @@ const metricById = (id: string): { name: string } | undefined => {
 const live = computed(() => REAL_API);
 const readFail = (e: unknown) => fail(e);
 const fail = (e: unknown) => { message.error(isApiError(e) ? crErrText(e) : String(e)); };
-/** 真接口状态：列表页、详情（含 draft）、下拉、命中、命中抽屉、回放结果、版本、已暂存动作 */
+/** 真接口状态：列表页、详情（含 draft）、下拉、命中统计、回放结果 */
 const remote = reactive({
   items: [] as RuleDto[], total: 0, detail: null as RuleDto | null,
   meta: emptyRuleMeta(),
-  hits: { items: [] as Hit[], total: 0 }, hits7: 0, recent: [] as Hit[], hit: null as RuleHitDetailDto | null,
-  replay: null as (ReplayDto & { k: string }) | null, versions: [] as RuleVersionDto[], staged: [] as ActionRecord[],
+  hits7: 0,
+  replay: null as (ReplayDto & { k: string }) | null,
 });
 const objectKindLabel = (kind: string) => remote.meta.objects.find(o => o.id === kind)?.name
   || (kind === 'store' || kind === 'product' || kind === 'order' || kind === 'region' ? objKindLabel(kind) : kind) || '对象';
@@ -131,12 +129,13 @@ const base = computed<RuleDef>(() => {
   if (remote.detail && remote.detail.id === realId.value) return stripDraft(remote.detail);
   return remote.items.find((r) => r.id === realId.value) ?? EMPTY_RULE;
 });
-// 切换规则时清掉与上一条规则相关的状态，包括抽屉（drawer / drawer2 / hit）
+const interfaceOrigin = computed(() => (base.value.trigger as RuleDef['trigger'] & { interfaceOrigin?: { interfaceId: string; ruleId: string } }).interfaceOrigin);
+// 切换规则时清掉与上一条规则相关的状态，并清理旧命中链接参数。
 const RESET = { view: undefined, hpage: undefined, hsize: undefined, hrange: undefined, hit: undefined, rpage: undefined, rsize: undefined,
   rrange: undefined, rver: undefined, rmode: undefined, run: undefined, drawer: undefined, drawer2: undefined };
 const pick = (id: string) => router.replace({ query: { ...route.query, ...RESET, rule: id } });
 
-const TABS = ['cond', 'trigger', 'action', 'hits', 'runs', 'replay', 'versions'];
+const TABS = ['cond', 'trigger', 'action', 'runs', 'replay'];
 const tab = computed({
   get: () => (TABS.includes(q('tab')) ? q('tab') : 'cond'),
   set: (v) => router.replace({ query: { ...route.query, ...RESET, view: route.query.view, tab: v === 'cond' ? undefined : v } }),
@@ -148,7 +147,7 @@ const confirm = useConfirmStore();
 const changeTarget = ref('');
 const openingEdit = ref(false);
 async function openChange(name: string) {
-  if (openingEdit.value) return;
+  if (openingEdit.value || interfaceOrigin.value) return;
   changeTarget.value = name;
   openingEdit.value = true;
   try { await onChangeOk({ title: `规则编辑：${name}`.slice(0, 40) }); }
@@ -164,6 +163,7 @@ const NEW_RULE = '新建规则';
  * - 未开 CR_WRITE：变更单仍是前端 mock，start() 生成单号后 POST /rules/{id}/draft 落库规则草稿。
  */
 async function onChangeOk(opts: { join?: string; title?: string; desc?: string }) {
+  if (interfaceOrigin.value && changeTarget.value !== NEW_RULE) return;
   if (!REAL_API) { start(opts); return; }
   if (changeTarget.value === NEW_RULE) { await newRule(opts); return; }
   const id = base.value.id;
@@ -335,11 +335,17 @@ watch([() => remote.detail, () => assistantPending.value, () => remote.meta.even
   assistantNotes[pending.id] = assistantText(draft, 'condition');
   assistantPending.value = null;
 });
-const definitionEditable = computed(() => isDraft.value && !!draftDef.value && !readonly.value && !savingDraft.value && remote.detail?.displayStatus !== '审核中');
+const definitionEditable = computed(() => isDraft.value && !!draftDef.value && !readonly.value && !interfaceOrigin.value && !savingDraft.value && remote.detail?.displayStatus !== '审核中');
 function updateDefinition(patch: RuleDefinitionPatch) {
   if (!definitionEditable.value) return;
   const edit = ensureEdits();
   Object.assign(edit.definition, patch);
+  if (patch.output === '通知') {
+    edit.autoStage.enabled = false;
+    const trigger = edit.definition.trigger ?? rule.value.trigger;
+    if (trigger.automation) edit.definition.trigger = { ...trigger, automation: { ...trigger.automation, enabled: false } };
+  }
+  if (patch.trigger?.automation?.enabled) edit.autoStage.enabled = false;
   if (patch.conds) { edit.thresholds = patch.conds.map(c => c.value); delete edit.definition.expr; }
   if (patch.logic) {
     if (!edit.definition.conds) edit.definition.conds = rule.value.conds.map(c => ({ ...c }));
@@ -357,6 +363,7 @@ const metricBumped = computed(() => {
 async function saveDraft() {
   if (!isDraft.value || !draftDef.value || readonly.value || savingDraft.value) return;
   if (!stageParametersReady.value) { message.warning('请等待动作参数加载完成后保存'); return; }
+  if (missingReq.value.length || invalidLiterals.value.length || invalidSources.value.length) { message.warning(saveTip.value); return; }
   const cr = draftCR.value!;
   const id = base.value.id, ctx = dynamicContextKey(), seq = definitionSeq;
   if (REAL_API) {
@@ -381,22 +388,47 @@ async function saveDraft() {
 /* 条件 */
 const condCols = [
   { title: '指标 / 字段', key: 'field' },
-  { title: '口径版本', key: 'ver', width: 110 },
   { title: '比较', dataIndex: 'op', width: 80 },
   { title: '阈值', key: 'value', width: 240 },
 ];
 
 /* 触发方式 */
 const evType = computed(() => (rule.value.trigger.eventId ? eventTypeById(rule.value.trigger.eventId) : undefined));
+const wiringMetaLoading = ref(false), wiringMetaError = ref(''), wiringMetaKey = ref('');
+let wiringMetaSeq = 0;
+const wiringEvent = computed(() => wiringMetaKey.value === dynamicContextKey() && !wiringMetaLoading.value && !wiringMetaError.value
+  ? remote.meta.events.find(event => event.id === rule.value.trigger.eventId) : undefined);
+const eventWiring = computed(() => wiringMetaLoading.value ? null
+  : ruleEventWiring(rule.value, wiringEvent.value, !!currentApiContext().ver));
+const eventWiringLink = computed(() => !currentApiContext().ver && wiringEvent.value ? {
+  path: '/build/ontology/event-types', query: { ontology: currentApiContext().ontologyId ?? undefined, event: wiringEvent.value.id, tab: 'subs' },
+} : undefined);
+async function refreshWiringMeta() {
+  const seq = ++wiringMetaSeq, ctx = dynamicContextKey();
+  if (!mounted) return;
+  wiringMetaLoading.value = true; wiringMetaError.value = ''; wiringMetaKey.value = '';
+  try {
+    const meta = await getRulesMeta();
+    if (mounted && seq === wiringMetaSeq && ctx === dynamicContextKey()) { remote.meta = meta; wiringMetaKey.value = ctx; }
+  } catch (error) { if (mounted && seq === wiringMetaSeq && ctx === dynamicContextKey()) { wiringMetaError.value = crErrText(error); readFail(error); } }
+  finally { if (mounted && seq === wiringMetaSeq) wiringMetaLoading.value = false; }
+}
 
 /* 动作 */
 const actType = computed(() => (rule.value.actionTypeId ? actionTypeById(rule.value.actionTypeId) : undefined));
-/** 外部系统名由动作类型目录按 EXT_SYSTEMS 解析（发起调价审批 → 泛微 OA） */
-const actSystem = computed(() => actType.value?.system ?? '--');
+const actionSummaryError = ref('');
+const actionSummaryReady = computed(() => !actionApi.isReal() || !!rule.value.actionTypeId && actionDetailReady(rule.value.actionTypeId));
+const actSystem = computed(() => {
+  if (!rule.value.actionTypeId) return '未关联动作';
+  if (!actionSummaryReady.value) return actionSummaryError.value ? '未取得动作详情' : '正在读取动作配置';
+  return actType.value?.system || (actType.value?.sysId ? `${actType.value.sysId}（名称未提供）` : '本体（无外部写回）');
+});
+const actIdemKey = computed(() => !rule.value.actionTypeId ? '未关联动作' : !actionSummaryReady.value
+  ? actionSummaryError.value ? '未取得动作详情' : '正在读取动作配置' : actType.value?.idemKey || '详情未提供幂等键配置');
 // 真实接口下草稿是异步拿到的：草稿未到之前先显示已发布内容，避免 ensureEdits 读到空草稿
 const stageEdit = computed(() => (isDraft.value && draftDef.value ? ensureEdits().autoStage : rule.value.autoStage));
 const stageType = computed(() => (stageEdit.value.actionTypeId ? actionTypeById(stageEdit.value.actionTypeId) : undefined));
-const actOptions = computed(() => { void catTick.value; return actionTypes().filter((a) => a.targetKind === rule.value.objKind && a.status !== '草稿').map((a) => ({ value: a.id, label: `${a.name} · ${a.version}` })); });
+const actOptions = computed(() => { void catTick.value; return actionTypes().filter((a) => a.targetKind === rule.value.objKind && a.status !== '草稿').map((a) => ({ value: a.id, label: a.name })); });
 const params = computed(() => (stageType.value ? paramsOf(stageType.value) : []));
 const paramsKey = ref('');
 const stageParametersReady = computed(() => !actionApi.isReal() || !isDraft.value || !stageEdit.value.enabled || !stageEdit.value.actionTypeId || paramsKey.value === `${actionContextKey()}:${stageEdit.value.actionTypeId}:${stageType.value?.version}`);
@@ -414,6 +446,14 @@ function watchRuleCatalog() {
   }, { immediate: true });
 }
 if (actionApi.isReal()) watchRuleCatalog();
+let actionSummarySequence = 0;
+if (actionApi.isReal()) watch([actionContextKey, () => rule.value.actionTypeId, () => tab.value === 'action' && actionCatalogReady.value], async () => {
+  const sequence = ++actionSummarySequence, key = actionContextKey(), id = rule.value.actionTypeId;
+  actionSummaryError.value = '';
+  if (!id || tab.value !== 'action' || !actionCatalogReady.value) return;
+  try { await loadActionDetail(id); }
+  catch (error) { if (mounted && sequence === actionSummarySequence && key === actionContextKey() && id === rule.value.actionTypeId) actionSummaryError.value = crErrText(error); }
+}, { immediate: true, flush: 'sync' });
 if (actionApi.isReal()) watch([actionContextKey, () => stageType.value?.id, () => stageType.value?.version, () => needsActionCatalog() && actionCatalogReady.value], async () => {
   const sequence = ++parameterSequence;
   const id = stageType.value?.id, version = stageType.value?.version, key = actionContextKey();
@@ -421,28 +461,28 @@ if (actionApi.isReal()) watch([actionContextKey, () => stageType.value?.id, () =
   try { await loadActionParams(id); if (mounted && sequence === parameterSequence && key === actionContextKey() && id === stageType.value?.id && version === stageType.value?.version) paramsKey.value = `${key}:${id}:${version}`; }
   catch (e) { if (mounted && sequence === parameterSequence && key === actionContextKey() && id === stageType.value?.id) fail(e); }
 }, { immediate: true, flush: 'sync' });
-const mappingRows = computed(() => params.value.map((p) => ({ param: p.name, required: p.required, from: stageEdit.value.mapping.find((m) => m.param === p.name)?.from ?? '' })));
+const mappingRows = computed(() => params.value.map((p) => ({ param: p.name, type: p.type, required: p.required, ...stageEdit.value.mapping.find((m) => m.param === p.name), from: stageEdit.value.mapping.find((m) => m.param === p.name)?.from ?? '' })));
 /** 自动暂存开启时，必填参数（*）都要有取值来源才能保存 */
 const missingReq = computed(() => (isDraft.value && stageEdit.value.enabled ? mappingRows.value.filter((r) => r.required && !r.from).map((r) => r.param) : []));
-const saveTip = computed(() => !stageParametersReady.value ? '动作参数加载中，完成后可保存' : missingReq.value.length ? `自动暂存动作缺少必填参数的取值来源：${missingReq.value.join('、')}` : '');
+const invalidLiterals = computed(() => isDraft.value && stageEdit.value.enabled ? mappingRows.value.filter(r => !validLiteral(r, r.type)).map(r => r.param) : []);
+const invalidSources = computed(() => isDraft.value && stageEdit.value.enabled ? mappingRows.value.filter(r => !validMappingSource(r.from, mappingSources.value)).map(r => r.param) : []);
+const saveTip = computed(() => !stageParametersReady.value ? '动作参数加载中，完成后可保存' : missingReq.value.length ? `自动暂存动作缺少必填参数的取值来源：${missingReq.value.join('、')}` : invalidLiterals.value.length ? `固定值类型不正确：${invalidLiterals.value.join('、')}` : invalidSources.value.length ? `取值来源不属于当前触发：${invalidSources.value.join('、')}` : '');
 function setMapping(param: string, from: string) {
-  const m = ensureEdits().autoStage.mapping; const row = m.find((x) => x.param === param);
-  if (row) row.from = from; else m.push({ param, from });
+  const m = ensureEdits().autoStage.mapping, index = m.findIndex(x => x.param === param);
+  const row = { param, from, ...(from === '固定值' ? { value: initialLiteral(params.value.find(p => p.name === param)?.type ?? '') } : {}) };
+  if (index >= 0) m[index] = row; else m.push(row);
+}
+function setLiteral(param: string, value: string | number | boolean | null) {
+  const row = ensureEdits().autoStage.mapping.find(m => m.param === param);
+  if (row?.from === '固定值') row.value = value;
 }
 function onStageType(id: string) { const s = ensureEdits().autoStage; s.actionTypeId = id; s.mapping = []; }
-const mapCols = [{ title: '动作参数', key: 'param', width: 160 }, { title: '取值来源', key: 'from' }];
-const staged = computed(() => (live.value ? remote.staged : stagedOf(base.value.id)));
-const stagedPending = computed(() => staged.value.filter((a) => a.status === '待确认').length);
+const mapCols = [{ title: '动作参数', key: 'param', width: '38%' }, { title: '取值来源', key: 'from' }];
 
-/* 命中历史 */
-const HRANGES = [{ label: '近 7 天', value: '7d' }, { label: '近 30 天', value: '30d' }];
-const hrange = computed({ get: () => (q('hrange') === '30d' ? '30d' : '7d'), set: (v) => setQ({ hrange: v === '7d' ? undefined : v, hpage: undefined }) });
-const hq = usePagedQuery({ defaultSize: 10, prefix: 'h' });
+/* 命中统计 */
 const hits7 = computed(() => (live.value ? remote.hits7 : hitsOf(base.value.id).filter((h) => h.at > '2026-10-18 23:59:59').length));
-const hitsAll = computed(() => hitsOf(base.value.id).filter((h) => h.at > (hrange.value === '7d' ? '2026-10-18 23:59:59' : '2026-09-25')));
-const hits = computed(() => (live.value ? remote.hits : paginate(hitsAll.value, { page: hq.page.value, size: hq.size.value })));
 /**
- * 命中的上下文维度（通用 dims：后台 hit.dims；mock 命中 / 回放样本由 mock/rules 用公共 alertDims() 给出）。
+ * 回放样本的上下文维度（通用 dims；mock/rules 用公共 alertDims() 给出）。
  * 有维度的规则（去重键含维度，如商品×门店）单列“维度”。
  */
 type DimRow = { dims?: HitDim[] };
@@ -461,41 +501,12 @@ watch([dynamicContextKey, () => base.value.objKind], ([ctx, k]) => {
   }, () => { /* 后台没起来 / 无该对象类型：用对象类型名 */ });
 }, { immediate: true, flush: 'sync' });
 const objTitle = computed(() => titleNames[base.value.objKind] ?? objectKindLabel(base.value.objKind));
-const hitCols = computed(() => [
-  { title: '命中时间', dataIndex: 'at', width: 172 },
-  { title: '告警 / 命中编号', key: 'id', width: 200 },
-  { title: objTitle.value, key: 'obj', width: 180, ellipsis: true },
-  ...(hasDims(hits.value.items) ? [DIM_COL] : []),
-  { title: '命中值', dataIndex: 'value', width: 200, ellipsis: { showTitle: true } },
-  { title: '阈值', dataIndex: 'threshold', width: 160, ellipsis: { showTitle: true } },
-  { title: '处理状态', key: 'result', width: 110 },
-]);
-const hitOpen = computed<Hit | RuleHitDetailDto | undefined>(() => (q('hit')
-  ? (live.value ? (remote.hit?.id === q('hit') ? remote.hit : undefined) : hitsOf(base.value.id).find((h) => h.id === q('hit'))) : undefined));
-const openHit = (h: Hit) => setQ({ hit: h.id });
-const hitLinked = computed(() => (live.value ? (remote.hit?.linkedAction ?? undefined) : hitOpen.value?.alertId ? ACTIONS.find((a) => a.source.alertId === hitOpen.value!.alertId) : undefined));
-const hitTimeline = computed(() => {
-  const h = hitOpen.value; if (!h) return [];
-  if (live.value) return remote.hit?.timeline ?? [];
-  if ('alert' in h && h.alert) return alertTimeline(h.alert as Alert).map((t) => ({ time: t.time, text: t.text, desc: t.who, status: t.abnormal ? 'warn' : 'done' }));
-  return [{ time: h.at, text: `规则 ${h.ruleId} v${rule.value.version} 命中`, desc: '系统', status: 'done' },
-    { time: h.at, text: h.result === '已去重' ? `去重键相同，冷却期（${rule.value.cooldown}）内不再通知` : `已通知负责人 ${rule.value.owner}`, desc: '系统', status: 'done' }];
-});
-/** 条件页下半部：最近几次命中（只读速览，完整列表在“命中历史”）；草稿多横幅和旧表达式，只放 3 条保证一屏 */
-const recentHits = computed(() => (live.value ? remote.recent : [...hitsOf(base.value.id)]).sort((a, b) => b.at.localeCompare(a.at)).slice(0, isDraft.value ? 3 : 5));
-const recentCols = computed(() => [
-  { title: '命中时间', dataIndex: 'at', width: 172 },
-  { title: '告警 / 命中编号', key: 'id', width: 200 },
-  { title: objTitle.value, key: 'obj', width: 180, ellipsis: true },
-  { title: '命中值', dataIndex: 'value', width: 200, ellipsis: { showTitle: true } },
-  { title: '处理状态', key: 'result', width: 110 },
-]);
-const resultBadge = (s: string) => (s === '待处理' ? 'warning' : 'default');
 
 /* 回放试跑 */
+const HRANGES = [{ label: '近 7 天', value: '7d' }, { label: '近 30 天', value: '30d' }];
 const rrange = computed({ get: () => (q('rrange') === '30d' ? '30d' : '7d'), set: (v) => setQ({ rrange: v === '7d' ? undefined : v, run: undefined, rpage: undefined }) });
 const rver = computed({ get: () => (q('rver') === 'draft' && draftDef.value ? 'draft' : 'cur'), set: (v) => setQ({ rver: v === 'cur' ? undefined : v, run: undefined, rpage: undefined }) });
-const VER_OPTS = computed(() => [{ label: `当前 v${base.value.version}`, value: 'cur' }, ...(draftDef.value ? [{ label: `草稿 v${draftDef.value.version}`, value: 'draft' }] : [])]);
+const VER_OPTS = computed(() => [{ label: '当前规则', value: 'cur' }, ...(draftDef.value ? [{ label: '草稿', value: 'draft' }] : [])]);
 const ran = computed(() => q('run') === '1');
 const running = ref(false);
 const replayError = ref('');
@@ -537,46 +548,11 @@ const sampleCols = computed(() => [
   { title: live.value ? '条件计算结果' : '与实际命中对比', key: 'diff', width: 220, ellipsis: { showTitle: true } },
 ]);
 
-/* 版本历史 */
-const comparison = ref<{ version: number; release: string; definition: RuleDef } | null>(null);
-const comparisonFields: { key: keyof RuleDef; label: string }[] = [
-  { key: 'name', label: '名称' }, { key: 'desc', label: '说明' }, { key: 'objKind', label: '对象类型' },
-  { key: 'conds', label: '条件' }, { key: 'logic', label: '条件逻辑' }, { key: 'expr', label: '表达式' },
-  { key: 'trigger', label: '触发方式' }, { key: 'dedupe', label: '去重' }, { key: 'cooldown', label: '冷却时间' },
-  { key: 'autoStage', label: '动作配置' },
-];
-function versionValue(value: unknown) { return typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value ?? '—'); }
-async function compareVersion(version: number) {
-  const id = base.value.id, context = dynamicContextKey();
-  try {
-    const saved = await getRuleVersionSnapshot(id, version);
-    if (id === base.value.id && context === dynamicContextKey()) comparison.value = { version, ...saved };
-  } catch (error) { fail(error); }
-}
-watch([realId, dynamicContextKey], () => { comparison.value = null; });
-const restoring = ref(false);
-async function restoreVersion(version: number) {
-  if (restoring.value || readonly.value || draftCR.value || edits[base.value.id]) return;
-  const id = base.value.id, context = dynamicContextKey();
-  try {
-    const saved = await getRuleVersionSnapshot(id, version);
-    const ok = await confirm.ask({ title: '恢复历史规则版本', target: `${base.value.name} · v${version}`, okText: '恢复并生效', impact: `以 ${saved.release} 中的真实规则快照创建新版本，保留原版本与历史执行身份；历史引用、身份或权限不可用时将阻断。` });
-    if (!ok || id !== base.value.id || context !== dynamicContextKey()) return;
-    restoring.value = true;
-    const result = await restoreRuleVersion(id, version);
-    if (id !== base.value.id || context !== dynamicContextKey()) return;
-    useAppStore().ontologyVersion = result.ver;
-    comparison.value = null;
-    await Promise.all([loadList(), loadDetail(), loadOverview()]);
-    message.success(`已恢复为新版本，发布记录 ${result.ver}`);
-  } catch (error) { fail(error); }
-  finally { restoring.value = false; }
-}
-
-const versions = computed(() => (live.value ? remote.versions : ruleVersions(base.value, draftDef.value?.version)));
 const confirmers = computed(() => (live.value ? remote.meta.confirmers : CONFIRMERS));
-const mappingSources = computed(() => (live.value ? remote.meta.mappingSources : MAPPING_SOURCES)
-  .filter((source) => rule.value.trigger.kind !== '定时' || !source.startsWith('事件.')));
+const mappingSources = computed(() => live.value
+  ? ruleMappingSources(rule.value.trigger.kind === '事件'
+    ? remote.meta.events.find(event => event.id === rule.value.trigger.eventId)?.fields : [])
+  : MAPPING_SOURCES.filter(source => rule.value.trigger.kind !== '定时' || !source.startsWith('事件.')));
 
 // ---- 真接口：按当前选中 / 页签 / 筛选取数，失败给提示 ----
 let listSeq = 0;
@@ -599,62 +575,38 @@ const guard = <T,>(key: () => string, run: () => Promise<T>, set: (v: T) => void
   };
 };
 const loadDetail = guard(() => realId.value, () => getRule(realId.value), (v) => { remote.detail = v; }, () => { remote.detail = null; });
-const loadOverview = guard(() => realId.value, async () => {
-  const id = realId.value;
-  const [h7, rec] = await Promise.all([listRuleHits(id, '7d', 1, 1), listRuleHits(id, '30d', 1, 5)]);
-  return { h7: h7.total, rec: rec.items };
-}, (v) => { remote.hits7 = v.h7; remote.recent = v.rec; });
-const ruleTabDataKey = () => remote.detail?.id === realId.value
-  ? JSON.stringify([realId.value, remote.detail.version, remote.detail.draft?.version, remote.detail.displayStatus, remote.detail.cr]) : '';
-const loadStaged = guard(() => tab.value === 'action' ? ruleTabDataKey() : '',
-  () => listRuleActionRuns(realId.value), v => { remote.staged = v.items as unknown as ActionRecord[]; },
-  () => { remote.staged = []; });
-const loadVersions = guard(() => tab.value === 'versions' ? ruleTabDataKey() : '',
-  () => listRuleVersions(realId.value), v => { remote.versions = v; }, () => { remote.versions = []; });
-function watchRuleTabData() {
-  return watch([dynamicContextKey, realId, tab, ruleTabDataKey], () => { void loadStaged(); void loadVersions(); },
-    { immediate: true, flush: 'sync' });
-}
-const loadHits = guard(() => (tab.value === 'hits' && realId.value ? `${realId.value}|${hrange.value}|${hq.page.value}|${hq.size.value}` : ''), () => listRuleHits(realId.value, hrange.value as '7d' | '30d', hq.page.value, hq.size.value), (v) => { remote.hits = v; if (v.page && v.page !== hq.page.value) hq.page.value = v.page; });
-const loadHit = guard(() => q('hit'), () => getRuleHit(q('hit')), (v) => { remote.hit = v as RuleHitDetailDto; }, () => { remote.hit = null; });
+const loadOverview = guard(() => realId.value, () => listRuleHits(realId.value, '7d', 1, 1),
+  (v) => { remote.hits7 = v.total; });
 if (live.value) {
-  watch(dynamicContextKey, () => { assistantNew.value = null; assistantPending.value = null; for (const id of Object.keys(assistantNotes)) delete assistantNotes[id]; ++listSeq; ++replaySeq; for (const id of Object.keys(edits)) delete edits[id]; for (const id of Object.keys(titleNames)) delete titleNames[id]; defaultRuleId.value = ''; remote.items = []; remote.total = 0; remote.detail = null; remote.meta = emptyRuleMeta(); remote.hits = { items: [], total: 0 }; remote.hits7 = 0; remote.recent = []; remote.hit = null; remote.replay = null; remote.versions = []; remote.staged = []; running.value = false; savingDraft.value = false; saveError.value = ''; }, { flush: 'sync' });
-  const loadMeta = guard(() => dynamicContextKey(), getRulesMeta, (m) => { remote.meta = m; });
-  watch(dynamicContextKey, loadMeta, { immediate: true, flush: 'sync' });
+  watch(dynamicContextKey, () => { assistantNew.value = null; assistantPending.value = null; for (const id of Object.keys(assistantNotes)) delete assistantNotes[id]; ++listSeq; ++replaySeq; for (const id of Object.keys(edits)) delete edits[id]; for (const id of Object.keys(titleNames)) delete titleNames[id]; defaultRuleId.value = ''; remote.items = []; remote.total = 0; remote.detail = null; remote.meta = emptyRuleMeta(); remote.hits7 = 0; remote.replay = null; running.value = false; savingDraft.value = false; saveError.value = ''; }, { flush: 'sync' });
+  watch(dynamicContextKey, refreshWiringMeta, { immediate: true, flush: 'sync' });
   watch([dynamicContextKey, kw, trig, stf, lpage], loadList, { immediate: true, flush: 'sync' });
-  watch([dynamicContextKey, realId], () => { ++definitionSeq; remote.detail = null; remote.hits = { items: [], total: 0 }; remote.recent = []; remote.hits7 = 0; remote.hit = null; remote.replay = null; ++replaySeq; running.value = false; savingDraft.value = false; saveError.value = ''; remote.versions = []; remote.staged = []; loadDetail(); loadOverview(); }, { immediate: true, flush: 'sync' });
-  watchRuleTabData();
-  watch([dynamicContextKey, realId, tab, hrange, hq.page, hq.size], loadHits, { immediate: true, flush: 'sync' });
-  watch([dynamicContextKey, () => q('hit')], loadHit, { immediate: true, flush: 'sync' });
+  watch([dynamicContextKey, realId], () => { ++definitionSeq; remote.detail = null; remote.hits7 = 0; remote.replay = null; ++replaySeq; running.value = false; savingDraft.value = false; saveError.value = ''; loadDetail(); loadOverview(); }, { immediate: true, flush: 'sync' });
   watch([dynamicContextKey, ran, replayKey, () => remote.detail?.id], () => { if (ran.value && remote.detail?.id === realId.value && remote.replay?.k !== replayKey.value) fetchReplay(); }, { immediate: true, flush: 'sync' });
 }
-const verCols = [
-  { title: '版本', key: 'ver', width: 80 },
-  { title: '状态', key: 'status', width: 96 },
-  { title: '变更说明', dataIndex: 'change' },
-  { title: '发布人', dataIndex: 'by', width: 96 },
-  { title: '时间', dataIndex: 'at', width: 160 },
-  { title: '操作', key: 'op', width: 110 },
-];
 const deletion = useDefinitionDelete('rule', {
   target: () => base.value.id ? { id: base.value.id, name: `${base.value.name}（${base.value.id}）` } : undefined,
-  enabled: () => live.value && !readonly.value && !newOpen.value && !draftCR.value && !savingDraft.value && !openingEdit.value && !restoring.value,
+  enabled: () => live.value && !readonly.value && !interfaceOrigin.value && !newOpen.value && !draftCR.value && !savingDraft.value && !openingEdit.value,
   context: dynamicContextKey,
   afterDelete: async (id, current) => {
     ++definitionSeq; delete edits[id];
     remote.items = remote.items.filter(item => item.id !== id); remote.detail = null; defaultRuleId.value = '';
-    remote.hit = null; remote.replay = null; remote.versions = []; remote.staged = [];
+    remote.replay = null;
     await setQ({ rule: undefined, view: undefined, hit: undefined });
     if (current()) await loadList();
   },
 });
+const automationOpen = ref(false);
+useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value || !!interfaceOrigin.value || automationOpen.value || newOpen.value || !!draftCR.value || Object.keys(edits).length > 0);
 </script>
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-tooltip v-if="live" :title="readonly ? reason : deletion.error.value || (draftCR ? '请先保存或放弃当前编辑' : '删除当前规则')"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除</a-button></a-tooltip>
+    <a-button v-if="live" @click="automationOpen = true">流程编排</a-button>
+    <a-tooltip v-if="live && !interfaceOrigin" :title="readonly ? reason : deletion.error.value || (draftCR ? '请先保存或放弃当前编辑' : '删除当前规则')"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除</a-button></a-tooltip>
     <a-tooltip :title="reason"><a-button :disabled="readonly" @click="openNew">新建规则</a-button></a-tooltip>
   </Teleport>
+  <AutomationDrawer v-model:open="automationOpen" />
 
   <div class="ru">
     <div class="panel ru-list side-list">
@@ -667,7 +619,7 @@ const deletion = useDefinitionDelete('rule', {
         <li v-for="r in list" :key="r.id" class="side-list-item" :class="{ active: r.id === base.id }" @click="pick(r.id)">
           <div class="ru-row side-list-row" :title="`${r.id} · ${r.trigger.kind} · ${objectKindLabel(r.objKind)} · ${r.output}`">
             <span class="t-14 ru-name side-list-name">{{ r.name }}</span>
-            <span class="t-12 num ru-meta side-list-meta"><span v-if="r.status !== '已发布'" :class="ruleStatus(r).badge === 'warning' ? 'tl-attention' : 'c-2'">{{ ruleStatus(r).text }} · </span><span class="c-1">v{{ r.version }}</span></span>
+            <span v-if="r.status !== '已发布'" class="t-12 ru-meta side-list-meta" :class="ruleStatus(r).badge === 'warning' ? 'tl-attention' : 'c-2'">{{ ruleStatus(r).text }}</span>
           </div>
         </li>
       </ul>
@@ -681,17 +633,18 @@ const deletion = useDefinitionDelete('rule', {
       <div class="ru-head">
         <span class="t-16 fw-600 c-1">{{ rule.name }}</span>
         <span class="t-14 c-3 num">{{ rule.id }}</span>
-        <span class="t-14 c-3 num">{{ isDraft ? `草稿 v${rule.version}（${base.version == null ? '未发布' : `已发布 v${base.version}`}）` : base.version == null ? '未发布' : `v${base.version}` }}</span>
+        <span v-if="isDraft || base.version == null" class="t-14 c-3">{{ isDraft ? '草稿' : '未发布' }}</span>
         <a-badge :status="ruleStatus(base).badge" :text="ruleStatus(base).text" />
         <a-segmented v-if="draftCR && !readonly" size="small" :value="isDraft ? 'draft' : 'published'"
           :options="[{ label: '已生效', value: 'published' }, { label: '正在编辑', value: 'draft' }]"
           @change="(v: any) => setView(v)" />
         <span class="ru-sp" />
         <span v-if="readonly" class="t-12 c-3">{{ reason }}</span>
-        <a-tooltip :title="readonly ? reason : isDraft ? saveTip : ''">
+        <router-link v-if="interfaceOrigin" :to="{ name: 'object-interfaces', query: { ontology: route.query.ontology, ver: route.query.ver, interface: interfaceOrigin.interfaceId, tab: 'rules' } }"><a-button>管理共享规则</a-button></router-link>
+        <a-tooltip v-else :title="readonly ? reason : isDraft ? saveTip : ''">
           <a-button v-if="!draftCR || readonly" type="primary" :loading="openingEdit" :disabled="readonly" @click="openChange(`${base.name}（${base.id}）`)">编辑规则</a-button>
           <a-button v-else-if="!isDraft" type="primary" @click="setView('draft')">继续编辑</a-button>
-          <a-button v-else type="primary" :loading="savingDraft" :disabled="!stageParametersReady || missingReq.length > 0 || !draftDef || (live && !definitionEditable)" @click="saveDraft">保存并生效</a-button>
+          <a-button v-else type="primary" :loading="savingDraft" :disabled="!stageParametersReady || missingReq.length > 0 || invalidLiterals.length > 0 || invalidSources.length > 0 || !draftDef || (live && !definitionEditable)" @click="saveDraft">保存并生效</a-button>
         </a-tooltip>
         <span v-if="!readonly && missingReq.length" class="t-12 c-warning">缺少必填参数：{{ missingReq.join('、') }}</span>
       </div>
@@ -700,16 +653,14 @@ const deletion = useDefinitionDelete('rule', {
         <a-tab-pane key="cond" tab="条件" />
         <a-tab-pane key="trigger" tab="触发方式" />
         <a-tab-pane key="action" tab="动作" />
-        <a-tab-pane key="hits" tab="命中历史" />
         <a-tab-pane v-if="live" key="runs" tab="定时运行" />
         <a-tab-pane key="replay" tab="回放试跑" />
-        <a-tab-pane key="versions" tab="版本历史" />
       </a-tabs>
 
       <!-- 条件 -->
       <div v-if="tab === 'cond'" class="ru-body">
         <div v-if="isDraft && metricBumped.length" class="ru-remind t-12">
-          <span class="c-warning">条件引用的{{ metricBumped.map((m) => `${m.name}口径 v${m.from} → v${m.to}`).join('、') }}：口径升版后需回放试跑</span>
+          <span class="c-warning">条件引用的{{ metricBumped.map((m) => m.name).join('、') }}口径已修改，请回放试跑</span>
           <a @click="tab = 'replay'; setQ({ tab: 'replay', rver: 'draft' })">去回放试跑</a>
         </div>
         <div class="ru-sec t-14 fw-600">{{ rule.desc }}</div>
@@ -718,7 +669,7 @@ const deletion = useDefinitionDelete('rule', {
         <template v-else>
         <div class="ru-tool">
           <span class="t-12 c-2">以下条件同时满足（{{ rule.logic }}）时命中</span>
-          <InfoTip text="指标引用的是本体里发布的口径，口径升版不会自动跟随" />
+          <InfoTip text="指标引用的是已保存的口径，后续修改不会自动跟随" />
           <span class="ru-sp" />
           <a-tooltip :title="editTip"><a-button size="small" :disabled="!isDraft">添加条件</a-button></a-tooltip>
         </div>
@@ -727,13 +678,6 @@ const deletion = useDefinitionDelete('rule', {
             <template v-if="column.key === 'field'">
               <HoverCard v-if="record.metric" kind="metric" :id="record.metric">{{ record.field }}</HoverCard>
               <span v-else>{{ record.field }}</span>
-            </template>
-            <template v-else-if="column.key === 'ver'">
-              <template v-if="record.metricVer">
-                <span v-if="isDraft && record.metricVer !== base.conds[index]?.metricVer" class="num c-2"><span class="c-3 ru-old">v{{ base.conds[index]?.metricVer }}</span> → 口径 v{{ record.metricVer }}<a-tag class="ru-diff">修改</a-tag></span>
-                <span v-else class="num c-2">口径 v{{ record.metricVer }}</span>
-              </template>
-              <span v-else class="c-3">对象字段</span>
             </template>
             <template v-else-if="column.key === 'value'">
               <a-input v-if="isDraft" size="small" :value="record.value" class="ru-th" @update:value="(v: string) => (ensureEdits().thresholds[index] = v)" />
@@ -754,30 +698,23 @@ const deletion = useDefinitionDelete('rule', {
           <a-descriptions-item label="命中后">{{ rule.output === '告警' ? `生成${rule.level}级告警，进入告警处理` : '通知负责人（不生成告警）' }}</a-descriptions-item>
           <a-descriptions-item label="对象">{{ objectKindLabel(rule.objKind) }}</a-descriptions-item>
           <a-descriptions-item label="负责人">{{ rule.owner }}</a-descriptions-item>
+          <a-descriptions-item v-if="live && rule.output === '通知'" label="通知收件人">{{ remote.meta.notificationRecipients?.find(person => person.id === rule.trigger.notification?.recipientUserId)?.name || rule.owner }}</a-descriptions-item>
           <a-descriptions-item label="近 7 天命中">{{ fmtInt(hits7) }} 次</a-descriptions-item>
         </a-descriptions>
-        <div class="ru-tool ru-sec">
-          <span class="t-14 fw-600">最近命中</span>
-          <span class="ru-sp" />
-          <a class="t-12" @click="tab = 'hits'">查看全部命中历史</a>
-        </div>
-        <a-table :columns="recentCols" :data-source="recentHits" :pagination="false" size="small" row-key="id" :locale="{ emptyText: '还没有命中' }">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'id'"><a class="num" @click="openHit(record)">{{ record.id }}</a></template>
-            <template v-else-if="column.key === 'obj'"><ObjRef :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef></template>
-            <template v-else-if="column.key === 'result'"><a-badge :status="resultBadge(record.result)" :text="record.result" /></template>
-          </template>
-        </a-table>
       </div>
 
       <!-- 触发方式 -->
       <div v-else-if="tab === 'trigger'" class="ru-body">
         <RuleDefinitionEditor v-if="live" :rule="rule" :meta="remote.meta" :editable="definitionEditable" section="trigger" @update="updateDefinition" />
+        <div v-if="live && rule.trigger.kind === '事件'" class="ru-event-wiring">
+          <a-alert v-if="wiringMetaError || eventWiring" :type="wiringMetaError ? 'error' : eventWiring?.type" :message="wiringMetaError || eventWiring?.title" show-icon />
+          <a-space><router-link v-if="eventWiringLink" :to="eventWiringLink"><a-button size="small">配置该事件订阅方</a-button></router-link><a-button v-if="!currentApiContext().ver" size="small" :loading="wiringMetaLoading" @click="refreshWiringMeta">刷新接线状态</a-button></a-space>
+        </div>
         <template v-else>
         <div class="ru-tool">
           <a-segmented :value="rule.trigger.kind" :options="['定时', '事件']" size="small" :disabled="!isDraft" />
           <span class="t-12 c-2">{{ rule.trigger.kind === '定时' ? '按计划时间批量计算' : '收到事件后逐条计算，延迟秒级' }}</span>
-          <InfoTip text="规则版本发布后才按新的触发方式运行；草稿里的修改只在回放试跑中生效。" />
+          <InfoTip text="规则发布后才按新的触发方式运行，草稿里的修改只在回放试跑中生效。" />
           <span class="ru-sp" />
           <a-tooltip :title="editTip"><a-button size="small" :disabled="!isDraft">修改触发方式</a-button></a-tooltip>
         </div>
@@ -790,7 +727,7 @@ const deletion = useDefinitionDelete('rule', {
           <a-descriptions-item label="单次超时">10 分钟，超时记为运行失败并通知负责人</a-descriptions-item>
         </a-descriptions>
         <a-descriptions v-else :column="2" bordered size="small">
-          <a-descriptions-item label="订阅事件">{{ evType?.name }}<span class="t-12 c-3 num ru-gap">{{ evType?.api }} · {{ evType?.version }}</span></a-descriptions-item>
+          <a-descriptions-item label="订阅事件">{{ evType?.name }}<span class="t-12 c-3 num ru-gap">{{ evType?.api }}</span></a-descriptions-item>
           <a-descriptions-item label="事件来源">{{ evType?.sourceRef }}</a-descriptions-item>
           <a-descriptions-item label="过滤条件"><span class="num">{{ rule.trigger.filter }}</span></a-descriptions-item>
           <a-descriptions-item label="投递保证">{{ evType?.delivery }} · {{ evType?.ordering }}</a-descriptions-item>
@@ -804,83 +741,66 @@ const deletion = useDefinitionDelete('rule', {
 
       <!-- 动作 -->
       <div v-else-if="tab === 'action'" class="ru-body ru-act">
-        <div class="ru-act-left">
-          <div class="ru-sec t-14 fw-600">命中后可执行的动作</div>
-          <a-descriptions :column="2" bordered size="small">
-            <a-descriptions-item label="动作类型">{{ actType ? `${actType.name} · ${actType.version}` : rule.output === '告警' ? '无（只产生告警）' : '无（只通知）' }}</a-descriptions-item>
-            <a-descriptions-item label="外部系统">{{ actSystem }}</a-descriptions-item>
-            <a-descriptions-item label="幂等键"><span class="num">{{ actType?.idemKey ?? '--' }}</span></a-descriptions-item>
-          </a-descriptions>
-          <div class="ru-sec t-14 fw-600 ru-sec-row">
-            <span>命中后生成动作 <InfoTip text="选择待确认或自动执行。只有动作自身策略也允许自动执行时才会自动提交；更严格的审批和确认策略优先。" /></span>
-            <a-tooltip :title="editTip">
-              <a-switch :checked="stageEdit.enabled" :disabled="!isDraft" size="small" @change="(v: any) => (ensureEdits().autoStage.enabled = !!v)" />
+        <section class="ru-action-section" aria-label="动作信息">
+          <h3 class="ru-action-heading">动作信息</h3>
+          <dl class="ru-action-summary">
+            <div><dt>可执行动作</dt><dd class="ru-action-name">{{ actType ? actType.name : rule.output === '告警' ? '仅生成告警' : '仅发送通知' }}</dd></div>
+            <div><dt>外部系统</dt><dd>{{ actSystem }}</dd></div>
+            <div><dt>幂等键</dt><dd class="num">{{ actIdemKey }}</dd></div>
+          </dl>
+          <a-alert v-if="actionSummaryError" type="warning" message="动作信息加载失败" :description="actionSummaryError" show-icon />
+        </section>
+        <section class="ru-action-section" aria-label="执行设置">
+          <div class="ru-action-section-head">
+            <h3 class="ru-action-heading">命中后生成动作</h3>
+            <a-tag v-if="!isDraft" class="ru-action-state">{{ stageEdit.enabled ? '已启用' : '未启用' }}</a-tag>
+            <a-tooltip v-if="isDraft" :title="editTip">
+              <a-switch :checked="stageEdit.enabled" :disabled="rule.output === '通知'" aria-label="命中后生成动作" @change="(v: any) => (ensureEdits().autoStage.enabled = !!v)" />
             </a-tooltip>
           </div>
-          <div class="ru-form">
-            <span class="t-12 c-3">动作类型</span>
-            <a-select :value="stageEdit.actionTypeId || undefined" :options="actOptions" :disabled="!isDraft || !stageEdit.enabled" placeholder="选择动作类型" size="small" @change="(v: any) => onStageType(v)" />
-            <span class="t-12 c-3">确认人</span>
-            <a-select :value="stageEdit.confirmer || undefined" :options="confirmers.map((c) => ({ value: c, label: c }))" :disabled="!isDraft || !stageEdit.enabled" placeholder="选择确认人" size="small"
-              @change="(v: any) => (ensureEdits().autoStage.confirmer = v)" />
-            <span class="t-12 c-3">执行方式</span>
-            <a-select :value="stageEdit.executionMode ?? 'confirm'" :options="[{ value: 'confirm', label: '生成待确认' }, { value: 'auto', label: '自动执行' }]" :disabled="!definitionEditable || !stageEdit.enabled" size="small"
-              @change="(v: 'confirm' | 'auto') => (ensureEdits().autoStage.executionMode = v)" />
-            <span class="t-12 c-3">有效期（秒）</span>
-            <a-input-number :value="stageEdit.validitySeconds ?? 0" :min="0" :max="86400" :precision="0" :disabled="!definitionEditable || !stageEdit.enabled" size="small"
-              @update:value="(v: number | null) => (ensureEdits().autoStage.validitySeconds = v ?? 0)" />
-          </div>
-          <div class="t-12 c-3">0 不额外设限；外发前会复核原规则，过期或条件不再满足时需重新核对并发起。</div>
-          <div class="t-12 c-3">动作自身的确认或审批策略优先，选择自动执行也可能生成待确认或待审批动作。</div>
-          <div v-if="rule.trigger.kind === '定时'" class="t-12 c-3">定时触发不支持使用事件字段作为动作参数来源。</div>
+          <a-form v-if="isDraft" layout="vertical" class="ru-action-form">
+            <a-form-item label="动作类型"><a-select :value="stageEdit.actionTypeId || undefined" :options="actOptions" :disabled="!stageEdit.enabled" placeholder="选择动作类型" @change="(v: any) => onStageType(v)" /></a-form-item>
+            <a-form-item label="执行方式"><a-select :value="stageEdit.executionMode ?? 'confirm'" :options="[{ value: 'confirm', label: '生成待确认' }, { value: 'auto', label: '自动执行' }]" :disabled="!definitionEditable || !stageEdit.enabled"
+              @change="(v: 'confirm' | 'auto') => (ensureEdits().autoStage.executionMode = v)" /></a-form-item>
+            <a-form-item v-if="stageEdit.executionMode !== 'auto'" label="确认人"><a-select :value="stageEdit.confirmer || undefined" :options="confirmers.map((c) => ({ value: c, label: c }))" :disabled="!stageEdit.enabled" placeholder="选择确认人"
+              @change="(v: any) => (ensureEdits().autoStage.confirmer = v)" /></a-form-item>
+            <a-form-item label="有效期"><a-input-number :value="stageEdit.validitySeconds ?? 0" :min="0" :max="86400" :precision="0" :disabled="!definitionEditable || !stageEdit.enabled" addon-after="秒"
+              @update:value="(v: number | null) => (ensureEdits().autoStage.validitySeconds = v ?? 0)" /></a-form-item>
+          </a-form>
+          <dl v-else class="ru-action-settings">
+            <div><dt>动作类型</dt><dd>{{ stageType?.name || stageEdit.actionTypeId || '—' }}</dd></div>
+            <div><dt>执行方式</dt><dd>{{ stageEdit.executionMode === 'auto' ? '自动执行' : '生成待确认' }}</dd></div>
+            <div v-if="stageEdit.executionMode !== 'auto'"><dt>确认人</dt><dd>{{ stageEdit.confirmer || '—' }}</dd></div>
+            <div><dt>有效期</dt><dd>{{ stageEdit.validitySeconds ? `${stageEdit.validitySeconds} 秒` : '未设置' }}</dd></div>
+          </dl>
+        </section>
+        <section class="ru-action-section" aria-label="参数映射">
+          <h3 class="ru-action-heading">参数映射</h3>
           <a-table :columns="mapCols" :data-source="mappingRows" :pagination="false" size="small" row-key="param" class="ru-map"
-            :locale="{ emptyText: '先选择动作类型' }">
+            :locale="{ emptyText: stageEdit.actionTypeId ? '暂无参数' : '请选择动作类型' }">
             <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'param'">{{ record.param }}<span v-if="record.required" class="c-error"> *</span></template>
+              <template v-if="column.key === 'param'"><div class="ru-map-param">{{ record.param }}<span v-if="record.required" class="c-error"> *</span></div><span class="t-12 c-3">{{ record.type }}</span></template>
               <template v-else-if="column.key === 'from'">
-                <a-select v-if="isDraft && stageEdit.enabled" size="small" :value="record.from || undefined" placeholder="选择取值来源" class="ru-mapsel" allow-clear
-                  :options="[...new Set([record.from, ...mappingSources].filter(Boolean))].map((m) => ({ value: m, label: m }))" @change="(v: any) => setMapping(record.param, v ?? '')" />
-                <span v-else :class="record.from ? 'c-1' : 'c-3'">{{ record.from || '未映射' }}</span>
+                <div v-if="isDraft && stageEdit.enabled" class="ru-mapping-inputs" :class="{ 'ru-mapping-literal': record.from === '固定值' }">
+                  <a-select :value="record.from || undefined" :aria-label="`${record.param}取值来源`" placeholder="选择取值来源" allow-clear
+                    :options="mappingSourceOptions(record.from, mappingSources)" @change="(v: any) => setMapping(record.param, v ?? '')" />
+                  <template v-if="record.from === '固定值'">
+                    <a-switch v-if="record.type === '布尔'" :checked="record.value === true" checked-children="是" un-checked-children="否" :aria-label="`${record.param}固定值`" @update:checked="(v: boolean) => setLiteral(record.param, v)" />
+                    <a-input-number v-else-if="numericLiteral(record.type)" :value="record.value" :precision="record.type === '整数' ? 0 : undefined" :aria-label="`${record.param}固定值`" @update:value="(v: number | null) => setLiteral(record.param, v)" />
+                    <a-input v-else :value="record.value" placeholder="填写固定值" :aria-label="`${record.param}固定值`" @update:value="(v: string) => setLiteral(record.param, v)" />
+                  </template>
+                </div>
+                <span v-else class="ru-map-value" :class="record.from ? 'c-1' : 'c-3'">{{ mappingText(record) || '未映射' }}</span>
               </template>
             </template>
           </a-table>
-        </div>
-        <div class="ru-act-right">
-          <div class="ru-sec t-14 fw-600 ru-sec-row"><span>已暂存的动作 <InfoTip text="在左侧导航“运行 · 动作中心”的“待确认”里确认或撤回。" /></span><span class="t-12 c-2 fw-400">待确认 {{ stagedPending }} 条 · 共 {{ staged.length }} 条</span></div>
-          <div v-for="a in staged.slice(0, 9)" :key="a.id" class="ru-st">
-            <span class="t-12 num c-2">{{ a.id }}</span>
-            <span class="t-12 c-1 ru-st-o" :title="a.objLabel">{{ a.objLabel }}</span>
-            <span v-if="a.status === '结果未知'" class="t-12 tl-attention"><QuestionCircleOutlined /> 结果未知 · 待对账</span>
-            <a-badge v-else :status="a.status === '待确认' ? 'warning' : a.status === '失败' || a.reconcile === '外部未执行' ? 'error' : 'default'" :text="a.reconcile ? `${a.status} · ${a.reconcile}` : a.status" :title="a.failReason" />
-          </div>
-          <div v-if="!staged.length" class="t-12 c-3">暂无。开启后命中生成的动作会出现在这里和动作中心“待确认”。</div>
-        </div>
-      </div>
-
-      <!-- 命中历史 -->
-      <div v-else-if="tab === 'hits'" class="ru-body">
-        <div class="ru-tool">
-          <a-segmented v-model:value="hrange" :options="HRANGES" size="small" />
-          <span class="ru-sp" />
-          <span class="t-12 c-3">{{ rule.output === '告警' ? '点告警编号在当前页查看告警与处理记录' : '该规则命中只发通知，点编号查看命中详情' }}</span>
-        </div>
-        <div class="paged-scroll">
-          <a-table :columns="hitCols" :data-source="hits.items" :pagination="false" size="middle" row-key="id" :locale="{ emptyText: '该时间范围内没有命中' }">
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'id'"><a class="num" @click="openHit(record)">{{ record.id }}</a></template>
-              <template v-else-if="column.key === 'obj'"><ObjRef :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef></template>
-              <template v-else-if="column.key === 'dims'"><template v-if="dimsOf(record).length"><template v-for="(dm, i) in dimsOf(record)" :key="`${dm.objKind}:${dm.id}`">{{ i ? '、' : '' }}<ObjRef :kind="dm.objKind" :id="dm.id">{{ dm.label ?? dm.id }}</ObjRef></template></template><span v-else class="c-3">--</span></template>
-              <template v-else-if="column.key === 'result'"><a-badge :status="resultBadge(record.result)" :text="record.result" /></template>
-            </template>
-          </a-table>
-        </div>
-        <AppPagination v-model:page="hq.page.value" v-model:size="hq.size.value" variant="full" :total="hits.total" :default-size="hq.defaultSize" unit="次命中" />
+        </section>
       </div>
 
       <!-- 回放试跑 -->
       <div v-else-if="tab === 'replay'" class="ru-body">
         <div v-if="metricBumped.length" class="ru-remind t-12">
-          <span class="c-warning">草稿把{{ metricBumped.map((m) => `${m.name}口径 v${m.from} → v${m.to}`).join('、') }}：口径升版后需回放试跑，确认命中变化再发布</span>
+          <span class="c-warning">草稿引用的{{ metricBumped.map((m) => m.name).join('、') }}口径已修改，请回放试跑，确认命中变化再发布</span>
         </div>
         <div class="ru-tool">
           <a-segmented v-if="live" v-model:value="rmode" :options="[{ label: '当前数据推演', value: 'snapshot' }, { label: '历史事件回放', value: 'events' }]" size="small" />
@@ -888,7 +808,7 @@ const deletion = useDefinitionDelete('rule', {
             <span class="t-12 c-3">时间范围</span>
             <a-segmented v-model:value="rrange" :options="HRANGES" size="small" />
           </template>
-          <span class="t-12 c-3">规则版本</span>
+          <span class="t-12 c-3">试跑规则</span>
           <a-segmented v-model:value="rver" :options="VER_OPTS" size="small" />
           <a-tooltip :title="reason"><a-button size="small" :loading="running" :disabled="readonly" @click="runReplay">开始试跑</a-button></a-tooltip>
           <span class="ru-sp" />
@@ -905,11 +825,11 @@ const deletion = useDefinitionDelete('rule', {
               <div><span class="t-12 c-2">无法求值</span><span class="t-16 fw-600 c-1 num">{{ realReplay.unknown }}</span></div>
               <div v-if="realReplay.filtered"><span class="t-12 c-2">事件筛选排除</span><span class="t-16 fw-600 c-1 num">{{ realReplay.filtered }}</span></div>
             </div>
-            <span class="t-12 c-3">计算于 {{ realReplay.ranAt }} · {{ rver === 'draft' ? '已保存草稿' : '当前规则' }} v{{ realReplay.ruleVersion }} <InfoTip :text="`${realReplay.notice} 分页固定本次计算时间，有效期10分钟；输入变化需重新试跑。`" /></span>
+            <span class="t-12 c-3">计算于 {{ realReplay.ranAt }} · {{ rver === 'draft' ? '已保存草稿' : '当前规则' }} <InfoTip :text="`${realReplay.notice} 分页固定本次计算时间，有效期10分钟；输入变化需重新试跑。`" /></span>
           </template>
           <div v-else class="ru-stats">
-            <div><span class="t-12 c-2">实际命中（v{{ base.version }}）</span><span class="t-16 fw-600 c-1 num">{{ result.actual }}</span></div>
-            <div><span class="t-12 c-2">试跑会命中（{{ rver === 'draft' ? `草稿 v${draftDef?.version}` : `当前 v${base.version}` }}）</span><span class="t-16 fw-600 c-1 num">{{ result.would }}</span></div>
+            <div><span class="t-12 c-2">实际命中（当前规则）</span><span class="t-16 fw-600 c-1 num">{{ result.actual }}</span></div>
+            <div><span class="t-12 c-2">试跑会命中（{{ rver === 'draft' ? '草稿' : '当前规则' }}）</span><span class="t-16 fw-600 c-1 num">{{ result.would }}</span></div>
             <div><span class="t-12 c-2">新增命中</span><span class="t-16 fw-600 num c-1">{{ result.added }}</span></div>
             <div><span class="t-12 c-2">不再命中</span><span class="t-16 fw-600 num c-1">{{ result.removed }}</span></div>
             <div><span class="t-12 c-2">被去重 <InfoTip :text="`命中数只算会生成告警 / 通知的命中；去重键相同、在冷却期（${base.cooldown}）内的样本列为“被去重”，不计入`" /></span><span class="t-16 fw-600 num c-1">{{ result.deduped }}</span></div>
@@ -925,58 +845,12 @@ const deletion = useDefinitionDelete('rule', {
           </div>
           <AppPagination v-model:page="rq.page.value" v-model:size="rq.size.value" variant="full" :total="samples.total" :default-size="rq.defaultSize" unit="个样本" />
         </template>
-        <a-empty v-else class="ru-empty" description="选择时间范围和版本后开始试跑" />
+        <a-empty v-else class="ru-empty" description="选择时间范围和规则后开始试跑" />
       </div>
 
-      <!-- 版本历史 -->
-      <div v-else class="ru-body">
-        <div class="ru-tool">
-          <span class="t-12 c-2">共 {{ versions.length }} 个版本</span>
-          <InfoTip text="仅可对比实际保存的规则版本；缺少真实快照的历史版本不可恢复。" />
-        </div>
-        <a-table :columns="verCols" :data-source="versions" :pagination="false" size="middle" row-key="ver">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'ver'"><span class="num">v{{ record.ver }}</span></template>
-            <template v-else-if="column.key === 'status'"><a-badge :status="record.status === '草稿' ? 'warning' : 'default'" :text="record.status" /></template>
-            <template v-else-if="column.key === 'op'">
-              <a-space><a-button type="link" size="small" :disabled="!live || record.status === '草稿'" @click="compareVersion(record.ver)">对比</a-button><a-tooltip v-if="record.status === '已替代'" :title="readonly ? reason : draftCR ? '请先处理未完成的编辑' : '恢复为新版本'"><a-button type="link" size="small" :loading="restoring" :disabled="!live || readonly || !!draftCR || restoring" @click="restoreVersion(record.ver)">回滚</a-button></a-tooltip></a-space>
-            </template>
-          </template>
-        </a-table>
-      </div>
     </div>
   </div>
 
-  <a-modal :open="!!comparison" :title="`规则版本对比 · v${comparison?.version} / 当前`" :footer="null" :width="900" @cancel="comparison = null">
-    <p class="t-12 c-3">历史定义来源：{{ comparison?.release }} 的实际保存快照。</p>
-    <a-table v-if="comparison" :data-source="comparisonFields" :pagination="false" row-key="key" size="small" :columns="[{ title: '字段', dataIndex: 'label', width: 130 }, { title: `v${comparison.version}`, key: 'old' }, { title: '当前', key: 'current' }]">
-      <template #bodyCell="{ column, record }"><pre v-if="column.key === 'old'" style="white-space: pre-wrap; overflow-wrap: anywhere; margin: 0">{{ versionValue(comparison.definition[record.key as keyof RuleDef]) }}</pre><pre v-else-if="column.key === 'current'" style="white-space: pre-wrap; overflow-wrap: anywhere; margin: 0">{{ versionValue(base[record.key as keyof RuleDef]) }}</pre></template>
-    </a-table>
-  </a-modal>
-
-  <a-drawer :open="!!hitOpen" :width="520" :title="hitOpen ? (hitOpen.alertId ? `告警 ${hitOpen.id}` : `命中 ${hitOpen.id}`) : ''" @close="setQ({ hit: undefined })">
-    <template v-if="hitOpen">
-      <a-descriptions :column="1" bordered size="small">
-        <a-descriptions-item label="规则">{{ base.id }} {{ base.name }} · v{{ base.version }}</a-descriptions-item>
-        <a-descriptions-item label="对象"><ObjRef :kind="hitOpen.objKind" :id="hitOpen.objId">{{ hitOpen.objLabel }}</ObjRef></a-descriptions-item>
-        <a-descriptions-item v-if="dimsOf(hitOpen).length" label="维度"><template v-for="(dm, i) in dimsOf(hitOpen)" :key="`${dm.objKind}:${dm.id}`">{{ i ? '、' : '' }}<ObjRef :kind="dm.objKind" :id="dm.id">{{ dm.label ?? dm.id }}</ObjRef></template></a-descriptions-item>
-        <a-descriptions-item label="命中值">{{ hitOpen.value }}，阈值 {{ hitOpen.threshold }}</a-descriptions-item>
-        <a-descriptions-item label="命中时间"><span class="num">{{ hitOpen.at }}</span></a-descriptions-item>
-        <a-descriptions-item v-if="hitOpen.alert" label="级别 / 处理人">{{ hitOpen.alert.level }} · {{ hitOpen.alert.assignee ?? '未认领' }}</a-descriptions-item>
-        <a-descriptions-item label="状态"><a-badge :status="resultBadge(hitOpen.result)" :text="hitOpen.result" /></a-descriptions-item>
-        <a-descriptions-item v-if="hitOpen.alertId" label="关联动作">
-          <template v-if="hitLinked">
-            <span class="num">{{ hitLinked.id }}</span> {{ hitLinked.action }} ·
-            <span v-if="hitLinked.status === '结果未知'" class="tl-attention"><QuestionCircleOutlined /> 结果未知 · 待对账</span>
-            <span v-else :class="hitLinked.status === '失败' ? 'c-error' : hitLinked.status === '待确认' ? 'c-warning' : 'c-3'">{{ hitLinked.status }}</span>
-          </template>
-          <span v-else class="c-3">无</span>
-        </a-descriptions-item>
-      </a-descriptions>
-      <div class="ru-sec t-14 fw-600">处理记录</div>
-      <StatusTimeline :items="hitTimeline" />
-    </template>
-  </a-drawer>
   <a-modal v-model:open="newOpen" title="新建规则" ok-text="开始编辑" @ok="onNewOk" @cancel="assistantNew = null">
     <a-form layout="vertical">
       <a-form-item label="对象类型" required><a-select v-model:value="newForm.objKind" :options="objKindOptions" show-search option-filter-prop="label" /></a-form-item>
@@ -995,13 +869,14 @@ const deletion = useDefinitionDelete('rule', {
 
 <style scoped>
 .ru { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.ru-list { flex: none; }
+.ru-list { flex: none; align-self: stretch; }
 .ru-filter { padding: 12px 12px 8px; display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
 .ru-kw { flex: 1 1 100%; min-width: 0; }
 .ru-sel { flex: 1; min-width: 0; }
 .ru-items { flex: 1; min-height: 0; }
 .ru-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ru-meta { flex: none; }
+.ru-event-wiring { display: grid; gap: 12px; padding: 16px 0; }
 .ru-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ru-pager { flex: 1; min-height: 0; }
 .ru-detail { flex: 1; min-width: 0; }
@@ -1013,22 +888,37 @@ const deletion = useDefinitionDelete('rule', {
 .ru-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
 .ru-body { flex: 1; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
 .ru-sec { margin-top: 4px; }
-.ru-sec-row { display: flex; justify-content: space-between; align-items: center; }
 .ru-tool { display: flex; align-items: center; gap: 8px; flex: none; }
 .ru-remind { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border: var(--border); border-radius: var(--radius); background: var(--warning-bg); flex: none; }
-.ru-old { text-decoration: line-through; }
 .ru-diff { margin-left: 8px; }
 .ru-expr-old { text-decoration: line-through; margin-bottom: -4px; }
 .ru-expr { margin: 0; padding: 8px 12px; background: var(--g2); border: var(--border); border-radius: var(--radius); white-space: pre-wrap; }
 .ru-th { width: 200px; }
 .ru-gap { margin-left: 8px; }
-.ru-act { flex-direction: row; gap: 16px; }
-.ru-act-left { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-.ru-act-right { width: 420px; flex: none; display: flex; flex-direction: column; gap: 6px; padding-left: 16px; border-left: var(--border); }
-.ru-form { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 8px; align-items: center; }
-.ru-mapsel { width: 100%; }
-.ru-st { display: grid; grid-template-columns: 150px 1fr auto; gap: 8px; align-items: center; padding: 5px 0; border-bottom: var(--border); }
-.ru-st-o { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ru-act { display: block; }
+.ru-action-section { min-width: 0; }
+.ru-action-section + .ru-action-section { margin-top: 24px; padding-top: 24px; border-top: var(--border); }
+.ru-action-heading { margin: 0 0 16px; color: var(--text-1); font-size: 14px; font-weight: 600; line-height: 22px; }
+.ru-action-section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.ru-action-section-head .ru-action-heading { margin: 0; }
+.ru-action-state { margin: 0; }
+.ru-action-summary, .ru-action-settings { display: grid; gap: 24px; margin: 0; }
+.ru-action-summary { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; }
+.ru-action-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ru-action-summary dt, .ru-action-settings dt { margin-bottom: 8px; color: var(--text-3); font-size: 12px; }
+.ru-action-summary dd, .ru-action-settings dd { margin: 0; color: var(--text-1); font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
+.ru-action-name { font-weight: 500; }
+.ru-action-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+.ru-action-form :deep(.ant-form-item) { margin: 0; min-width: 0; }
+.ru-action-form :deep(.ant-input-number-group-wrapper), .ru-action-form :deep(.ant-input-number) { width: 100%; }
+.ru-map :deep(.ant-table-thead > tr > th) { font-size: 12px; font-weight: 500; color: var(--text-2); }
+.ru-map :deep(.ant-table-tbody > tr > td) { padding: 16px 12px; vertical-align: top; }
+.ru-map-param, .ru-map-value { white-space: normal; overflow-wrap: anywhere; line-height: 22px; }
+.ru-mapping-inputs { display: grid; gap: 12px; min-width: 0; align-items: center; }
+.ru-mapping-literal { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ru-mapping-inputs :deep(.ant-input-number) { width: 100%; }
+@media (max-width: 1100px) { .ru-action-summary { grid-template-columns: 1fr; gap: 16px; } }
+@media (max-width: 768px) { .ru-action-form, .ru-action-settings, .ru-mapping-literal { grid-template-columns: 1fr; } }
 .ru-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; flex: none; }
 .ru-stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; white-space: nowrap; overflow: hidden; padding: 8px 12px; border: var(--border); border-radius: var(--radius); }
 .ru-empty { margin-top: 48px; }

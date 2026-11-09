@@ -68,7 +68,7 @@ const nt = ref(real ? '' : '上个月');
 const nf = ref('');
 /* 真接口：选项取 T2；mock 用前端常量 */
 const planOpts = ref({
-  metrics: real ? [] : Object.values(T_METRICS).map((m) => ({ value: m.key, label: `${m.name} ${m.version}` })),
+  metrics: real ? [] : Object.values(T_METRICS).map((m) => ({ value: m.key, label: m.name })),
   dims: real ? [] : TUNING_DIMS.map((d) => ({ value: d, label: d })),
   times: real ? [] : TUNING_TIMES.map((d) => ({ value: d, label: d })),
 });
@@ -82,7 +82,7 @@ if (real) watch(contextKey, async () => {
     if (n !== planSeq) return;
     setPlanMetrics(o.metrics);
     planOpts.value = {
-      metrics: o.metrics.map((m) => ({ value: m.key, label: `${m.name} ${m.version}` })),
+      metrics: o.metrics.map((m) => ({ value: m.key, label: m.name })),
       dims: o.dims.map((d) => ({ value: d, label: d })),
       times: o.times.map((d) => ({ value: d, label: d })),
     };

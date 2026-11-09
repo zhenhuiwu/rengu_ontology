@@ -12,7 +12,8 @@ import { message } from 'ant-design-vue';
 import { fitColumns } from '@/tableColumns';
 import { usePagedQuery } from '@/composables/usePagedQuery';
 import { currentApiContext, type PageResult } from '@/api/http';
-import { qaReal, qaRequestOptions, listEvalRuns, getEvalRun, listEvalQuestions, type QaEvalRun, type QaEvalRunDetail, type QaEvalQList, type QaEvalQ } from '@/api/qa';
+import { qaReal, qaRequestOptions, listEvalRuns, getEvalRun, type QaEvalRun, type QaEvalRunDetail, type QaEvalQList, type QaEvalQ } from '@/api/qa';
+import { listEvalExpectations } from '@/api/qaEvaluation';
 import { qaLive as live, qaFallBackIfDown } from '@/pages/qa/qaFallback';
 import { paginate } from '@/mock';
 import { EVAL_QS, EVAL_GROUPS, type EvalRun, type EvalQ, type FailKind, type FailCase } from '@/mock/qa-tuning';
@@ -20,6 +21,9 @@ import { planText } from './catalog';
 import { tuning, tuningTick } from './state';
 import CrTag from './CrTag.vue';
 import InfoTip from '../../qa/InfoTip.vue';
+import EvalExpectationEditor from './EvalExpectationEditor.vue';
+import EvalQualityGate from './EvalQualityGate.vue';
+import EvalRunTurns from './EvalRunTurns.vue';
 
 /** mock paginate 和真接口分页都有 items / total */
 type Rows<T> = { items: T[]; total: number };
@@ -46,7 +50,7 @@ const rcols = fitColumns([
   { title: '范围', dataIndex: 'scope', key: 'scope', width: 150 },
   { title: '通过 / 题数', key: 'passed', width: 110, align: 'right' },
   { title: '通过率', key: 'rate', width: 90, align: 'right' },
-  { title: '失败', key: 'fails', width: 70, align: 'right' },
+  { title: '失败 / 不可判定', key: 'fails', width: 150, align: 'right' },
   { title: '状态', key: 'status', width: 110 },
   { title: '执行人', dataIndex: 'operator', key: 'operator', width: 80 },
   { title: '说明', key: 'note', width: 180, ellipsis: true },
@@ -54,6 +58,13 @@ const rcols = fitColumns([
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 const rate = (r: { total: number; passed: number }) => (r.total ? r.passed / r.total : 0);
 const failN = (r: Run) => ('failCount' in r ? r.failCount : r.fails.length);
+const summaryOf = (r: Run) => 'evaluationSummary' in r ? r.evaluationSummary : undefined;
+const resultText = (x: EvalQ | QaEvalQ) => 'evaluation' in x && x.evaluation
+  ? ({ pass: '通过', fail: '失败', unknown: '不可判定', unrun: '未运行' }[x.evaluation.status])
+  : real ? (x.last ? `旧评分·${x.last}` : '未运行') : x.last;
+const resultReason = (x: EvalQ | QaEvalQ) => 'evaluation' in x ? x.evaluation?.reasons?.map(r => `${r.code}：${r.message}`).join('；') : '';
+const editingId = ref('');
+function savedExpectation() { tuningTick.value++; }
 
 /* 题目 */
 const gF = computed({ get: () => q('eg') || undefined, set: (v?: string) => setQuery({ eg: v || undefined }) });
@@ -69,6 +80,7 @@ const qcols = fitColumns([
   { title: '期望语义计划', key: 'expect', width: 220, ellipsis: true },
   { title: '关联变更', key: 'cr', width: 150 },
   { title: '最近结果', key: 'last', width: 90 },
+  { title: '期望配置', key: 'configure', width: 100 },
 ]);
 
 /* 抽屉 */
@@ -113,7 +125,7 @@ if (real) {
     if (!live.value || view.value !== 'questions') { questionsLoading.value = false; return; }
     questionsLoading.value = true;
     try {
-      const rows = await listEvalQuestions({ group: gF.value, last: resF.value, kw: ekw.value || undefined, page: qq.page.value, size: qq.size.value }, qaRequestOptions());
+      const rows = await listEvalExpectations({ group: gF.value, last: resF.value, kw: ekw.value || undefined, page: qq.page.value, size: qq.size.value }, qaRequestOptions());
       if (n === questionsSeq && key === contextKey()) { qRemote.value = rows; if (rows.page !== qq.page.value) qq.page.value = rows.page; }
     } catch (e) { if (n === questionsSeq && key === contextKey()) loadErr(e); }
     finally { if (n === questionsSeq) questionsLoading.value = false; }
@@ -145,7 +157,7 @@ const fpaged = computed<Rows<FailCase>>(() => {
   return paginate((c?.fails as FailCase[] | undefined) ?? [], { page: fpage.value, size: FSIZE });
 });
 const curFails = computed(() => { const c = cur.value; return !c ? 0 : Array.isArray(c.fails) ? c.fails.length : c.fails.total; });
-const kinds = computed<[FailKind, number][]>(() => {
+const kinds = computed<[string, number][]>(() => {
   const c = cur.value;
   if (c && 'kindStats' in c) return c.kindStats.map((k) => [k.kind, k.n]);
   const m = new Map<FailKind, number>();
@@ -166,6 +178,7 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
 </script>
 
 <template>
+  <EvalQualityGate v-if="real" :readonly="readonly" @started="id => setQuery({ ev: undefined, run: id })" />
   <div class="qt-filters">
     <a-radio-group v-model:value="view" button-style="solid">
       <a-radio-button value="runs">运行记录</a-radio-button>
@@ -176,9 +189,10 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
       <span v-if="latest" class="t-12 c-3 qt-hint">最近整库运行 {{ latest.id }} · 通过率 <span class="num c-1">{{ pct(rate(latest)) }}</span>（{{ latest.passed }}/{{ latest.total }}）</span>
     </template>
     <template v-else>
+      <a-button v-if="real" :disabled="readonly" @click="editingId = '__new__'">新增用例</a-button>
       <a-input-search v-model:value="ekw" allow-clear placeholder="搜索题目" class="qt-kw" />
       <a-select v-model:value="gF" allow-clear placeholder="分组" class="qt-sel" :options="groupNames.map((g) => ({ value: g, label: `${g}（${groupCount(g)}）` }))" />
-      <a-select v-model:value="resF" allow-clear placeholder="最近结果" class="qt-sel" :options="['通过', '失败'].map((s) => ({ value: s, label: s }))" />
+      <a-select v-model:value="resF" allow-clear placeholder="最近结果" class="qt-sel" :options="(real ? ['通过', '失败', '不可判定', '未运行'] : ['通过', '失败']).map((s) => ({ value: s, label: s }))" />
     </template>
   </div>
 
@@ -195,7 +209,7 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
           <span v-else-if="column.key === 'version'" class="num c-2">{{ record.version }}</span>
           <span v-else-if="column.key === 'passed'" class="num">{{ record.status === '已完成' || record.status === '失败' ? `${record.passed} / ${record.total}` : `-- / ${record.total}` }}</span>
           <span v-else-if="column.key === 'rate'" class="num c-1">{{ record.status === '已完成' ? pct(rate(record)) : '--' }}</span>
-          <span v-else-if="column.key === 'fails'" class="num" :class="failN(record as Run) ? 'tl-failed' : 'c-3'">{{ record.status === '已完成' ? failN(record as Run) : '--' }}</span>
+          <span v-else-if="column.key === 'fails'" class="num" :class="failN(record as Run) ? 'tl-failed' : 'c-3'" :title="summaryOf(record as Run) ? `失败 ${summaryOf(record as Run)!.failed}；不可判定 ${summaryOf(record as Run)!.unknown}；未运行 ${summaryOf(record as Run)!.unrun}` : '旧评分记录'">{{ record.status === '已完成' ? (summaryOf(record as Run) ? `${summaryOf(record as Run)!.failed} / 未定 ${summaryOf(record as Run)!.unknown}` : failN(record as Run)) : '--' }}</span>
           <span v-else-if="column.key === 'status'" :class="record.status === '失败' ? 'tl-failed' : record.status === '已完成' ? 'c-2' : 'c-1'">{{ record.status }}</span>
           <span v-else-if="column.key === 'note'" class="c-3" :title="record.note">{{ record.note ?? '' }}</span>
         </template>
@@ -212,7 +226,8 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
           <span v-else-if="column.key === 'group'" class="c-2">{{ record.group }}</span>
           <span v-else-if="column.key === 'expect'" class="c-2" :title="expText(record as EvalQ)">{{ expText(record as EvalQ) }}</span>
           <span v-else-if="column.key === 'cr'"><CrTag v-if="record.cr" :id="record.cr" /><span v-else class="c-3">--</span></span>
-          <span v-else-if="column.key === 'last'" :class="record.last === '失败' ? 'tl-failed' : 'c-2'">{{ record.last }}</span>
+          <span v-else-if="column.key === 'last'" :title="resultReason(record as QaEvalQ)" :class="resultText(record as QaEvalQ) === '失败' ? 'tl-failed' : 'c-2'">{{ resultText(record as QaEvalQ) }}</span>
+          <a-button v-else-if="column.key === 'configure' && real" size="small" :disabled="readonly" @click="editingId = record.id">配置期望</a-button>
         </template>
       </a-table>
     </div>
@@ -221,13 +236,14 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
 
   <a-drawer :open="!!cur" :width="680" :title="cur ? `${cur.id} · ${cur.trigger}` : ''" @close="setQuery({ run: undefined })">
     <div v-if="cur" class="qd">
+      <EvalRunTurns v-if="real" :id="cur.id" :status="cur.status" :readonly="readonly" :tick="poll + tuningTick" @changed="tuningTick++" />
       <div class="qd-meta">
         <span class="t-12 c-3">时间</span><span class="t-14 c-1 num">{{ cur.time }}</span>
         <span class="t-12 c-3">本体版本</span><span class="t-14 c-1 num">{{ cur.version }}</span>
         <span class="t-12 c-3">范围</span><span class="t-14 c-1">{{ cur.scope }}</span>
         <span class="t-12 c-3">执行人</span><span class="t-14 c-1">{{ cur.operator }}</span>
         <span class="t-12 c-3">通过率</span><span class="t-14 c-1 num">{{ cur.status === '已完成' ? `${pct(rate(cur))}（${cur.passed}/${cur.total}）` : cur.status }}</span>
-        <span class="t-12 c-3">失败</span><span class="t-14 num" :class="curFails ? 'tl-failed' : 'c-1'">{{ cur.status === '已完成' ? `${curFails} 题` : cur.status === '失败' ? `${curFails} 题（已完成部分）` : '--' }}</span>
+        <span class="t-12 c-3">失败 / 不可判定</span><span class="t-14 num" :class="curFails ? 'tl-failed' : 'c-1'">{{ summaryOf(cur) ? `${summaryOf(cur)!.failed} / ${summaryOf(cur)!.unknown} 题（未运行 ${summaryOf(cur)!.unrun}）` : `${curFails} 题（旧评分）` }}</span>
       </div>
       <div v-if="crsOf(cur).length || cur.note" class="qd-note"><CrTag v-for="id in crsOf(cur)" :key="id" :id="id" /><span class="t-12 c-2 qd-ell qd-grow" :title="cur.note">{{ cur.note }}</span></div>
 
@@ -245,10 +261,11 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
       <div v-else-if="cur.status === '运行中' || cur.status === '待运行'" class="qd-sec"><span class="t-14 c-2">{{ cur.status === '待运行' ? '尚未开始执行，请确认专用评测worker已启动。' : '正在运行，完成后自动更新。' }}</span></div>
       <div v-else class="qd-sec">
         <div class="qd-head">
-          <span class="t-14 fw-600 c-1">失败用例（{{ curFails }}）</span>
+          <span class="t-14 fw-600 c-1">未通过明细（{{ curFails }}）</span>
           <span class="t-12 c-3">{{ kinds.map(([k, n]) => `${k} ${n}`).join(' · ') }}</span>
         </div>
-        <div v-if="!curFails" class="t-14 c-3">本次全部通过</div>
+        <div v-if="!curFails && cur.status === '已完成' && cur.total > 0 && cur.passed === cur.total" class="t-14 c-3">本次全部通过</div>
+        <div v-else-if="!curFails" class="t-14 c-3">尚无已完成题目的评分，请核对运行状态和中断说明。</div>
         <div class="qd-list">
           <div class="qd-line qd-line-h c-3">
             <span class="qd-id">编号</span><span class="qd-q">题目</span><span class="qd-kind">原因</span><span class="qd-half">期望</span><span class="qd-half">实际</span>
@@ -265,6 +282,7 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
       </div>
     </div>
   </a-drawer>
+  <EvalExpectationEditor v-if="real" :open="!!editingId" :id="editingId" :readonly="readonly" @close="editingId = ''" @saved="savedExpectation" />
 </template>
 
 <style scoped src="./qt.css"></style>

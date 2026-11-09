@@ -15,28 +15,62 @@ assert.deepEqual(compileTemplate({ filename, id: 'external-binding-check', sourc
 const tree = ts.createSourceFile(filename, descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true);
 const source = ts.transpileModule(tree.statements.filter(s => !ts.isImportDeclaration(s)).map(s => s.getText(tree)).join('\n'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
-const settle = async () => { await nextTick(); await Promise.resolve(); await nextTick(); };
+// Binding discovery precedes database-only status reads; drain both async stages before assertions.
+const settle = async () => { await nextTick(); await new Promise(setImmediate); await nextTick(); };
 
-function harness({ kind = 'table', enabled = false, version = 4 } = {}) {
+function harness({ kind = 'table', enabled = false, version = 4, native = false } = {}) {
   const props = reactive({ objectId: 'Device' }), open = ref(false), readonly = ref(false);
-  const context = reactive({ ontologyId: '8', ver: '' }), calls = [], events = [], scope = effectScope();
+  const context = reactive({ ontologyId: '8', ver: '' }), calls = [], events = [], scope = effectScope(), cleanup = [];
+  const statusReads = [], captureReads = [];
+  const runtimeReads = [];
+  let deferStatus = false;
+  const status = (pending, value) => deferStatus ? new Promise(resolve => pending.push(resolve)) : Promise.resolve(value);
   const model = { version, datasourceId: 'DS-001', schema: 'MixedCase', table: 'DeviceRows',
-    availableColumns: ['ID', 'Score'], requiredColumn: 'ID', readColumns: ['ID', 'Score'],
+    datasourceType: native ? 'Elasticsearch' : 'MySQL',
+    availableColumns: [native ? '_id' : 'ID', 'Score'], requiredColumn: native ? '_id' : 'ID', readColumns: [native ? '_id' : 'ID', 'Score'],
     sourceKind: kind, declaredUniqueKey: kind === 'view' ? 'ID' : null };
   const sandbox = {
-    computed, ref, watch, JSON, Error,
+    computed, ref, watch, JSON, Error, onScopeDispose: fn => cleanup.push(fn),
     defineProps: () => props, defineModel: () => open,
     defineEmits: () => name => events.push(['emit', name]), currentApiContext: () => context,
-    useReadonly: () => ({ readonly }), getObjectMirror: async () => ({ complete: true }),
-    getObjectCdc: async () => ({ enabled }),
+    useReadonly: () => ({ readonly }), getObjectMirror: () => { runtimeReads.push('mirror'); return status(statusReads, { complete: true }); },
+    getObjectCdc: () => { runtimeReads.push('cdc'); return status(captureReads, { enabled }); },
     apiClient: () => ({ get: async () => structuredClone(model),
       put: (path, body) => new Promise((resolve, reject) => calls.push({ path, body, resolve, reject })) }),
     message: { success: text => events.push(['success', text]), info: text => events.push(['info', text]) },
   };
   vm.createContext(sandbox);
-  scope.run(() => vm.runInContext(source + '\nthis.modal = { binding, columns, valid, hasChanges, error, busy, save };', sandbox));
+  scope.run(() => vm.runInContext(source + '\nthis.modal = { binding, columns, valid, hasChanges, error, busy, save, compositionSaved, mirror, cdc };', sandbox));
   return { ...sandbox.modal, open, props, readonly, context, calls, events,
-    async start() { open.value = true; await settle(); }, dispose() { scope.stop(); } };
+    statusReads, captureReads, runtimeReads, deferStatus() { deferStatus = true; },
+    async start() { open.value = true; await settle(); }, dispose() { cleanup.forEach(fn => fn()); scope.stop(); } };
+}
+
+{
+  const h = harness({ native: true }); await h.start();
+  assert.equal(h.valid.value, true, 'native grants do not require a mirror');
+  assert.deepEqual(h.runtimeReads, [], 'native binding does not probe mirror or CDC');
+  h.columns.value = ['_id']; const saving = h.save();
+  assert.deepEqual([...h.calls[0].body.readColumns], ['_id']);
+  h.calls[0].resolve({ changed: true }); await saving;
+  assert.match(h.events.find(event => event[0] === 'success')[1], /直接查询 Elasticsearch/);
+  assert.deepEqual(h.runtimeReads, []); h.dispose();
+}
+
+{
+  const h = harness(); await h.start(); h.columns.value = ['ID']; h.deferStatus();
+  const refresh = h.compositionSaved();
+  assert.deepEqual(h.events, [['emit', 'saved']], 'composition save reaches the owning page');
+  h.statusReads[0]({ complete: false, stale: true }); h.captureReads[0]({ enabled: true }); await refresh;
+  assert.equal(h.mirror.value.stale, true); assert.equal(h.cdc.value.enabled, true);
+  assert.deepEqual([...h.columns.value], ['ID'], 'summary refresh preserves unsaved read-column edits');
+  assert.equal(h.binding.value.version, 4); assert.equal(h.open.value, true);
+  const old = h.compositionSaved(); h.context.ontologyId = '9'; await settle();
+  h.statusReads[2]({ complete: true }); h.captureReads[2]({ enabled: false }); await settle();
+  h.statusReads[1]({ complete: false, stale: true }); h.captureReads[1]({ enabled: true }); await old;
+  assert.equal(h.mirror.value.complete, true); assert.equal(h.mirror.value.stale, undefined);
+  assert.equal(h.cdc.value.enabled, false, 'old composition status cannot overwrite the next workspace');
+  h.dispose();
 }
 
 for (const kind of ['table', 'view']) {
@@ -78,5 +112,10 @@ for (const kind of ['table', 'view']) {
 {
   const h = harness(); await h.start(); h.readonly.value = true;
   await h.save(); assert.equal(h.calls.length, 0); h.dispose();
+}
+{
+  const h = harness(); await h.start(); const saving = h.save(); h.dispose();
+  h.calls[0].resolve({ changed: true }); await saving;
+  assert.deepEqual(h.events, [], 'an unmounted parent cannot publish a stale save notification');
 }
 console.log('external binding save: table/view no-op, active CDC, real change, conflict, workspace switch and readonly passed');

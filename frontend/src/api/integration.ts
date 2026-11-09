@@ -23,17 +23,27 @@ const clean = <T extends ExtSystemDto>(s: T): T & ExtSystem => ({ ...s, usage: s
 
 export const listExtSystems = async (q: { writeback?: boolean; kw?: string } = {}) =>
   (await api.get<{ items: ExtSystemDto[] }>('/ext-systems', { query: { writeback: q.writeback ? 1 : undefined, kw: q.kw?.trim() || undefined } })).items.map(clean);
-export const queryExtSystems = async (page: number, size: number) => {
-  const result = await api.get<{ items: ExtSystemDto[]; total: number; page: number; size: number }>('/ext-systems', { query: { page, size } });
+export const queryExtSystems = async (page: number, size: number, q: { kw?: string } = {}) => {
+  const result = await api.get<{ items: ExtSystemDto[]; total: number; page: number; size: number }>('/ext-systems', { query: { page, size, kw: q.kw?.trim() || undefined } });
   return { ...result, items: result.items.map(clean) };
 };
 export const getExtSystem = async (id: string) => clean(await api.get<ExtSystemDetailDto>(`/ext-systems/${enc(id)}`));
 export const createExtSystem = async (body: ExtSystemInput) => clean(await api.post<ExtSystemDetailDto>('/ext-systems', body));
 /** PUT /ext-systems/{id}（文档 §3.1）；后台另留 POST 同义别名兼容旧前端 */
 export const updateExtSystem = async (id: string, body: ExtSystemInput) => clean(await api.put<ExtSystemDetailDto>(`/ext-systems/${enc(id)}`, body));
+export interface HttpLifecycleContract {
+  v: 1;
+  objectType: string;
+  lifecycleVersion: number;
+  to: { value: string } | { param: string };
+  concurrency: { mode: 'state' } | { mode: 'etag'; versionProperty: string };
+}
 export interface HttpEndpoint { id: string; name: string; description?: string | null; purpose: 'probe' | 'action'; method: 'GET' | 'POST' | 'PUT' | 'PATCH'; path: string; httpMapping: any | null }
 export interface HttpEndpointSet { version: number; endpoints: HttpEndpoint[] }
+export interface HttpEndpointPage { version: number; items: HttpEndpoint[]; total: number; page: number; size: number }
 export const getHttpEndpoints = (id: string) => api.get<HttpEndpointSet>(`/ext-systems/${enc(id)}/http-endpoints`);
+export const queryHttpEndpoints = (id: string, q: { page: number; size: number; kw?: string; purpose?: HttpEndpoint['purpose'] }) =>
+  api.get<HttpEndpointPage>(`/ext-systems/${enc(id)}/http-endpoints`, { query: { ...q, kw: q.kw?.trim() || undefined } });
 export const saveHttpEndpoints = (id: string, body: HttpEndpointSet) => api.put<HttpEndpointSet>(`/ext-systems/${enc(id)}/http-endpoints`, body);
 export interface ActionAuthorization { id: string; version: string; path: string }
 export const getActionAuthorizations = (id: string) => api.get<{ version: number; paths: string[]; actions: { id: string; name: string; version: string }[]; selected: ActionAuthorization[] }>(`/ext-systems/${enc(id)}/action-authorizations`);

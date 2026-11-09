@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc';
+import * as vue from 'vue';
 
 function evaluate(source, deps = {}, globals = {}) {
   const exports = {};
@@ -55,12 +56,15 @@ assert.ok(before.mounted.size > 21, 'Installed async scheduler must reproduce st
 
 const after = fixture();
 const visible = { value: metadata(15) }, relationships = { value: visible.value.edges };
+const drawFrames = [];
+const flushDrawFrames = () => { for (const callback of drawFrames.splice(0)) callback(); };
 let highlights = 0, fits = 0;
 const page = evaluate(`${draw}\nexport { draw };`, {}, {
-  graph: after.graph, visible, relationships, groups: { value: [] }, kinds: {}, chrome: { value: 'navy' }, GRAY: {},
+  graph: after.graph, visible, relationships, groups: { value: [] }, kinds: {}, runtime: { value: false }, chrome: { value: 'navy' }, GRAY: {},
   layoutGraph: nodes => new Map(nodes.map((n, i) => [n.id, { x: i * 80, y: 0, width: 72, height: 72 }])),
   relationshipRoutes: (nodes, edges) => new Map(edges.map(e => [e.id, { source: e.from, target: e.to, labelPosition: 0.5 }])),
   relationshipColor: () => 'blue', highlight: () => highlights++, fit: () => fits++,
+  requestAnimationFrame: callback => drawFrames.push(callback),
 });
 function verify(count, target = after) {
   assert.equal([...target.mounted].filter(v => v.cell.isNode()).length, count);
@@ -70,14 +74,15 @@ function verify(count, target = after) {
 }
 for (const count of [15, 11, 15, 5]) {
   visible.value = metadata(count); relationships.value = visible.value.edges;
-  page.draw(); after.flush(); verify(count);
+  page.draw(); after.flush(); verify(count); flushDrawFrames();
 }
 // Rapid focus changes before the renderer flushes must cancel all obsolete pending views too.
 for (const count of [15, 11, 5]) {
   visible.value = metadata(count); relationships.value = visible.value.edges; page.draw();
 }
 after.flush(); verify(5);
-assert.equal(highlights, 7); assert.equal(fits, 7);
+flushDrawFrames();
+assert.equal(highlights, 7); assert.equal(fits, 12, 'only the current drawing gets its deferred label fit');
 const node = after.scheduler.views.n0.view.cell;
 assert.equal(node.label, 'column0\ntable');
 assert.equal(node.attrs.label.fontSize, 14);
@@ -112,4 +117,153 @@ assert.equal(overview.scheduler.views.e0.view.cell.attrs.line.targetMarker.name,
 assert.equal(overviewFocus, 4);
 overview.graph.clearCells();
 graphData.value = metadata(11); overviewPage.addCells(overview.graph); overview.flush(); verify(11, overview);
-console.log('Lineage/Overview atomic reset PASS: installed X6 old-job collision reproduced; focus/theme/rapid replacement contain one view per cell; both SFCs compiled. No browser or HTTP.');
+
+// Both actual page focus functions must update the label model, retaining text and placement.
+for (const [pageTree, functionName] of [[tree, 'highlight'], [overviewTree, 'focusGraph']]) {
+  const relations = [{ id: 'e0', from: 'a', to: 'b', source: 'a', target: 'b' }, { id: 'e1', from: 'c', to: 'd', source: 'c', target: 'd' }];
+  const edges = relations.map(relation => ({ id: relation.id, attrs: {},
+    label: { position: { distance: 0.4, offset: -18 }, attrs: { label: { text: relation.id, fill: 'caption' }, body: { fill: 'background' } } },
+    attr(path, value) { this.attrs[path] = value; }, getLabelAt() { return this.label; },
+    setLabelAt(index, value) { assert.equal(index, 0); this.label = value; },
+  }));
+  const nodes = ['a', 'b', 'c', 'd'].map(id => ({ id, attr() {} }));
+  const graph = { getNodes: () => nodes, getEdges: () => edges, batchUpdate: (_name, callback) => callback() };
+  const selection = { value: { kind: 'edge', id: 'e0' } }, selected = { value: '' }, selectedEdge = { value: 'e0' };
+  const focusSource = pageTree.statements.find(n => ts.isFunctionDeclaration(n) && n.name.text === functionName).getText(pageTree);
+  const focusPage = evaluate(`${focusSource}\nexport { ${functionName} };`, {}, {
+    graph, graphRef: graph, selection, selected, selectedEdge, graphData: { value: { edges: relations } },
+    visible: { value: { edges: relations } }, GRAY: { g10: 'bright', g7: 'muted' },
+  });
+  const positions = edges.map(edge => edge.label.position);
+  focusPage[functionName]();
+  assert.equal(edges[0].label.attrs.label.opacity, 1);
+  assert.equal(edges[1].label.attrs.label.opacity, 0.18);
+  assert.equal(edges[1].label.attrs.body.opacity, 0.18);
+  assert.equal(edges[1].attrs['line/opacity'], 0.12);
+  selection.value = null; selectedEdge.value = '';
+  focusPage[functionName]();
+  for (const [index, edge] of edges.entries()) {
+    assert.equal(edge.label.attrs.label.opacity, 1, 'blank selection restores all relationship captions');
+    assert.equal(edge.label.attrs.body.opacity, 1);
+    assert.equal(edge.label.position, positions[index]);
+    assert.equal(edge.label.attrs.label.text, edge.id);
+    assert.equal(edge.label.attrs.label.fill, 'caption');
+    assert.equal(edge.label.attrs.body.fill, 'background');
+  }
+  selection.value = { kind: 'node', id: 'c' }; selected.value = 'c';
+  focusPage[functionName]();
+  assert.equal(edges[0].label.attrs.label.opacity, 0.18);
+  assert.equal(edges[1].label.attrs.label.opacity, 1);
+}
+const fitSource = tree.statements.find(n => ts.isFunctionDeclaration(n) && n.name.text === 'fit').getText(tree);
+let sharedFits = 0;
+evaluate(`${fitSource}\nfit();`, {}, { graph: after.graph, fitGraphContent: graph => { assert.equal(graph, after.graph); sharedFits++; } });
+assert.equal(sharedFits, 1, 'Lineage automatic fit shares the GraphCanvas fit helper');
+// Execute the actual setup and API wrapper with deferred in-memory reads, including late aborted responses.
+const lineageApi = readFileSync(new URL('../src/api/lineage.ts', import.meta.url), 'utf8');
+const apiCalls = [];
+const api = evaluate(lineageApi, { './http': { apiClient: key => {
+  assert.equal(key, 'static'); return { get: (path, options) => { apiCalls.push({ path, options }); return Promise.resolve({}); } };
+} } });
+const apiSignal = new AbortController().signal;
+await api.fetchRuntimeRecords('function', '评分', 2, apiSignal);
+assert.equal(apiCalls[0].path, '/ontology/runtime-lineage/records');
+assert.equal(JSON.stringify(apiCalls[0].options.query), JSON.stringify({ kind: 'function', kw: '评分', page: 2, size: 10 }));
+assert.equal(apiCalls[0].options.signal, apiSignal);
+
+const settle = async () => { await Promise.resolve(); await vue.nextTick(); await Promise.resolve(); };
+const flowStates = evaluate(readFileSync(new URL('../src/pages/ontology/parts/automationPlan.ts', import.meta.url), 'utf8')).flowStates;
+function runtimeFixture(root) {
+  const ctx = vue.ref({ ontologyId: '8' }), props = vue.reactive({ runtimeRoot: root });
+  const requests = [], timers = new Map(); let timerId = 0, dispose;
+  const request = (type, args) => new Promise((resolve, reject) => requests.push({ type, args, resolve, reject }));
+  const scope = vue.effectScope();
+  const setup = scope.run(() => evaluate(`${descriptor.scriptSetup.content}\nexport { mode, runtimeKind, runtimeId, selectedRecord, records, recordsPage, recordsTotal, recordsKw, recordsSearch, recordsLoading, recordsError, recordsUnavailable, recordOptions, pickerValue, data, error, loading, load, loadRecords, searchRecords, changeRecordsPage, selectRecord, refresh };`, {
+    vue: { ...vue, onBeforeUnmount: callback => { dispose = callback; } },
+    '@/components/graphEdges': { fitGraphContent() {}, relationshipRoutes() {} },
+    '@/components/graphLayout': { layoutGraph() {}, relationshipColor() {} },
+    '@/api/http': { currentApiContext: () => ctx.value },
+    '@/api/lineage': { fetchLineage: (...args) => request('definition', args), fetchRuntimeLineage: (...args) => request('graph', args), fetchRuntimeRecords: (...args) => request('records', args) },
+    '@/theme': { chrome: vue.ref('navy'), GRAY: {} },
+    './parts/automationPlan': { flowStates },
+  }, { defineProps: () => props, Error, AbortController, setTimeout: callback => { timers.set(++timerId, callback); return timerId; }, clearTimeout: id => timers.delete(id) }));
+  return { ...setup, ctx, props, requests, flushSearch() { for (const [id, callback] of [...timers]) { timers.delete(id); callback(); } }, stop() { dispose(); scope.stop(); } };
+}
+const row = (kind, runId) => ({ kind, runId, name: `名称-${runId}`, status: 'succeeded', at: '2026-11-06 10:00:00' });
+const recordsResult = (items, total = items.length, page = 1) => ({ items, total, page, size: 10 });
+const graphResult = id => ({ scope: 'runtime', root: id, nodes: [{ id, kind: 'automation', name: id, code: id }], edges: [], unresolved: [], notes: [] });
+const live = runtimeFixture();
+assert.equal(live.requests[0].type, 'definition');
+live.mode.value = 'runtime';
+assert.equal(live.requests.length, 2, 'runtime only discovers the current kind');
+assert.equal(live.requests[0].args[0].aborted, true);
+assert.equal(live.requests[1].args[0], 'automation');
+live.requests[1].resolve(recordsResult([row('automation', 'A1')], 25)); await settle();
+assert.equal(live.runtimeId.value, 'A1');
+assert.equal(live.requests[2].type, 'graph');
+assert.equal(live.requests[2].args[0].runId, 'A1');
+live.requests[2].resolve(graphResult('A1')); await settle();
+live.changeRecordsPage(2);
+assert.equal(live.requests[3].args[2], 2);
+live.requests[3].resolve(recordsResult([row('automation', 'A2')], 25, 2)); await settle();
+assert.equal(live.runtimeId.value, 'A1');
+assert.ok(live.pickerValue.value.label.includes('名称-A1'), 'paging keeps the selected friendly label');
+assert.equal(live.data.value.root, 'A1');
+assert.equal(live.requests.length, 4, 'paging alone never changes the graph');
+live.selectRecord('A2');
+assert.equal(live.requests[4].args[0].runId, 'A2');
+live.runtimeKind.value = 'function';
+assert.equal(live.runtimeId.value, ''); assert.equal(live.data.value, undefined);
+assert.equal(live.requests[4].args[1].aborted, true);
+live.requests[4].resolve(graphResult('OLD-A2')); await settle();
+assert.equal(live.data.value, undefined, 'old graph cannot fill a new kind');
+const oldList = live.requests.at(-1);
+assert.equal(oldList.args[0], 'function');
+live.ctx.value = { ontologyId: '9' };
+assert.equal(oldList.args[3].aborted, true);
+oldList.resolve(recordsResult([row('function', 'OLD-F')])); await settle();
+assert.equal(live.records.value.length, 0); assert.equal(live.runtimeId.value, '');
+live.requests.at(-1).resolve(recordsResult([])); await settle();
+assert.equal(live.requests.at(-1).type, 'records', 'empty list never fetches an empty graph ID');
+live.searchRecords('old'); live.flushSearch();
+const oldSearch = live.requests.at(-1);
+live.searchRecords('new');
+assert.equal(oldSearch.args[3].aborted, true);
+oldSearch.resolve(recordsResult([row('function', 'STALE')])); await settle();
+assert.equal(live.records.value.length, 0);
+live.flushSearch();
+assert.equal(live.requests.at(-1).args[1], 'new'); assert.equal(live.requests.at(-1).args[2], 1);
+live.requests.at(-1).reject(new Error('list failed')); await settle();
+assert.equal(live.recordsError.value, 'list failed');
+const retry = live.loadRecords(true);
+live.requests.at(-1).resolve(recordsResult([row('function', 'F1')])); await retry; await settle();
+assert.equal(live.runtimeId.value, 'F1');
+assert.equal(live.requests.at(-1).type, 'graph');
+const pendingGraph = live.requests.at(-1), beforeHistory = live.requests.length;
+live.ctx.value = { ontologyId: '9', ver: 'v1' };
+assert.equal(live.recordsSearch.value, '');
+assert.equal(live.recordsUnavailable.value, true); assert.ok(live.recordsError.value.includes('历史版本'));
+assert.equal(live.requests.length, beforeHistory, 'history requests no records or runtime graph');
+assert.equal(pendingGraph.args[1].aborted, true);
+pendingGraph.resolve(graphResult('STALE-F1')); await settle();
+assert.equal(live.data.value, undefined);
+live.ctx.value = { ontologyId: '9', previewAs: 'U1' };
+assert.equal(live.requests.length, beforeHistory, 'preview also disables discovery');
+live.ctx.value = { ontologyId: '9' };
+const pendingList = live.requests.at(-1);
+live.stop(); assert.equal(pendingList.args[3].aborted, true);
+pendingList.resolve(recordsResult([row('function', 'UNMOUNTED')])); await settle();
+assert.equal(live.records.value.length, 0);
+
+const embedded = runtimeFixture({ kind: 'function', runId: 'DIRECT1' });
+assert.equal(embedded.requests.length, 1); assert.equal(embedded.requests[0].type, 'graph');
+assert.equal(embedded.requests[0].args[0].runId, 'DIRECT1');
+embedded.props.runtimeRoot = { kind: 'automation', runId: 'DIRECT2' };
+assert.equal(embedded.requests.length, 2); assert.equal(embedded.requests[0].args[1].aborted, true);
+embedded.requests[0].resolve(graphResult('OLD-DIRECT1')); await settle();
+assert.equal(embedded.data.value, undefined);
+embedded.requests[1].resolve(graphResult('DIRECT2')); await settle();
+assert.equal(embedded.data.value.root, 'DIRECT2');
+assert.equal(embedded.requests.filter(r => r.type === 'records').length, 0, 'embedded roots never discover records');
+embedded.stop();
+console.log('Lineage/Overview reset + runtime picker PASS: X6 focus/theme replacement, real SFC/API setup, current-kind discovery, paging/search/retry, empty list, graph/list stale responses, ontology/history/preview isolation, unmount and embedded direct roots. Pure memory; no browser or HTTP.');

@@ -151,7 +151,6 @@ async function removeCurrent() {
   finally { if (deleting.value === id) deleting.value = ''; }
 }
 const rule = computed<AlertRuleDto | null>(() => (live.value ? remote.detail?.rule ?? null : current.value ? RULES[current.value.ruleId] : null));
-const ruleVersion = (version: unknown) => version == null || version === '' ? '' : String(version).startsWith('v') ? String(version) : `v${version}`;
 const triggerText = computed(() => {
   const t = rule.value?.trigger;
   if (typeof t === 'string') return t;
@@ -401,7 +400,7 @@ async function runAction() {
     tag: '待确认',
     target: `${kindLabel(a)} ${a.objLabel}`,
     fields: [
-      { label: '来源告警', value: `${a.id}（${r.id} ${r.version}）` },
+      { label: '来源告警', value: `${a.id}（${r.id}）` },
       { label: '触发值', value: `${a.value}，阈值 ${a.threshold}` },
       { label: '参数', value: JSON.stringify(params) },
       { label: '幂等键', value: `act-${a.id.toLowerCase()}` },
@@ -547,9 +546,9 @@ watch(transferOpen, open => {
             <ObjRef :kind="d.objKind" :id="d.id">{{ d.label }}</ObjRef>
           </a-descriptions-item>
           <a-descriptions-item label="触发值"><span class="num">{{ current.value }}</span><span class="c-3">，阈值 {{ current.threshold }}</span></a-descriptions-item>
-          <a-descriptions-item label="规则">{{ current.ruleId }}<template v-if="rule"> {{ ruleVersion(rule.version) }}<span v-if="triggerText"> · {{ triggerText }}</span></template><span v-else class="c-3"> · 当前定义不可用</span></a-descriptions-item>
+          <a-descriptions-item label="规则">{{ current.ruleId }}<template v-if="rule"><span v-if="triggerText"> · {{ triggerText }}</span></template><span v-else class="c-3"> · 当前定义不可用</span></a-descriptions-item>
           <a-descriptions-item v-if="metric" label="指标">
-            <HoverCard kind="metric" :id="metric.id">{{ metric.name }}</HoverCard><span v-if="metric.version" class="c-3">（口径 {{ metric.version }}）</span>
+            <HoverCard kind="metric" :id="metric.id">{{ metric.name }}</HoverCard>
           </a-descriptions-item>
           <a-descriptions-item v-if="conditionText" label="条件">{{ conditionText }}</a-descriptions-item>
           <a-descriptions-item label="近 7 天">同一规则、同一对象第 {{ recent }} 次触发</a-descriptions-item>

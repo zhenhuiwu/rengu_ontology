@@ -19,6 +19,7 @@ export const deletedWorkspaces = () => api.get<{ items: OntologyWorkspace[] }>('
 export const deleteWorkspace = (id: number) => api.post(`/workspaces/${id}:delete`, {}, platform);
 export const restoreWorkspace = (id: number) => api.post(`/workspaces/${id}:restore`, {}, platform);
 export const resumeWorkspaceWorkers = (id: number) => api.post(`/workspaces/${id}:resume-workers`, {}, platform);
+export const pauseWorkspaceWorkers = (id: number) => api.post(`/workspaces/${id}:pause-workers`, {}, platform);
 
 export type WorkspaceRole = OntologyWorkspace['role'];
 export interface WorkspaceMember { userId: string; name: string; role: WorkspaceRole }

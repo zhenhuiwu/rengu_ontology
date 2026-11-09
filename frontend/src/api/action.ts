@@ -67,7 +67,7 @@ export interface WritebackDto { config: { sysId: string | null; endpoint: string
 export interface ActionExecutionOptions {
   objects: { id: string; name: string; api: string; properties: { api: string; name: string; type: string }[] }[];
   relations: { id: string; name: string; from: string; to: string }[];
-  functions: { id: string; name: string; version: string; inputs: { name: string; type: string }[] }[];
+  functions: { id: string; name: string; version: string; current: boolean; inputs: { name: string; type: string }[] }[];
   events: { id: string; name: string; version: string; objectKind: string; payload: { api: string; name: string; type: string; required: boolean }[] }[];
   targets: { id: string; name: string; actions: string[] }[];
 }
@@ -212,7 +212,7 @@ export const eventVersionsOf = (e: EventType): TypeVersion[] => (on() ? !snapsho
 // ---------------- 写回 tab 的外部系统下拉（integration 模块：GET /api/data/v1/ext-systems?writeback=1） ----------------
 
 /**
- * 可写回的外部系统（生产环境且未停用）。integration 开关开着时取真接口（每次进动作类型页重取，外部系统页新建 / 编辑后能看到），
+ * 可写回的外部系统（含测试数据库，均须未停用）。integration 开关开着时取真接口（每次进动作类型页重取，外部系统页新建 / 编辑后能看到），
  * 真模式未加载时为空；只有显式 mock 模式使用演示候选。
  */
 export const wbSys = reactive<{ key: string; loading: boolean; loaded: boolean; items: ExtSystem[] }>({ key: '', loading: false, loaded: false, items: [] });
@@ -322,6 +322,7 @@ export interface EventStats {
   daily: { date: string; value: number }[];
 }
 export const getEventStats = (typeId: string) => api.get<EventStats>(`/event-types/${enc(typeId)}/stats`);
+export const settleInertEvents = (typeId: string) => api.post<{ settled: number; hasMore: boolean }>(`/event-types/${enc(typeId)}:settle-inert`, {});
 
 export interface RunDaily { date: string; ok: number; failed: number; unknown: number }
 export const getRunDaily = async (typeId: string, days = 14) =>

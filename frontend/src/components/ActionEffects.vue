@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import dayjs from 'dayjs';
-import utc from 'dayjs/plugin/utc';
+import { formatDateTime } from '@/utils/dateTime';
 import { currentApiContext, isApiError } from '@/api/http';
 import { effectsEnabled, listActionEffects, retryActionEffect, type ActionEffect } from '@/api/effects';
 import { useReadonly } from '@/composables/useReadonly';
@@ -16,8 +15,7 @@ const { readonly } = useReadonly();
 const key = () => JSON.stringify([props.runId, currentApiContext()]);
 let sequence = 0;
 const labels: Record<string, string> = { queued: '待投递', retrying: '等待重试', unknown: '结果未知', rejected: '未发送', failed: '明确失败', succeeded: '成功' };
-dayjs.extend(utc);
-const timeText = (value: string) => dayjs(value).isValid() ? dayjs(value).utcOffset(8).format('YYYY-MM-DD HH:mm:ss') : '—';
+const timeText = (value: string) => value ? formatDateTime(value) : '—';
 const attemptRows = (item: ActionEffect) => item.history.map(row => ({ ...row, at: timeText(row.at) }));
 function operationMessage(e: unknown) {
   if (isApiError(e) && e.code === 'VERSION_CONFLICT') return '投递状态已变化，请刷新后重试';

@@ -9,6 +9,7 @@ const options = ref<ActionExecutionOptions>({ objects: [], relations: [], functi
 const loading = ref(true), error = ref(''), legacy = ref('');
 const validationError = ref('');
 const target = ref('context'), relationTarget = ref('');
+const eventVersion = ref('');
 const assignments = ref<{ field: string; source: Record<string, any> }[]>([]);
 const contextKey = actionContextKey();
 const object = computed(() => options.value.objects.find(o => o.id === model.value.obj));
@@ -37,6 +38,7 @@ function hydrate() {
   try {
     const value = JSON.parse(raw);
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+    if (props.section === 'effects' && model.value.kind === '事件') eventVersion.value = typeof value.version === 'string' ? value.version : '';
     target.value = sourceKey(isRelation.value ? value.from : props.section === 'edits' ? value.target ?? { context: 'id' } : value.object);
     relationTarget.value = sourceKey(value.to);
     const values = props.section === 'edits' ? value.values ?? (isRelation.value ? {} : value) : value.payload;
@@ -50,18 +52,18 @@ function sync() {
     ? { from: source(target.value), to: source(relationTarget.value) }
     : { target: source(target.value), values });
   else model.value.note = JSON.stringify(model.value.kind === '事件'
-    ? { version: event.value?.version ?? '', object: source(target.value), payload: values } : { payload: values });
+    ? { version: eventVersion.value, object: source(target.value), payload: values } : { payload: values });
 }
-function reset() { legacy.value = ''; assignments.value = []; target.value = objectTargets.value[0]?.value ?? ''; relationTarget.value = toTargets.value[0]?.value ?? ''; sync(); }
+function reset() { eventVersion.value = event.value?.version ?? ''; legacy.value = ''; assignments.value = []; target.value = objectTargets.value[0]?.value ?? ''; relationTarget.value = toTargets.value[0]?.value ?? ''; sync(); }
 watch([assignments, target, relationTarget], sync, { deep: true });
 function selectedObject() { reset(); }
 function addField() { assignments.value.push({field: '', source: {param: ''}}); }
 function validSource(value: Record<string, any>): boolean {
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object' || value.invalid) return false;
   if ('param' in value) return props.params.some(p => p.api === value.param);
   if ('value' in value) return true;
   const fn = options.value.functions.find(f => f.id === value.function && f.version === value.version);
-  return !!fn && fn.inputs.every(input => validSource(value.inputs?.[input.name]));
+  return !!value.version && !!fn && fn.inputs.every(input => validSource(value.inputs?.[input.name]));
 }
 function validate() {
   sync();
@@ -78,6 +80,7 @@ function validate() {
   }
   if (isRelation.value) return toTargets.value.some(t => t.value === relationTarget.value) || invalid('请选择关联目标对象');
   if (props.section === 'effects' && !(model.value.kind === '事件' ? !!event.value : options.value.targets.some(t => t.id === model.value.target && t.actions.includes(props.action.id)))) return invalid('请选择有效的已发布或已配置目标');
+  if (props.section === 'effects' && model.value.kind === '事件' && (!eventVersion.value || eventVersion.value !== event.value?.version)) return invalid('已绑定事件合同不可用，请重新选择事件');
   if (props.section === 'edits' && !assignments.value.length) return invalid('请至少添加一项属性赋值');
   const missing = assignments.value.findIndex(r => !r.field || ((props.section === 'edits' || model.value.kind === '事件') && !fields.value.some(f => f.api === r.field)) || !validSource(r.source));
   if (missing >= 0) return invalid(`第 ${missing + 1} 项：请检查映射字段和取值参数、固定值或函数输入`);
@@ -102,11 +105,11 @@ onMounted(async () => {
     <a-form layout="vertical" class="execution-form">
       <template v-if="section === 'edits'">
         <a-form-item label="操作" required><a-select v-model:value="model.op" :options="['修改','新建','关联'].map(value => ({value,label:value}))" @change="model.obj = ''; reset()" /></a-form-item>
-        <a-form-item :label="isRelation ? '关系' : '对象类型'" required><a-select v-model:value="model.obj" :options="(isRelation ? options.relations : options.objects).map(o => ({value:o.id,label:o.name}))" @change="selectedObject" /></a-form-item>
+        <a-form-item :label="isRelation ? '关系' : '对象类型'" required><a-select v-model:value="model.obj" :options="(isRelation ? options.relations : options.objects).map(o => ({value:o.id,label:o.name}))" :not-found-content="loading || error || isRelation ? undefined : '请先配置对象数据绑定和可修改属性'" @change="selectedObject" /></a-form-item>
       </template>
       <template v-else>
         <a-form-item label="副作用" required><a-select v-model:value="model.kind" :options="['通知','事件','Webhook'].map(value => ({value,label:value}))" @change="model.target = ''; reset()" /></a-form-item>
-        <a-form-item label="目标" required><a-select v-model:value="model.target" :options="model.kind === '事件' ? [...options.events.map(e => ({value:e.id,label:`${e.name} · ${e.version}`})), {value:'ActionExecuted',label:'标准执行成功事件'},{value:'ActionOutcomeUnknown',label:'标准结果未知事件'}] : options.targets.filter(t => t.actions.includes(action.id)).map(t => ({value:t.id,label:t.name}))" placeholder="选择已发布事件或已配置投递目标" @change="reset" /></a-form-item>
+        <a-form-item label="目标" required><a-select v-model:value="model.target" :options="model.kind === '事件' ? [...options.events.map(e => ({value:e.id,label:`${e.name} · ${e.id}`})), {value:'ActionExecuted',label:'标准执行成功事件'},{value:'ActionOutcomeUnknown',label:'标准结果未知事件'}] : options.targets.filter(t => t.actions.includes(action.id)).map(t => ({value:t.id,label:t.name}))" placeholder="选择已发布事件或已配置投递目标" @change="reset" /></a-form-item>
         <a-form-item label="执行时机" required><a-select v-model:value="model.when" :options="[{value:'执行成功后',label:'执行成功后'},{value:'结果未知时',label:'结果未知时'}]" /></a-form-item>
         <p v-if="model.kind !== '事件' && !options.targets.length" class="form-note">尚无已启用的外部投递目标，请由管理员配置系统、目标路径及动作授权。</p>
       </template>

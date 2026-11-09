@@ -13,6 +13,10 @@ const compiled = ts.transpileModule(`${script}\nexport { runAction, actionBusy, 
 }).outputText;
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 const tick = () => new Promise(setImmediate);
+const phaseExports = {};
+runInNewContext(ts.transpileModule(readFileSync(new URL('../src/pages/ops/localEffects.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS },
+}).outputText, { exports: phaseExports });
 const action = () => ({ type: 'safe', name: 'Update note', canStage: true, stageVersion: 1, dryRun: { passed: true, checked: 0, failed: [] }, stage: { typeId: 'safe', objKind: 'item', objId: 'item-1', params: '{"note":"hello"}' } });
 const run = (patch = {}) => ({ id: 'ACT-1', typeId: 'safe', action: 'Update note', objKind: 'item', objId: 'item-1', objLabel: 'Item 1', alertId: null, params: '{"note":"hello"}', status: '待确认', can: { confirm: true }, ...patch });
 function harness(overrides = {}) {
@@ -34,15 +38,18 @@ function harness(overrides = {}) {
     'vue-router': { useRoute: () => route, useRouter: () => ({ replace: ({ query }) => { route.query = query; } }) },
     'ant-design-vue': { message: Object.fromEntries(['error', 'warning', 'success', 'info'].map((name) => [name, (text) => messages.push([name, text])])) },
     '@ant-design/icons-vue': {}, '@/pages/ops/actionReview': { reviewFields: () => [] },
+    '@/pages/ops/localEffects': phaseExports,
     '@/composables/useDrawer': { useDrawer: () => ({}) }, '@/stores/confirm': { useConfirmStore: () => confirmation },
     '@/mock': {}, './useQueryParam': { useQueryParam: () => vue.ref('') },
     '@/composables/useReadonly': { useReadonly: () => ({ readonly, reason: vue.ref('') }) },
     '@/composables/usePreview': { usePreview: () => ({}) },
     './useQaSession': { useQaSession: () => session, errText: String }, './qaScope': { useScopeCaliber: () => ({}) },
     '@/pages/objects/objMeta': { metaContextKey: () => context.value }, '@/api/qa': api,
+    '@/api/http': { currentApiContext: () => ({ ontologyId: '16' }) },
   };
   const exports = {};
-  runInNewContext(compiled, { exports, require: (name) => {
+  // Keep real post-confirm polling inert in this pure harness; it must not throw or start timers.
+  runInNewContext(compiled, { exports, window: { setInterval: () => 0, clearInterval() {} }, require: (name) => {
     if (name in imports) return imports[name];
     if (name.endsWith('.vue')) return {};
     throw new Error(`Missing test dependency ${name}`);
@@ -53,8 +60,9 @@ const a = action();
 const h = harness();
 const sessionRoute = { query: { ontology: '16', sessQ: '设备' } };
 const selectedSession = vue.ref('S0002');
-runInNewContext(script.match(/watch\(sess\.activeId, id => \{[\s\S]*?\}, \{ immediate: true \}\);/)[0], {
+runInNewContext(`${script.match(/const routeMatchesContext = .*;/)[0]}\n${script.match(/watch\(sess\.activeId, id => \{[\s\S]*?\}, \{ immediate: true \}\);/)[0]}`, {
   watch: vue.watch, sess: { activeId: selectedSession }, route: sessionRoute,
+  currentApiContext: () => ({ ontologyId: '16' }),
   router: { replace: ({ query }) => { sessionRoute.query = query; } },
 });
 assert.equal(sessionRoute.query.session, 'S0002', 'the selected historical session must survive refresh in the URL');
@@ -139,7 +147,7 @@ for (const status of ['待确认', '成功']) {
   assert.deepEqual(recovered.calls.map(([name]) => name), ['get', 'get', 'get'], 'URL recovery uses the original card check');
 }
 const conversationSource = readFileSync(new URL('../src/pages/qa/components/QaConversation.vue', import.meta.url), 'utf8');
-const actionButtonDisabled = conversationSource.split('\n').find((line) => line.includes("emit('suggest', t.answer.action, t.id)")).match(/:disabled="([^"]+)"/)[1];
+const actionButtonDisabled = conversationSource.split('\n').find((line) => line.includes('确认并执行')).match(/:disabled="([^"]+)"/)[1];
 const buttonDisabled = (card, record) => runInNewContext(actionButtonDisabled, { t: { id: 'turn-1', answer: { action: card } }, actionRuns: { 'turn-1': record }, actionIssues: {}, readonly: false, actionBusy: false });
 assert.equal(buttonDisabled(failedCard), true, 'failed new card disables confirmation');
 assert.equal(buttonDisabled({ ...failedCard, runId: 'ACT-1' }), false, 'unread run still offers viewing its state');
@@ -161,10 +169,22 @@ for (const changed of ['context', 'readonly']) {
   assert.equal(switched.calls.filter(([name]) => name === 'confirm').length, 0, `${changed} change while confirming must stop dispatch`);
 }
 const cancelled = harness();
-cancelled.confirmation.ask = async () => false;
+cancelled.confirmation.ask = async () => { cancelled.calls.push(['dialog']); return false; };
 await cancelled.runAction(undefined, action(), 'turn-1');
-assert.equal(cancelled.calls.filter(([name]) => name === 'withdraw').length, 1);
-assert.equal(cancelled.calls.filter(([name]) => name === 'confirm').length, 0);
+assert.deepEqual(cancelled.calls.map(([name]) => name), ['stage', 'dialog'], 'closing a newly staged card sends no withdraw or confirm');
+assert.equal(cancelled.actionRuns.value['turn-1'].status, '待确认');
+assert.equal(cancelled.messages.some(([, text]) => String(text).includes('撤回')), false);
+const confirmed = harness();
+await confirmed.runAction(undefined, action(), 'turn-1');
+assert.equal(confirmed.calls.filter(([name]) => name === 'confirm').length, 1, 'confirm executes exactly once');
+assert.equal(confirmed.calls.filter(([name]) => name === 'withdraw').length, 0);
+const restoredCancel = harness();
+restoredCancel.session.detail.value.turns[0].answer.action = { ...action(), runId: 'ACT-1' };
+restoredCancel.confirmation.ask = async () => { restoredCancel.calls.push(['dialog']); return false; };
+await restoredCancel.runAction(undefined, restoredCancel.session.detail.value.turns[0].answer.action, 'turn-1');
+assert.deepEqual(restoredCancel.calls.map(([name]) => name), ['get', 'dialog'], 'closing a restored card keeps the original run');
+assert.equal(restoredCancel.actionRuns.value['turn-1'].id, 'ACT-1');
+assert.equal(restoredCancel.actionRuns.value['turn-1'].status, '待确认');
 
 // A generation failure stays visible after the toast, and belongs only to its session/context.
 const sessionSource = readFileSync(new URL('../src/pages/qa/useQaSession.ts', import.meta.url), 'utf8');
@@ -172,16 +192,16 @@ const sessionCompiled = ts.transpileModule(sessionSource, { compilerOptions: { m
 const sessionExports = {}, watchers = [];
 let askFailure = true;
 const sessionImports = {
-  vue: { ...vue, watch: (source, callback) => { watchers.push(callback); } },
+  vue: { ...vue, watch: (source, callback) => { watchers.push({ source, callback }); } },
   'ant-design-vue': { message: { error() {} } }, '@/mock': {},
-  '@/api/qa': { qaReal: () => true, qaRequestOptions: () => ({}), QaStreamUnsupported: class extends Error {}, askTurnStream: async () => {
+  '@/api/qa': { qaReal: () => true, qaRequestOptions: () => ({}), getSession: async id => ({ id, title: 'Session', turns: [] }), QaStreamUnsupported: class extends Error {}, askTurnStream: async () => {
     if (askFailure) throw new Error('HTTP 500');
     return { turn: { id: 'safe-answer', kind: 'empty' } };
   } },
   '@/api/http': { currentApiContext: () => ({ ontologyId: 'safe' }), isApiError: () => false },
   './qaFallback': { qaLive: vue.ref(true), qaFallBackIfDown: () => false },
 };
-runInNewContext(sessionCompiled, { exports: sessionExports, require: (name) => sessionImports[name] });
+runInNewContext(sessionCompiled, { exports: sessionExports, AbortController, require: (name) => sessionImports[name] });
 const session = sessionExports.useQaSession();
 session.activeId.value = 'session-1';
 session.detail.value = { id: 'session-1', title: 'Session', turns: [] };
@@ -196,12 +216,94 @@ assert.equal(session.sendError.value, '', 'retry clears the previous failure whi
 await tick();
 assert.equal(session.sendError.value, '');
 session.sendError.value = 'old failure';
-watchers[1]();
+watchers.find(watcher => watcher.source === session.activeId).callback();
 assert.equal(session.sendError.value, '', 'switching session clears its previous error');
 session.sendError.value = 'old workspace failure';
-watchers[0]();
+watchers.find(watcher => typeof watcher.source === 'function').callback();
 assert.equal(session.sendError.value, '', 'switching workspace/identity clears previous error');
 
+const ruleMessages = [], ruleCalls = [];
+function ruleDeferred() { let resolve, reject; const promise = new Promise((ok, bad) => { resolve = ok; reject = bad; }); return { promise, resolve, reject }; }
+const ruleContext = vue.reactive({ ontologyId: '8', demoAs: 'user', ver: '', previewAs: '' });
+const ruleSession = { activeId: vue.ref('S1'), detail: vue.ref({ id: 'S1', turns: [{ id: 'rule-1', kind: 'answer', answer: { card: 'rule', text: '规则', rule: { id: 'R1', version: 1, cardVersion: 1 } } }, { id: 'rule-2', kind: 'answer', answer: { card: 'rule', text: '定时', rule: { id: 'R2', version: 1, cardVersion: 1, triggerKind: '定时' } } }] }), live: vue.ref(true), isNew: vue.ref(false), activeTurns: vue.ref([]), draft: vue.ref(''), sending: vue.ref(false), loading: vue.ref(false), creating: vue.ref(false), updatingScope: vue.ref(false), send() {}, streamStatus: vue.ref(''), sendError: vue.ref('') };
+const ruleEvents = [], ruleRuns = [];
+Object.assign(ruleSession, { pendingQuestion: vue.ref(''), detailError: vue.ref(''), needsSync: vue.ref(false) });
+const conversation = parse(readFileSync(new URL('../src/pages/qa/components/QaConversation.vue', import.meta.url), 'utf8'));
+const conversationJs = ts.transpileModule(`${conversation.descriptor.scriptSetup.content}\nexports.openRule = openRule; exports.loadRuleEvents = loadRuleEvents; exports.confirmRule = confirmRule; exports.ruleDialog = ruleDialog; exports.ruleBusy = ruleBusy; exports.ruleLoading = ruleLoading; exports.ruleRunning = ruleRunning; exports.ruleChoices = ruleChoices; exports.selectedEvent = selectedEvent; exports.scheduledRule = scheduledRule; exports.ruleTurn = ruleTurn;`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+const conversationExports = {};
+vue.effectScope().run(() => runInNewContext(conversationJs, {
+  exports: conversationExports, AbortController, document: { getElementById: () => null },
+  defineProps: () => vue.reactive({ applied: false, tips: [], actionRuns: {}, actionIssues: {}, actionBusy: false }),
+  defineEmits: () => () => {},
+  require: (name) => {
+    const deps = {
+      vue: { ...vue, onMounted() {}, onBeforeUnmount() {} },
+      'vue-router': { useRoute: () => ({ query: {} }) },
+      'ant-design-vue': { message: { error: (text) => ruleMessages.push(['error', text]), warning: (text) => ruleMessages.push(['warning', text]), success: (text) => ruleMessages.push(['success', text]) } },
+      '@/api/qa': {
+        ruleEvents: (id, before, q) => { const task = { id, before, q, ...ruleDeferred() }; ruleEvents.push(task); return task.promise; },
+        runRule: (id, eventId) => { const task = { id, eventId, ...ruleDeferred() }; ruleRuns.push(task); return task.promise; },
+      },
+      '@/api/http': { currentApiContext: () => ruleContext },
+      '@/mock': { QA_DEMO_TURNS: [], QA_DEMO_CANNED: { text: '', meta: '' } },
+      '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
+      '../useQaSession': { useQaSession: () => ruleSession, chartRequests: vue.ref({}) },
+      '@/stores/app': { useAppStore: () => ({ user: { name: '测' } }) },
+      '@/pages/ops/localEffects': { actionDispatching: () => false, actionPhaseText: () => '', canQueryReceipt: () => false, localEffectsPending: () => false, localEffectsText: () => '' },
+    };
+    if (name in deps) return deps[name];
+    if (name.endsWith('.vue') || name.startsWith('@ant-design/icons-vue')) return {};
+    throw new Error(`Missing conversation dependency ${name}`);
+  },
+}));
+const events = (ids) => ({ items: ids.map((id) => ({ id, label: id, at: 't' })), nextBefore: null });
+const opened = conversationExports.openRule('rule-1'); await tick();
+const firstEvents = ruleEvents.at(-1);
+conversationExports.selectedEvent.value = 'EVT-A';
+const searched = conversationExports.loadRuleEvents(true);
+assert.equal(conversationExports.selectedEvent.value, undefined, 'a new search clears the previous event');
+const secondEvents = ruleEvents.at(-1);
+secondEvents.resolve(events(['EVT-B', 'EVT-B'])); await searched; await tick();
+firstEvents.resolve(events(['EVT-OLD'])); await opened; await tick();
+assert.equal(conversationExports.ruleChoices.value.map((item) => item.value).join(','), 'EVT-B', 'a late event page cannot overwrite the latest search or duplicate ids');
+conversationExports.selectedEvent.value = 'EVT-B';
+const more = conversationExports.loadRuleEvents();
+ruleEvents.at(-1).resolve(events(['EVT-B', 'EVT-C'])); await more; await tick();
+assert.equal(conversationExports.ruleChoices.value.map((item) => item.value).join(','), 'EVT-B,EVT-C');
+assert.equal(conversationExports.selectedEvent.value, 'EVT-B', 'loading more keeps the current selection');
+conversationExports.selectedEvent.value = 'NOT-LISTED';
+await conversationExports.confirmRule();
+assert.equal(ruleRuns.length, 0, 'an event outside the current list never runs');
+assert.equal(ruleMessages.at(-1)[0], 'warning');
+conversationExports.selectedEvent.value = 'EVT-B';
+const running = conversationExports.confirmRule();
+assert.equal(conversationExports.ruleRunning.value, true);
+const listsDuringRun = ruleEvents.length;
+await conversationExports.loadRuleEvents(true);
+await conversationExports.loadRuleEvents();
+assert.equal(ruleEvents.length, listsDuringRun, 'search and load-more during confirmation do not start list requests');
+assert.equal(conversationExports.ruleRunning.value, true, 'a list call cannot release the execution gate');
+await conversationExports.confirmRule();
+assert.equal(ruleRuns.length, 1, 'confirmation during execution does not start another run');
+ruleRuns.at(-1).resolve({ status: 'done' }); await running; await tick();
+assert.equal(ruleSession.detail.value.turns[0].answer.rule.result.status, 'done', 'the original execution still displays after interleaved list attempts');
+assert.equal(conversationExports.ruleRunning.value, false);
+assert.equal(conversationExports.ruleDialog.value, false);
+const reopened = conversationExports.openRule('rule-1'); await tick();
+ruleEvents.at(-1).resolve(events(['EVT-B'])); await reopened; await tick();
+conversationExports.selectedEvent.value = 'EVT-B';
+const lateRun = conversationExports.confirmRule();
+ruleContext.ontologyId = '9'; await tick();
+ruleRuns.at(-1).resolve({ status: 'late' }); await lateRun; await tick();
+assert.equal(conversationExports.ruleDialog.value, false);
+assert.equal(ruleSession.detail.value.turns[0].answer.rule.result.status, 'done', 'a late rule result cannot land in another ontology');
+ruleContext.ontologyId = '8'; await tick();
+const scheduled = conversationExports.openRule('rule-2', '定时'); await scheduled;
+assert.equal(conversationExports.scheduledRule.value, true);
+const timed = conversationExports.confirmRule();
+assert.equal(ruleRuns.at(-1).eventId, undefined, 'a scheduled rule does not require an event');
+ruleRuns.at(-1).resolve({ status: 'scheduled' }); await timed; await tick();
+assert.equal(ruleSession.detail.value.turns[1].answer.rule.result.status, 'scheduled');
 for (const file of ['Workbench.vue', 'components/QaConversation.vue']) {
   const filename = `src/pages/qa/${file}`;
   const { descriptor, errors } = parse(readFileSync(new URL(`../${filename}`, import.meta.url), 'utf8'), { filename });

@@ -2,7 +2,7 @@
 import { onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
-import { listWorkspaces, createWorkspace, deleteWorkspace, resumeWorkspaceWorkers, workspaceCatalog, type OntologyWorkspace } from '@/api/workspaces';
+import { listWorkspaces, createWorkspace, deleteWorkspace, resumeWorkspaceWorkers, pauseWorkspaceWorkers, workspaceCatalog, type OntologyWorkspace } from '@/api/workspaces';
 import { currentApiContext, invalidateWorkspaceRequests } from '@/api/http';
 import { useAppStore } from '@/stores/app';
 import { usePreviewStore } from '@/stores/preview';
@@ -63,11 +63,17 @@ async function removeWorkspace() {
   } catch (e) { if (identity === app.persona) message.error(e instanceof Error ? e.message : '删除失败'); }
   finally { lifecycleBusy.value = false; }
 }
-async function resumeWorkers(workspace: OntologyWorkspace) {
+async function setWorkers(workspace: OntologyWorkspace, paused: boolean) {
   if (lifecycleBusy.value) return;
   const identity = app.persona; lifecycleBusy.value = true;
-  try { await resumeWorkspaceWorkers(workspace.id); if (identity === app.persona) { message.success('自动化任务已重新启用'); await load(); } }
-  catch (e) { if (identity === app.persona) message.error(e instanceof Error ? e.message : '启用失败'); }
+  try {
+    await (paused ? pauseWorkspaceWorkers : resumeWorkspaceWorkers)(workspace.id);
+    if (identity === app.persona) {
+      if (app.workspace?.id === workspace.id) app.workspace = { ...app.workspace, workersPaused: paused };
+      message.success(paused ? '自动化任务已暂停' : '自动化任务已重新启用'); await load();
+    }
+  }
+  catch (e) { if (identity === app.persona) message.error(e instanceof Error ? e.message : '更新自动化状态失败'); }
   finally { lifecycleBusy.value = false; }
 }
 function startCreate() { Object.assign(form, { code: '', name: '', description: '', domain: '' }); open.value = true; }
@@ -102,7 +108,7 @@ const columns = [
         <template v-if="column.key === 'name'"><span class="ws-name"><a class="ws-name-link" :title="record.name" @click="enter(record)">{{ record.name }}</a><a-tag v-if="String(record.id) === app.ontologyId && app.workspace" class="ws-current">当前</a-tag><a-tag v-if="record.workersPaused" color="warning">自动化已暂停</a-tag></span></template>
         <span v-else-if="column.key === 'code'" class="ws-code" :title="record.code">{{ record.code }}</span>
         <template v-else-if="column.key === 'role'">{{ roleLabel[record.role as keyof typeof roleLabel] }}</template>
-        <template v-else-if="column.key === 'action'"><span class="ws-actions"><a-button type="link" size="small" @click="enter(record)">进入</a-button><a-button v-if="record.role === 'owner' && canCreate" type="link" size="small" @click="managedWorkspace = record">成员管理</a-button><a-popconfirm v-if="record.role === 'owner' && canCreate && record.workersPaused" title="重新启用后可能处理恢复前积压的未发送任务，确认启用？" @confirm="resumeWorkers(record)"><a-button type="link" size="small" :loading="lifecycleBusy">启用自动化</a-button></a-popconfirm><a-button v-if="record.role === 'owner' && canCreate && !record.isDefault" type="link" size="small" danger @click="target = record; confirmation = ''">永久删除</a-button></span></template>
+        <template v-else-if="column.key === 'action'"><span class="ws-actions"><a-button type="link" size="small" @click="enter(record)">进入</a-button><a-button v-if="record.role === 'owner' && canCreate" type="link" size="small" @click="managedWorkspace = record">成员管理</a-button><a-popconfirm v-if="record.role === 'owner' && canCreate" :title="record.workersPaused ? '重新启用后可能处理恢复前积压的未发送任务，确认启用？' : '暂停后不再发起新的后台任务；已发送的请求仍需核对结果。确认暂停？'" @confirm="setWorkers(record, !record.workersPaused)"><a-button type="link" size="small" :loading="lifecycleBusy">{{ record.workersPaused ? '启用自动化' : '暂停自动化' }}</a-button></a-popconfirm><a-button v-if="record.role === 'owner' && canCreate && !record.isDefault" type="link" size="small" danger @click="target = record; confirmation = ''">永久删除</a-button></span></template>
         <template v-else-if="column.dataIndex === 'domain' || column.dataIndex === 'description'">{{ record[column.dataIndex] || '—' }}</template>
       </template>
     </a-table></div>

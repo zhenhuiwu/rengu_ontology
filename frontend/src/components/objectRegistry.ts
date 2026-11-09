@@ -160,15 +160,15 @@ const RESOLVERS: Record<string, (id: string) => ObjView | null> = {
       status: { text: m.status, color: 'default' },
       brief: [
         { label: '口径', value: m.formula }, { label: '负责人', value: m.owner },
-        { label: '版本', value: m.version }, { label: '当前值', value: v },
+        { label: '当前值', value: v },
       ],
       fields: [
         { label: '编码', value: m.id }, { label: '口径', value: m.formula }, { label: '单位', value: m.unit },
         { label: '允许的维度', value: m.dims.join('、') }, { label: '负责人', value: m.owner },
-        { label: '版本', value: m.version }, { label: '数据更新', value: m.updatedAt },
+        { label: '数据更新', value: m.updatedAt },
       ],
       timeline: [
-        { time: '2026-10-18 10:12', text: `${m.version} 发布（${m.owner}）`, status: 'done' },
+        { time: '2026-10-18 10:12', text: `保存指标（${m.owner}）`, status: 'done' },
         { time: '2026-09-02 16:40', text: '新增维度：渠道' },
       ],
     };

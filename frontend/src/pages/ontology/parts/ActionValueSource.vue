@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { ActionParam } from '@/mock/actionEvent';
-import type { ActionExecutionOptions } from '@/api/action';
+import { actionContextKey, type ActionExecutionOptions } from '@/api/action';
 const props = defineProps<{ params: ActionParam[]; functions: ActionExecutionOptions['functions']; nested?: boolean; functionOnly?: boolean }>();
 const model = defineModel<Record<string, any>>({ required: true });
 const kind = computed(() => 'param' in model.value ? 'param' : 'function' in model.value ? 'function' : 'value');
@@ -16,15 +16,25 @@ function changeLiteralType(type: LiteralType) {
   model.value = { value: type === 'number' ? 0 : type === 'boolean' ? true : type === 'null' ? null : '' };
 }
 const selected = computed(() => props.functions.find(f => f.id === model.value.function && f.version === model.value.version));
+const functionOptions = computed(() => props.functions.filter(f => f.current === true).map(f => ({ value: f.id, label: `${f.name} · ${f.id}` })));
+const selectionError = ref('');
+const contextKey = actionContextKey();
 function changeKind(value: string) {
+  selectionError.value = '';
   literalType.value = 'text';
   model.value = value === 'param' ? { param: '' } : value === 'function' ? { function: '', version: '', inputs: {} } : { value: '' };
 }
-function changeFunction(value: string) {
-  const fn = props.functions.find(f => `${f.id}@${f.version}` === value);
-  if (fn) model.value = { function: fn.id, version: fn.version, inputs: Object.fromEntries(fn.inputs.map(p => [p.name, { param: '' }])) };
+function changeFunction(id: string) {
+  const fn = props.functions.find(f => f.id === id && f.current === true);
+  if (contextKey !== actionContextKey() || !fn?.version || fn.version === 'current') {
+    model.value = { ...model.value, invalid: true };
+    selectionError.value = '当前函数定义不可用，请刷新目录后重新选择';
+    return;
+  }
+  selectionError.value = '';
+  model.value = { function: fn.id, version: fn.version, inputs: Object.fromEntries(fn.inputs.map(p => [p.name, { param: '' }])) };
 }
-defineExpose({ validate: () => !model.value.invalid });
+defineExpose({ validate: () => contextKey === actionContextKey() && !model.value.invalid && !selectionError.value });
 </script>
 
 <template>
@@ -40,13 +50,14 @@ defineExpose({ validate: () => !model.value.invalid });
       <span v-else class="source-note">使用空值</span>
     </div>
     <div v-else class="function-value">
-      <a-select :value="selected ? `${selected.id}@${selected.version}` : undefined" aria-label="函数和版本" placeholder="选择已发布函数及固定版本" :options="functions.map(f => ({value:`${f.id}@${f.version}`,label:`${f.name} · ${f.version}`}))" @change="changeFunction" />
+      <a-select :value="model.function || undefined" aria-label="函数" placeholder="选择已发布函数" :options="functionOptions" @change="changeFunction" />
+      <div v-if="selectionError || (model.function && !selected)" role="alert" class="source-error">{{ selectionError || '已绑定函数合同不可用，请刷新目录或重新选择函数' }}</div>
       <div v-for="input in selected?.inputs ?? []" :key="input.name" class="fn-input">
         <span>{{ input.name }} · {{ input.type }}</span>
         <ActionValueSource v-model="model.inputs[input.name]" :params="params" :functions="functions" nested />
       </div>
     </div>
-    <div v-if="model.invalid" role="alert" class="source-error">请输入有效数字</div>
+    <div v-if="model.invalid && kind !== 'function'" role="alert" class="source-error">请输入有效数字</div>
   </div>
 </template>
 

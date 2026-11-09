@@ -47,7 +47,6 @@ const cols = [
   { title: '指标', key: 'name', width: 220 },
   { title: '关联方式', key: 'via', width: 220 },
   { title: '公式', key: 'formula', ellipsis: true },
-  { title: '版本', key: 'version', width: 80 },
   { title: '状态', key: 'status', width: 170 },
   { title: '负责人', key: 'owner', width: 100 },
   { title: '更新时间', key: 'updatedAt', width: 160 },
@@ -68,7 +67,6 @@ const cols = [
         </template>
         <template v-else-if="column.key === 'via'">{{ via(record) }}</template>
         <template v-else-if="column.key === 'formula'"><span class="num" :title="record.m.formula">{{ record.m.formula || '—' }}</span></template>
-        <template v-else-if="column.key === 'version'"><span class="num">{{ record.m.version }}</span></template>
         <template v-else-if="column.key === 'status'">
           <a-tag :color="shown(record).text === '审核中' ? 'warning' : 'default'">{{ shown(record).text }}</a-tag>
           <router-link v-if="shown(record).cr" class="t-12 num" :to="`/build/ontology/releases?cr=${shown(record).cr}`">{{ shown(record).cr }}</router-link>

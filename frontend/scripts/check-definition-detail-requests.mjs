@@ -164,4 +164,103 @@ assert.notEqual(state.catalog.value.marker, 'Old catalog');
 requests[3].resolve({ marker: 'Current catalog' }); await settle();
 assert.equal(state.catalog.value.marker, 'Current catalog');
 scope.stop();
-console.log('Definition detail requests passed: four actual watchers, published workflow dedupe, draft/new/error/context/unmount guards, catalog scope; four SFCs compile.');
+
+// The connection page mounts this modal with open=true on its first mapping click.
+const mappingFile = 'src/pages/ontology/parts/ObjectMappingModal.vue';
+const mappingSfc = parse(readFileSync(mappingFile, 'utf8'), { filename: mappingFile });
+assert.deepEqual(mappingSfc.errors, []);
+const mappingScript = compileScript(mappingSfc.descriptor, { id: 'ObjectMappingModal' });
+assert.deepEqual(compileTemplate({ source: mappingSfc.descriptor.template.content, filename: mappingFile, id: 'ObjectMappingModal',
+  compilerOptions: { bindingMetadata: mappingScript.bindings } }).errors, []);
+const mappingCode = ts.transpileModule(`${mappingSfc.descriptor.scriptSetup.content}\nexport { options, objectId, current, error, detailError, loading, detailLoading, canSave };`, {
+  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+}).outputText;
+function mappingModal(initialOpen) {
+  const open = ref(initialOpen), context = reactive({ ontologyId: 1, demoAs: 'admin', ver: '' });
+  const props = reactive({ datasourceId: 'DS-1', datasourceName: 'Source', schema: 'dim', table: 'daily_close', currentObjectId: 'OBJ-A' });
+  const choices = [], details = [], heads = [], exports = {}, scope = effectScope();
+  const dependencies = {
+    vue: { computed, ref, watch },
+    'ant-design-vue': { message: { info() {}, success() {}, error() {} } },
+    '@/composables/useReadonly': { useReadonly: () => ({ readonly: ref(false), reason: ref('') }) },
+    '@/composables/useUnsavedGuard': { useUnsavedGuard: () => fn => fn() },
+    '@/api/http': { currentApiContext: () => context },
+    '@/api/datasources': { isDataReal: () => true },
+    '@/api/static': { fetchCurrentAfterWrite: async () => { heads.push(context.ontologyId); return { lockVersion: 17 }; } },
+    '@/api/objectImport': {
+      mappingObjectChoices: () => new Promise((resolve, reject) => choices.push({ resolve, reject })),
+      commitTableMapping: () => assert.fail('lifecycle checks must not save a mapping'),
+    },
+    '@/api/definitionForms': { definitionDetail: (_kind, id) => new Promise((resolve, reject) => details.push({ id, resolve, reject })) },
+  };
+  scope.run(() => vm.runInNewContext(mappingCode, {
+    exports, defineProps: () => props, defineModel: () => open, defineEmits: () => () => {},
+    require: name => { assert.ok(name in dependencies, name); return dependencies[name]; },
+  }));
+  return { ...exports, open, context, props, choices, details, heads, stop: () => scope.stop() };
+}
+const objectChoices = [{ id: 'OBJ-A', name: 'Object A', api: 'ObjectA' }, { id: 'OBJ-B', name: 'Object B', api: 'ObjectB' }];
+const mappedDetail = table => ({ fields: { source: 'Mapped source', table } });
+const firstMapping = mappingModal(true);
+assert.equal(firstMapping.choices.length, 1, 'setup with open=true starts the first candidate request');
+await settle();
+assert.equal(firstMapping.choices.length, 1, 'initial setup does not duplicate candidate loading');
+assert.equal(firstMapping.heads.length, 1);
+firstMapping.choices[0].resolve(objectChoices); await settle();
+assert.equal(firstMapping.options.value.length, 2);
+assert.equal(firstMapping.objectId.value, 'OBJ-A');
+assert.equal(firstMapping.details.length, 1, 'the captured current object loads once through its watcher');
+firstMapping.details[0].resolve(mappedDetail('dim.current')); await settle();
+assert.equal(firstMapping.current.value.table, 'dim.current');
+assert.equal(firstMapping.canSave.value, true);
+firstMapping.objectId.value = 'OBJ-B'; await settle();
+firstMapping.objectId.value = 'OBJ-A'; await settle();
+firstMapping.details[2].resolve(mappedDetail('dim.current_a')); await settle();
+firstMapping.details[1].reject(new Error('late object B error')); await settle();
+assert.equal(firstMapping.current.value.table, 'dim.current_a');
+assert.equal(firstMapping.detailError.value, '', 'a previous object cannot overwrite the current detail/error');
+firstMapping.stop();
+
+const reopenedMapping = mappingModal(false);
+assert.equal(reopenedMapping.choices.length, 0, 'a closed initial modal performs no candidate read');
+assert.equal(reopenedMapping.heads.length, 0);
+reopenedMapping.open.value = true; await settle();
+assert.equal(reopenedMapping.choices.length, 1);
+reopenedMapping.open.value = false; await settle();
+reopenedMapping.open.value = true; await settle();
+assert.equal(reopenedMapping.choices.length, 2, 'reopening performs one fresh read');
+reopenedMapping.choices[0].resolve([{ id: 'OLD', name: 'Old', api: 'Old' }]); await settle();
+assert.equal(reopenedMapping.options.value.length, 0, 'a closed generation cannot populate a reopened modal');
+assert.equal(reopenedMapping.loading.value, true);
+reopenedMapping.choices[1].resolve(objectChoices); await settle();
+reopenedMapping.props.table = 'another_table'; await settle();
+assert.equal(reopenedMapping.choices.length, 3, 'a changed table reloads its candidates once');
+assert.equal(reopenedMapping.current.value, undefined);
+reopenedMapping.choices[2].resolve(objectChoices); await settle();
+reopenedMapping.details[1].resolve(mappedDetail('dim.latest_table')); await settle();
+reopenedMapping.details[0].resolve(mappedDetail('dim.old_table')); await settle();
+assert.equal(reopenedMapping.current.value.table, 'dim.latest_table', 'late details from another table stay isolated');
+reopenedMapping.props.datasourceId = 'DS-2';
+reopenedMapping.props.schema = 'report';
+reopenedMapping.props.table = 'new_source_table';
+await settle();
+assert.equal(reopenedMapping.choices.length, 4, 'one source/table prop update batch starts one reload');
+reopenedMapping.open.value = false; await settle();
+reopenedMapping.choices[3].resolve([{ id: 'LATE', name: 'Late', api: 'Late' }]); await settle();
+assert.equal(reopenedMapping.options.value.length, 0, 'a response arriving after close does not restore old candidates');
+reopenedMapping.stop();
+
+const isolatedMapping = mappingModal(true);
+isolatedMapping.context.ontologyId = 2; await settle();
+assert.equal(isolatedMapping.open.value, false);
+assert.equal(isolatedMapping.choices.length, 1, 'workspace changes close the modal without another candidate read');
+isolatedMapping.choices[0].resolve(objectChoices); await settle();
+assert.equal(isolatedMapping.options.value.length, 0);
+isolatedMapping.open.value = true; await settle();
+isolatedMapping.choices[1].resolve(objectChoices); await settle();
+isolatedMapping.context.demoAs = 'another-user'; await settle();
+assert.equal(isolatedMapping.open.value, false);
+isolatedMapping.details[0].resolve(mappedDetail('private.old_user')); await settle();
+assert.equal(isolatedMapping.current.value, undefined, 'a late detail cannot cross identities');
+isolatedMapping.stop();
+console.log('Definition detail requests passed: page/catalog guards and actual mapping setup watchers, first-open/closed/reopen/table/object/workspace/identity isolation; five SFCs compile.');

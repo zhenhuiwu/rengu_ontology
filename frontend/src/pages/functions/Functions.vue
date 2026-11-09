@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
  * 函数：本体里可被动作、规则调用的 Python 函数。
- * 左侧函数列表（simple 分页），右侧详情页签：定义（签名、入参 / 出参按本体对象类型标注、被谁使用）、测试运行、版本历史（simple 分页）。
+ * 左侧函数列表（simple 分页），右侧详情页签：定义（签名、入参 / 出参按本体对象类型标注、被谁使用）、测试运行。
  * 编辑在抽屉里（?form=edit），受 useReadonly 控制（看历史版本时只读）；有未保存修改时关闭 / 离开要确认。
- * URL：?fn=FN-003&tab=def|test|versions&form=edit
+ * URL：?fn=FN-003&tab=def|test&form=edit
  */
 import { computed, reactive, ref, watch } from 'vue';
 import { isReal } from '@/api/config';
@@ -17,18 +17,16 @@ import { useConfirmStore } from '@/stores/confirm';
 import { useReadonly } from '@/composables/useReadonly';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
 import { paginate } from '@/mock';
-import { FUNCTIONS, FN_PENDING, fnVersions, fnSignature, type OntFunction, type FnVersion } from '@/mock/functions';
+import { FUNCTIONS, FN_PENDING, fnSignature, type OntFunction } from '@/mock/functions';
 
 const route = useRoute();
 const router = useRouter();
 const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '');
 const setQuery = (patch: Record<string, string | undefined>) => router.replace({ query: { ...route.query, ...patch } });
 const { readonly, reason } = useReadonly();
-const confirm = useConfirmStore();
 
-// 本页内修改（编辑保存 / 回滚）叠加在示例数据上
+// 本页编辑保存叠加在示例数据上
 const patches = ref<Record<string, Partial<OntFunction>>>({});
-const extraVers = ref<Record<string, FnVersion[]>>({});
 const fns = computed(() => FUNCTIONS.map((f) => ({ ...f, ...patches.value[f.id] })));
 
 // 列表
@@ -45,39 +43,14 @@ const listPaged = computed(() => paginate(listRows.value, { page: lpage.value, s
 const statusBadge = (_s: OntFunction['status']) => 'default';
 
 const fn = computed(() => fns.value.find((f) => f.id === q('fn')) ?? fns.value[0]);
-const tab = computed({ get: () => q('tab') || 'def', set: (v: string) => setQuery({ tab: v === 'def' ? undefined : v }) });
+const tab = computed({ get: () => q('tab') === 'test' ? 'test' : 'def', set: (v: string) => setQuery({ tab: v === 'def' ? undefined : v }) });
 
-// 版本历史
 const pending = computed(() => FN_PENDING[fn.value.id]);
-const versions = computed<FnVersion[]>(() => [...(pending.value ? [pending.value] : []), ...(extraVers.value[fn.value.id] ?? []), ...fnVersions(fn.value.id).map((v, i) => ({ ...v, status: (i === 0 && extraVers.value[fn.value.id]?.length ? '历史' : v.status) as FnVersion['status'] }))]);
-const VSIZE = 12;
-const vpage = ref(1);
-watch(() => fn.value.id, () => { vpage.value = 1; resetTest(); });
-const vPaged = computed(() => paginate(versions.value, { page: vpage.value, size: VSIZE }));
-const vcols = [
-  { title: '版本', key: 'ver', width: 100 },
-  { title: '时间', key: 'time', width: 150 },
-  { title: '作者', dataIndex: 'author', key: 'author', width: 90 },
-  { title: '说明', dataIndex: 'note', key: 'note', ellipsis: true },
-  { title: '状态', key: 'status', width: 80 },
-  { title: '操作', key: 'op', width: 110 },
-];
+watch(() => fn.value.id, () => { resetTest(); });
 const bump = (v: string) => { const p = v.replace(/^v/, '').split('.').map(Number); p[2] += 1; return `v${p.join('.')}`; };
 const nowStr = '2026-10-25 16:58';
-async function rollback(v: FnVersion) {
-  const ok = await confirm.ask({
-    title: '回滚到此版本', target: `${fn.value.name} ${v.ver}`, okText: '回滚',
-    fields: [{ label: '当前版本', value: fn.value.version }, { label: '回滚到', value: `${v.ver}（${v.time} · ${v.author}）` }, { label: '受影响', value: fn.value.usedBy.length ? fn.value.usedBy.map((u) => `${u.kind}「${u.name}」`).join('、') : '没有动作或规则使用' }],
-    impact: `会生成新版本 ${bump(fn.value.version)}，内容与 ${v.ver} 相同；使用它的动作和规则下次调用即生效。`,
-  });
-  if (!ok) return;
-  addVersion(`回滚到 ${v.ver}`);
-  message.success(`已回滚，新版本 ${fn.value.version}`);
-}
-function addVersion(note: string, extra: Partial<OntFunction> = {}) {
-  const ver = bump(fn.value.version);
-  extraVers.value[fn.value.id] = [{ ver, time: nowStr, author: '王敏', note, status: '当前' }, ...(extraVers.value[fn.value.id] ?? []).map((x) => ({ ...x, status: '历史' as const }))];
-  patches.value[fn.value.id] = { ...patches.value[fn.value.id], ...extra, version: ver, updatedAt: nowStr };
+function updateFunction(extra: Partial<OntFunction>) {
+  patches.value[fn.value.id] = { ...patches.value[fn.value.id], ...extra, version: bump(fn.value.version), updatedAt: nowStr };
 }
 
 // 测试运行
@@ -121,19 +94,19 @@ async function save() {
   if (!form.title.trim()) { message.warning('请填写中文名'); return; }
   if (isNew.value) {
     if (!form.name.trim()) { message.warning('请填写函数名'); return; }
-    const ok = await confirmStore.ask({ title: '新建函数', target: `${form.name.trim()}（${form.title.trim()}）`, okText: '新建', impact: '新函数为草稿 v1，测试通过并发布后才能被动作和规则引用。' });
+    const ok = await confirmStore.ask({ title: '新建函数', target: `${form.name.trim()}（${form.title.trim()}）`, okText: '新建', impact: '新函数为草稿，测试通过并发布后才能被动作和规则引用。' });
     if (!ok) return;
     formInit.value = JSON.stringify(form);
     setQuery({ form: undefined });
     message.success(`已新建函数：${form.name.trim()}`);
     return;
   }
-  const ok = await confirmStore.ask({ title: '保存函数', target: `${fn.value.name}`, okText: '保存', impact: `保存后生成新版本 ${bump(fn.value.version)}。` });
+  const ok = await confirmStore.ask({ title: '保存函数', target: `${fn.value.name}`, okText: '保存', impact: '保存后更新函数定义。' });
   if (!ok) return;
-  addVersion('在线编辑', { title: form.title, desc: form.desc, timeoutS: form.timeoutS, code: form.code });
+  updateFunction({ title: form.title, desc: form.desc, timeoutS: form.timeoutS, code: form.code });
   formInit.value = JSON.stringify(form);
   setQuery({ form: undefined });
-  message.success(`已保存为 ${fn.value.version}`);
+  message.success('函数修改已保存');
 }
 const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined }));
 </script>
@@ -152,7 +125,7 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
       </div>
       <div class="fn-items side-list-items">
         <div v-for="f in listPaged.items" :key="f.id" class="fn-item side-list-item" :class="{ on: f.id === fn.id, active: f.id === fn.id }" @click="select(f.id)">
-          <div class="fn-l1 side-list-row" :title="`${f.name} · ${f.title} · ${f.version} · ${f.usedBy.length ? f.usedBy.length + ' 处使用' : '未使用'}`">
+          <div class="fn-l1 side-list-row" :title="`${f.name} · ${f.title} · ${f.usedBy.length ? f.usedBy.length + ' 处使用' : '未使用'}`">
             <span class="t-14 num fn-ellip side-list-name">{{ f.name }}</span>
             <a-badge :status="statusBadge(f.status)" :text="f.status" class="fn-badge" />
           </div>
@@ -169,7 +142,6 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
           <span class="t-20 fw-600 c-1 num">{{ fn.name }}</span>
           <span class="t-16 c-2">{{ fn.title }}<InfoTip :text="fn.desc" /></span>
           <a-tag>{{ fn.runtime }}</a-tag>
-          <a-tag><span class="num">{{ fn.version }}</span></a-tag>
           <a-badge :status="statusBadge(fn.status)" :text="fn.status" />
         </div>
         <a-space>
@@ -181,7 +153,6 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
       <a-tabs v-model:active-key="tab" class="fn-tabs">
         <a-tab-pane key="def" tab="定义" />
         <a-tab-pane key="test" tab="测试运行" />
-        <a-tab-pane key="versions" :tab="`版本历史（${versions.length}）`" />
       </a-tabs>
 
       <div v-if="tab === 'def'" class="fn-body fn-def">
@@ -240,22 +211,7 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
         </div>
       </div>
 
-      <div v-else class="fn-body fn-vers">
-        <div class="fn-vtable">
-          <a-table size="small" row-key="ver" :columns="vcols" :data-source="vPaged.items" :pagination="false">
-            <template #bodyCell="{ column, record }">
-              <span v-if="column.key === 'ver'" class="num c-1">{{ record.ver }}</span>
-              <span v-else-if="column.key === 'time'" class="num c-2">{{ record.time }}</span>
-              <a-tag v-else-if="column.key === 'status'" >{{ record.status }}</a-tag>
-              <span v-else-if="column.key === 'op'">
-                <a v-if="record.cr" @click="router.push({ path: '/build/ontology/releases', query: { cr: record.cr } })">查看 {{ record.cr }}</a>
-                <a-tooltip v-else-if="record.status !== '当前'" :title="reason"><a :class="{ 'fn-dis': readonly }" @click="!readonly && rollback(record)">回滚到此版本</a></a-tooltip>
-              </span>
-            </template>
-          </a-table>
-        </div>
-        <AppPagination v-model:page="vpage" variant="simple" :total="versions.length" :size="VSIZE" unit="个版本" class="fn-pager" />
-      </div>
+
     </div>
   </div>
 
@@ -267,7 +223,7 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
       <a-form-item label="超时（秒）"><a-input-number v-model:value="form.timeoutS" :min="1" :max="60" /></a-form-item>
       <a-form-item label="代码"><a-textarea v-model:value="form.code" :rows="10" class="num" /></a-form-item>
     </a-form>
-    <div v-if="isNew" class="t-12 c-3">新建后为草稿 v1，测试通过并发布后才能被引用。</div><div v-else class="t-12 c-3">保存后生成新版本 <span class="num">{{ bump(fn.version) }}</span>；入参 / 出参类型变化会在发布校验里检查使用它的动作和规则。</div>
+    <div v-if="isNew" class="t-12 c-3">新建后为草稿，测试通过并发布后才能被引用。</div><div v-else class="t-12 c-3">保存后更新函数定义；入参 / 出参类型变化会在发布校验里检查使用它的动作和规则。</div>
     <template #footer>
       <div class="fn-foot">
         <a-button @click="closeForm">取消</a-button>
@@ -314,9 +270,5 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
 .fn-trun { display: flex; justify-content: space-between; align-items: center; }
 .fn-tok { display: inline-flex; align-items: center; gap: 6px; }
 .fn-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.fn-vers { display: flex; flex-direction: column; padding-bottom: 0; }
-.fn-vtable { flex: 1; min-height: 0; }
-.fn-vers .fn-pager { padding: 6px 0 8px; }
-.fn-dis { color: var(--g6); cursor: not-allowed; }
 .fn-foot { display: flex; justify-content: flex-end; gap: 8px; }
 </style>
