@@ -9,3 +9,6 @@
 /测试/
 __pycache__/
 *.py[cod]
+
+# Local worker messages, receipts, and app conversation mappings.
+/.agent-mailbox/

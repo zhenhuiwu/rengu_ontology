@@ -16,7 +16,7 @@
 6. **事件写入必须使用 `eventId` 幂等。** 同一 `eventId` 加同一信封只会入站一次；信封内容不同会返回 `409 EVENT_ID_CONFLICT`。
 7. **不要猜对象、指标、动作、事件或参数的编码。** 先调用能力目录 `GET /api/ontology/v1/meta/capabilities`，使用其中返回的 `id` / `api` / `params` / `payload`。
 8. **定义变更后重新发现能力。** 保存定义会立即生效，但正式发布（formal release）和事件投递有版本保护；变更后重新调用能力目录和 `releases/current`。
-9. **不要用轮询扫描全表当实时同步。** 实时读取使用受控绑定/CDC；没有 CDC 的数据源先做平台本地镜像并登记受控绑定。
+9. **不要用轮询扫描全表当实时同步。** 关系型外部源使用受控镜像/CDC；Elasticsearch 使用受控原生查询，不把全量文档复制到 PostgreSQL。详见 [ES 接入说明](26-11-06-elasticsearch-data-source.md)。
 10. **结果未知时停止并人工对账。** 外部系统超时或 `结果未知` 不得盲目重试；用动作详情/对账接口确认。
 
 ---
@@ -28,14 +28,15 @@
 | 概念 | 含义 | 对 AI 的接口 |
 |---|---|---|
 | 工作空间 / 本体 | 一个独立的业务语义空间，数字编号如 `6`；名称“1030”不是编号 | `X-Ontology-Id` |
-| 数据连接 | 一个只读源库连接（达梦、PostgreSQL、MySQL、金仓等） | `/api/data/v1/datasources` |
+| 数据连接 | 一个只读来源连接（达梦、PostgreSQL、MySQL、金仓、Elasticsearch 等） | `/api/data/v1/datasources` |
 | 对象类型 | 业务实体（如平台实例、探测事件） | capabilities `objects[]` |
 | 属性 | 对象字段，带 API 名、类型、主键/标题/维度标记 | capabilities `objects[].properties[]` |
+| 共享属性 / 对象接口 | 多种具体对象通过显式字段映射复用属性合同与通用规则，不合并对象身份 | capabilities `sharedProperties`、`interfaces`、`objects[].interfaces` |
 | 关系类型 | 对象之间的有向关系 | `/api/ontology/v1/link-types` / capabilities |
-| 受控绑定 | 平台可查询的物理表授权；分平台本地表和达梦外部只读绑定 | `/api/data/v1/governed-bindings`、`/external-read-bindings` |
+| 受控绑定 | 已映射对象的字段授权；本地表、关系型外部镜像或 ES 原生单索引读取 | `/api/data/v1/governed-bindings`、`/external-read-bindings` |
 | CDC | 达梦捕获、MySQL已提交binlog到平台镜像；视图只支持已验证身份的镜像 | `/api/data/v1/external-read-bindings/{code}/cdc/*` |
 | 指标 | 固定版本聚合及组合/窗口程序；无时间指标支持当前快照计算 | capabilities `metrics[]` |
-| 函数 | 本地受限计算或部署授权的远程纯计算，版本与合同固定 | capabilities `functions[]` |
+| 函数 | 本地受限计算、同步远程纯计算或持久异步任务，版本与合同固定 | capabilities `functions[]` |
 | 动作类型 | 可对某对象执行的业务动作，带参数、策略、外部写回 | capabilities `actions[]` |
 | 动作执行 | 一次动作的持久记录（暂存/执行中/成功/失败/结果未知/已对账） | `/machine/actions/{id}:execute`、`/machine/action-runs/{runId}` |
 | 事件类型 | 外部软件产生的事件定义，带载荷 schema、去重、订阅 | capabilities `events[]` |
@@ -51,6 +52,22 @@
 软件事件   ──HTTP 入站──> 事件类型 ──订阅/规则──> 告警/动作
 AI / 自动化 ──MCP 或机器 API──> 对象查询 / 指标 / 问数 / 动作 / 事件 / 函数
 ```
+
+共享接口的业务读取使用能力目录 `interfaces[].query` 返回的 POST 路径（当前为 `/api/qa/v1/interfaces/{id}/search`），需要 `objects:read`，仍带 `X-Ontology-Id`。先读目录取得共享属性和实现映射；接口不是 SQL 表，不能猜表名、按同名字段自动关联或把不同对象的相同编号去重。返回行以 `objectType + id` 标识身份。元数据目录的 `meta:read` 不代替业务读取权限；字段、行级范围及用途授权仍按每个具体对象执行。配置、迁移、查询参数与通用规则边界见[共享属性与对象接口](26-11-07-shared-properties-interfaces.md)。
+
+集合执行目标、接口继承与全局查询、并行/循环/集合流程、镜像历史读取及七类扩展 AI 计划新增 `interfaces_0066_inheritance`、`data_0067_mirror_history`。历史时点只读取当时已被平台捕获并发布的镜像，不回退到当前数据；平台事务与各 ES PIT 分别固定，不构成跨源原子快照。已有部署不重灌数据库，按[六项能力升级指南](26-11-09-six-capabilities-migration.md)迁移与配置；[前端验收记录](26-11-09-six-capabilities-verification.md)区分实际结果与未覆盖边界。
+
+当前本地函数的能力目录入参带 `required`，依据已发布固定版本的实际签名及默认值生成。SDK和MCP工具使用同一声明，有默认值的参数可以省略，无默认值的可空参数仍须传入。远程函数使用固定 `inputSchema.required`。旧目录未声明时应重新读取新版目录，避免自行推测默认值。正常函数编辑也支持参数说明和登记示例，具体操作及实际回执见[四项接续修复](26-11-09-four-capabilities-followup.md)。
+
+本地表与关系型镜像在同一逻辑请求内共用只读事务快照，公开来源提供 `dataVersion` 和 `consistency`。ES 等独立外部来源仍分别读取，不能将本地镜像版本解释成跨源提交点。部署需增量应用 `data_0059_mirror_read_snapshot`，保留已有对象及镜像。[读取合同与迁移](26-11-07-source-lifecycle-consistency.md)
+
+治理与运行来源新增 `data_0061_source_read_evidence`。新运行按实际成功读取保存 `sourceRead`，镜像记录绑定和数据版本，CDC保留实际应用位置与来源观察，ES保留索引身份和读取时间。本人、当前本体的QA历史按原始档案展示，提问、回答、历史表格翻页和事件回放保留，不因当前权限或来源变化隐藏；访问者与本体边界仍生效。新查询、页面缓存、CSV、函数结果与远程外发分别执行当前用途和授权校验。升级步骤及展示合同分别见[治理与来源部署](26-11-07-governance-source-read.md)、[历史展示复验](26-11-09-eight-capabilities-recheck.md#历史会话按原始档案展示)。
+
+QA的HTTP及SSE展示会将绝对值超过`2^53-1`的整数转为精确十进制字符串，原始快照和数值评分保留原类型。评测表单通过服务端提供的精确JSON文本保存结果与完整续问期望。新评分与执行引擎版本为3，旧评测需重新运行后才能认证当前正式发布。[闭环实操及接入兼容](26-11-09-capability-closure.md)
+
+运行监控新增 `ops_0062_observability`，规则与 QA 页面分别使用独立 worker。部署须增量迁移并执行幂等队列运维准备，旧混合 worker 正常停止后再启两个入口。监控与周期外壳恢复仅供有权限的人类管理员会话访问，机器集成继续使用原业务运行接口。[运维升级与统计口径](26-11-07-operations-isolation.md)、[前端实际验证](26-11-07-operations-isolation-verification.md)
+
+配置 HTTP 生命周期的动作在最终请求中携带保留字段 `renguLifecycle`，接收端须在自己的事务内核验状态、可选强 ETag、guard、effects 及幂等键，并返回严格匹配的 `renguLifecycleReceipt`。超时、缺证明的冲突和缺失成功证据保留未知，只按原运行查询回执。达梦新计划使用 v2 原生逐变更行镜像，旧 v1 需要显式升级，新历史从新捕获生效后开始。[HTTP 接收端合同](26-11-07-source-lifecycle-consistency.md)、[达梦捕获升级](26-11-07-dm-row-image-capture.md)
 
 ---
 
@@ -68,6 +85,8 @@ X-Ontology-Id: 6
 ```
 
 返回的 `id` 是数字编号，集成时写入 `X-Ontology-Id`。工作空间名称、页面上的“1030”等不是 API 编号。
+
+`workspaces/current` 的 `workersPaused=true` 表示该本体后台任务已暂停。此时可以继续查询、诊断和编辑定义，但不能新发起/继续持久化流程、启动镜像或启用/推进CDC；后台分别返回 `AUTOMATION_PAUSED` 或 `WORKSPACE_PAUSED`，不要循环重试或重新创建运行。暂停与启用由真实所有者在工作空间管理页操作，接口为 `POST /api/ontology/v1/workspaces/{id}:pause-workers` / `:resume-workers`；机器密钥与预览身份不能代替该人工管理权限。暂停不会撤回已经发出的外部请求，查询原回执和恢复已确认的平台效果仍须使用原运行编号。
 
 ### 2.2 权限
 
@@ -205,7 +224,7 @@ Content-Type: application/json
 }
 ```
 
-支持类型：`PostgreSQL`、`达梦 DM8`、`人大金仓 KingbaseES`、`MySQL`、`ERP`。达梦默认 `ssl:false`，其余类型默认 `ssl:true`。
+支持类型：`PostgreSQL`、`达梦 DM8`、`人大金仓 KingbaseES`、`MySQL`、`Elasticsearch`、`ERP`。达梦和ES默认 `ssl:false`，其余类型默认 `ssl:true`；正式HTTPS部署仍须开启TLS并验证可信证书。ES的 `database` 表示索引范围，默认 `*`，默认端口9200；技术schema固定为 `elasticsearch`。
 
 保存连接：
 
@@ -228,7 +247,7 @@ Content-Type: application/json
 }
 ```
 
-`mode` 可选：`定时增量`、`定时全量`、`实时（CDC）`、`手动`。达梦以外的数据源如果启用了镜像定时同步，只有工作空间 owner 能操作。
+`mode` 可选：`定时增量`、`定时全量`、`实时（CDC）`、`手动`。达梦以外的数据源如果启用了镜像定时同步，只有工作空间 owner 能操作。ES只接受 `手动`，该兼容字段不表示需要同步：ES通过已导入对象及 `/external-read-bindings/{code}` 的显式列授权进行原生只读查询，不建立平台镜像或CDC。
 
 刷新库表目录：
 
@@ -428,9 +447,13 @@ metric_query(metric="first_detect_km", days=30, period="day")
 }
 ```
 
-- 只支持单对象聚合 + 四则运算；跨对象、时序差、几何并集等口径在能力目录里 `trialReady:false`，不可查询。
-- `days` 1–93；`period` 为 `day` / `week` / `month`。
-- 指标查询 scope：`meta:read`（MCP 的 `metric_query` 工具）。
+- 普通公式使用单对象聚合。已保存的关系计划支持沿关系明细聚合、贡献身份去重、分组和筛选，组合公式支持固定版本引用和时间窗口。可执行状态以当前能力目录的 `trialReady` 为准。
+- `days` 为 1–93。`period` 支持 `day`、`week`、`month`、`none`。MCP 默认日期模式及按日计算，快照模式使用 `snapshot:true` 并省略 `days`，`period` 省略或为 `none`。
+- 指标读取要求 `meta:read` 和 `objects:read`。仅有元数据 scope 的机器密钥不能读取指标数值。已有集成应核对 scope 并重新签发具备实际读取授权的密钥。
+
+也可以使用正式的分页 HTTP 入口 `POST /api/qa/v1/metrics/{id}/query`。请求使用 `metricVersion` 固定指标口径，`releaseVersion` 选择本体发布定义，`groupBy` 和 `filters` 使用该口径声明的维度编号，`page` 和 `size` 控制结果分页。HTTP 默认快照模式，与 MCP 保持原有日期模式的默认值不同。
+
+历史口径按保存的执行合同读取当前获授权的数据，不重建业务库过去的状态。缺失旧合同或当前绑定已经变化时明确拒绝。完整页面步骤、关系计划、参数与现有本体适配见[复杂指标说明](26-11-07-complex-metrics.md)，实际业务验证见[复杂指标验收记录](26-11-07-complex-metrics-verification.md)。
 
 语义层导出 `GET /api/ontology/v1/exports/metricflow` 现在保留无时间字段的快照指标，
 通过平台内置确定性编译器汇总，指标元数据 `config.meta.rengu.hasTimeField=false`。
@@ -464,6 +487,38 @@ metric_query(metric="first_detect_km", days=30, period="day")
 
 - 批量、高频、确定字段的取数；这种情况用对象查询或指标查询。
 - 任何写操作；写操作走动作执行或事件入站。
+
+#### 按本体关系的受控多来源问数
+
+平台查询技能随代码部署在 `backend/app/modules/qa/skills/`，按本轮授权对象、实际来源类型及字段操作能力加载；无需由外部调用方传技能名。每轮正常会话响应的可选 `querySkills` 仅提供技能 `id/revision`，不含指令正文或凭据，刷新后可恢复。业务口径仍来自当前本体的已发布定义，不在通用技能中固定表名、状态或默认时间。
+
+智能助手可使用内部 `queryPlan`，先发现当前本体可见对象、授权字段及已发布等值关系，再分别读取本地PG、已完整同步并对齐删除的关系型镜像和ES原生索引，由服务端按关联键组合。单条SQL仍只读一个来源，不把跨来源JOIN发给ES，也不全量复制ES文档。外部软件继续调用既有问数入口，无需自行提交模型内部计划JSON或提供查找键。
+
+- 每一步及候选补查均经过现有受控查询网关，保留本体、行级范围、字段明文和用途授权；关系端点不可见、类型不符或字段未授权时拒绝导航。来源配置、定义、关系及权限变化会使旧计划失效；正常连接测试或同步水位变化不使有效续问误失效。
+- 中间查询禁止LIMIT/OFFSET/FETCH，超过10000行、导航键或展开明细时明确失败。用户TopN在完整计算后的最终组合中应用；最终展示最多200行，并明确标记truncated与计算后的行数。
+- 整轮最多12次实际受控业务读取，主查询与空结果取值候选共用计数；另有180秒整轮时限和最多两次无进展修正。这些是技术故障、完整性及防循环护栏，不是费用预算。
+- `latest`取每个实体最大非空时间。仅在用户明确提供真实排序依据时解开同时间记录并列，不默加主键或`_id`；仍并列则明确失败。先取最新再筛选时，状态等条件在最终组合中应用；left关联保留缺少关联记录的主体。
+- 1:N展开不允许重复计算主体COUNT/SUM/AVG；主体去重计数须显式选主键。子对象计数不得把left缺失行算成子对象。跨来源没有全局事务快照，结果保留各来源实际读取时间。
+- 多来源结果暂不支持固定到问数页面，也不自动叠加工作台已选scope/caliber；需在不限范围的会话中写明完整条件。多轮恢复只提供可信前轮计划与问题，每轮重新读数据，不重放旧行或旧键。
+
+登录用户可通过 `GET /api/qa/v1/turns/{tid}/query-execution`，在显式 `X-Ontology-Id` 下查看本人轮次的对象、查询条件、导航、latest、最终过滤条件及步骤读取信息。此接口只读说明，不重新执行或修改查询，不返回完整SQL、服务器注入的键集合或源凭据；发布/目录权限边界已变化时返回 `QA_CONTEXT_CHANGED`。
+
+多源续问的内部 `context.delta` 只声明本轮替换/取消的步骤字段以及形状、latest、排序和数量变化。服务器从可信旧计划继承未变条件；不能静默改变主体、关联路径或left/inner语义。复杂拓扑变化、部分跨字段OR编辑、需要重命名旧步骤的候选修正会要求澄清或开始新问题。普通HTTP/MCP使用者仍发送自然语言，不必手写delta。
+
+多来源功能复用现有会话及sem_plan，不需要新增平台表迁移；首次启用ES类型仍需先完成ES数据源迁移。目前真实联查已覆盖PG＋ES、MySQL表/视图镜像＋ES及两跳关系；达梦当前连接测试返回-70019，尚未完成DM＋ES现场验收。此结论不包含镜像中断恢复或生产规模并发。详细接口与边界见[多来源问数合同](26-11-06-federated-query-contract.md)、[ES接入说明](26-11-06-elasticsearch-data-source.md)及[第二轮实际验收](26-11-07-es-multisource-verification.md)。
+
+#### 平台智能助手的持久会话
+
+以上MCP `qa_ask`是独立单问。平台工作台的多轮上下文另由 `/api/qa/v1/sessions/{sid}/turns` 与 `/turns:stream`维护，不要把两种调用方式混为一谈。
+
+- 新客户端每次提问显式发送 `expectedHead`：当前已显示的末轮ID，空会话为 `null`。服务端在会话生成锁内核对，不一致返回 `QA_CONTEXT_CONFLICT`；SSE已经开始时通过 `error` 事件返回该错误。省略字段仅为兼容旧客户端。
+- 断流、超时或冲突后先停止新提问，调用 `GET /api/qa/v1/sessions/{sid}?settled=true`。它等待同一会话的生成事务结束，再重读真实历史；只做GET恢复，不自动重发原POST。读取失败保持待同步状态并保留新草稿。
+
+工作台服务端使用同次模型生成的结构化意图来理解查询变更、未执行动作参数修订、规则确认卡、澄清来源和任务结束；不要求调用方按固定句式或手写这些内部JSON。软件保留真实本体/会话来源、类型、权限和版本校验，生成建议并不授予执行权限。构建助手同样由模型选择目标和本轮字段补丁，解释不改草稿、撤销补丁显式删除。内部协议及兼容边界见[AI意图合同](26-11-06-ai-intent-contract.md)，指定2K页面结果见[可用性复验](26-11-06-assistant-usability-verification.md)。
+- 普通交流、查询约束、未执行动作建议使用各自的可信来源，统一受本体、用户、发布版本、范围/口径及运行时权限/绑定边界约束。称呼与偏好按有界历史恢复，不保证无限永久记忆。历史业务引用不能证明当前数据或动作执行成功。
+- 公开助手复用同一合同，但仍须由部署配置明确开放本体；不会因传入本体编号自动开放。其会话指针按本体独立保存。
+
+本轮无需数据库迁移；前后端同步升级并重启API即可。设计及固定2K的真实页面验收见[上下文链路设计](26-11-06-assistant-context-design.md)与[验收记录](26-11-06-assistant-context-verification.md)。
 
 ### 4.4 动作执行
 
@@ -586,8 +641,10 @@ Content-Type: application/json
 ```
 
 - 只允许已发布函数；返回 `output` 和 `ms`。
-- 函数是受限纯计算，不能访问网络、文件或数据库。
+- 本地函数使用受限纯计算；同步远程函数只调用部署授权的计算服务。外部算法依赖部署在该计算服务内，业务写入走动作合同。
 - scope：`functions:invoke`；可用 `functionTypes` 白名单限制。
+
+`runtimeMode=remote_job` 使用能力目录导出的 `machine.submit/status/query/cancel`，同步`:invoke`会返回`FUNCTION_ASYNC_REQUIRED`。异步提交为`POST /api/ontology/v1/functions/{code}/jobs`，携带稳定`Idempotency-Key`和`{input,version,kind:"api"}`。先保存返回的jobId，再用`GET /api/ontology/v1/function-jobs/{jobId}`读取状态与成功结果。未知时只查询原任务，取消须等待真实终态。丢失平台提交响应可用`POST /functions/{code}/jobs:lookup`与原`requestKey`恢复。长算法通过自动化函数步骤持久等待，成功后把`步骤.output`绑定给分支和动作。[部署、迁移与完整协议](26-11-07-function-jobs.md)
 
 ---
 
@@ -813,6 +870,8 @@ POST /api/ontology/v1/releases                         发布已通过的变更�
 - `payload`：每个字段 `{api,name,type,required,desc}`；类型使用平台类型名（字符串、整数、金额、百分比、小数、布尔、日期、日期时间、枚举）。
 - 去重键和窗口：例如 `detect_id` / `1 小时`。
 - 订阅：规则订阅（`rule_code`）或页面订阅；没有订阅方的事件是惰性的。
+- 接收快照的订阅列表为空时，事件直接进入“无需投递”的处理终态，不产生永久待投递积压；这不代表外部系统接收成功。有订阅、停用订阅或已有投递记录不能按空订阅处理。
+- 历史空订阅积压由真实所有者在事件类型“近期事件→核对无订阅事件”处理，接口 `POST /api/ontology/v1/event-types/{typeId}:settle-inert`；每批最多200条，返回 `settled/hasMore`。只修正从未创建投递记录的真实待投递事件，保留载荷、时间与快照，不发送或重放。此入口不是机器事件写入或UNKNOWN业务重试接口。
 
 事件类型发布后才会出现在 capability 的 `events[]`，`ingest.accepting` 为 true 时才能写入。
 
