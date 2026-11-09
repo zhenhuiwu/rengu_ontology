@@ -3,6 +3,7 @@
 “模型回复”按题目期望拼成问数提示词要求的 ```json {"action": …}``` 形状。"""
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import yaml
@@ -32,6 +33,66 @@ CATALOG = [
     },
 ]
 BY_TOOL = {f"action_{c['api']}": c for c in CATALOG}
+
+STRICT_CATALOG = [{"id": "set_reliability_name", "name": "设置设备名称", "version": "v3",
+                   "targetKind": "ReliabilityDevice", "policy": {"mode": "confirm", "aiAllowed": True},
+                   "params": [{"api": "target_name", "name": "名称", "type": "字符串", "required": True}]}]
+
+
+def test_ai_action_plan_preserves_literal_target_and_parameters_without_text_semantics():
+    question = "对ReliabilityDevice编号为2的设备生成改名建议，target_name使用fixture-device-2，只建议不执行。"
+    value = {"type": "set_reliability_name", "target": {"by": "id", "value": "2", "quote": "ReliabilityDevice编号为2的设备"},
+             "params": {"target_name": "fixture-device-2"}, "reason": "用户请求建议"}
+    original = deepcopy(value)
+    kind, parsed = chain.parse_intent(json.dumps({"action": value}, ensure_ascii=False))
+    got, problem = act.parse_action_plan(parsed["action"], STRICT_CATALOG, question=question)
+    assert kind == "action" and problem is None
+    assert got["objKind"] == "ReliabilityDevice" and "objId" not in got
+    assert got["target"] == value["target"] and got["params"] == value["params"] and value == original
+    got["params"]["target_name"] = "changed"
+    assert value == original
+    for params in ({}, {"target_name": True}):
+        got, problem = act.parse_action_plan({**value, "params": params}, STRICT_CATALOG, question=question)
+        assert problem is None and got["params"] == params  # dry-run, then actionRevision, retains the known target.
+        card = act.action_snapshot({**got, "objId": "2", "objLabel": "fixture-device-2"},
+                                   {"passed": False, "failed": [{"msg": "参数缺失或类型不符"}]})["answer"]["action"]
+        assert card["canStage"] is False and card["params"] == params
+
+
+def test_ai_action_plan_rejects_unverified_evidence_and_never_drops_unknown_parameters():
+    question = "对ReliabilityDevice编号为12的设备生成改名建议。"
+    base = {"type": "set_reliability_name", "target": {"by": "id", "value": "12", "quote": "ReliabilityDevice编号为12的设备"},
+            "params": {"target_name": "next"}, "reason": "建议"}
+    bad = [{**base, "type": "设置设备名称"}, {**base, "objId": "12"},
+           {**base, "params": {"target_name": "next", "unknown": 1}},
+           {**base, "params": {"target_name": float("inf")}},
+           {**base, "target": {**base["target"], "value": "2"}},
+           {**base, "target": {**base["target"], "quote": "12"}},
+           {**base, "target": {**base["target"], "quote": "编号为2的设备"}}]
+    for value in bad:
+        got, problem = act.parse_action_plan(value, STRICT_CATALOG, question=question)
+        assert got is None and problem
+
+
+async def test_dry_run_never_switches_a_proposal_version_or_target_kind(monkeypatch):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.modules.action import checker
+
+    @asynccontextmanager
+    async def nested():
+        yield
+
+    session = SimpleNamespace(begin_nested=nested)
+    proposal = {"type": "set_reliability_name", "typeVersion": "v3", "objKind": "ReliabilityDevice",
+                "objId": "2", "params": {"target_name": "original"}}
+    original = deepcopy(proposal)
+    for definition in ({"version": "v4", "targetKind": "ReliabilityDevice"},
+                       {"version": "v3", "targetKind": "OtherDevice"}):
+        monkeypatch.setattr(checker, "definition", AsyncMock(return_value=definition))
+        result = await act.dry_run(session, None, proposal)
+        assert result["passed"] is False and result["failed"] and proposal == original
 
 
 def reply(type_id, args):

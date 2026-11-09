@@ -65,6 +65,8 @@ async def action_operation_objects(session, definition, *, cache=None):
 
 
 async def execution_options(session):
+    from app.modules.functions.service import version_order
+
     objects, relations, targets = [], [], []
     for identity in await session.scalars(
         select(ObjectType.code)
@@ -101,12 +103,21 @@ async def execution_options(session):
             relations.append({"id": link.code, "name": link.display_name, "from": src.code, "to": dst.code})
         except AppError:
             continue
+    current_version_id = (
+        select(FnVersion.id)
+        .where(FnVersion.function_id == Function.id)
+        .order_by(*version_order())
+        .correlate(Function)
+        .limit(1)
+        .scalar_subquery()
+    )
+    is_current = (FnVersion.id == current_version_id).label("is_current")
     versions = (
         await session.execute(
-            select(Function, FnVersion)
+            select(Function, FnVersion, is_current)
             .join(FnVersion, FnVersion.function_id == Function.id)
             .where(Function.status == "published")
-            .order_by(Function.code, FnVersion.id.desc())
+            .order_by(is_current.desc(), Function.code, FnVersion.id.desc())
             .limit(200)
         )
     ).all()
@@ -115,9 +126,10 @@ async def execution_options(session):
             "id": fn.code,
             "name": fn.title,
             "version": version.ver,
+            "current": current,
             "inputs": version.snapshot.get("inputs", []),
         }
-        for fn, version in versions
+        for fn, version, current in versions
     ]
     events = list(
         await session.scalars(

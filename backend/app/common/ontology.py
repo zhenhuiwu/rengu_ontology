@@ -35,6 +35,14 @@ def require_ontology_id(session: AsyncSession) -> int:
     return ontology_id
 
 
+async def require_workers_enabled(session: AsyncSession) -> None:
+    ontology_id = require_ontology_id(session)
+    try:
+        await session.run_sync(lambda sync: _check_worker_enabled(sync.connection(), ontology_id))
+    except WorkspaceInactive as exc:
+        raise AppError("当前本体后台任务已暂停，请先启用本体自动化", code="WORKSPACE_PAUSED", status_code=409) from exc
+
+
 async def set_ontology_scope(
     session: AsyncSession, ontology_id: int, *, load_data_bindings: bool = True
 ) -> None:

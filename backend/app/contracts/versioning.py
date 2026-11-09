@@ -48,6 +48,8 @@ Snapshot = dict[str, Any]
 
 # 快照 section → 负责组装的模块（文档 / 登记校验用；版本层不理解内容）
 SECTION_OWNERS: dict[str, str] = {
+    "sharedProperties": "interfaces",
+    "objectInterfaces": "interfaces",
     "objectTypes": "static",
     "properties": "static",
     "links": "static",

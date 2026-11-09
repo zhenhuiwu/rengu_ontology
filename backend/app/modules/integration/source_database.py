@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from fastapi import APIRouter, Request
 from pydantic import Field, SecretStr
@@ -63,6 +64,12 @@ def writable_columns(obj):
     }
 
 
+async def native_writable_columns(session, obj):
+    from app.modules.data.object_composition import composed_readonly_columns
+
+    return writable_columns(obj) - await composed_readonly_columns(session, obj)
+
+
 def authorize(user):
     check_func(user, "external-systems", "manage")
     check_func(user, "connections", "manage")
@@ -97,7 +104,7 @@ async def binding(session, system_id):
 @router.get("/ext-systems/{code}/database-binding")
 async def detail(code: str, session: SessionDep, user: CurrentUserDep):
     authorize(user)
-    from app.modules.action.models import ActionType
+    from app.modules.action.models import ActionType, TypeStatus
 
     oid = require_ontology_id(session)
     system = await session.scalar(
@@ -113,7 +120,7 @@ async def detail(code: str, session: SessionDep, user: CurrentUserDep):
         select(ObjectType).where(ObjectType.ontology_id == oid, ObjectType.status == ObjectStatus.published)
     ):
         primary = primary_property(obj)
-        columns = sorted(writable_columns(obj))
+        columns = sorted(await native_writable_columns(session, obj))
         if primary and primary.source_column and obj.source_table:
             objects.append(
                 dict(id=obj.code, name=obj.display_name, source=obj.datasource_name, columns=columns)
@@ -129,6 +136,8 @@ async def detail(code: str, session: SessionDep, user: CurrentUserDep):
         for a in await session.scalars(
             select(ActionType).where(
                 ActionType.ontology_id == oid,
+                ActionType.sys_id == system.id,
+                ActionType.status.in_((TypeStatus.published, TypeStatus.changing)),
                 ActionType.version.is_not(None),
                 ActionType.retired_release_id.is_(None),
             )
@@ -146,6 +155,7 @@ async def detail(code: str, session: SessionDep, user: CurrentUserDep):
             enabled=row.enabled,
             hasPassword=bool(row.password_enc),
             actions=row.actions,
+            writeColumns=row.write_columns,
         )
     )
     sources = [
@@ -162,7 +172,7 @@ async def detail(code: str, session: SessionDep, user: CurrentUserDep):
 @router.put("/ext-systems/{code}/database-binding")
 async def save(code: str, body: BindingIn, session: SessionDep, user: CurrentUserDep, request: Request):
     authorize(user)
-    from app.modules.action.models import ActionType
+    from app.modules.action.models import ActionType, TypeStatus
     from app.modules.admin.repo import insert_audit
     from app.modules.qa.object_source import primary_property
 
@@ -192,8 +202,11 @@ async def save(code: str, body: BindingIn, session: SessionDep, user: CurrentUse
     parts = (obj.source_table or "").split(".")
     if len(parts) != 2 or not all(IDENTIFIER.fullmatch(part) for part in parts):
         raise unavailable("源对象必须声明明确schema与真实表")
+    from app.db.dialects import get_adapter
+
+    await get_adapter(session).xact_lock(session, f"external.read.binding.{oid}.{obj.code}")
     primary = primary_property(obj)
-    allowed = writable_columns(obj)
+    allowed = await native_writable_columns(session, obj)
     if (
         primary is None
         or not primary.source_column
@@ -202,13 +215,50 @@ async def save(code: str, body: BindingIn, session: SessionDep, user: CurrentUse
         or primary.transform
     ):
         raise unavailable("源对象主键不可用")
+    password = body.password.get_secret_value() if body.password else ""
+    signature = source_signature(source)
+    credential_changed = False
+    if row is not None:
+        from hmac import compare_digest
+
+        previous = (
+            row.datasource_code,
+            row.source_signature,
+            row.object_code,
+            row.schema_name,
+            row.table_name,
+            row.key_column,
+            row.username,
+            row.receipt_table,
+        )
+        requested = (
+            source.code,
+            signature,
+            obj.code,
+            *parts,
+            primary.source_column,
+            body.username,
+            body.receipt_table,
+        )
+        if previous != requested:
+            raise unavailable(
+                "已有源授权的来源、对象/主键、写账号或回执身份不能覆盖迁移；请为新身份创建独立外部系统，原授权和凭据已保留",
+                "SOURCE_WRITE_BOUNDARY_CHANGED",
+            )
+        credential_changed = bool(password) and not compare_digest(
+            password.encode(), decrypt_password(row.password_enc).encode()
+        )
     from app.modules.data.external_cdc import cfg_for
 
     reflected = await connector.inspect_tables(source.type.value, cfg_for(source), parts[0], [parts[1]])
     if len(reflected) != 1 or reflected[0].kind != "table" or reflected[0].pk != [primary.source_column]:
         raise unavailable("数据库写回仅允许真实单列主键表，不能写视图或声明键")
     action = await session.scalar(
-        select(ActionType).where(ActionType.ontology_id == oid, ActionType.code == body.action_id)
+        select(ActionType).where(
+            ActionType.ontology_id == oid,
+            ActionType.code == body.action_id,
+            ActionType.status.in_((TypeStatus.published, TypeStatus.changing)),
+        )
     )
     if (
         action is None
@@ -227,26 +277,54 @@ async def save(code: str, body: BindingIn, session: SessionDep, user: CurrentUse
         raise unavailable("仅允许映射当前动作参数到对象公开非主键的授权写列")
     if body.username == source.username:
         raise unavailable("必须使用独立写回账号，不能复用数据连接的只读/CDC账号")
-    password = body.password.get_secret_value() if body.password else ""
     if not password and (row is None or row.datasource_code != source.code or row.username != body.username):
         raise unavailable("新写账号或数据源必须提供独立写凭据")
     if row is None:
         row = SourceWriteBinding(sys_id=system.id, created_by=user.id)
         session.add(row)
+        row.password_enc = encrypt_password(password)
+        grants = {}
+    else:
+        if (
+            not isinstance(row.actions, dict)
+            or not isinstance(row.write_columns, list)
+            or any(not isinstance(column, str) for column in row.write_columns)
+        ):
+            raise unavailable("原有源动作授权结构无法核验，原配置未更改", "SOURCE_WRITE_GRANTS_INVALID")
+        grants = {key: entry for key, entry in row.actions.items() if key != action.code}
+        for key, entry in grants.items():
+            fields = entry.get("fields") if isinstance(entry, dict) else None
+            if (
+                not isinstance(key, str)
+                or not isinstance(entry, dict)
+                or not isinstance(entry.get("version"), str)
+                or not isinstance(fields, dict)
+                or not fields
+                or not fields.keys() <= set(row.write_columns)
+                or any(
+                    not isinstance(column, str)
+                    or not IDENTIFIER.fullmatch(column)
+                    or not isinstance(parameter, str)
+                    for column, parameter in fields.items()
+                )
+            ):
+                raise unavailable("原有源动作授权字段无法核验，原配置未更改", "SOURCE_WRITE_GRANTS_INVALID")
+    grants[action.code] = {"version": action.version, "fields": mappings}
     row.datasource_code, row.object_code = source.code, obj.code
-    row.source_signature = source_signature(source)
+    row.source_signature = signature
     row.schema_name, row.table_name, row.key_column = *parts, primary.source_column
     if row.table_name == body.receipt_table:
         raise unavailable("业务表与回执表必须不同")
     row.receipt_table, row.username = body.receipt_table, body.username
-    if password:
+    if credential_changed:
         row.password_enc = encrypt_password(password)
-    row.write_columns, row.enabled = list(mappings), body.enabled
-    row.actions = {action.code: {"version": action.version, "fields": mappings}}
+    row.write_columns = sorted({column for entry in grants.values() for column in entry["fields"]})
+    row.enabled, row.actions = body.enabled, grants
     await insert_audit(
         session,
         actor=f"{user.name}（{user.id}）",
-        action="配置独立源数据库写回授权",
+        action=f"配置独立源数据库写回授权：{action.code} {action.version}，共{len(grants)}项动作授权"
+        + ("；轮换同账号写凭据" if credential_changed else ""),
         target=code,
         ip=request.client.host if request.client else "",
         created_by=user.id,
@@ -270,6 +348,14 @@ class Plan:
     values: dict
     path: str
     idem_key: str | None = None
+    lifecycle: dict | None = None
+    lifecycle_columns: dict = field(default_factory=dict)
+    lifecycle_write_columns: frozenset = frozenset()
+    action_code: str | None = None
+    params: dict = field(default_factory=dict)
+    lifecycle_observation: dict | None = None
+    rule_deadline: datetime | None = None
+    flow_deadline: datetime | None = None
     progress: dict = field(
         default_factory=lambda: {"phase": "prepare", "commitStarted": False, "committed": False}, repr=False
     )
@@ -336,7 +422,98 @@ async def execution_available(session, user, system, definition):
         raise unavailable("源数据库TLS主机身份尚未获授权")
 
 
-async def prepare(session, system, run, *, query_only=False):
+async def lifecycle_mapping(session, user, obj, grant, values, action_code):
+    """One metadata/permission contract for mirror preflight and the final source transaction."""
+    from app.modules.data.object_composition import composed_readonly_columns
+    from app.modules.dynamic.lifecycle_contract import contract
+    from app.modules.dynamic.lifecycle_runtime import lifecycle_plan
+    from app.modules.governance.policy import enforce
+    from app.modules.static.lineage import identity
+
+    lifecycle = await lifecycle_plan(session, obj)
+    if not lifecycle:
+        return None, {}, frozenset()
+    composed = await composed_readonly_columns(session, obj)
+    columns = {
+        p.api_name: p.source_column for p in obj.properties
+        if p.source_column and p.source_column not in composed
+        and not p.is_sensitive and p.visibility != "hidden" and not p.transform
+    }
+    state_column = columns.get(lifecycle["field"])
+    if state_column not in values:
+        return None, {}, frozenset()
+    if user is None:
+        raise unavailable("生命周期状态写入缺少授权执行身份")
+    reads, writes = {lifecycle["field"]}, set()
+    for transition in lifecycle["transitions"]:
+        if (transition["to"] != values[state_column] or transition["trigger"] != "动作"
+            or transition.get("actionId") != action_code):
+            continue
+        guards = contract(transition.get("guard"), "guard", legacy=True)
+        effects = contract(transition.get("effect"), "effect", legacy=True)
+        reads.update(item["field"] for item in guards or [])
+        writes.update(effects or {})
+    if not (reads | writes).issubset(columns):
+        raise unavailable("生命周期条件/结果引用了不可读取的公开属性")
+    writable = frozenset(grant.write_columns) & await native_writable_columns(session, obj)
+    if any(columns[api] not in writable for api in writes):
+        raise unavailable("生命周期结果列不在独立源数据库写授权中")
+    await enforce(session, user, [identity("property", obj.code, api) for api in reads], "read", unmasked=True)
+    if writes:
+        await enforce(session, user, [identity("property", obj.code, api) for api in writes], "execute", unmasked=True)
+    await enforce(session, user, [identity("property", obj.code, api) for api in reads | writes], "external", unmasked=True)
+    touched = {p.api_name for p in obj.properties if p.source_column in values}
+    return lifecycle, {api: columns[api] for api in reads | writes | touched}, writable
+
+
+async def preflight_lifecycle(session, user, run, definition):
+    """Reject determinable illegal source transitions from the governed mirror; never query the source."""
+    if not definition.get("sysId"):
+        return
+    from app.modules.governance.source_write import bindings, mapped_properties
+    from app.modules.governance.policy import enforce
+    from app.common.object_identity import property_column
+    from app.modules.dynamic.lifecycle_contract import evaluate_lifecycle
+    from app.modules.dynamic.lifecycle_runtime import plain
+    from app.modules.integration.action_edits import existing_row, object_binding
+
+    rows = await bindings(session, system_code=definition["sysId"])
+    if len(rows) != 1:
+        raise unavailable("动作执行系统没有唯一的当前授权")
+    system, grant, source, obj = rows[0]
+    if not system.endpoint.startswith("database://"):
+        return
+    writes, keys = mapped_properties(require_ontology_id(session), system, grant, source, obj, definition)
+    await enforce(session, user, writes, "execute", unmasked=True)
+    await enforce(session, user, writes | keys, "external", unmasked=True)
+    if run.obj_kind != obj.code or run.type_version != definition.get("version"):
+        raise unavailable("动作目标或固定版本与源写授权不一致")
+    fields = grant.actions[run.action_type_code]["fields"]
+    if not fields.keys() <= await native_writable_columns(session, obj):
+        raise unavailable("源写字段已不在当前主表安全可写授权中")
+    params = run.params or {}
+    if any(parameter not in params for parameter in fields.values()):
+        raise unavailable("数据库写回缺少映射参数")
+    values = {column: params[parameter] for column, parameter in fields.items()}
+    lifecycle, columns, _writable = await lifecycle_mapping(
+        session, user, obj, grant, values, run.action_type_code
+    )
+    if lifecycle is None:
+        return
+    obj, governed = await object_binding(session, obj.code)
+    props = {p.api_name: p for p in obj.properties}
+    mirror = {api: property_column(props.get(api), governed) for api in columns}
+    if any(column is None for column in mirror.values()):
+        raise unavailable("生命周期源字段缺少公开受控镜像，不能认定校验通过", "LIFECYCLE_MIRROR_UNAVAILABLE")
+    row = await existing_row(session, user, obj, governed, run.obj_id, lock=False)
+    if any(column.name not in row for column in mirror.values()):
+        raise unavailable("生命周期镜像缺少当前条件字段", "LIFECYCLE_MIRROR_UNAVAILABLE")
+    before = {api: plain(row[column.name]) for api, column in mirror.items()}
+    after = {api: plain(values[column]) for api, column in columns.items() if column in values}
+    evaluate_lifecycle(lifecycle, before, after, params=params, action_code=run.action_type_code)
+
+
+async def prepare(session, system, run, *, query_only=False, user=None):
     row = await binding(session, system.id)
     if row is None or (not query_only and (not row.enabled or system.status == ExtSystemStatus.disabled)):
         raise unavailable("此系统尚未显式启用源数据库写回")
@@ -364,7 +541,7 @@ async def prepare(session, system, run, *, query_only=False):
 
         obj = await session.scalar(select(ObjectType).where(ObjectType.code == row.object_code))
         primary = primary_property(obj) if obj else None
-        public = writable_columns(obj) if obj else set()
+        public = await native_writable_columns(session, obj) if obj else set()
         if (
             obj is None
             or obj.status != ObjectStatus.published
@@ -381,6 +558,11 @@ async def prepare(session, system, run, *, query_only=False):
     values = {column: params[parameter] for column, parameter in fields.items()}
     if any(value is not None and type(value) not in (str, int, bool, float) for value in values.values()):
         raise unavailable("数据库写回字段只接受明确标量参数")
+    lifecycle, lifecycle_columns, lifecycle_writes = None, {}, frozenset()
+    if not query_only:
+        lifecycle, lifecycle_columns, lifecycle_writes = await lifecycle_mapping(
+            session, user, obj, row, values, run.action_type_code
+        )
     cfg = dict(
         host=source.host,
         port=source.port,
@@ -414,6 +596,9 @@ async def prepare(session, system, run, *, query_only=False):
         values,
         f"database://{system.code}/{row.id}/{row.lock_version}",
         idem_key=run.idem_key,
+        lifecycle=lifecycle, lifecycle_columns=lifecycle_columns, lifecycle_write_columns=lifecycle_writes,
+        action_code=run.action_type_code, params=dict(params),
+        flow_deadline=getattr(run, "_automation_deadline", None) if not query_only else None,
     )
 
 
@@ -437,6 +622,8 @@ def operation(conn, plan, *, read_only=False):
         return dict(existing)
     if read_only:
         return None
+    from app.modules.integration.execution import check_dispatch_deadlines
+    check_dispatch_deadlines(plan.rule_deadline, plan.flow_deadline)
     plan.progress["phase"] = "target_metadata"
     table = target_metadata(conn, plan)
     if conn.dialect.name == "mysql":
@@ -458,24 +645,55 @@ def operation(conn, plan, *, read_only=False):
     plan.progress["phase"] = "target_lookup"
     targets = list(
         conn.execute(
-            select(table.c[plan.key_column]).where(table.c[plan.key_column] == key).with_for_update()
-        )
+            select(*(table.c[column] for column in {plan.key_column, *plan.lifecycle_columns.values()}))
+            .where(table.c[plan.key_column] == key).with_for_update()
+        ).mappings()
     )
     if len(targets) > 1:
         raise unavailable("源目标身份不唯一")
+    write_values = dict(plan.values)
+    failure = None
+    if targets and plan.lifecycle:
+        from app.modules.dynamic.lifecycle_contract import evaluate_lifecycle
+        from app.modules.dynamic.lifecycle_runtime import plain
+        from app.modules.integration.action_edits import column_value
+
+        try:
+            if not set(plan.lifecycle_columns.values()).issubset(table.c.keys()):
+                raise unavailable("源表生命周期列映射已变化")
+            before = {api: plain(targets[0][column]) for api, column in plan.lifecycle_columns.items()}
+            after = {api: plain(write_values[column]) for api, column in plan.lifecycle_columns.items() if column in write_values}
+            transition, effects = evaluate_lifecycle(plan.lifecycle, before, after, params=plan.params, action_code=plan.action_code)
+            for api, value in effects.items():
+                column = plan.lifecycle_columns[api]
+                if column not in plan.lifecycle_write_columns or column == plan.key_column:
+                    raise unavailable("源库生命周期结果列未授权")
+                write_values[column] = column_value(table.c[column], value)
+            if transition:
+                plan.lifecycle_observation = {"before": before, "after": after, "transition": transition}
+        except AppError as exc:
+            failure = exc
     result = dict(
         receipt_id=plan.receipt_id,
         run_id=plan.run_id,
         request_hash=plan.request_hash,
-        outcome="SUCCESS" if targets else "FAILED",
-        result_code="SOURCE_UPDATED" if targets else "TARGET_NOT_FOUND",
-        reason="源数据库事务已更新" if targets else "源目标不存在，未执行更新",
+        outcome="SUCCESS" if targets and failure is None else "FAILED",
+        result_code=failure.code if failure else "SOURCE_UPDATED" if targets else "TARGET_NOT_FOUND",
+        reason=failure.message if failure else "源数据库事务已更新" if targets else "源目标不存在，未执行更新",
     )
     plan.progress["phase"] = "receipt_insert"
+    check_dispatch_deadlines(plan.rule_deadline, plan.flow_deadline)
     conn.execute(receipt.insert().values(**result))
-    if targets:
+    if targets and failure is None:
         plan.progress["phase"] = "target_update"
-        conn.execute(table.update().where(table.c[plan.key_column] == key).values(**plan.values))
+        predicate = table.c[plan.key_column] == key
+        if plan.lifecycle:
+            state_column = plan.lifecycle_columns[plan.lifecycle["field"]]
+            predicate &= table.c[state_column] == targets[0][state_column]
+        check_dispatch_deadlines(plan.rule_deadline, plan.flow_deadline)
+        updated = conn.execute(table.update().where(predicate).values(**write_values))
+        if updated.rowcount != 1:
+            raise unavailable("源状态条件更新未命中唯一目标，事务已回滚", "LIFECYCLE_SOURCE_CONFLICT")
     return result
 
 
@@ -539,6 +757,9 @@ async def submit(plan):
         async with asyncio.timeout(60):
             result = await perform(plan)
     except Exception as exc:
+        from app.modules.integration.execution import EXPIRED_CODES
+        if isinstance(exc, AppError) and exc.code in EXPIRED_CODES and not plan.progress.get("commitStarted"):
+            return SubmitResult(SubmitStatus.FAILED, reason=exc.message, code=exc.code)
         if isinstance(exc, IntegrityError) and plan.progress.get("phase") == "receipt_insert":
             original = safe_error(plan, exc)
             # perform has exited/rolled back the failed transaction before this read.

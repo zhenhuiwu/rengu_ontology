@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app.common.auth import CurrentUser, check_func
 from app.core.errors import AppError, NotFound
-from app.core.schema import ApiModel, _fmt_dt
+from app.core.schema import ApiModel, _fmt_dt, display_time_fields
 from app.modules.static.cr_write import CrWriteService, item_out
 from app.modules.static.models import CrItem, Metric
 from app.modules.static.schemas import CRCreateIn, ItemIn, ItemsPutIn, TargetIn
@@ -20,7 +20,10 @@ FIELDS = ("name", "api", "group", "unit", "owner", "formula", "dims", "variants"
 VERSION = re.compile(r"^v([1-9][0-9]{0,14})$")
 Obj = dict[str, Any]
 # 执行口径（def_rows 里的 k/v 行）可经变更单 metric/def 写：项 key → 行标签。
-EXEC_KEYS = {"timeField": "时间字段", "defaultFilter": "默认过滤", "defaultRange": "默认时间范围"}
+EXEC_KEYS = {
+    "timeField": "时间字段", "defaultFilter": "默认过滤", "defaultRange": "默认时间范围",
+    "relationPlan": "关系聚合",
+}
 EXEC_MAX = 256
 # 问数元数据（同样是 def_rows 的 k/v 行，可经 metric/def 写、随快照保存与回滚；不影响执行口径与版本号）。
 META_KEYS = {"synonyms": "同义词", "desc": "说明"}
@@ -36,10 +39,11 @@ def exec_def(rows: Any) -> Obj:
         for r in rows or []
         if isinstance(r, dict)
         and r.get("k") in labels
-        and (isinstance(r.get("v"), str) or r.get("k") == EXEC_KEYS["defaultRange"])
+        and (isinstance(r.get("v"), str) or r.get("k") in (EXEC_KEYS["defaultRange"], EXEC_KEYS["relationPlan"]))
     }
     # New snapshots distinguish explicitly unconfigured defaults from old unknown snapshots.
     values.setdefault("defaultRange", None)
+    values.setdefault("relationPlan", None)
     return values
 
 
@@ -66,6 +70,11 @@ def with_meta(rows: Any, key: str, value: Any) -> list[Any]:
 
 def with_exec(rows: Any, key: str, value: Any) -> list[Any]:
     """返回新的 def_rows：原位替换（或追加）该执行口径行；value=None 删除该行，其他展示行原样保留。"""
+    if key == "relationPlan" and value is not None:
+        from app.modules.static.metric_relation import parse_relation_plan
+
+        parse_relation_plan({"execDef": {"relationPlan": value}})
+        value = deepcopy(value)
     return _with_row(rows, EXEC_KEYS[key], value)
 
 
@@ -209,6 +218,30 @@ async def record_publish(
         *rows,
     ]
 
+    async def capture():
+        from app.common.auth import resolve_user
+        from app.modules.static.metric_execution_contract import capture_execution_contract, revision_definition
+
+        user = await resolve_user(ctx.session, ctx.by)
+        saved = revision_definition(metric.code, version, after)
+        try:
+            contract = await capture_execution_contract(ctx.session, user, saved)
+            extra = {"executionContract": contract}
+        except AppError as error:
+            if error.code in ("METRIC_PROGRAM_INVALID", "METRIC_RELATION_INVALID") or error.status_code in (401, 403):
+                raise
+            extra = {"executionUnavailable": {"code": error.code, "message": error.message}}
+        metric.version_rows = [
+            {**row, **extra} if row.get("ver") == version and row.get("definition") == after else row
+            for row in metric.version_rows
+        ]
+        await ctx.session.flush()
+
+    if ctx.final_checks is not None:
+        ctx.final_checks.append(capture)
+    else:
+        await capture()
+
 
 async def output_versions(session, metric: Metric) -> list[Obj]:
     rows = await ledger(session, metric.code, metric)
@@ -228,7 +261,9 @@ def format_versions(rows: list[Obj], current: str) -> list[Obj]:
         snapshots = [r["definition"] for r in actual if r.get("ver") == version]
         unambiguous = bool(snapshots) and all(snapshot == snapshots[0] for snapshot in snapshots)
         can = unambiguous and VERSION.fullmatch(version) is not None and version != current
-        result = {k: deepcopy(v) for k, v in row.items() if k != "definition"}
+        result = display_time_fields(
+            {k: deepcopy(v) for k, v in row.items() if k not in ("definition", "executionContract")}, ("at",)
+        )
         result.update(status="生效中" if version == current else "已替代", canRollback=can)
         if not can:
             result["rollbackUnavailable"] = (
@@ -312,7 +347,7 @@ async def rollback(session, user: CurrentUser, code: str, body: MetricRollbackIn
             if key not in new
             else ItemIn(key=key, op="update", before=old.get(key), after=new[key])
             for key in EXEC_KEYS
-            if old.get(key) != new.get(key) and (key != "defaultRange" or key in new)
+            if old.get(key) != new.get(key) and (key not in ("defaultRange", "relationPlan") or key in new)
         )
     rows.append(
         ItemIn(key="version", op="update", before=metric.version, after=next_version(metric.version, history))

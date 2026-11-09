@@ -23,7 +23,7 @@ from app.modules.admin.repo import insert_audit
 from app.modules.auto_ontology.heuristic import build_proposal, structural_warnings
 from app.modules.data import connector
 from app.modules.data.mappings import MAPPING_LOCK, mapped_objects
-from app.modules.data.models import Datasource
+from app.modules.data.models import Datasource, DsType
 from app.modules.data.ontology_schemas import DraftIn, ImportPreviewIn, ImportToCrIn, MappingIn, MappingApplyIn
 from app.modules.data.secrets import decrypt_password
 from app.modules.data.service import DatasourceService, IntrospectFailed, _require_real
@@ -118,9 +118,13 @@ async def inspect_source(session, code: str, body: ImportPreviewIn):
     samples: dict[str, dict[str, list[str]]] = {}
     if body.sample_values:
         try:
-            samples = await connector._read(
-                ds.type.value, cfg, lambda conn: sample_distinct(conn, body.schema_, found)
-            )
+            if ds.type == DsType.elasticsearch:
+                from app.modules.data.elasticsearch_source import sample_distinct as es_samples
+                samples = await es_samples(cfg, body.schema_, found)
+            else:
+                samples = await connector._read(
+                    ds.type.value, cfg, lambda conn: sample_distinct(conn, body.schema_, found)
+                )
         except Exception as e:
             raise IntrospectFailed(f"读取取值样本失败：{connector.err_text(e, password)}") from None
     meta = [dict(t.to_json(), uniqueSets=t.unique_sets) for t in found]
@@ -240,7 +244,8 @@ async def metadata_diff(object_id: str, session: SessionDep, user: CurrentUserDe
     if len(sources) != 1:
         raise conflict("数据连接不存在或名称不唯一，请先修正对象映射", "MAPPING_REQUIRED")
     schema, table = (
-        obj.source_table.rsplit(".", 1) if "." in obj.source_table else ("public", obj.source_table)
+        obj.source_table.split(".", 1) if sources[0].type == DsType.elasticsearch
+        else obj.source_table.rsplit(".", 1) if "." in obj.source_table else ("public", obj.source_table)
     )
     _, found, _ = await inspect_source(
         session, sources[0].code, ImportPreviewIn(schema=schema, tables=[table])
@@ -322,7 +327,7 @@ async def apply_import(
     for obj in proposal["objectTypes"]:
         chosen = by_table[obj["table"]]
         qualified = f"{body.schema_}.{obj['table']}"
-        if len(qualified) > 128:
+        if len(qualified) > (512 if ds.type == DsType.elasticsearch else 128):
             raise conflict("schema 与表名组合超过对象映射长度限制", table=obj["table"])
         if len(obj.get("pk") or "") > 64 or any(
             len(p["api"]) > 64 or len(p["name"]) > 64 for p in obj["props"]
@@ -409,8 +414,8 @@ async def mappings(ds_id: str, session: SessionDep):
         {
             "objectId": o.code,
             "name": o.display_name,
-            "schema": (o.source_table or "").rsplit(".", 1)[0] if "." in (o.source_table or "") else "public",
-            "table": (o.source_table or "").rsplit(".", 1)[-1],
+            "schema": ((o.source_table or "").split(".", 1) if ds.type == DsType.elasticsearch else (o.source_table or "").rsplit(".", 1))[0] if "." in (o.source_table or "") else "public",
+            "table": ((o.source_table or "").split(".", 1) if ds.type == DsType.elasticsearch else (o.source_table or "").rsplit(".", 1))[-1],
             "datasourceName": ds.name,
         }
         for o in await mapped_objects(session, ds)

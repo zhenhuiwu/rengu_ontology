@@ -381,6 +381,7 @@ class GovernedTable:
     aliases: tuple[str, ...] = ()  # 原对象编号，仅用于兼容已保存的查询
     row_identity: str = "id"  # 物理行标识，与对象的业务主键分开
     scope_column: str = "ontology_id"  # 镜像可用内部别名，避免与业务字段重名
+    storage_kind: str = "local"  # Original storage identity survives composition overlays.
     source_metadata: dict[str, Any] | None = None  # 与本次受控来源SQL同时装载的数据状态
 
     @property
@@ -448,6 +449,17 @@ def _invalidate_bound(session, oid: int) -> None:
     session.info.pop("governed_loaded", None)
     session.info.pop("governed_dynamic", None)
     session.info.pop("governance_relations", None)
+    session.info.pop("governance_columns", None)
+
+
+def _bound_snapshot(session, oid: int) -> bool:
+    """A synchronous metadata accessor must not erase its transaction across an await.
+
+    Other transactions/TTL request async revalidation; only local writes, rollback,
+    scope mismatch or transaction end may discard this session's binding snapshot.
+    """
+    hit = session.info.get("governed_binding")
+    return bool(hit and hit[0] == oid)
 
 
 def _bound_current(session, oid: int) -> bool:
@@ -471,13 +483,15 @@ def _resolve(codes: frozenset[str], ontology_id: int) -> dict[str, GovernedTable
 def governed_tables(ontology_id: int | None = None, session: Any = None) -> dict[str, GovernedTable]:
     """Governed tables of one ontology workspace (no argument = the whole physical registry).
 
-    Scoped bindings belong to the caller's transaction. Missing or mismatched scope fails closed.
+    This is the stable transaction metadata snapshot, not a freshness check.
+    Async read/write boundaries must call ensure_governed_tables before execution.
+    Missing or mismatched scope fails closed.
     """
     if ontology_id is None:
         return dict(_GOVERNED)
     if not _valid_ontology(ontology_id) or session is None or session.info.get("ontology_id") != ontology_id:
         return {}
-    if not _bound_current(session, ontology_id):
+    if not _bound_snapshot(session, ontology_id):
         return {}
     relations = session.info.get("governance_relations")
     if relations and relations[0] == ontology_id:
@@ -495,6 +509,7 @@ async def load_governed_tables(session: Any, ontology_id: int | None = None) -> 
         return {}
     session.info.pop("governed_loaded", None)
     session.info.pop("governance_relations", None)
+    session.info.pop("governance_columns", None)
     version = _BOUND_VERSION.get(oid, 0)
     rows = await session.execute(_BOUND_SQL, {"ontology_id": oid})
     _store_bound(session, oid, rows.scalars(), version)
@@ -507,8 +522,18 @@ async def load_governed_tables(session: Any, ontology_id: int | None = None) -> 
         taken_names=set(static) | set(dynamic),
         taken_objects={g.object_type for g in static.values()} | {g.object_type for g in dynamic.values()},
     )
+    from app.modules.data.object_composition import load_mirror_compositions
+    mirrors, invalid_compositions = await load_mirror_compositions(session, oid, mirrors)
+    blocked.update(invalid_compositions)
     dynamic.update(mirrors)
+    from app.modules.data.elasticsearch_native import governed_sources
+    native, native_blocked = await governed_sources(session, oid, set(static) | set(dynamic),
+        {g.object_type for g in static.values()} | {g.object_type for g in dynamic.values()})
+    blocked.update(native_blocked)
+    dynamic.update(native)
     session.info["governed_dynamic"], session.info["governed_dynamic_blocked"] = dynamic, blocked
+    from app.modules.data.object_composition import scope_compositions
+    await scope_compositions(session, session.info.get("composition_viewer") or session.info.get("governance_user"))
     session.info["mirror_gaps"] = gaps
     titles = await session.execute(
         text(
@@ -530,12 +555,20 @@ async def ensure_governed_tables(session: Any) -> None:
     changed = (*session.new, *session.dirty, *session.deleted)
     if any(getattr(o, "__tablename__", None) in _BINDING_TABLES for o in changed):
         await session.flush()
-    # Each HTTP request owns a session/transaction; explicit reloads and binding writes invalidate it.
-    if _valid_ontology(oid) and (
-        not _bound_current(session, oid)
-        or session.info.get("governed_loaded") != (oid, _BOUND_VERSION.get(oid, 0))
-    ):
-        await load_governed_tables(session)
+    # Stable synchronous metadata is separate from freshness at a read/write boundary.
+    # A commit during loading must not label an older projection as newly authorized.
+    if _valid_ontology(oid):
+        for _ in range(3):
+            if (_bound_current(session, oid)
+                    and session.info.get("governed_loaded") == (oid, _BOUND_VERSION.get(oid, 0))):
+                break
+            await load_governed_tables(session)
+        if (not _bound_current(session, oid)
+                or session.info.get("governed_loaded") != (oid, _BOUND_VERSION.get(oid, 0))):
+            raise AppError("受控来源配置在读取期间持续变化，请重新读取当前定义后重试",
+                           code="BINDING_CHANGED", status_code=409)
+    from app.modules.data.object_composition import scope_compositions
+    await scope_compositions(session, session.info.get("composition_viewer") or session.info.get("governance_user"))
 
 
 @event.listens_for(Session, "after_begin")
@@ -547,13 +580,32 @@ def _load_bound_on_begin(session, transaction, connection):
         _store_bound(session, oid, connection.execute(_BOUND_SQL, {"ontology_id": oid}).scalars(), version)
 
 
+def _binding_change_requires_reload(value, *, new_or_deleted=False):
+    name = getattr(value, "__tablename__", None)
+    if name not in _BINDING_TABLES:
+        return False
+    if name != "external_mirror_state" or new_or_deleted:
+        return True
+    from sqlalchemy import inspect
+
+    state = inspect(value, raiseerr=False)
+    if state is None:
+        return True
+    changed = {attribute.key for attribute in state.attrs if attribute.history.has_changes()}
+    # None of these enters mirror_read_issue/current_rows_sql/mirror_metadata.
+    # cursor_value is intentionally NOT exempt: CDC watermarks are query evidence.
+    return bool(changed - {"processed", "batch_size", "updated_at", "lock_version"})
+
+
 @event.listens_for(Session, "after_flush")
 def _reload_bound_on_object_type_change(session, flush_context):
     oid = session.info.get("ontology_id")
     if not _valid_ontology(oid):
         return
     changed = (*session.new, *session.dirty, *session.deleted)
-    if any(getattr(o, "__tablename__", None) in _BINDING_TABLES for o in changed):
+    if any(_binding_change_requires_reload(
+        value, new_or_deleted=value in session.new or value in session.deleted,
+    ) for value in changed):
         _invalidate_bound(session, oid)
         version = _BOUND_VERSION.get(oid, 0)
         codes = session.connection().execute(_BOUND_SQL, {"ontology_id": oid}).scalars()
@@ -591,6 +643,12 @@ def _clear_bound_on_end(session, transaction):
         session.info.pop("governed_dynamic_blocked", None)
         session.info.pop("governed_connection", None)
         session.info.pop("governed_dirty", None)
+        # No derived projection/relations from a completed transaction may be
+        # resurrected by the next transaction's after_begin code-only snapshot.
+        for key in ("governance_relations", "governance_columns", "supplementary_bindings",
+                    "supplementary_invalid", "object_compositions", "composition_templates",
+                    "composition_source_scopes", "composition_versions", "mirror_gaps", "title_columns"):
+            session.info.pop(key, None)
 
 
 @event.listens_for(Session, "after_commit")
@@ -612,6 +670,8 @@ def _reload_bound_on_rollback(session, transaction):
     if transaction.parent is not None and session.is_active and _valid_ontology(oid):
         session.info.pop("governed_loaded", None)
         session.info.pop("governed_dynamic", None)
+        session.info.pop("governance_relations", None)
+        session.info.pop("governance_columns", None)
         if session.info.get("governed_dirty"):
             _invalidate_bound(session, oid)
         connection = session.info.get("governed_connection")
@@ -768,7 +828,10 @@ async def row_filters_for(user: Any, session: Any = None) -> dict[str, Predicate
     from app.common.auth import row_filter
 
     if session is not None:
+        session.info["composition_viewer"] = user
         await ensure_governed_tables(session)
+        from app.modules.data.object_composition import scope_compositions
+        await scope_compositions(session, user)
     ontology_id = getattr(user, "ontology_id", None)
     governed = governed_tables(ontology_id, session) if _valid_ontology(ontology_id) else {}
     if not governed and _valid_ontology(ontology_id):
@@ -803,6 +866,14 @@ async def run_guarded(
     normalize_read_identifiers(tree, bound)
     from app.modules.governance.query_guard import check_sql
     await check_sql(session, user, tree, bound)
+    sources = {table.name for table in _real_tables(tree)}
+    native = [bound[name] for name in sources if name in bound and bound[name].storage_kind == 'elasticsearch']
+    if native:
+        if len(sources) != 1 or len(native) != 1:
+            from app.modules.data.elasticsearch_native import unsupported
+            raise unsupported('Elasticsearch 原生查询不能与其他索引或数据库进行 JOIN')
+        from app.modules.data.elasticsearch_native import run_guarded as run_native
+        return await run_native(session, user, tree, native[0])
     for scope in traverse_scope(tree):
         sources = {alias: source for alias, (_, source) in scope.selected_sources.items() if isinstance(source, exp.Table)}
         for alias, source in sources.items():
@@ -847,8 +918,20 @@ async def run_guarded(
     projections = {name: g.projection for name, g in bound.items() if g.projection is not None}
     relations = {name: g.source_sql for name, g in bound.items() if g.source_sql}
     final, params = inject_row_filters(tree.sql(dialect=DIALECT), filters, projections=projections, relations=relations)
-    if session is not None:
-        sources = {t.name for t in _real_tables(tree)}
-        session.info['last_guarded_sources'] = [dict(bound[name].source_metadata) for name in sorted(sources)
-                                                if name in bound and bound[name].source_metadata]
-    return await conn.exec_driver_sql(final, tuple(params))
+    sources = {t.name for t in _real_tables(tree)}
+    read_sources = [dict(bound[name].source_metadata or {
+        'objectType': bound[name].object_type, 'table': name, 'sourceType': 'PostgreSQL', 'readMode': 'sql',
+    }) for name in sorted(sources) if name in bound]
+    from app.modules.data.external_mirror import validate_read_snapshot
+    from app.modules.qa.readonly import local_read
+
+    async with local_read(session, conn) as reader:
+        await validate_read_snapshot(session, [g.source_metadata for g in bound.values() if g.source_metadata])
+        result = await reader.exec_driver_sql(final, tuple(params))
+        from app.common.source_read import record
+        from app.core.clock import now
+        from app.core.schema import _fmt_dt_seconds
+
+        read_at = _fmt_dt_seconds(now())
+        record(session, [{**source, 'readAt': read_at} for source in read_sources])
+        return result

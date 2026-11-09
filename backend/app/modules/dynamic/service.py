@@ -4,8 +4,8 @@
 """
 
 import json
-from copy import deepcopy
 from collections.abc import Iterable, Sequence
+from copy import deepcopy
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -19,7 +19,6 @@ from app.common.context import ViewContext
 from app.common.pagination import PageParams
 from app.contracts.actions import (
     EVENT_ACTION_EXECUTED,
-    EVENT_ACTION_OUTCOME_UNKNOWN,
     ReconcileOutcome,
     SubmitResult,
     SubmitStatus,
@@ -71,6 +70,111 @@ from app.modules.machine.principal import SERVICE_PREFIX, actor_of
 
 SYSTEM = "系统"
 HUMAN_CHECK_TEXT = "需确认人人工核对的提交条件"
+
+
+def local_effects(run) -> dict:
+    review = run.review_snapshot
+    value = review.get("localEffects") if isinstance(review, dict) else None
+    return value if isinstance(value, dict) else {}
+
+
+def unknown_event(run) -> dict:
+    review = run.review_snapshot
+    value = review.get("unknownEvent") if isinstance(review, dict) else None
+    return value if isinstance(value, dict) else {}
+
+
+def _local_failure(run, event_id: str, error: Exception) -> None:
+    # Exception text may contain connector details; persist only an application error code.
+    code = error.code if isinstance(error, AppError) else "LOCAL_EFFECTS_FAILED"
+    run.review_snapshot = {**(run.review_snapshot or {}), "localEffects": {
+        "state": "failed", "eventId": event_id, "errorCode": code,
+    }}
+
+
+async def apply_local_effects(session, ports, run, event_id: str) -> bool:
+    """The caller retains the run lock and external terminal outcome outside this savepoint."""
+    marker = local_effects(run)
+    if marker.get("state") == "applied":
+        return True
+    event_id = marker.get("eventId") or event_id
+    run.review_snapshot = {**(run.review_snapshot or {}), "localEffects": {
+        "state": "pending", "eventId": event_id,
+    }}
+    try:
+        async with session.begin_nested():
+            await ports.emitter.emit(event_id, EVENT_ACTION_EXECUTED, {
+                "actionRunId": run.code, "typeId": run.action_type_code,
+                "idemKey": run.idem_key, "extRef": run.ext_ref,
+            })
+            run.review_snapshot = {**(run.review_snapshot or {}), "localEffects": {
+                "state": "applied", "eventId": event_id, "appliedAt": clock.now().isoformat(),
+            }}
+    except Exception as error:
+        await session.refresh(run)
+        _local_failure(run, event_id, error)
+        await ActionRunRepo(session).add_log(
+            run, at=clock.now(), actor=SYSTEM,
+            text=f"外部已成功，本体效果待核（{local_effects(run)['errorCode']}）；仅可恢复本体效果，不重新提交外部动作",
+        )
+        await session.flush()
+        return False
+    return True
+
+
+async def record_external_outcome(session, run, result: ContractReconcileResult):
+    """Store only confirmed external truth; local failures cannot turn it back into UNKNOWN."""
+    if (run.status == ActionStatus.reconciled and run.reconcile_result is not None
+        and run.reconcile_result.name == result.outcome.value
+        and (not result.receipt_id or run.ext_ref == result.receipt_id)):
+        return None
+    if run.status != ActionStatus.unknown:
+        raise InvalidTransition(details={"from": run.status.value, "to": ActionStatus.reconciled.value})
+    ok = result.outcome == ReconcileOutcome.succeeded
+    if ok and run.sys_code and not run.is_seed:
+        from app.modules.integration.reconcile import success_evidence
+        if not await success_evidence(session, run, result.receipt_id):
+            raise AppError(
+                "缺少原动作的真实外部成功回执，不能标记成功",
+                code="ACTION_SUCCESS_EVIDENCE_REQUIRED", status_code=409,
+            )
+    detail = result.detail if isinstance(result.detail, dict) else {}
+    run.status = ActionStatus.reconciled
+    run.reconcile_result = ReconcileResult.succeeded if ok else ReconcileResult.not_executed
+    run.reconcile_by, run.finished_at, run.unknown_reason = SYSTEM, clock.now(), None
+    reason = detail.get("reason")
+    run.fail_reason = None if ok else (
+        reason if isinstance(reason, str) and reason.strip() else run.fail_reason or "外部已确认未执行"
+    )
+    if not ok:
+        run.reconcile_note = run.fail_reason
+    if isinstance(detail.get("code"), str) and detail["code"]:
+        run.result_code = detail["code"]
+    if result.receipt_id:
+        run.ext_ref = result.receipt_id
+    source = "外部调用明确返回" if detail.get("source") == "submit" else "按幂等键自动查询"
+    text = f"对账：{'外部已成功' if ok else '外部未执行，动作未生效'}（{source}）"
+    if run.fail_reason:
+        text += f"：{run.fail_reason}"
+    if run.ext_ref:
+        text += f" · 外部回执 {run.ext_ref}"
+    log = await ActionRunRepo(session).add_log(run, at=clock.now(), text=text, actor=SYSTEM)
+    await log_alert_action_result(session, run, f"关联动作 {run.code} {text}", failed=not ok)
+    return f"dynamic:action_run:{run.code}:{log.seq}:{EVENT_ACTION_EXECUTED}"
+
+
+async def retain_callback_failure(session, code: str, result: ContractReconcileResult, error: Exception):
+    """Fallback after callback rollback: preserve proof without retrying local or remote effects."""
+    from app.modules.integration.reconcile import lock_run
+    run = await lock_run(session, code)
+    event_id = await record_external_outcome(session, run, result)
+    if event_id and result.outcome == ReconcileOutcome.succeeded:
+        _local_failure(run, event_id, error)
+        await ActionRunRepo(session).add_log(
+            run, at=clock.now(), actor=SYSTEM,
+            text=f"外部已成功，本体效果待核（{local_effects(run)['errorCode']}）；需人工恢复本体效果",
+        )
+    await session.flush()
 
 
 async def bind_alert_run(session, run, alert, *, retry_of=None):
@@ -247,6 +351,8 @@ class ActionService:
             out.params_unavailable = hidden.get(row.id)
             if out.params_unavailable:
                 out.params = out.summary = out.fail_reason = out.unknown_reason = out.reconcile = None
+                out.local_effects_state = out.local_effects_error = None
+                out.unknown_event_state = out.unknown_event_error = None
         if runs:
             from app.modules.integration.execution import CLAIMED, QUEUED
             from app.modules.integration.models import CallKind, ReconcileTask, WritebackCall
@@ -329,6 +435,10 @@ class ActionService:
             retried_as=run_codes.get(r.retried_as_id) if r.retried_as_id else None,
             alert_id=alert_code,
             rule_id=r.rule_code,
+            local_effects_state=local_effects(r).get("state"),
+            local_effects_error=local_effects(r).get("errorCode"),
+            unknown_event_state=unknown_event(r).get("state"),
+            unknown_event_error=unknown_event(r).get("errorCode"),
         )
 
     def _not_mine(self, r: ActionRun) -> bool:
@@ -364,6 +474,10 @@ class ActionService:
             approve=manage and r.status == ActionStatus.approving and mine,
             resubmit=manage and r.status == ActionStatus.failed and not r.retried_as_id,
             reconcile=manage and r.status == ActionStatus.unknown,
+            restore_local_effects=manage and not r.is_seed and bool(r.sys_code)
+                and (unknown_event(r).get("state") in ("pending", "failed")
+                     or (r.status == ActionStatus.reconciled and r.reconcile_result == ReconcileResult.succeeded
+                         and local_effects(r).get("state") in ("pending", "failed"))),
             reasons=reasons,
         )
 
@@ -387,23 +501,44 @@ class ActionService:
             logs = []
         dispatch_phase = out.dispatch_phase
         can = self.can(r)
+        if can.resubmit:
+            reason = await self._automation_retry_reason(r)
+            if reason:
+                can.resubmit = False
+                can.reasons["resubmit"] = reason
         from app.modules.dynamic.record_delete import can_delete
         delete_reason = await can_delete(self.session, self.user, r)
         can.delete = delete_reason is None
         if delete_reason:
             can.reasons["delete"] = delete_reason
-        if can.confirm or can.approve or can.resubmit or can.reconcile:
+        operations = ("confirm", "approve", "resubmit", "reconcile", "restore_local_effects")
+        if any(getattr(can, operation) for operation in operations):
             try:
-                await self._operation_access(r)
+                if can.restore_local_effects:
+                    await self._local_restore_access(r)
+                else:
+                    await self._operation_access(r)
             except AppError as exc:
-                for operation in ("confirm", "approve", "resubmit", "reconcile"):
+                for operation in operations:
                     setattr(can, operation, False)
-                    can.reasons[operation] = exc.message
+                    key = "restoreLocalEffects" if operation == "restore_local_effects" else operation
+                    can.reasons[key] = exc.message
         if dispatch_phase:
             can.reconcile = False
             can.reasons["reconcile"] = "动作尚在执行队列或正在调用外部系统，请等待执行结果"
+        lifecycle = review.get("httpLifecycle") if isinstance(review, dict) else None
+        lifecycle_summary = None
+        if isinstance(lifecycle, dict):
+            receipt = lifecycle.get("receipt") or {}
+            lifecycle_summary = {
+                "version": lifecycle.get("lifecycleVersion"),
+                "concurrency": "etag" if "expectedETag" in lifecycle else "state",
+                "outcome": receipt.get("outcome"),
+                "contractDigest": lifecycle.get("contractDigest"),
+            }
         return ActionRunDetail(
             **{**out.model_dump(), "dispatch_phase": dispatch_phase},
+            http_lifecycle=lifecycle_summary,
             log=[
                 ActionLogOut(
                     time=x.at,
@@ -445,6 +580,23 @@ class ActionService:
         definition = await execution_definition(self.session, run)
         for obj in await action_operation_objects(self.session, definition):
             await object_operation(self.session, self.user, obj, definition)
+
+    async def _automation_retry_reason(self, run: ActionRun) -> str | None:
+        from app.modules.automation.models import AutomationStepRun
+
+        linked = await self.session.scalar(select(AutomationStepRun.id).where(or_(
+            AutomationStepRun.action_run_id == run.id,
+            type_coerce(AutomationStepRun.history, JSONB).contains([{"actionRunId": run.code}]),
+        )).limit(1))
+        return "该动作属于流程步骤，请在原流程中重试失败步骤，不能从动作中心独立重提" if linked is not None else None
+
+    async def _local_restore_access(self, run: ActionRun) -> None:
+        from app.modules.governance.policy import enforce
+        from app.modules.static.lineage import identity
+
+        check_func(self.user, "action-center", "manage")
+        await self._operation_access(run)
+        await enforce(self.session, self.user, [identity("action", run.action_type_code)], "execute")
 
     # ---------- 列表 ----------
     def _filtered(
@@ -656,7 +808,7 @@ class ActionService:
             r.status = ActionStatus.unknown
             r.unknown_reason = res.reason
             sec = self.catalog.timeout_sec(r.sys_code)
-            seq = await self._log(
+            await self._log(
                 r,
                 "已持久排队，等待执行器调用外部系统"
                 if res.code == "QUEUED"
@@ -666,7 +818,7 @@ class ActionService:
                 f"系统 · {res.reason}" if res.reason else SYSTEM,
                 TimelineStatus.warn,
             )
-            await self._emit(r, EVENT_ACTION_OUTCOME_UNKNOWN, seq)
+            # The dispatch owner emits only after committing a real uncertain external attempt.
         await self.session.flush()
 
     def _type_of(self, *, name: str | None, code: str | None) -> dict[str, Any]:
@@ -1047,6 +1199,9 @@ class ActionService:
 
         await self.get(code)
         a = await lock_run(self.session, code)
+        reason = await self._automation_retry_reason(a)
+        if reason:
+            raise AppError(reason, code="AUTOMATION_RETRY_REQUIRED", status_code=409)
         await self._operation_access(a)
         if a.status != ActionStatus.failed:
             raise InvalidTransition(
@@ -1165,6 +1320,13 @@ class ActionService:
             await self.ports.scheduler.reopen_reconcile(r.code)
             return r
         rr = RECONCILE_LABEL[result]
+        if rr == ReconcileResult.succeeded and r.sys_code and not r.is_seed:
+            from app.modules.integration.reconcile import success_evidence
+            if not await success_evidence(self.session, r):
+                raise AppError(
+                    "缺少原动作的真实外部成功回执，请先查询原幂等回执",
+                    code="ACTION_SUCCESS_EVIDENCE_REQUIRED", status_code=409,
+                )
         r.status = ActionStatus.reconciled
         r.unknown_reason = None
         r.reconcile_result = rr
@@ -1180,11 +1342,47 @@ class ActionService:
         actor = f"{me} · {system} 外部单号 {r.ext_ref}" if r.sys_code and r.ext_ref else me
         seq = await self._log(r, text, actor)
         if rr == ReconcileResult.succeeded:
-            # 只发 ActionExecuted；告警不自动转已解决（[推断 P10] 未做，照前端）
-            await self._emit(r, EVENT_ACTION_EXECUTED, seq)
+            # External success is retained even if the local standard event/edits need repair.
+            await apply_local_effects(
+                self.session, self.ports, r, f"dynamic:action_run:{r.code}:{seq}:{EVENT_ACTION_EXECUTED}"
+            )
         await self.ports.scheduler.resolve_reconcile(r.code, ReconcileOutcome(rr.name), me)
         await log_alert_action_result(self.session, r, f"关联动作 {r.code} 对账：{rr.value}（{note}）", failed=rr == ReconcileResult.not_executed)
         return r
+
+    async def restore_local_effects(self, code: str) -> ActionRun:
+        """Same run, fixed definition and event identity; no external adapter is invoked."""
+        from app.modules.integration.reconcile import lock_run, success_evidence
+        await self.get(code)
+        run = await lock_run(self.session, code)
+        if run.deleted_at is not None:
+            raise NotFound("动作记录已删除")
+        await self._local_restore_access(run)
+        if unknown_event(run).get("state") in ("pending", "failed") and not run.is_seed and run.sys_code:
+            from app.modules.integration.execution import apply_unknown_notice
+
+            await self._log(run, "恢复原真实未知结果事件及其副作用；不重新提交外部动作", self.user.name)
+            await apply_unknown_notice(self.session, run, retry=True)
+            return run
+        marker = local_effects(run)
+        if (run.is_seed or not run.sys_code or run.status != ActionStatus.reconciled
+            or run.reconcile_result != ReconcileResult.succeeded
+            or marker.get("state") not in ("pending", "failed", "applied")
+            or not isinstance(marker.get("eventId"), str) or not marker["eventId"]):
+            raise AppError(
+                "只有外部已成功且保留原事件身份的动作可以恢复本体效果",
+                code="STATE_INVALID", status_code=409,
+            )
+        if not await success_evidence(self.session, run):
+            raise AppError(
+                "缺少原动作的真实外部成功回执", code="ACTION_SUCCESS_EVIDENCE_REQUIRED", status_code=409,
+            )
+        if marker["state"] == "applied":
+            return run
+        await self._log(run, "人工恢复原动作的本体效果；不重新提交外部动作", self.user.name)
+        if await apply_local_effects(self.session, self.ports, run, marker["eventId"]):
+            await self._log(run, "原动作本体效果已恢复；外部回执和幂等键保持不变", self.user.name)
+        return run
 
 
 class DynamicReconciliationListener:
@@ -1207,58 +1405,9 @@ class DynamicReconciliationListener:
         )
         if r is None:
             raise NotFound("动作不存在", details={"id": action_run_id})
-        if (
-            r.status == ActionStatus.reconciled
-            and r.reconcile_result is not None
-            and r.reconcile_result.name == result.outcome.value
-            and (not result.receipt_id or r.ext_ref == result.receipt_id)
-        ):
-            r.unknown_reason = None
-            return
-        if r.status != ActionStatus.unknown:
-            raise InvalidTransition(details={"from": r.status.value, "to": ActionStatus.reconciled.value})
-        ok = result.outcome == ReconcileOutcome.succeeded
-        r.status = ActionStatus.reconciled
-        r.reconcile_result = ReconcileResult.succeeded if ok else ReconcileResult.not_executed
-        r.reconcile_by = SYSTEM
-        r.finished_at = clock.now()
-        r.unknown_reason = None
-        detail = result.detail if isinstance(result.detail, dict) else {}
-        reason = detail.get("reason")
-        if ok:
-            r.fail_reason = None
-        else:
-            r.fail_reason = reason if isinstance(reason, str) and reason.strip() else r.fail_reason or "外部已确认未执行"
-            r.reconcile_note = r.fail_reason
-        if isinstance(detail.get("code"), str) and detail["code"]:
-            r.result_code = detail["code"]
-        if result.receipt_id:
-            r.ext_ref = result.receipt_id
-        system = self.catalog.system_name(r.sys_code) or r.sys_code
-        source = "外部调用明确返回" if detail.get("source") == "submit" else "按幂等键自动查询"
-        text = f"对账：{'外部已成功' if ok else '外部未执行，动作未生效'}（{source}）"
-        if not ok:
-            text += f"：{r.fail_reason}"
-        if r.ext_ref:
-            text += f" · 外部回执 {r.ext_ref}"
-        log = await self.repo.add_log(
-            r,
-            at=clock.now(),
-            text=text,
-            actor=f"系统 · {system} 外部单号 {r.ext_ref}" if r.sys_code and r.ext_ref else SYSTEM,
-        )
-        if ok:
-            await self.ports.emitter.emit(
-                f"dynamic:action_run:{r.code}:{log.seq}:{EVENT_ACTION_EXECUTED}",
-                EVENT_ACTION_EXECUTED,
-                {
-                    "actionRunId": r.code,
-                    "typeId": r.action_type_code,
-                    "idemKey": r.idem_key,
-                    "extRef": r.ext_ref,
-                },
-            )
-        await log_alert_action_result(self.session, r, f"关联动作 {r.code} {text}", failed=not ok)
+        event_id = await record_external_outcome(self.session, r, result)
+        if event_id and result.outcome == ReconcileOutcome.succeeded:
+            await apply_local_effects(self.session, self.ports, r, event_id)
         await self.session.flush()
 
 

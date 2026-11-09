@@ -213,24 +213,50 @@ def function_tools(functions: list[dict], taken: set[str], key: ApiKeyContext | 
         inputs = {
             p["name"]: _describe(py_schema(p["type"], p.get("enum")), p.get("desc", "")) for p in fn["inputs"]
         }
+        asynchronous = fn.get("runtimeMode") == "remote_job"
+        machine = fn.get("machine") or {}
+        operation = machine.get("submit" if asynchronous else "invoke") or {
+            "method": "POST", "path": f"{api_prefix('ontology')}/machine/functions/{fn['id']}:invoke",
+        }
         out.append(
             {
                 "name": tool_name("fn", fn["name"], taken),
-                "description": f"{fn['title']}。{fn['description']}".rstrip("。") + "。",
+                "description": f"{fn['title']}。{fn['description']}".rstrip("。") + (
+                    "。提交持久计算任务，使用稳定幂等键，返回jobId后查询最终结果。" if asynchronous else "。"),
                 "schema": _object({
-                    "input": fn.get("inputSchema") or _object(inputs, list(inputs)),
+                    "input": fn.get("inputSchema") or _object(inputs, [
+                        p["name"] for p in fn["inputs"] if p.get("required", True) is not False
+                    ]),
                     **({"version": {"type": "string", "enum": [fn["version"]]}}
                        if fn.get("version") else {}),
-                }, ["input", *(["version"] if fn.get("inputSchema") and fn.get("version") else [])]),
+                    **({"idempotencyKey": {"type": "string", "minLength": 1, "maxLength": 200,
+                                           "description": "同一业务请求重复调用时复用此键"}} if asynchronous else {}),
+                }, ["input", *(["version"] if fn.get("inputSchema") and fn.get("version") else []),
+                    *(["idempotencyKey"] if asynchronous else [])]),
                 "binding": {
-                    "kind": "function",
+                    "kind": "function_job_submit" if asynchronous else "function",
                     "id": fn["id"],
-                    "method": "POST",
-                    "path": f"{api_prefix('ontology')}/machine/functions/{fn['id']}:invoke",
+                    "method": operation["method"],
+                    "path": operation["path"],
+                    **({"headers": ["Idempotency-Key"]} if asynchronous else {}),
                     "scope": "functions:invoke",
                 },
             }
         )
+        if asynchronous:
+            for name, description in (("status", "读取平台保存的原任务状态"),
+                                      ("query", "查询原远程任务，不重新提交"),
+                                      ("cancel", "请求取消原任务，等待远端确认")):
+                operation = machine.get(name)
+                if operation:
+                    out.append({
+                        "name": tool_name(f"fn_{name}", fn["name"], taken),
+                        "description": f"{fn['title']}。{description}。",
+                        "schema": _object({"jobId": {"type": "string", "pattern": "^FJ-[A-Za-z0-9_-]{1,61}$"}}, ["jobId"]),
+                        "binding": {"kind": "function_job", "id": fn["id"],
+                                    "method": operation["method"], "path": operation["path"],
+                                    "scope": "functions:invoke"},
+                    })
     return out
 
 

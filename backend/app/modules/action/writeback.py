@@ -463,7 +463,7 @@ async def config(ctx: Ctx, tid: str, rows: list[Any]) -> set[str]:
             if code and system is None:
                 raise writeback_error("外部系统不存在", sysId=code)
             if system is not None and not is_writeback_target(system):
-                raise writeback_error("外部写回系统须为生产环境且未停用", sysId=code)
+                raise writeback_error("该外部系统已停用，或尚未获准作为动作写回目标", sysId=code)
             next_sys_id = system.id if system else None
             if next_sys_id != at.sys_id:
                 at.http_endpoint_id = None

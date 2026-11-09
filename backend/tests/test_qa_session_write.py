@@ -19,6 +19,68 @@ users = qa_page_test_support.users
 B = "/api/qa/v1"
 
 
+def test_expected_head_presence_survives_public_request_forwarding():
+    from app.modules.agent.router import AskIn as PublicAskIn
+    from app.modules.qa.schemas import AskIn
+
+    for extra in ({}, {"expectedHead": None}, {"expectedHead": "S1-T001"}):
+        public = PublicAskIn.model_validate({"ontologyId": 8, "question": "你好", **extra})
+        forwarded = AskIn.model_validate(public.model_dump(exclude={"ontology_id"}, exclude_unset=True))
+        assert ("expected_head" in forwarded.model_fields_set) == ("expectedHead" in extra)
+        assert forwarded.expected_head == extra.get("expectedHead")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expected", [None, "S1-T000"])
+async def test_stale_expected_head_stops_before_model(monkeypatch, expected):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.modules.qa import router, service
+    from app.modules.qa.schemas import AskIn
+
+    row = SimpleNamespace(owner_id=4, turns=[SimpleNamespace(code="S1-T001")])
+    read = AsyncMock(return_value=row)
+    generate = AsyncMock()
+    monkeypatch.setattr(service, "read_session", read)
+    monkeypatch.setattr(router.chain, "answer", generate)
+    session = SimpleNamespace()
+    with pytest.raises(AppError) as conflict:
+        await router._ask_once(session, None, None, None, None, 4, "S1",
+                               AskIn(question="继续", expected_head=expected))
+    assert conflict.value.code == "QA_CONTEXT_CONFLICT" and conflict.value.status_code == 409
+    read.assert_awaited_once_with(session, "S1", settled=True)
+    generate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_settled_read_locks_before_loading_fresh_history(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.modules.qa import service
+
+    events, row = [], object()
+
+    async def lock(session, key):
+        events.append(key)
+
+    async def scalars(statement):
+        assert events == ["qa.session.ask.S1"]
+        assert statement.get_execution_options()["populate_existing"] is True
+        events.append("read")
+        return SimpleNamespace(unique=lambda: SimpleNamespace(one_or_none=lambda: row))
+
+    monkeypatch.setattr(service, "get_adapter", lambda session: SimpleNamespace(xact_lock=lock))
+    session = SimpleNamespace(scalars=scalars)
+    assert await service.read_session(session, "S1", settled=True) is row
+    detail = AsyncMock(return_value=row)
+    monkeypatch.setattr(service.r, "SessionRepo", lambda session: SimpleNamespace(detail=detail))
+    events.clear()
+    assert await service.read_session(session, "S1") is row and events == []
+    detail.assert_awaited_once_with("S1")
+
+
 @pytest.fixture
 async def qa(users, client):
     await seed_qa_access(users)
@@ -44,6 +106,54 @@ async def test_create_session_then_listed_first(qa):
     assert s["id"] == "S0104" and s["ownerId"] == "U010001"
     first = (await qa.get(f"{B}/sessions", params={"q": "新会话"})).json()["items"][0]
     assert first["id"] == s["id"] and first["title"] == "新会话"
+
+
+def test_follow_up_uses_one_matching_query_and_never_result_rows():
+    from types import SimpleNamespace
+
+    from app.modules.qa import chain, query_context
+
+    release = SimpleNamespace(id=7, ver="v7", ontology_id=2)
+    sql = "SELECT id, name FROM vehicle WHERE status = 'ready' AND score >= 20"
+    source = SimpleNamespace(
+        kind="answer", status="done", is_seed=False, session_id=3, ontology_id=2,
+        release_id=7, answered_ver="v7", question="列出ready且得分不低于20的车辆编号和名称",
+        sql_text=sql, sem_plan={"conversation": query_context.session_context(2, 4, None, None), "execution": {
+            "kind": "guarded-sql-v1", "sql": sql, "releaseId": 7, "releaseVer": "v7", "scope": None,
+        }}, snapshot={"answer": {"table": {"items": [{"secret": "never-send-this-result"}]}}},
+    )
+    conversation = SimpleNamespace(id=3, owner_id=4, ontology_id=2, scope=None, caliber=None, turns=[source])
+    question = "把得分门槛改为不低于5，其他条件和展示列保持不变。"
+    assert query_context.is_follow_up(question)
+    assert not query_context.is_follow_up("列出另一种对象的编号，不限制时间和状态")
+    assert not query_context.is_follow_up("列出车辆的上次巡检时间在2026年之前的记录")
+    context = query_context.previous_query(conversation, release, 2, 4)
+    assert context["question"] == source.question and context["sql"] == sql
+    prompt = chain.build_prompt(question, {"previous_query": [json.dumps(context)]})
+    assert prompt[-1]["content"] == question and "never-send-this-result" not in str(prompt)
+    assert "明确取消的条件必须移除" in prompt[0]["content"]
+    assert query_context.previous_query(conversation, release, 2, 5) is None
+    assert query_context.previous_query(conversation, release, 1, 4) is None
+    for attr, invalid in (("is_seed", True), ("status", "failed"), ("release_id", 8), ("session_id", 9)):
+        original = getattr(source, attr)
+        setattr(source, attr, invalid)
+        assert query_context.previous_query(conversation, release, 2, 4) is None
+        setattr(source, attr, original)
+    source.sem_plan["execution"]["scope"] = "changed"
+    assert query_context.previous_query(conversation, release, 2, 4) is None
+    source.sem_plan["execution"]["scope"] = None
+    conversation.caliber = "changed"
+    source.sem_plan["conversation"] = query_context.session_context(2, 4, None, None)
+    assert query_context.previous_query(conversation, release, 2, 4) is None
+    conversation.caliber = None
+    conversation.turns.append(SimpleNamespace(kind="system"))
+    assert query_context.previous_query(conversation, release, 2, 4) is None
+    conversation.turns = [source, *[SimpleNamespace(kind="denied") for _ in range(8)]]
+    assert query_context.previous_query(conversation, release, 2, 4) is None
+    tree = chain.assert_single_select("SELECT id, name FROM vehicle WHERE status = 'standby' AND score >= 5")
+    notes = chain.sqlfix.strip_unasked_enum(tree, {"status": {"ready": "ready", "standby": "standby"}},
+                                          "Status改为standby", {"ready"})
+    assert not notes and "'standby'" in tree.sql() and "'ready'" not in tree.sql()
 
 
 async def test_create_session_rejects_bad_caliber(qa, session):

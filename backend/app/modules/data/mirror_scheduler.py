@@ -29,7 +29,7 @@ def next_slot(mode, cron, now=None):
     if mode in (DsSyncMode.manual, DsSyncMode.cdc):
         return None
     if mode != DsSyncMode.full:
-        raise AppError('外部镜像仅支持定时全量或手动', code='MIRROR_SCHEDULE_INVALID', status_code=422)
+        raise AppError('数据同步方式仅支持手动、定时全量或实时（CDC）', code='MIRROR_SCHEDULE_INVALID', status_code=422)
     if len(cron.split()) != 5 or not croniter.is_valid(cron):
         raise AppError('定时同步需要有效的五段 Cron 表达式', code='MIRROR_SCHEDULE_INVALID', status_code=422)
     local = (now or datetime.now(UTC)).astimezone(ZoneInfo(get_settings().display_tz))

@@ -73,6 +73,12 @@ async def dispatch_actions() -> int:
     return await dispatch_queued()
 
 
+async def function_jobs() -> int:
+    from app.modules.functions.worker import sweep
+
+    return await sweep()
+
+
 async def export_job(export_id: str) -> None:
     """导出（列表 / 模型导出）生成文件。"""
     # EXTENSION POINT (各模块)
@@ -106,6 +112,7 @@ JOBS: list[JobSpec] = [
         f"结果未知定时对账（扫 reconcile_task.next_at，每轮 {EXTRA_RECONCILE_ROUNDS} 次）",
     ),
     JobSpec("action.dispatch", "reconcile", "integration", dispatch_actions, "* * * * *", "持久动作执行队列"),
+    JobSpec("function.jobs", "functions", "functions", function_jobs, "* * * * *", "持久函数任务恢复与查询"),
     JobSpec("export.run", "export", "各模块", export_job, description="导出"),
     JobSpec("admin.expire_api_keys", "maintenance", "admin", expire_api_keys, "0 * * * *", "API Key 过期"),
     JobSpec(

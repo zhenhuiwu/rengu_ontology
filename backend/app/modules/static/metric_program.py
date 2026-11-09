@@ -2,6 +2,7 @@
 
 import asyncio
 import calendar
+import json
 import math
 from collections import deque
 from contextvars import ContextVar
@@ -31,8 +32,8 @@ FUNCTIONS = {
 }
 
 
-def invalid(message):
-    return AppError(message, code="METRIC_PROGRAM_INVALID", status_code=422)
+def invalid(message, **details):
+    return AppError(message, code="METRIC_PROGRAM_INVALID", status_code=422, details=details or None)
 
 
 def function_name(node):
@@ -121,7 +122,7 @@ def integer(node, low, high):
 
 @dataclass
 class Budget:
-    active: list[str] = field(default_factory=list)
+    active: list[tuple[str, str]] = field(default_factory=list)
     calls: int = 0
 
 
@@ -135,12 +136,14 @@ def bounded(func):
         own = budget is None
         token = _budget.set(Budget()) if own else None
         budget = _budget.get()
-        if code in budget.active or len(budget.active) >= MAX_DEPTH or budget.calls >= MAX_CALLS:
+        revision = (code, kwargs.get("metric_version") or (kwargs.get("_definition") or {}).get("version")
+                    or kwargs.get("ver") or "current")
+        if revision in budget.active or len(budget.active) >= MAX_DEPTH or budget.calls >= MAX_CALLS:
             if token is not None:
                 _budget.reset(token)
             raise invalid("指标依赖存在循环、深度超过8层或求值次数超过32次")
         budget.calls += 1
-        budget.active.append(code)
+        budget.active.append(revision)
         try:
             if own:
                 try:
@@ -235,12 +238,15 @@ async def evaluate(tree, loader, *, period, snapshot, start=None, end=None):
                     raise invalid("指标结果超过10000个时间桶")
                 data = {}
                 for row in points:
-                    point = (row["date"], row.get("objectCode"))
+                    point = (row["date"], row.get("objectCode"),
+                             json.dumps(row.get("dimensions") or {}, sort_keys=True, ensure_ascii=False, default=str))
                     if point in data:
                         raise invalid("指标存在重复时间桶，不能隐式合并")
                     data[point] = number(row["value"])
                 cache[key] = data
-                sources.extend(result.get("dataSources") or [])
+                for source in result.get("dataSources") or []:
+                    if source not in sources:
+                        sources.append(source)
                 if result.get("dataCutoff"):
                     cutoffs.append(result["dataCutoff"])
             return cache[key]
@@ -261,7 +267,7 @@ async def evaluate(tree, loader, *, period, snapshot, start=None, end=None):
                 raise invalid("窗口函数必须引用有时间序列的指标")
             if name in {"PREV", "WOW", "DELTA", "PCT_CHANGE"}:
                 previous = {
-                    (str(shift(date.fromisoformat(k[0]), size, period)), k[1]): v for k, v in value.items()
+                    (str(shift(date.fromisoformat(k[0]), size, period)), *k[1:]): v for k, v in value.items()
                 }
                 if name == "PREV":
                     return previous
@@ -274,7 +280,7 @@ async def evaluate(tree, loader, *, period, snapshot, start=None, end=None):
                 return lift([value, previous], change)
             result, groups = {}, {}
             for key, item in value.items():
-                groups.setdefault(key[1], []).append((key[0], item))
+                groups.setdefault(key[1:], []).append((key[0], item))
             for group, points in groups.items():
                 frame, total = deque(), Decimal(0)
                 for text, item in sorted(points):
@@ -285,7 +291,7 @@ async def evaluate(tree, loader, *, period, snapshot, start=None, end=None):
                         total += item
                     while frame and lo is not None and frame[0][0] < str(lo):
                         total -= frame.popleft()[1]
-                    result[text, group] = (
+                    result[(text, *group)] = (
                         (total / len(frame) if name == "MOVING_AVG" else total) if frame else None
                     )
             return result
@@ -316,8 +322,9 @@ async def evaluate(tree, loader, *, period, snapshot, start=None, end=None):
             "date": day,
             "value": str(number(value)) if value is not None else None,
             **({"objectCode": group} if group is not None else {}),
+            **({"dimensions": json.loads(dimension_key)} if dimension_key != "{}" else {}),
         }
-        for (day, group), value in sorted(result.items(), key=lambda item: (item[0][0], item[0][1] or ""))
+        for (day, group, dimension_key), value in sorted(result.items(), key=lambda item: (item[0][0], item[0][1] or "", item[0][2]))
         if snapshot or ((start is None or day >= str(start)) and (end is None or day <= str(end)))
     ]
     from app.modules.data.external_mirror import source_metadata_fields
@@ -326,7 +333,8 @@ async def evaluate(tree, loader, *, period, snapshot, start=None, end=None):
 
 
 async def query_programs(
-    session, user, manifest, metrics, *, group_by=(), where=(), limit=1000, time_range=None, now=None
+    session, user, manifest, metrics, *, group_by=(), where=(), limit=1000, time_range=None, now=None,
+    versions=None,
 ):
     """Execute published compositions without asking an LLM to reconstruct their formulas."""
     from datetime import datetime, time, timedelta
@@ -341,7 +349,9 @@ async def query_programs(
     definitions = {m["name"]: m for m in manifest.get("metrics", [])}
     if not isinstance(metrics, (list, tuple)) or any(not isinstance(m, str) for m in metrics):
         raise invalid("指标名称须为文本数组")
-    if not any(definitions.get(m, {}).get("type") == "program" for m in metrics):
+    if versions is not None and not isinstance(versions, dict):
+        raise invalid("固定口径须按指标名映射到版本")
+    if not versions and not any(definitions.get(m, {}).get("type") == "program" for m in metrics):
         return None
     if not metrics or len(metrics) > 8 or len(set(metrics)) != len(metrics):
         raise invalid("组合指标一次支持1至8项，不能重复")
@@ -351,8 +361,37 @@ async def query_programs(
         raise invalid("分组须为文本数组")
     if not isinstance(where, (list, tuple)):
         raise invalid("过滤条件须为数组")
-    if where or set(group_by) - {METRIC_TIME}:
-        raise invalid("组合指标使用各引用口径的已保存过滤；此查询不能附加未经映射的维度条件")
+    if versions is not None and (not isinstance(versions, dict) or set(versions) - set(metrics)
+                                 or any(not isinstance(value, str) for value in versions.values())):
+        raise invalid("固定口径须按本次指标名指定版本")
+    dimensions = [key for key in group_by if key != METRIC_TIME]
+    available = []
+    for metric in metrics:
+        meta = definitions[metric].get("config", {}).get("meta", {}).get("rengu", {})
+        configured = meta.get("dimensions", [])
+        if (versions or {}).get(metric):
+            from app.modules.static.metric_trial import metric_readiness
+
+            info = await metric_readiness(session, user, meta["id"], metric_version=versions[metric])
+            if not info.get("ready"):
+                raise invalid("指定历史口径不可执行：" + "；".join(item["message"] for item in info.get("issues", [])))
+            configured = info.get("dimensions", [])
+        available.append({item["id"] for item in configured})
+    filters = {}
+    for condition in where:
+        if not isinstance(condition, dict) or set(condition) - {"dimension", "op", "value"}:
+            raise invalid("关系指标筛选须明确维度、比较符和值")
+        key, operation = condition.get("dimension"), condition.get("op", "=")
+        if (not isinstance(key, str) or not key or not isinstance(operation, str)
+                or operation not in {"=", "eq", "in"} or "value" not in condition or key in filters):
+            raise invalid("关系指标支持每维度一组相等或属于条件")
+        filters[key] = condition["value"] if operation == "in" else [condition["value"]]
+        if not isinstance(filters[key], list) or not 1 <= len(filters[key]) <= 100:
+            raise invalid("每项维度筛选需要1至100个值")
+    if any((set(dimensions) | set(filters)) - keys for keys in available):
+        raise invalid("每个指标必须提供所选分组和筛选维度", reason="METRIC_QUERY_DIMENSIONS",
+                      requested={"dimensions": dimensions, "filters": list(filters)},
+                      allowed={name: sorted(keys) for name, keys in zip(metrics, available, strict=True)})
     if limit is not None and (
         isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10000
     ):
@@ -395,31 +434,44 @@ async def query_programs(
             raise invalid("一次组合指标查询的时间范围须为1至93天")
     elif grain != "none":
         raise invalid("时序或窗口查询需要明确的时间范围；整体快照可不指定时间")
-    combined, sources = {}, []
+    combined, sources, execution = {}, [], []
     for name in metrics:
         definition = definitions[name]
         meta = definition.get("config", {}).get("meta", {}).get("rengu", {})
         if not meta.get("id") or not meta.get("version"):
             raise invalid("指标缺少真实已发布定义或版本")
         result = await evaluate_metric(
-            session, user, meta["id"], days=days, period=grain, at=at, snapshot=snapshot
+            session, user, meta["id"], days=days, period=grain, at=at, snapshot=snapshot,
+            metric_version=(versions or {}).get(name), ver=meta.get("releaseVersion"),
+            group_by=dimensions, filters=filters,
         )
-        if result.get("version") != meta["version"]:
+        if result.get("version") != (versions or {}).get(name, meta["version"]):
             raise invalid("指标版本已变化，请重新读取能力目录")
+        execution.append({"id": meta["id"], "version": result.get("version"),
+                          "executionContractDigest": result.get("executionContractDigest"), "dataMode": "current"})
         for row in result["rows"]:
             if row.get("objectCode") is not None:
                 raise invalid("未声明的对象分组不能隐式合并")
-            combined.setdefault(row["date"], {})[name] = number(row["value"])
+            values = row.get("dimensions") or {}
+            if set(values) != set(dimensions):
+                raise invalid("计算结果的维度与本次声明不一致")
+            key = (row["date"], json.dumps(values, sort_keys=True, ensure_ascii=False, default=str))
+            if name in combined.setdefault(key, {}):
+                raise invalid("指标存在重复结果粒度，不能覆盖或隐式汇总")
+            combined[key][name] = number(row["value"])
         sources.extend(result.get("dataSources") or [])
-    columns = ([METRIC_TIME] if grain != "none" else []) + list(metrics)
+    columns = ([METRIC_TIME] if grain != "none" else []) + dimensions + list(metrics)
     rows = [
-        ([day] if grain != "none" else []) + [values.get(name) for name in metrics]
-        for day, values in sorted(combined.items())
+        ([day] if grain != "none" else []) + [json.loads(group).get(key) for key in dimensions]
+        + [values.get(name) for name in metrics]
+        for (day, group), values in sorted(combined.items())
     ]
     return {
         "sql": None,
         "backend": "metric-program",
         "columns": columns,
         "rows": rows[:limit] if limit else rows,
+        "definitionVersions": execution,
+        "dataMode": "current",
         **source_metadata_fields(sources),
     }

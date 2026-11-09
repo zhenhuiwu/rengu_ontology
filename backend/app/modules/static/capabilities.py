@@ -35,6 +35,8 @@ from app.modules.static.models import Metric, MetricStatus, ObjectStatus, Object
 
 SECTIONS = (
     ("objects", "object-types"),
+    ("sharedProperties", "object-types"),
+    ("interfaces", "object-types"),
     ("metrics", "metrics"),
     ("functions", "functions"),
     ("actions", "action-types"),
@@ -129,7 +131,12 @@ async def _metrics(session, user) -> list[dict]:
             "unit": m.unit,
             "version": m.version,
             "dims": list(m.dims or []),
+            "dimensions": list(ready.get(m.code, {}).get("dimensions") or []),
+            "hasTimeField": bool(ready.get(m.code, {}).get("hasTimeField")),
+            "query": {"method": "POST", "path": api_prefix("qa") + f"/metrics/{m.code}/query",
+                      "scopes": ["meta:read", "objects:read"]},
             "trialReady": bool(ready.get(m.code, {}).get("ready")),
+            **({"inputCapture": ready[m.code]["inputCapture"]} if ready.get(m.code, {}).get("inputCapture") else {}),
             "issues": list(ready.get(m.code, {}).get("issues") or []),
         }
         for m in rows
@@ -179,6 +186,7 @@ def _action_param(p) -> dict:
 
 async def _functions(session) -> list[dict]:
     from app.modules.functions.models import FnVersion
+    from app.modules.functions.runtime import definition
     from app.modules.functions.service import version_order
 
     fns = list(
@@ -198,33 +206,61 @@ async def _functions(session) -> list[dict]:
         ):
             params.setdefault(p.function_id, []).append(p)
 
-    def shape(p: FnParam) -> dict:
+    def shape(p: FnParam, required: set[str] | None = None) -> dict:
         enum = literal_annotation_values(p.type)
         return {
             "name": p.name,
             "type": p.type,
             **({"objectType": p.obj_type} if p.obj_type else {}),
             "desc": p.desc,
+            **({"required": p.name in required} if required is not None else {}),
             **({"enum": enum} if enum is not None else {}),
         }
 
-    return [
-        {
+    result = []
+    for f in fns:
+        version = versions.get(f.id)
+        snapshot = version.snapshot if version else {}
+        required = None
+        if (snapshot.get("runtimeMode", "local") == "local"
+                and isinstance(snapshot.get("code"), str) and isinstance(snapshot.get("name"), str)):
+            try:
+                function = definition(snapshot["code"], snapshot["name"])
+                required_count = len(function.args.args) - len(function.args.defaults)
+                required = {arg.arg for arg in function.args.args[:required_count]}
+            except AppError:
+                # Legacy signatures without valid source do not advertise guessed requirements.
+                required = None
+        result.append({
             "id": f.code,
             "name": f.name,
             "title": f.title,
             "runtime": f.runtime,
-            "version": versions[f.id].ver if f.id in versions else None,
-            "inputSchema": (versions[f.id].snapshot.get("remote") or {}).get("inputSchema")
-            if f.id in versions else None,
-            "outputSchema": (versions[f.id].snapshot.get("remote") or {}).get("outputSchema")
-            if f.id in versions else None,
+            "runtimeMode": snapshot.get("runtimeMode", "local"),
+            "resourceLabels": (snapshot.get("remote") or {}).get("resourceLabels", []),
+            "version": version.ver if version else None,
+            "inputSchema": (snapshot.get("remote") or {}).get("inputSchema"),
+            "outputSchema": (snapshot.get("remote") or {}).get("outputSchema"),
             "description": f.description,
-            "inputs": [shape(p) for p in params.get(f.id, []) if p.direction == "in"],
+            "inputs": [shape(p, required) for p in params.get(f.id, []) if p.direction == "in"],
             "outputs": [shape(p) for p in params.get(f.id, []) if p.direction == "out"],
-        }
-        for f in fns
-    ]
+            "machine": _function_machine(f.code, snapshot.get("runtimeMode", "local")) if version else {},
+        })
+    return result
+
+
+def _function_machine(code, mode):
+    prefix = api_prefix("ontology")
+    scope = "functions:invoke"
+    if mode != "remote_job":
+        return {"invoke": {"method": "POST", "path": f"{prefix}/machine/functions/{code}:invoke", "scope": scope}}
+    return {
+        "submit": {"method": "POST", "path": f"{prefix}/functions/{code}/jobs", "scope": scope,
+                   "idempotencyHeader": "Idempotency-Key"},
+        "status": {"method": "GET", "path": f"{prefix}/function-jobs/{{jobId}}", "scope": scope},
+        "query": {"method": "POST", "path": f"{prefix}/function-jobs/{{jobId}}:query", "scope": scope},
+        "cancel": {"method": "POST", "path": f"{prefix}/function-jobs/{{jobId}}:cancel", "scope": scope},
+    }
 
 
 def _machine(code: str, key_context) -> dict:
@@ -278,6 +314,8 @@ async def _actions(session, user, objects, access, key_context) -> list[dict]:
                 "rowAccess": await _row_access(user, a.target_kind, access),
                 "params": [_action_param(p) for p in a.params],
                 "external": a.system.name if a.system is not None else None,
+                **({"httpLifecycle": a.http_mapping["lifecycle"]}
+                   if isinstance(a.http_mapping, dict) and isinstance(a.http_mapping.get("lifecycle"), dict) else {}),
                 "policy": action_policy.stored(stored.get(a.id)).dump(),
                 "machine": _machine(a.code, key_context),
             }
@@ -366,7 +404,8 @@ async def _events(session, user, access, key_context) -> list[dict]:
             "ruleId": e.rule_code,
             "description": e.description,
             "payload": [
-                {"api": f.api, "name": f.name, "type": f.type, "required": f.required, "desc": f.description}
+                {"api": f.api, "name": f.name, "type": f.type, "required": f.required, "desc": f.description,
+                 **({"schema": f.schema} if f.schema is not None else {})}
                 for f in e.payload
             ],
             "ingest": _ingest(e, key_context),
@@ -412,4 +451,54 @@ async def capabilities(
         if not allowed[name]
     ]
     from app.modules.governance.catalog import filter_catalog
-    return await filter_catalog(session, user, out)
+    out = await filter_catalog(session, user, out)
+    if allowed["interfaces"]:
+        await _interface_catalog(session, out)
+    return out
+
+
+async def _interface_catalog(session, out: dict) -> None:
+    """Derive interface discovery from already authorized concrete objects and properties."""
+    from app.common.ontology import require_ontology_id
+    from app.modules.interfaces.models import ObjectInterface, SharedProperty
+    from app.modules.interfaces.service import canonical_type, shared_property_detail
+
+    oid = require_ontology_id(session)
+    shared = {row.code: row for row in await session.scalars(
+        select(SharedProperty).where(SharedProperty.ontology_id == oid).order_by(SharedProperty.code))}
+    out["sharedProperties"] = [shared_property_detail(row) for row in shared.values()]
+    out["interfaces"] = []
+    objects = {obj["id"]: obj for obj in out.get("objects", [])}
+    for obj in objects.values():
+        obj["interfaces"] = []
+    from app.modules.interfaces.inheritance import graph, slots as inherited_slots, members as inherited_members
+    definitions = await graph(session)
+    for row in await session.scalars(select(ObjectInterface).where(
+            ObjectInterface.ontology_id == oid).order_by(ObjectInterface.code)):
+        resolved = []
+        for slot in inherited_slots(row.code, definitions):
+            prop = shared.get(slot.get("propertyId"))
+            if prop is not None:
+                resolved.append({"id": prop.code, "name": prop.name, "type": canonical_type(prop.type),
+                                 "unit": prop.unit or "", "description": prop.description or "",
+                                 "required": bool(slot.get("required"))})
+        members = []
+        required = {prop["id"] for prop in resolved if prop["required"]}
+        slots = {prop["id"] for prop in resolved}
+        for member in inherited_members(row.code, definitions):
+            obj = objects.get(member.get("objectType"))
+            if obj is None:
+                continue
+            visible = {prop["api"] for prop in obj["properties"]}
+            mapping = {key: value for key, value in (member.get("mapping") or {}).items()
+                       if key in slots and value in visible}
+            if not required.issubset(mapping):
+                continue
+            members.append({"objectType": obj["id"], "name": obj["name"], "mapping": mapping,
+                            "rowAccess": obj.get("rowAccess")})
+            obj["interfaces"].append({"id": row.code, "mapping": mapping})
+        out["interfaces"].append({"id": row.code, "name": row.name, "description": row.description or "",
+                                  "lockVersion": row.lock_version, "parents": row.parents or [], "properties": resolved,
+                                  "implementations": members,
+                                  "query": {"method": "POST", "path": api_prefix("qa") + f"/interfaces/{row.code}/search",
+                                            "scope": "objects:read"}})

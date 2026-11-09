@@ -184,6 +184,7 @@ async def used_by(
     type_id: Annotated[str, Path(pattern=r"^[^\x00]+$")],
     session: SessionDep,
     ctx: ViewContextDep,
+    user: CurrentUserDep,
 ) -> ItemsOut[UsedByOut]:
-    rows = await ActionTypeService(session).used_by(ctx, type_id)
+    rows = await ActionTypeService(session).used_by(ctx, type_id, user=user)
     return ItemsOut[UsedByOut](items=[UsedByOut.model_validate(r) for r in rows])

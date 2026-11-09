@@ -1,8 +1,15 @@
-"""Dedicated opt-in scheduler: python -m app.modules.dynamic.worker."""
+"""Rules-only scheduler: python -m app.modules.dynamic.worker."""
+
+# ruff: noqa: E402
 
 import asyncio
-import logging
 import sys
+from pathlib import Path
+
+if __name__ == "__main__":
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
 
 import procrastinate
 
@@ -14,25 +21,16 @@ from app.modules.biz import governance as _governance  # noqa: F401
 from app.modules.dynamic.scheduler import sweep
 
 QUEUE = "rules"
-QA_QUEUE = "qa_pages"  # 问数页面定时任务（任务代码归 QA：app.modules.qa.page_schedule.register）
-logger = logging.getLogger(__name__)
-
-
-def _mount_qa(app) -> None:
-    try:
-        from app.modules.qa import page_schedule
-    except ImportError:
-        logger.warning("app.modules.qa.page_schedule not available; qa_pages tasks skipped")
-        return
-    page_schedule.register(app)
 
 
 def build_app():
     url = get_settings().database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
-    app = ReliableApp(connector=procrastinate.PsycopgConnector(conninfo=url))
+    app = ReliableApp(
+        connector=procrastinate.PsycopgConnector(conninfo=url, min_size=1, max_size=4),
+        worker_defaults={"queues": [QUEUE], "concurrency": 1, "shutdown_graceful_timeout": 5},
+    )
     task = app.task(name="rule.sweep", queue=QUEUE, lock="rule.sweep")(sweep)
     app.periodic(cron="* * * * *", periodic_id="rule.sweep")(task)
-    _mount_qa(app)
     return app
 
 
@@ -41,15 +39,16 @@ app = build_app()
 
 async def main():
     try:
-        # A restart immediately compensates eligible persisted slots before the next periodic tick.
-        await sweep()
         async with app.open_async():
-            await app.run_worker_async(queues=[QUEUE, QA_QUEUE], concurrency=1, shutdown_graceful_timeout=5)
+            await app.run_worker_async()
     finally:
         await dispose_engine()
 
 
 if __name__ == "__main__":
+    from app.core.logging import setup_logging
+
+    setup_logging(get_settings().log_level)
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     asyncio.run(main())

@@ -19,10 +19,14 @@ from app.modules.event.ingress_schema import IngressIn
 from app.modules.event.models import (
     Event,
     EventDedup,
+    EventDelivery,
     EventOutcome,
     EventPayloadField,
     EventSource,
+    EventSubscription,
     EventType,
+    SubscriberKind,
+    SubscriberStatus,
 )
 from app.modules.versioning.service import VersioningService
 from tests.function_access_support import grant_fixture_roles
@@ -96,7 +100,7 @@ async def test_event_ingress_auth_is_independent_and_readonly(ingress, client, m
     assert response.status_code == 200 and response.json() == {"eventId": "producer-1", "deduped": False}
 
 
-async def test_event_ingress_persists_envelope_pending_version_and_replay(ingress, client):
+async def test_event_ingress_persists_inert_envelope_version_and_replay(ingress, client):
     session, et = ingress
     ver = await VersioningService().create_version(
         session, ["ingress-test-config"], published_by="U010001", note="测试接收版本"
@@ -107,19 +111,56 @@ async def test_event_ingress_persists_envelope_pending_version_and_replay(ingres
     assert event.payload == {"amount": 4} and event.source == "producer:orders"
     assert event.producer_type == "ingress_test" and event.producer_object_type == "SalesOrder"
     assert event.trace_id == "trace-actual" and event.ingested_at == clock.now()
-    assert event.outcome == EventOutcome.pending and event.subscriber_count == 0 and event.latency_ms is None
+    assert event.outcome == EventOutcome.delivered and event.subscriber_count == 0 and event.latency_ms is None
+    assert event.summary == "无订阅方，无需投递"
     assert event.release_id is not None and event.envelope_hash
     record = (await client.get(f"{ONT}/events/producer-1")).json()
-    assert record["outcome"] == "待投递" and record["latencyMs"] is None and record["ontologyVersion"] == ver
+    assert record["outcome"] == "已投递" and record["latencyMs"] is None and record["ontologyVersion"] == ver
     assert record["source"] == "producer:orders" and record["traceId"] == "trace-actual"
     stats = (await client.get(f"{ONT}/event-types/{et.code}/stats")).json()
-    assert stats["total"] == 1 and stats["pending"] == 1 and stats["failed"] == 0 and stats["p95"] is None
+    assert stats["total"] == 1 and stats["pending"] == 0 and stats["failed"] == 0 and stats["p95"] is None
     response = await client.post(URL, json=body(), headers=AUTH)
-    assert response.json() == {"eventId": "producer-1", "deduped": False}
+    assert response.json() == {"eventId": "producer-1", "deduped": True}
     for changed in ({"payload": {"amount": 5}}, {"traceId": "other"}, {"source": "other"}):
         response = await client.post(URL, json=body(**changed), headers=AUTH)
         assert response.status_code == 409 and response.json()["code"] == "EVENT_ID_CONFLICT"
     assert await session.scalar(select(func.count()).select_from(Event)) == 1
+
+
+async def test_event_with_a_subscription_still_waits_for_delivery(ingress, client):
+    session, et = ingress
+    session.add(EventSubscription(event_type_id=et.id, seq=1, name="真实订阅", kind=SubscriberKind.external,
+                                  status=SubscriberStatus.enabled))
+    await session.flush()
+    response = await client.post(URL, json=body(), headers=AUTH)
+    assert response.status_code == 200, response.text
+    event = await session.scalar(select(Event).where(Event.code == "producer-1"))
+    assert event.outcome == EventOutcome.pending
+    assert len(event.definition_snapshot["subscribers"]) == 1
+    result = await client.post(f"{ONT}/event-types/{et.code}:settle-inert")
+    assert result.status_code == 200 and result.json()["settled"] == 0
+    assert event.outcome == EventOutcome.pending
+
+
+async def test_settle_inert_preserves_envelope_and_never_touches_existing_deliveries(ingress, client):
+    session, et = ingress
+    await client.post(URL, json=body(), headers=AUTH)
+    event = await session.scalar(select(Event).where(Event.code == "producer-1"))
+    original = (event.envelope_hash, event.payload, event.definition_snapshot, event.occurred_at)
+    event.outcome = EventOutcome.pending  # Legacy accepted event before inert settlement was introduced.
+    await session.flush()
+    result = await client.post(f"{ONT}/event-types/{et.code}:settle-inert")
+    assert result.status_code == 200, result.text
+    assert result.json() == {"settled": 1, "hasMore": False}
+    await session.refresh(event)
+    assert event.outcome == EventOutcome.delivered
+    assert (event.envelope_hash, event.payload, event.definition_snapshot, event.occurred_at) == original
+    assert (await client.post(f"{ONT}/event-types/{et.code}:settle-inert")).json()["settled"] == 0
+    event.outcome = EventOutcome.pending
+    session.add(EventDelivery(event_id=event.id, subscriber_name="历史投递", subscription={}, state="failed"))
+    await session.flush()
+    result = await client.post(f"{ONT}/event-types/{et.code}:settle-inert")
+    assert result.json()["settled"] == 0
 
 
 async def test_event_ingress_business_window_and_permanent_dedup(ingress, client):
@@ -141,7 +182,7 @@ async def test_event_ingress_business_window_and_permanent_dedup(ingress, client
     # Exact eventId replay remains original even when a definition is later unavailable.
     et.status = TypeStatus.draft
     await session.flush()
-    assert (await client.post(URL, json=body(), headers=AUTH)).json()["deduped"] is False
+    assert (await client.post(URL, json=body(), headers=AUTH)).json()["deduped"] is True
 
 
 async def test_event_ingress_rejects_invalid_types_payload_and_text_without_writes(ingress, client):
@@ -223,7 +264,7 @@ async def test_event_ingress_real_concurrent_replay_and_dedup(engine, same_id):
                 await a.commit()
                 second = await asyncio.wait_for(task, 5)
                 assert first["deduped"] is False
-                assert second["deduped"] is (not same_id)
+                assert second["deduped"] is True
                 await b.commit()
             finally:
                 if not task.done():

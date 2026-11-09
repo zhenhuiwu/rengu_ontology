@@ -79,11 +79,13 @@ async def test_only_selected_new_system_is_marked_and_candidates_match(session, 
     settings, target = configure(monkeypatch, code)
     local = await service.create(body("selected local", target["origin"], localOnly=False), "test")
     assert not legacy.local_only and not prod.local_only and local.local_only
-    assert is_writeback_target(prod) and is_writeback_target(local) and not is_writeback_target(legacy)
+    assert is_writeback_target(prod) and is_writeback_target(local) and is_writeback_target(legacy)
     rows, count = await service.page(writeback=True, kw=None, page=PageParams(page=1, size=1))
-    assert count == 2 and [r.code for r in rows] == [prod.code]
+    assert count == 3 and [r.code for r in rows] == [legacy.code]
     rows, count = await service.page(writeback=True, kw=None, page=PageParams(page=2, size=1))
-    assert count == 2 and [r.code for r in rows] == [local.code]
+    assert count == 3 and [r.code for r in rows] == [prod.code]
+    rows, count = await service.page(writeback=True, kw=None, page=PageParams(page=3, size=1))
+    assert count == 3 and [r.code for r in rows] == [local.code]
     await service.update(
         local.code, body("selected local renamed", target["origin"], localOnly=False), "test"
     )
@@ -93,10 +95,84 @@ async def test_only_selected_new_system_is_marked_and_candidates_match(session, 
     assert error.value.code == "LOCAL_DEMO_IMMUTABLE"
     monkeypatch.setattr(settings, "integration_local_demo", None)
     assert not is_writeback_target(local) and is_writeback_target(prod)
-    assert [r.code for r in await service.search(writeback=True, kw=None)] == [prod.code]
+    assert [r.code for r in await service.search(writeback=True, kw=None)] == [legacy.code, prod.code]
     for operation in ("submit", "query", "probe", "effect"):
         with pytest.raises(AppError):
             get_adapter(local, operation)
+
+
+async def test_existing_test_system_can_register_after_deployment_configuration(session, monkeypatch):
+    service = ExtSystemService(session)
+    origin = "https://127.0.0.1:4443"
+    legacy = await service.create(body("test before deployment", origin), "test")
+    assert not legacy.local_only and is_writeback_target(legacy)
+    configure(monkeypatch, legacy.code, origin)
+    saved = await service.update(legacy.code, body("test after deployment", origin), "test")
+    assert saved.local_only and is_writeback_target(saved)
+    assert saved.code == legacy.code
+    assert saved in await service.search(writeback=True, kw=None)
+
+
+async def test_test_database_and_http_candidates_match_definition_save_eligibility(session):
+    service = ExtSystemService(session)
+    system = ExtSystem(
+        code="DB-TEST", name="test database", endpoint="database://DS-001", env="测试",
+        local_only=False, status=ExtSystemStatus.ok, timeout_ms=1000,
+    )
+    session.add(system)
+    await session.flush()
+    assert is_writeback_target(system)
+    assert system in await service.search(writeback=True, kw=None)
+    system.status = ExtSystemStatus.disabled
+    await session.flush()
+    assert not is_writeback_target(system)
+    assert system not in await service.search(writeback=True, kw=None)
+    system.status, system.endpoint = ExtSystemStatus.ok, "http://127.0.0.1:8765"
+    await session.flush()
+    assert is_writeback_target(system)
+    assert system in await service.search(writeback=True, kw=None)
+
+
+@pytest.mark.parametrize("adapter_config", [None, "{}"])
+def test_test_http_candidate_still_needs_deployment_adapter_before_dispatch(monkeypatch, adapter_config):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "integration_local_demo", None)
+    monkeypatch.setattr(settings, "integration_real_connect", True)
+    monkeypatch.setattr(settings, "integration_adapters", SecretStr(adapter_config) if adapter_config else None)
+    system = ExtSystem(code="EXT-TEST-HTTP", ontology_id=1, name="unconfigured HTTP", env="测试",
+                       endpoint="http://127.0.0.1:8897", local_only=False, status=ExtSystemStatus.ok,
+                       idempotent=True, idem_header="Idempotency-Key", timeout_ms=1000)
+    assert is_writeback_target(system)
+    with patch.object(execution.httpx, "AsyncClient") as http:
+        for operation in ("submit", "query"):
+            with pytest.raises(AppError) as error:
+                get_adapter(system, operation)
+            assert error.value.code == "RECONCILE_UNAVAILABLE"
+        with pytest.raises(AppError) as error:
+            execution.submit_adapter(system, {"id": "test_action", "version": "v1"})
+        assert error.value.code == "ACTION_EXECUTOR_UNAVAILABLE"
+        http.assert_not_called()
+
+
+@pytest.mark.parametrize("invalid", ["origin", "production", "disabled", "category"])
+async def test_existing_test_system_registration_fails_closed(session, monkeypatch, invalid):
+    service = ExtSystemService(session)
+    origin = "https://127.0.0.1:4443"
+    legacy = await service.create(body("test before deployment", origin), "test")
+    settings, _ = configure(monkeypatch, legacy.code, origin)
+    options = {}
+    if invalid == "origin":
+        origin = "https://127.0.0.1:5555"
+    elif invalid == "production":
+        monkeypatch.setattr(settings, "env", "prod")
+    elif invalid == "disabled":
+        monkeypatch.setattr(settings, "integration_real_connect", False)
+    else:
+        options["category"] = "ERP"
+    with pytest.raises(AppError) as error:
+        await service.update(legacy.code, body("invalid registration", origin, **options), "test")
+    assert error.value.code == "LOCAL_DEMO_INVALID"
+    assert not legacy.local_only
 
 
 async def test_selected_system_cannot_be_created_when_demo_is_disabled_or_prod(session, monkeypatch):

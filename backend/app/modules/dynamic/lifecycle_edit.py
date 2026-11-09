@@ -38,8 +38,8 @@ class TransitionIn(ApiModel):
     by: str = Field(min_length=1, max_length=200)
     event_id: str | None = Field(default=None, max_length=64)
     action_id: str | None = Field(default=None, max_length=64)
-    guard: str = Field(default="", max_length=2000)
-    effect: str = Field(default="", max_length=2000)
+    guard: str = Field(default="", max_length=16384)
+    effect: str = Field(default="", max_length=16384)
 
 
 class LifecycleSaveIn(JsonInput):
@@ -106,6 +106,19 @@ async def save_lifecycle(session, user, code: str, body: LifecycleSaveIn):
     version = max(historical or 0, current_version) + 1
     edits = {"addStates": [s.model_dump(by_alias=True) for s in body.states],
              "addTransitions": [t.model_dump(by_alias=True, exclude_none=True) for t in body.transitions]}
+    from app.modules.dynamic.lifecycle_contract import contract
+
+    properties = {p.api_name: p for p in obj.properties}
+    for transition in edits["addTransitions"]:
+        guards = contract(transition.get("guard"), "guard", legacy=True)
+        effects = contract(transition.get("effect"), "effect", legacy=True)
+        refs = {item["field"] for item in guards or []} | set(effects or {})
+        if not refs <= properties.keys():
+            raise AppError("迁移条件/结果须引用当前对象公开属性API", code="VALIDATION_FAILED", status_code=422)
+        if effects and body.field in effects:
+            raise AppError("迁移结果不能再次写入状态字段", code="VALIDATION_FAILED", status_code=422)
+        if effects and any(properties[api].is_pk or properties[api].is_sensitive or properties[api].visibility == "hidden" or properties[api].transform for api in effects):
+            raise AppError("迁移结果不能写入主键、敏感、隐藏或转换属性", code="VALIDATION_FAILED", status_code=422)
     await validate_transition_refs(session, edits)
     for field, model_name in (("actionId", "action"), ("eventId", "event")):
         if model_name == "action":

@@ -10,12 +10,13 @@
 
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.context import ViewContext
 from app.common.pagination import Page, PageParams
 from app.core.errors import AppError, NotFound
+from app.core.schema import display_time, display_time_fields
 from app.modules.static import history, shapes
 from app.modules.static.repo import StaticRepo
 from app.modules.versioning.repo import ReleaseRepo
@@ -141,7 +142,15 @@ class StaticService:
             ).first()
             if row is None:
                 raise NotFound("版本不存在", details={"ver": self.ver})
-            self._sections[name] = row[1]
+            # Presentation copies only; the persisted release JSON and its digest stay untouched.
+            fields = {"objectTypes": ("cutoff",), "terms": ("updatedAt",), "metrics": ("updatedAt",)}.get(name, ())
+            self._sections[name] = {
+                key: {**display_time_fields(value, fields),
+                    **{part: [display_time_fields(item, ("at", "time")) if isinstance(item, dict) else item
+                        for item in value[part]] for part in ("history", "versionRows") if isinstance(value.get(part), list)}}
+                if isinstance(value, dict) else value
+                for key, value in (row[1] or {}).items()
+            }
         return self._sections[name]
 
     async def _check_ver(self) -> None:
@@ -175,7 +184,8 @@ class StaticService:
                 for code, data in (await self._section("objectTypes") or {}).items()
             ]
         from app.modules.static.source_labels import labels
-        rows = [shapes.object_brief(o) for o in await self.repo.object_types(light=True)]
+        rows = [{**shapes.object_brief(o), **({"cutoff": display_time(o.data_cutoff)} if o.data_cutoff else {})}
+            for o in await self.repo.object_types(light=True)]
         sources = await labels(self.session, (row.get('source') for row in rows))
         for row in rows:
             row.update({k: v for k, v in sources.get(row.get('source'), {}).items() if k == 'sourceName'})
@@ -192,7 +202,7 @@ class StaticService:
         d.update(
             status=o.status.value,
             meta=shapes.object_meta(o),
-            brief=shapes.object_brief(o),
+            brief={**shapes.object_brief(o), **({"cutoff": display_time(o.data_cutoff)} if o.data_cutoff else {})},
             db=shapes.db_of(o.datasource_name),
         )
         d["props"] = [shapes.prop(p) for p in o.properties]
@@ -200,6 +210,14 @@ class StaticService:
         source = (await labels(self.session, [o.datasource_name])).get(o.datasource_name, {})
         d.update({key: value for key, value in source.items() if key == 'db'})
         d['brief'].update({key: value for key, value in source.items() if key == 'sourceName'})
+        from app.common.ontology import require_ontology_id
+        from app.modules.static.models import DefStatus, LinkType
+
+        d["relationCount"] = int(await self.session.scalar(select(func.count()).select_from(LinkType).where(
+            LinkType.ontology_id == require_ontology_id(self.session),
+            LinkType.status == DefStatus.published,
+            or_(LinkType.from_code == oid, LinkType.to_code == oid),
+        )) or 0)
         return d
 
     async def object_properties(self, oid: str, kw: str, p: PageParams, cr_id: str | None = None) -> Obj:
@@ -308,6 +326,7 @@ class StaticService:
         if quality is None:
             raise NotFound("该关系没有数据质量检查结果", details={"id": lid})
         out = shapes.quality(quality)
+        out["checkedAt"] = display_time(quality.checked_at)
         if self.ver:
             out["runtimeFromCurrent"] = True
         return out
@@ -575,7 +594,8 @@ class StaticService:
     async def _terms(self) -> list[Obj]:
         if self.ver:
             return [{**data, "refs": []} for data in (await self._section("terms") or {}).values()]
-        return [shapes.knowledge(row) for row in await self.repo.knowledge()]
+        return [{**shapes.knowledge(row), "updatedAt": display_time(row.content_updated_at)}
+            for row in await self.repo.knowledge()]
 
     def _shown(self, e: Obj) -> str:
         """Glossary.vue shownStatus。[推断] 变更单表不在本次范围：所在草稿单 = 状态为草稿的条目自带 cr，

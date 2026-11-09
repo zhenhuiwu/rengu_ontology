@@ -9,7 +9,7 @@ from app.common.ontology import require_ontology_id
 from app.common.pagination import PageParams
 from app.core import clock
 from app.core.errors import AppError, Forbidden, NotFound
-from app.core.schema import _fmt_dt
+from app.core.schema import _fmt_dt_seconds as _fmt_dt
 from app.modules.admin.models import SysUser, UserStatus
 from app.modules.notifications.models import Notification
 from app.modules.ontology.models import OntologyMember
@@ -39,12 +39,19 @@ async def own_scope(session, user):
         PageRepo(session).visible_clause(account.id, account.dept, include_shared=True)
     )
     page_allowed = user.func.get("qa-pages") in ("view", "manage")
+    from app.modules.dynamic.rule_notifications import visible_notification_hits
+    from app.modules.dynamic.rules_models import RuleHit
+
+    rule_hits = select(RuleHit.code).where(False)
+    if user.func.get("rules") in ("view", "manage"):
+        rule_hits = await visible_notification_hits(session, user)
     return (
         Notification.ontology_id == ontology_id,
         Notification.recipient_id == account.id,
         or_(
             Notification.source_kind == "cr",
             and_(Notification.source_kind == "page", Notification.target_code.in_(visible), page_allowed),
+            and_(Notification.source_kind == "rule", Notification.target_code.in_(rule_hits)),
         ),
     )
 
@@ -59,13 +66,17 @@ async def count_unread(session, scope):
 
 
 async def inbox(session, user, page: PageParams, unread_only: bool = False):
+    from app.modules.dynamic.rules_models import Rule, RuleHit
     scope = await own_scope(session, user)
     selected = (*scope, Notification.read_at.is_(None)) if unread_only else scope
     total = int(await session.scalar(select(func.count()).select_from(Notification).where(*selected)) or 0)
     p = page.clamp(total)
     rows = await session.execute(
-        select(Notification, ChangeRequest.code)
+        select(Notification, ChangeRequest.code, Rule.code)
         .outerjoin(ChangeRequest, ChangeRequest.id == Notification.cr_id)
+        .outerjoin(RuleHit, and_(Notification.source_kind == "rule", RuleHit.code == Notification.target_code,
+                               RuleHit.ontology_id == Notification.ontology_id))
+        .outerjoin(Rule, and_(Rule.id == RuleHit.rule_id, Rule.ontology_id == Notification.ontology_id))
         .where(*selected)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .offset(p.offset)
@@ -76,13 +87,14 @@ async def inbox(session, user, page: PageParams, unread_only: bool = False):
             {
                 "id": str(row.id),
                 "kind": row.source_kind,
-                "objId": row.target_code if row.source_kind == "page" else code,
+                "objId": row.target_code if row.source_kind == "page" else rule_code if row.source_kind == "rule" else code,
+                "hitId": row.target_code if row.source_kind == "rule" else None,
                 "title": row.title,
                 "desc": row.description,
                 "time": _fmt_dt(row.created_at),
                 "read": row.read_at is not None,
             }
-            for row, code in rows
+            for row, code, rule_code in rows
         ],
         "total": total,
         "page": p.page,
@@ -212,20 +224,23 @@ async def page_subscription(session, event):
     await session.flush()
 
 
-async def dispatch_workspace(session, *, limit: int = 100):
+async def dispatch_workspace(session, *, limit: int = 100, page_code: str | None = None):
     from app.common.outbox import OutboxEvent
 
     ontology_id = require_ontology_id(session)
     # One head per page subscription; a deferred failed head cannot be overtaken by newer updates.
-    # shortcut: aggregate retained history; add a subscription cursor if this scan becomes costly.
+    # shortcut: aggregate pending events; add a subscription cursor if this scan becomes costly.
     page_id = OutboxEvent.payload["pageId"].as_string()
     heads = (
         select(func.min(OutboxEvent.id).label("head_id"))
         .where(OutboxEvent.topic == "qa.page.subscription",
-               OutboxEvent.payload["ontologyId"].as_string() == str(ontology_id))
-        .group_by(page_id)
-        .subquery()
+               OutboxEvent.payload["ontologyId"].as_string() == str(ontology_id),
+               OutboxEvent.dispatched_at.is_(None))
     )
+    if page_code is not None:
+        heads = heads.where(page_id == page_code)
+    heads = heads.group_by(page_id).subquery()
+    selected_page = page_id == page_code if page_code is not None else True
     rows = list(
         await session.scalars(
             select(OutboxEvent)
@@ -235,6 +250,7 @@ async def dispatch_workspace(session, *, limit: int = 100):
                 OutboxEvent.payload["ontologyId"].as_string() == str(ontology_id),
                 OutboxEvent.dispatched_at.is_(None),
                 OutboxEvent.available_at <= clock.now(),
+                selected_page,
             )
             .order_by(OutboxEvent.id)
             .with_for_update(skip_locked=True, of=OutboxEvent)
@@ -256,6 +272,43 @@ async def dispatch_workspace(session, *, limit: int = 100):
             event.dispatched_at = clock.now()
     await session.flush()
     return len(rows)
+
+
+async def dispatch_page_subscription(session, page_code, *, defer_paused=False):
+    from app.common.ontology import require_workers_enabled
+    from app.common.outbox import OutboxEvent
+
+    paused = False
+    try:
+        await require_workers_enabled(session)
+    except AppError as error:
+        if not defer_paused or error.code != "WORKSPACE_PAUSED":
+            raise
+        paused = True
+    head = await session.scalar(select(OutboxEvent).where(
+        OutboxEvent.topic == "qa.page.subscription",
+        OutboxEvent.payload["ontologyId"].as_string() == str(require_ontology_id(session)),
+        OutboxEvent.payload["pageId"].as_string() == page_code,
+        OutboxEvent.dispatched_at.is_(None),
+    ).order_by(OutboxEvent.id).limit(1).with_for_update())
+    result = {"pageId": page_code, "processed": 0, "delivered": 0, "deferred": 0, "head": None}
+    if head is None:
+        return result
+    processed = 0 if paused else await dispatch_workspace(session, limit=1, page_code=page_code)
+    notification_count = int(await session.scalar(select(func.count()).select_from(Notification).where(
+        Notification.source_kind == "page", Notification.source_outbox_id == head.id,
+    )) or 0)
+    deferred = head.dispatched_at is None and (paused or head.available_at > clock.now())
+    if head.dispatched_at:
+        state = "delivered" if notification_count else "skipped"
+    else:
+        state = "paused" if paused else "deferred" if deferred else "pending"
+    return {**result, "processed": processed,
+            "delivered": int(bool(processed and head.dispatched_at and notification_count)),
+            "deferred": int(deferred),
+            "head": {"eventId": head.event_id, "state": state, "attempts": head.attempts,
+                     "nextAttemptAt": _fmt_dt(head.available_at) if head.dispatched_at is None else None,
+                     "errorCode": head.last_error, "notificationCount": notification_count}}
 
 
 async def dispatch_subscriptions():

@@ -19,6 +19,7 @@ import csv
 import io
 import json
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from enum import Enum
@@ -27,7 +28,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import ConfigDict, Field
+from pydantic import AwareDatetime, ConfigDict, Field
 from sqlalchemy import Select, String, asc, cast, desc, false, func, or_, select
 
 from app.common.audit import audit
@@ -38,7 +39,7 @@ from app.common.pagination import MAX_PAGE_SIZE
 from app.common.row_filter import apply_row_filter
 from app.core.config import get_settings
 from app.core.errors import AppError, ExportForbidden, NotFound
-from app.core.schema import DATETIME_SEC_FORMAT, ApiModel, _tz
+from app.core.schema import ApiModel, _tz, display_time
 from app.db.base import Base
 from app.db.session import SessionDep
 from app.modules.admin.exports import csv_cell
@@ -101,6 +102,7 @@ def flags(p: Property) -> dict[str, bool]:
 
 class ExploreIn(ApiModel):
     model_config = ConfigDict(extra="forbid")
+    as_of: AwareDatetime | None = None
     kw: str = Field("", max_length=100, pattern=r"^[^\x00]*$")
     # 属性 api 名 → 取值列表（enum / 字符串 / 布尔）或 {min,max}（数值 / 时间，闭区间；只给日期时含当天）
     # 值的形状按属性逐个校验（Bound.cond，同静态 /facets）：不合法一律 422，不让数据库报 500
@@ -111,16 +113,12 @@ class ExploreIn(ApiModel):
     with_facets: bool = Field(True, description="顺带返回过渡分面（静态 /facets 上线后去掉）")
 
 
-def _out(v: Any) -> Any:
+def _out(v: Any, kind: str | None = None) -> Any:
     if isinstance(v, Enum):
         return v.value
     if isinstance(v, Decimal):
         return float(v)
-    if isinstance(v, datetime):
-        return (v if v.tzinfo else v.replace(tzinfo=_tz())).astimezone(_tz()).strftime(DATETIME_SEC_FORMAT)
-    if isinstance(v, date):
-        return v.isoformat()
-    return v
+    return display_time(v, kind)
 
 
 def _bound(v: Any, dt: str, upper: bool, key: str = "") -> tuple[Any, bool]:
@@ -167,8 +165,9 @@ async def _type(session: Any, code: str) -> ObjectType:
 class Bound:
     """一个对象类型的绑定：FROM 子句、属性 → 列、行 id 列。表 / 列名都来自绑定文件，不来自请求。"""
 
-    def __init__(self, t: ObjectType, b: dict, source=None) -> None:
+    def __init__(self, t: ObjectType, b: dict, source=None, *, links=None) -> None:
         self.source = source
+        self.links = links or {}
         tables = {b["table"]: source.table} if source is not None else Base.metadata.tables
         base = tables[b["table"]]
         alias: dict[str, Any] = {"": base}
@@ -200,11 +199,49 @@ class Bound:
 
     @asynccontextmanager
     async def read(self, session):
-        if self.source is None:
-            yield session
+        if self.source is None or getattr(self.source, "storage_kind", None) in ("local", "mirror", "history"):
+            from app.modules.data.external_mirror import validate_read_snapshot
+            from app.modules.qa.readonly import LocalReader, local_read
+            from app.common.sql_guard import governed_tables
+
+            metadata = getattr(self.source, "mirror_metadata", None) or getattr(self.source, "source_metadata", None)
+            historical = getattr(self.source, "storage_kind", None) == "history"
+            sources = [] if historical else [g.source_metadata for g in governed_tables(require_ontology_id(session), session).values()
+                       if g.source_metadata]
+            if metadata and not historical:
+                sources.append(metadata)
+            try:
+                async with local_read(session) as conn:
+                    if self.source is not None:
+                        await validate_read_snapshot(session, sources)
+                    actual_sources = [metadata] if metadata else None
+                    yield LocalReader(session, conn, sources, actual_sources=actual_sources)
+            except AppError:
+                raise
+            except Exception as exc:
+                if self.source is None:
+                    raise
+                from app.modules.qa.object_source import unavailable
+
+                if getattr(getattr(exc, "orig", None), "sqlstate", None) == "42501":
+                    raise unavailable("对象只读账号无源表读取权限，请管理员为该表授予 SELECT 后重试") from None
+                raise unavailable() from None
         else:
             async with self.source.read() as conn:
-                yield conn
+                if getattr(self.source, "is_elasticsearch", False):
+                    yield conn
+                else:
+                    from app.modules.qa.readonly import LocalReader
+
+                    metadata = getattr(self.source, "source_metadata", None)
+                    yield LocalReader(session, conn, actual_sources=[metadata] if metadata else [])
+        if self.source is not None:
+            observed = next((source for source in session.info.get("last_guarded_sources", [])
+                             if source.get("objectType") == self.code), None)
+            if observed:
+                self.source.source_metadata = dict(observed)
+                if hasattr(self.source, "mirror_metadata"):
+                    self.source.mirror_metadata = dict(observed)
 
     def id_value(self, value):
         return scalar_filter(self.id_col, value, "id")
@@ -219,8 +256,10 @@ class Bound:
         if self.source is not None:
             # Unsupported cross-object predicates are rejected by the shared compiler.
             physical = {column.name: column for column in self.cols.values()}
+            links = {code: replace(link, local=physical[link.local.name]) for code, link in self.links.items()
+                     if link.local.name in physical}
             # Role scopes are compiled to approved physical names; output keys stay property APIs.
-            return await apply_row_filter(stmt, viewer, self.code, physical)
+            return await apply_row_filter(stmt, viewer, self.code, physical, links)
         gov = self.b.get("rowFilter")
         if gov in _GOV:
             return await apply_row_filter(stmt, viewer, gov, *_GOV[gov])
@@ -272,7 +311,9 @@ class Bound:
             keys = [k for k in self.out if flags(self.props[k])["searchable"]]
             pat = f"%{_esc(kw)}%"
         if kw and keys:
-            stmt = stmt.where(or_(*[cast(self.cols[k], String).ilike(pat, escape="\\") for k in keys]))
+            stmt = stmt.where(or_(*[
+                self.id_col == kw if getattr(self.source, 'is_elasticsearch', False) and self.cols[k].compare(self.id_col)
+                else cast(self.cols[k], String).ilike(pat, escape="\\") for k in keys]))
         for k, v in body.filters.items():
             if k == skip:
                 continue
@@ -281,10 +322,14 @@ class Bound:
         return stmt
 
 
-async def _bind(session: Any, code: str, ver: str | None = None, *, allow_dm: bool = False) -> tuple[ObjectType, Bound | None]:
+async def _bind(session: Any, code: str, ver: str | None = None, *, allow_dm: bool = False, as_of=None) -> tuple[ObjectType, Bound | None]:
     t = await object_definition(session, code, ver)
     if ver:
         raise AppError("历史版本的对象绑定尚不支持安全重放，请切换当前版本读取实例", code="HISTORICAL_BINDING_UNAVAILABLE", status_code=422)
+    if as_of is not None:
+        from app.modules.data.mirror_history import historical_source
+        source = await historical_source(session, t, as_of)
+        return t, Bound(t, {"table": source.table.name, "id": source.id_column, "columns": source.columns}, source)
     if not ver:
         from app.common.sql_guard import ensure_governed_tables, governed_tables
         from app.core.config import get_settings
@@ -293,10 +338,17 @@ async def _bind(session: Any, code: str, ver: str | None = None, *, allow_dm: bo
         await ensure_governed_tables(session)
         local = next((g for g in governed_tables(require_ontology_id(session), session).values() if g.object_type == code and g.projection is not None), None)
         if local is not None:
+            if local.storage_kind == 'elasticsearch':
+                from app.modules.data.elasticsearch_native import NativeSource
+                cols = {p.api_name: p.source_column for p in t.properties if p.source_column in local.projection
+                        and not p.is_sensitive and p.visibility != 'hidden' and not p.transform}
+                source = NativeSource(session, local, cols)
+                return t, Bound(t, {'table': local.name, 'id': '_id', 'columns': cols}, source, links=local.links)
             from app.common.object_identity import row_source
 
             def mapped_column(prop):
-                return prop.source_column if local.source_sql else prop.backing_column or prop.source_column
+                from app.common.object_identity import property_binding
+                return property_binding(prop, local)
             cols = {p.api_name: mapped_column(p) for p in t.properties if mapped_column(p) in local.projection and not p.is_sensitive and p.visibility != "hidden" and not p.transform}
             # 外部镜像没有 public.<对象名>，行在 source_sql 指向的同步结果里。
             main = row_source(local)
@@ -321,12 +373,17 @@ async def _bind(session: Any, code: str, ver: str | None = None, *, allow_dm: bo
             url = get_settings().qa_readonly_database_url
             if primary is None or primary.api_name not in cols or not url:
                 return t, None
-            source = ObjectSource(source_table, cols, cols[primary.api_name], url, t.datasource_name or "", require_ontology_id(session))
+            source = ObjectSource(source_table, cols, cols[primary.api_name], url, t.datasource_name or "", require_ontology_id(session),
+                                  storage_kind=local.storage_kind,
+                                  source_metadata=dict(local.source_metadata or {
+                                      "objectType": t.code, "table": local.name,
+                                      "sourceType": "PostgreSQL", "readMode": "sql",
+                                  }))
             if local.source_sql:
                 if local.source_metadata:
                     source.mirror_metadata = dict(local.source_metadata)
                     source.mirror_completeness = source.mirror_metadata['mirrorCompleteness']
-            return t, Bound(t, {"table": local.name, "id": source.id_column, "columns": cols, "where": {local.scope_column: require_ontology_id(session)}}, source)
+            return t, Bound(t, {"table": local.name, "id": source.id_column, "columns": cols, "where": {local.scope_column: require_ontology_id(session)}}, source, links=local.links)
         if code in session.info.get("governed_dynamic_blocked", set()):
             return t, None
     from app.modules.data.external_mirror import mirror_source
@@ -363,7 +420,7 @@ async def _facets(session: Any, bd: Bound, base: Select, body: ExploreIn) -> lis
         if p.data_type in NUMERIC | TIME:
             lo, hi = (await session.execute(select(func.min(sc), func.max(sc)))).one()
             if lo is not None:
-                out.append({"key": k, "kind": "range", "min": _out(lo), "max": _out(hi)})
+                out.append({"key": k, "kind": "range", "min": _out(lo, p.data_type), "max": _out(hi, p.data_type)})
             continue
         rows = await session.execute(
             select(sc, func.count())
@@ -382,15 +439,42 @@ def _item(bd: Bound, r: Any) -> dict:
     title = r[bd.title] if bd.title in bd.out else None
     return {
         "id": str(r["__id"]),
-        "title": str(_out(title)) if title is not None else str(r["__id"]),
-        "values": {k: _out(r[k]) for k in bd.out},
+        "title": str(_out(title, bd.props[bd.title].data_type)) if title is not None else str(r["__id"]),
+        "values": {k: _out(r[k], bd.props[k].data_type) for k in bd.out},
     }
 
 
-async def _governance_access(session, viewer, bd, body=None, operation="read"):
+def _read_consistency(bd):
+    from app.modules.data.external_mirror import read_consistency
+
+    metadata = getattr(bd.source, "source_metadata", None) or getattr(bd.source, "mirror_metadata", None)
+    return read_consistency([metadata] if metadata else [])
+
+
+def _read_source_metadata(bd):
+    from app.modules.data.external_mirror import display_source_metadata
+
+    metadata = getattr(bd.source, "source_metadata", None) or getattr(bd.source, "mirror_metadata", None)
+    return display_source_metadata(metadata) if metadata else None
+
+
+async def _governance_access(session, viewer, bd, body=None, operation="read", *, property_keys=None):
     from app.modules.governance.policy import enforce
     from app.modules.static.lineage import identity
 
+    if bd.code in session.info.get("object_compositions", {}) and getattr(bd.source, "storage_kind", None) != "history":
+        from app.modules.data.object_composition import scope_compositions
+        session.info["composition_viewer"] = viewer
+        await scope_compositions(session, viewer)
+        _, refreshed = await _bind(session, bd.code)
+        if refreshed is None:
+            raise AppError("对象组合来源已不可用", code="BINDING_UNAVAILABLE", status_code=422)
+        bd.__dict__.update(refreshed.__dict__)
+        from app.modules.data.object_composition import enforce_sources
+        await enforce_sources(session, viewer, [bd.code])
+
+    if property_keys is not None:
+        bd.out = [key for key in bd.out if key in property_keys]
     await enforce(session, viewer, [identity("object", bd.code)], operation)
     decisions = await enforce(session, viewer, [identity("property", bd.code, k) for k in bd.out], operation)
     for key in bd.out:
@@ -486,7 +570,7 @@ async def explore_meta(code: str, session: SessionDep, user: CurrentUserDep, ctx
 async def explore_search(
     code: str, body: ExploreIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep
 ):
-    t, bd = await _bind(session, code, ctx.ver, allow_dm=True)
+    t, bd = await _bind(session, code, ctx.ver, allow_dm=True, as_of=body.as_of)
     title = next((p.api_name for p in t.properties if p.is_title), t.pk_property)
     empty = {
         "items": [],
@@ -513,8 +597,10 @@ async def explore_search(
     stmt = bd.where(base, body)
     if body.sort:
         c = bd.cols[body.sort.removeprefix("-")]
-        stmt = stmt.order_by((desc if body.sort.startswith("-") else asc)(c).nulls_last(), bd.id_col)
-    else:
+        stmt = stmt.order_by((desc if body.sort.startswith("-") else asc)(c).nulls_last())
+        if not getattr(bd.source, 'is_elasticsearch', False):
+            stmt = stmt.order_by(bd.id_col)
+    elif not getattr(bd.source, 'is_elasticsearch', False):
         stmt = stmt.order_by(bd.id_col)
     async with bd.read(session) as reader:
         total = (await reader.execute(select(func.count()).select_from(stmt.with_only_columns(bd.id_col).order_by(None).subquery()))).scalar_one()
@@ -530,7 +616,9 @@ async def explore_search(
         "boundProps": bd.out,
         "facets": facets,
         "mirrorCompleteness": getattr(bd.source, "mirror_completeness", None),
-        "dataSource": getattr(bd.source, "mirror_metadata", None),
+        "dataSource": _read_source_metadata(bd),
+        "consistency": _read_consistency(bd),
+        "dataVersion": f"history:{bd.source.source_metadata['historySnapshotId']}" if getattr(bd.source, "storage_kind", None) == "history" else "current",
     }
 
 
@@ -558,7 +646,8 @@ async def explore_get(code: str, id: str, session: SessionDep, user: CurrentUser
         "boundProps": bd.out,
         "dataVersion": "current",
         "mirrorCompleteness": getattr(bd.source, "mirror_completeness", None),
-        "dataSource": getattr(bd.source, "mirror_metadata", None),
+        "dataSource": _read_source_metadata(bd),
+        "consistency": _read_consistency(bd),
     }
 
 
@@ -581,7 +670,7 @@ EXPORT_MAX = 10000
 async def explore_export(
     code: str, body: ExportIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep
 ):
-    t, bd = await _bind(session, code, ctx.ver)
+    t, bd = await _bind(session, code, ctx.ver, as_of=body.as_of)
     if ctx.preview_as:
         raise ExportForbidden(details={"reason": "预览中不能导出"})
     if bd is None:
@@ -597,8 +686,10 @@ async def explore_export(
     stmt = bd.where(await bd.stmt(viewer), body)
     if body.ids is not None:
         stmt = stmt.where(bd.id_col.in_([bd.id_value(value) for value in body.ids]))
+    if not getattr(bd.source, 'is_elasticsearch', False):
+        stmt = stmt.order_by(bd.id_col)
     async with bd.read(session) as reader:
-        rows = (await reader.execute(stmt.order_by(bd.id_col).limit(EXPORT_MAX + 1))).mappings().all()
+        rows = (await reader.execute(stmt.limit(EXPORT_MAX + 1))).mappings().all()
     if len(rows) > EXPORT_MAX:
         raise ValidationFailed(f"单次最多导出 {EXPORT_MAX} 条，请缩小筛选范围")
     buf = io.StringIO()
@@ -633,12 +724,14 @@ async def explore_ids(
     session: Any, viewer: CurrentUser, code: str, body: ExploreIn, limit: int = 5000
 ) -> list[str]:
     """按同一套筛选取范围内的对象 id（O4「用这批对象提问」用），最多 limit 个。"""
-    _, bd = await _bind(session, code)
+    _, bd = await _bind(session, code, as_of=body.as_of)
     if bd is None:
         return []
     bd.check(body.filters, "筛选")
     await _governance_access(session, viewer, bd, body)
-    stmt = bd.where(await bd.stmt(viewer), body).order_by(bd.id_col).limit(limit + 1)
+    stmt = bd.where(await bd.stmt(viewer), body).limit(limit + 1)
+    if not getattr(bd.source, 'is_elasticsearch', False):
+        stmt = stmt.order_by(bd.id_col)
     async with bd.read(session) as reader:
         ids = [str(r["__id"]) for r in (await reader.execute(stmt)).mappings().all()]
     if len(ids) > limit:
@@ -735,13 +828,15 @@ async def explore_related(
         stmt = (await target.stmt(viewer)).where(
             target.cols[remote_key] == scalar_filter(target.cols[remote_key], value, remote_key)
         )
+        if not getattr(target.source, 'is_elasticsearch', False):
+            stmt = stmt.order_by(target.id_col)
         async with target.read(session) as reader:
             total = (await reader.execute(select(func.count()).select_from(stmt.with_only_columns(target.id_col).order_by(None).subquery()))).scalar_one()
             actual_page = min(page, max(1, -(-total // size)))
             rows = (
                 (
                     await reader.execute(
-                        stmt.order_by(target.id_col).offset((actual_page - 1) * size).limit(size)
+                        stmt.offset((actual_page - 1) * size).limit(size)
                     )
                 )
                 .mappings()

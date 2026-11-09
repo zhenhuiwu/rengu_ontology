@@ -35,7 +35,7 @@ class Input(ApiModel):
 
 class ImportPreviewIn(Input):
     schema_: Text64 = Field(alias="schema")
-    tables: list[Annotated[str, StringConstraints(min_length=1, max_length=128)]] = Field(
+    tables: list[Annotated[str, StringConstraints(min_length=1, max_length=255)]] = Field(
         min_length=1, max_length=60
     )
     sample_values: bool = Field(
@@ -44,7 +44,7 @@ class ImportPreviewIn(Input):
 
 
 class ImportObjectIn(Input):
-    table: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    table: Annotated[str, StringConstraints(min_length=1, max_length=255)]
     id: ObjectId
     name: Text64
     api: Identifier

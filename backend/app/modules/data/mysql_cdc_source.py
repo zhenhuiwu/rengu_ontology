@@ -233,6 +233,7 @@ def _read_changes(cfg, capture, cursor):
     except ImportError:
         raise error("MySQL binlog依赖未安装", "CDC_DRIVER_UNAVAILABLE") from None
     status = _probe(cfg)
+    head_observed_at = datetime.now(UTC).isoformat()
     if status["serverUuid"] != capture["serverUuid"] or cursor["file"] not in status["files"]:
         raise error("MySQL源身份改变或所需binlog已清理，须重建基线", "CDC_BINLOG_GAP")
     stream = BinLogStreamReader(
@@ -366,7 +367,7 @@ def _read_changes(cfg, capture, cursor):
                     break
         if not active:
             position = {**position, "file": stream.log_file, "position": int(stream.log_pos)}
-        return {"events": committed, "position": position, "head": status}
+        return {"events": committed, "position": position, "head": status, "headObservedAt": head_observed_at}
     except AppError:
         raise
     except Exception as exc:

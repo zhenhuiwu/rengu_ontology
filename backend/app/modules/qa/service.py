@@ -9,6 +9,7 @@ from xml.sax.saxutils import escape
 
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.common.auth import CurrentUser, check_func, resolve_user, row_filter
 from app.common.context import ViewContext
@@ -16,10 +17,13 @@ from app.common.ontology import require_ontology_id
 from app.common.pagination import Page, PageParams
 from app.core import clock
 from app.core.errors import AppError, NotFound
-from app.core.schema import _tz
+from app.core.schema import _tz, display_time
+from app.db.dialects import get_adapter
 from app.modules.admin.models import SysUser
 from app.modules.qa import catalog
+from app.modules.qa.eval.contracts import describe as describe_evaluation
 from app.modules.qa import repo as r
+from app.modules.qa.safe_values import safe_values
 from app.modules.qa.models import (
     QaCert,
     QaEvalQuestion,
@@ -55,6 +59,19 @@ from app.modules.qa.schemas import (
     SubOut,
 )
 
+
+async def read_session(session: AsyncSession, sid: str, *, settled: bool = False) -> QaSession | None:
+    """settled reads wait for the same session generation transaction and discard cached history."""
+    if not settled:
+        return await r.SessionRepo(session).detail(sid)
+    await get_adapter(session).xact_lock(session, f"qa.session.ask.{sid}")
+    statement = (
+        r.SessionRepo(session).base_query().where(QaSession.code == sid)
+        .options(selectinload(QaSession.turns)).execution_options(populate_existing=True)
+    )
+    return (await session.scalars(statement)).unique().one_or_none()
+
+
 # ---------------------------------------------------------------- 时间格式（§9.3）
 
 
@@ -63,7 +80,7 @@ def _local(v: datetime) -> datetime:
 
 
 def fmt_min(v: datetime | None) -> str | None:
-    return _local(v).strftime("%Y-%m-%d %H:%M") if v else None
+    return display_time(v) if v else None
 
 
 def fmt_date(v: datetime | None) -> str | None:
@@ -160,10 +177,23 @@ def session_out(s: QaSession) -> SessionOut:
 def turn_out(t: QaTurn, applied: bool = False) -> dict[str, Any]:
     out: dict[str, Any] = {"id": t.code, "kind": t.kind.value}
     if t.asked_at:
-        out["time"] = fmt_hm(t.asked_at)
+        out["time"] = display_time(t.asked_at)
     if t.question is not None:
         out["question"] = t.question
     out.update(t.snapshot or {})
+    plan = t.sem_plan if isinstance(t.sem_plan, dict) else {}
+    if isinstance(plan.get("querySkills"), list):
+        out["querySkills"] = plan["querySkills"]
+    memory = {}
+    trace = plan.get("memoryTrace")
+    if isinstance(trace, dict):
+        memory["summary"] = {key: trace[key] for key in
+            ("decision", "reason", "throughTurnId", "throughSeq", "noteCount") if key in trace}
+    recall = plan.get("memoryRecall")
+    if isinstance(recall, dict):
+        memory["recall"] = {key: recall[key] for key in ("sourceIds", "truncated", "lookups") if key in recall}
+    if memory:
+        out["memory"] = memory
     if t.caliber_variant and isinstance(out.get("answer"), dict):
         out["answer"] = {**out["answer"], "caliber": t.caliber_variant}  # W9 选过的澄清项，刷新后保留
     if t.vote:
@@ -178,7 +208,7 @@ def turn_out(t: QaTurn, applied: bool = False) -> dict[str, Any]:
         and t.release_id
         and t.answered_ver
     )
-    return out
+    return safe_values(out)
 
 
 def session_detail_out(s: QaSession, applied: set[int] | frozenset[int] = frozenset()) -> SessionDetailOut:
@@ -390,6 +420,7 @@ def run_fields(x: QaEvalRun, fail_count: int) -> dict[str, Any]:
         "cr": x.cr_code,
         "crs": list(x.crs) if x.crs else None,
         "note": x.note,
+        "evaluation_summary": (x.execution_context or {}).get("evaluationSummary"),
     }
 
 
@@ -403,9 +434,10 @@ def eval_q_out(q: QaEvalQuestion, metrics: catalog.Metrics) -> EvalQOut:
         question=q.question,
         group=q.group_name,
         expect=q.expect,
-        expect_text=catalog.plan_text(q.expect, metrics),
+        expect_text=describe_evaluation(q.expect, metrics),
         last=q.last_result.value if q.last_result else None,
         cr=q.cr_code,
+        evaluation=(q.meta or {}).get("evaluation"),
     )
 
 
@@ -414,22 +446,31 @@ async def run_detail(
 ) -> EvalRunDetailOut:
     metrics, _ = await catalog.directory(session, ver, include_dims=False)
     rr = r.EvalRunRepo(session)
+    evaluated = (x.execution_context or {}).get("evaluationResults") or {}
     rows, total = await rr.list_page(rr.fails_query(x.id), page)
+    # Failure text has no retained per-result actor, authorization or source proof.
     fails = Page[FailCaseOut].of(
         [
             FailCaseOut(
                 qid=f.question.code,
                 question=f.question.question,
-                expect=catalog.plan_text(f.question.expect, metrics),
-                actual=f.actual,
-                kind=f.kind.value,
+                expect=(evaluated.get(f.question.code) or {}).get("expectText")
+                       or describe_evaluation(f.question.expect, metrics),
+                actual="历史实际结果缺少可核验的授权与来源证明，已隐藏",
+                kind="不可判定" if f.actual.startswith("[不可判定] ") else f.kind.value,
+                expected_digest=(evaluated.get(f.question.code) or {}).get("expectedDigest"),
             )
             for f in rows
         ],
         total,
         page,
     )
-    stats = [KindStatOut(kind=k.value, n=n) for k, n in await rr.kind_stats(x.id)]
+    summary = (x.execution_context or {}).get("evaluationSummary") or {}
+    unknown_kinds = summary.get("unknownKinds") or {}
+    stats = [KindStatOut(kind=k.value, n=n - unknown_kinds.get(k.value, 0))
+             for k, n in await rr.kind_stats(x.id) if n > unknown_kinds.get(k.value, 0)]
+    if summary.get("unknown"):
+        stats.append(KindStatOut(kind="不可判定", n=summary["unknown"]))
     replay: list[EvalQOut] = []
     hints: dict[str, str] = {}
     if x.status == RunStatus.queued:
@@ -486,12 +527,23 @@ async def feedback_details(
     rows: list[QaFeedback],
     user_codes: dict[int, str | None],
     metrics: catalog.Metrics | None = None,
+    *, user: CurrentUser | None = None,
 ) -> list[FeedbackDetailOut]:
     """固定批次查询，反馈条数增加不增加计划/同义词/CR/评测数查询次数。"""
     from app.modules.static.repo import change_request_statuses
 
     if not rows:
         return []
+    from app.modules.governance.policy import load_definition
+    from app.modules.qa.retained import REASON, authorize_turn
+
+    user = user or session.info.get("governance_user")
+    protected = bool((await load_definition(session))["resources"])
+    source_ids = {f.turn_id for f in rows if f.turn_id is not None}
+    sources = {
+        turn.id: turn
+        for turn in await session.scalars(select(QaTurn).where(QaTurn.id.in_(source_ids)))
+    } if source_ids else {}
     if metrics is None:
         metrics, _ = await catalog.directory(session, include_dims=False)
     texts = {f.fix_text for f in rows}
@@ -533,6 +585,17 @@ async def feedback_details(
     statuses = await change_request_statuses(session, [cr for cr in synonyms.values() if cr])
     result = []
     for f in rows:
+        fields = feedback_fields(f, user_codes.get(f.user_id))
+        source = sources.get(f.turn_id)
+        if source is not None and user is not None:
+            try:
+                await authorize_turn(session, user, source)
+            except AppError as error:
+                if error.status_code not in (403, 409, 422):
+                    raise
+                fields["answer"] = REASON
+        elif protected or f.turn_id is not None:
+            fields["answer"] = REASON
         existing = certs.get(f.fix_text)
         plan = (
             existing.sem_plan
@@ -553,7 +616,7 @@ async def feedback_details(
         cr = synonyms.get(f.fix_text)
         result.append(
             FeedbackDetailOut(
-                **feedback_fields(f, user_codes.get(f.user_id)),
+                **fields,
                 cert_block=block,
                 existing_cert=existing.code if existing else None,
                 covered_by=cr,
@@ -569,9 +632,10 @@ async def feedback_details(
 
 
 async def feedback_detail(
-    session: AsyncSession, f: QaFeedback, user_code: str | None, metrics: catalog.Metrics | None = None
+    session: AsyncSession, f: QaFeedback, user_code: str | None, metrics: catalog.Metrics | None = None,
+    *, user: CurrentUser | None = None,
 ) -> FeedbackDetailOut:
-    return (await feedback_details(session, [f], {f.user_id: user_code}, metrics))[0]
+    return (await feedback_details(session, [f], {f.user_id: user_code}, metrics, user=user))[0]
 
 
 def freq_out(x: QaFreqQuestion, rank: int, metrics: catalog.Metrics) -> FreqOut:
@@ -610,7 +674,7 @@ def turn_result(t: QaTurn) -> tuple[list[dict[str, Any]], list[dict[str, Any]], 
         return None
     if any(not isinstance(row, dict) for row in rows):
         return None
-    return cols, rows, {"text": tbl.get("summary") or ""}
+    return safe_values((cols, rows, {"text": tbl.get("summary") or ""}))
 
 
 async def has_metric_references(session: AsyncSession, code: str) -> bool:
@@ -646,7 +710,7 @@ def export_csv(columns: list[dict[str, Any]], rows: list[dict[str, Any]]) -> byt
     w = csv.writer(buf)
     w.writerow([c["title"] for c in columns])
     for row in rows:
-        w.writerow([_cell(row.get(c["key"])) for c in columns])
+        w.writerow([_cell(display_time(row.get(c["key"]), c.get("dataType"))) for c in columns])
     return buf.getvalue().encode("utf-8-sig")  # 带 BOM，Excel 直接打开不乱码
 
 
@@ -666,7 +730,8 @@ def export_xlsx(columns: list[dict[str, Any]], rows: list[dict[str, Any]], sheet
             return f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{escape(_cell(v))}</t></is></c>'
         return f'<c r="{ref}"><v>{v}</v></c>'
 
-    lines = [[c["title"] for c in columns], *[[r.get(c["key"]) for c in columns] for r in rows]]
+    lines = [[c["title"] for c in columns],
+        *[[display_time(r.get(c["key"]), c.get("dataType")) for c in columns] for r in rows]]
     body = "".join(
         f'<row r="{ri + 1}">' + "".join(cell(f"{col(ci)}{ri + 1}", v) for ci, v in enumerate(line)) + "</row>"
         for ri, line in enumerate(lines)

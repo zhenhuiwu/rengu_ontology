@@ -24,6 +24,17 @@ def freeze_origin(run, rule, alert, source):
 
 
 async def validate_rule_dispatch(session, user, run):
+    from app.modules.automation.runner import preflight_action
+
+    await preflight_action(session, run)
+    proof = getattr(run, "_automation_context", None)
+    if proof is not None:
+        from app.modules.automation.rule_binding import validate_rule_action
+
+        try:
+            return await validate_rule_action(session, run, proof)
+        except (ValueError, KeyError, TypeError):
+            raise rejected("RULE_ACTION_ORIGIN_INVALID", "流程规则的冻结来源无法核验，需人工核对") from None
     origin = (run.review_snapshot if isinstance(run.review_snapshot, dict) else {}).get("origin")
     if origin is None and run.source_type != SourceType.rule:
         return

@@ -184,7 +184,7 @@ class ObjectType(CodeMixin, MutableTableMixin, Base):
     qa_cards: Mapped[int] = mapped_column(Integer, nullable=False, default=0, comment="问数卡片数（cards）")
     qa30: Mapped[int] = mapped_column(Integer, nullable=False, default=0, comment="近 30 天问数次数")
     unused_props: Mapped[int] = mapped_column(Integer, nullable=False, default=0, comment="未使用属性数")
-    source_table: Mapped[str | None] = mapped_column(String(128), comment="物理表（LINK_OBJECTS.table）")
+    source_table: Mapped[str | None] = mapped_column(String(512), comment="物理表或索引（LINK_OBJECTS.table）")
     datasource_name: Mapped[str | None] = mapped_column(String(64), comment="数据源（Q_OBJECT_TYPES.source）")
     owner: Mapped[str | None] = mapped_column(String(64), comment="负责人姓名（软引用）")
     pk_property: Mapped[str | None] = mapped_column(String(64), comment="主键属性 api（Q_OBJECT_TYPES.pk）")

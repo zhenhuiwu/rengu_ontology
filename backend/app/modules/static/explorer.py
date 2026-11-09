@@ -202,9 +202,9 @@ def _jsonable(v: Any) -> Any:
         return v.value
     if isinstance(v, Decimal):
         return float(v)
-    if isinstance(v, datetime | date):
-        return v.isoformat()
-    return v
+    from app.core.schema import display_time
+
+    return display_time(v)
 
 
 # ---------------------------------------------------------------- 服务

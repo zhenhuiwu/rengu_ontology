@@ -656,6 +656,10 @@ async def metric_def(ctx: Ctx, tid: str, rows: list[CrItem]) -> set[str]:
                 raise _bad("指标变体必须且只能有一个默认项", id=tid)
             m.variants = variants
         elif k in EXEC_KEYS:
+            if k == "relationPlan":
+                value = None if r.op == "delete" else val
+                m.def_rows = with_exec(m.def_rows, k, value)
+                continue
             if k == "defaultRange":
                 from app.modules.static.metric_defaults import default_range
 
@@ -1429,11 +1433,11 @@ async def restore_metrics(session: AsyncSession, content: dict[str, Any], *, rel
             # 带 execDef 的快照才知道当时的执行口径；旧快照不带，保持现值。
             rows = m.def_rows or []
             for key in EXEC_KEYS:
-                if key == "defaultRange" and key not in d["execDef"]:
+                if key in ("defaultRange", "relationPlan") and key not in d["execDef"]:
                     continue  # Old snapshot has no evidence of this setting.
                 value = d["execDef"].get(key)
                 rows = with_exec(
-                    rows, key, value if key == "defaultRange" or isinstance(value, str) else None
+                    rows, key, value if key in ("defaultRange", "relationPlan") or isinstance(value, str) else None
                 )
             m.def_rows = rows
         for key in META_KEYS:

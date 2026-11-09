@@ -214,6 +214,7 @@ class PageFullOut(ApiModel):
     refresh_unavailable_reason: str | None = None
     schedule_active: bool = False
     subscription_active: bool = False
+    subscription_dispatch: dict[str, Any] | None = None
     can_schedule: bool = False
     next_run: str | None = None
     schedule_timezone: str = "Asia/Shanghai"
@@ -308,6 +309,7 @@ class EvalRunOut(ApiModel):
     cr: str | None = None
     crs: list[str] | None = None
     note: str | None = None
+    evaluation_summary: dict[str, Any] | None = None
 
 
 class FailCaseOut(ApiModel):
@@ -316,6 +318,7 @@ class FailCaseOut(ApiModel):
     expect: str
     actual: str
     kind: str
+    expected_digest: str | None = None
 
 
 class KindStatOut(ApiModel):
@@ -331,6 +334,7 @@ class EvalQOut(ApiModel):
     expect_text: str
     last: str | None = None
     cr: str | None = None
+    evaluation: dict[str, Any] | None = None
 
 
 class EvalRunDetailOut(EvalRunOut):
@@ -417,11 +421,12 @@ class TurnRuleRunIn(ApiModel):
 
 
 class AskIn(ApiModel):
-    """W6 请求体：{question, refs?, clientId?}。"""
+    """W6：expectedHead 省略兼容旧客户端，显式 null 只接受空会话。"""
 
     question: str = Field(min_length=1, max_length=500)
     refs: list[dict[str, Any]] = Field(default_factory=list)
     client_id: str | None = None
+    expected_head: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class AskOut(ApiModel):

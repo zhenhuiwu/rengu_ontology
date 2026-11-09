@@ -13,13 +13,16 @@ from app.core.clock import now
 from app.db.dialects import get_adapter
 from app.modules.action.condition_expr import Unavailable
 from app.modules.dynamic.models import ActionRun, Alert, AlertLog, AlertOp, AlertStatus
-from app.modules.dynamic.rule_runtime import Expression, parse_expression, unavailable
+from app.modules.dynamic.metric_rules import MetricExpression, bind_metric_values, metric_calls
+from app.modules.dynamic.rule_runtime import parse_expression, unavailable
+from app.modules.dynamic.rule_notifications import deliver_rule_notification, rule_notification_receipt
 from app.modules.dynamic.rules_models import HitResult, Rule, RuleHit, RuleOutput, RuleStatus
 from app.modules.event.ingress import validate_fields
 from app.modules.event.models import Event, EventOutcome
 from app.modules.event.payload_schema import field_paths, payload_value
 from app.modules.event.schemas import FieldOut
 from app.modules.event.simulation import filter_matches
+from app.modules.functions.invocations import batch_invocations
 from app.modules.versioning.repo import ReleaseRepo
 
 
@@ -52,14 +55,16 @@ def transition_pairs(snapshot, *, object_kind, version):
     return frozenset(pairs)
 
 
-class EventExpression(Expression):
+class EventExpression(MetricExpression):
     """Shared by the production subscriber and read-only event replay."""
 
-    def __init__(self, tree, fields, snapshot, event_definition, obj=None, gov=None, functions=None, relations=None):
+    def __init__(self, tree, fields, snapshot, event_definition, obj=None, gov=None, functions=None, relations=None,
+                 *, metrics=None, object_identity=None):
         self.snapshot, self.event_definition, self.transitions = snapshot, event_definition, {}
         if isinstance(event_definition.get("payload"), list):
             fields = field_paths(event_definition["payload"])
-        super().__init__(tree, obj, gov, fields, functions, relations, event_definition.get("payload"))
+        super().__init__(tree, obj, gov, metrics or {}, functions, relations, event_fields=fields,
+                         event_payload_fields=event_definition.get("payload"), metric_identity=object_identity)
 
     def visit_Attribute(self, node):
         if isinstance(node.value, ast.Name) and node.value.id not in ("event", "事件") and self.obj:
@@ -109,7 +114,7 @@ class EventExpression(Expression):
         column = f"_transition_{len(self.transitions)}"
         key = ("生命周期", column)
         self.transitions[column] = (columns, pairs, isinstance(node.ops[0], ast.NotIn))
-        self.references[key], self.labels[key] = column, f"生命周期v{call.args[1].value}迁移条件"
+        self.references[key], self.labels[key] = f"__object__.{column}", f"生命周期v{call.args[1].value}迁移条件"
         return ast.Compare(
             ast.Attribute(ast.Name(key[0], ast.Load()), key[1], ast.Load()), [ast.Eq()], [ast.Constant(True)]
         )
@@ -121,10 +126,37 @@ class EventExpression(Expression):
             if any(field not in row or not isinstance(row[field], str) for field in fields):
                 raise Unavailable("原始事件缺少可读取的原/新状态")
             pair = tuple(row[field] for field in fields)
-            values[column] = (pair not in pairs) if negate else (pair in pairs)
+            values[f"__object__.{column}"] = (pair not in pairs) if negate else (pair in pairs)
             descriptions.append(f"{pair[0]} → {pair[1]}")
         matched, details = await super().run(values, at)
         return matched, " · ".join([*descriptions, details]).strip(" ·")
+
+
+async def bind_event_expression(session, user, tree, fields, snapshot, event_definition, obj, gov, at, timezone,
+                                *, object_identity, source_row=None):
+    """Event-time completed buckets over currently authorized sources, shared with replay."""
+    from app.modules.dynamic.rule_functions import bind_rule_functions
+    from app.modules.dynamic.rule_relations import bind_rule_relations
+
+    tree, calls = metric_calls(tree, obj)
+    metric_identity = object_identity
+    if calls:
+        from app.common.object_identity import primary_column
+        from app.modules.integration.action_edits import existing_row
+        if getattr(gov, "storage_kind", None) == "elasticsearch":
+            raise unavailable("Elasticsearch 原生指标尚不支持规则所需的唯一对象身份分组")
+        if source_row is None:
+            source_row = await existing_row(session, user, obj, gov, object_identity, lock=False)
+        primary = source_row.get(primary_column(obj, gov).name)
+        if type(primary) not in (str, int) or not str(primary) or len(str(primary)) > 64 or "\x00" in str(primary):
+            raise unavailable("指标目标缺少可读取的唯一对象主键")
+        # Legacy event aliases retain their envelope identity; metric groups use the authorized row's primary key.
+        metric_identity = str(primary)
+    tree, metrics = await bind_metric_values(session, user, tree, obj, at, timezone, object_identity=metric_identity)
+    functions = await bind_rule_functions(session, user, tree)
+    relations = await bind_rule_relations(session, user, tree, obj, gov, source_row=source_row)
+    return EventExpression(tree, fields, snapshot, event_definition, obj, gov, functions, relations,
+                           metrics=metrics, object_identity=metric_identity)
 
 
 def dedupe_spec(rule, event, fields):
@@ -172,6 +204,7 @@ async def stage_action(session, user, rule, event, fields, alert, values, *, ori
     from app.modules.action.models import ActionParam, ActionType
     from app.modules.dynamic.catalog import get_catalog
     from app.modules.dynamic.ports import Ports, get_checker, get_emitter, get_scheduler, get_submitter
+    from app.modules.dynamic.rule_mapping import mapping_value
     from app.modules.dynamic.schemas import SourceIn, StageIn
     from app.modules.dynamic.service import ActionService
 
@@ -201,12 +234,7 @@ async def stage_action(session, user, rule, event, fields, alert, values, *, ori
             continue
         if param not in by_name or by_name[param].api in mapped:
             raise unavailable("规则动作参数映射无效或重复")
-        if source.startswith("固定值："):
-            value = source.removeprefix("固定值：")
-        elif source in values_by_source:
-            value = values_by_source[source]
-        else:
-            raise unavailable("规则动作参数来源不可计算")
+        value = mapping_value(item, values_by_source)
         mapped[by_name[param].api] = value
     payload = json.dumps(mapped, ensure_ascii=False, allow_nan=False)
     ports = Ports(get_submitter(session, user), get_emitter(session), get_scheduler(session), get_checker(session, user))
@@ -229,7 +257,19 @@ async def stage_action(session, user, rule, event, fields, alert, values, *, ori
     return result
 
 
+@batch_invocations
 async def dispatch(session, user, *, rule_code, event_id):
+    from app.common.source_read import capture, snapshot
+
+    with capture(session):
+        result = await _dispatch(session, user, rule_code=rule_code, event_id=event_id)
+        source_read = snapshot(session)
+    if source_read:
+        result["sourceRead"] = source_read
+    return result
+
+
+async def _dispatch(session, user, *, rule_code, event_id):
     # Reload real role membership even if an internal caller passed an outdated identity.
     user = await resolve_user(session, user.id)
     from app.modules.governance.policy import enforce
@@ -319,6 +359,23 @@ async def dispatch(session, user, *, rule_code, event_id):
     previous = await session.scalar(select(RuleHit).where(RuleHit.code == hit_code))
     action = {"actionStatus": "not_configured"}
     if previous:
+        if rule.output == RuleOutput.notify and previous.result in (HitResult.notified, HitResult.deduped):
+            original = previous
+            if previous.result == HitResult.deduped:
+                original = await session.scalar(select(RuleHit).where(
+                    RuleHit.rule_id == rule.id, RuleHit.rule_version == rule.version,
+                    RuleHit.dedupe_key == previous.dedupe_key, RuleHit.result == HitResult.notified,
+                    RuleHit.seq < previous.seq, RuleHit.is_seed.is_(False),
+                ).order_by(RuleHit.seq.desc()).limit(1))
+            receipt = await rule_notification_receipt(session, original, user=user, related_hit=previous) if original else None
+            if receipt is None:
+                raise unavailable("原通知命中缺少真实站内通知回执，请人工核对；未重复投递")
+            return {
+                **result, **action, **receipt,
+                "evaluatedAt": previous.at.isoformat(), "evaluationMode": "prior_result",
+                "status": "deduped" if previous.result == HitResult.deduped else "notified",
+                "hitId": previous.code, "alertId": None,
+            }
         alert = await session.get(Alert, previous.alert_id) if previous.alert_id else None
         # Keep original hit idempotency, without advertising a deleted record as a live link.
         if alert is not None and alert.deleted_at is not None:
@@ -337,6 +394,9 @@ async def dispatch(session, user, *, rule_code, event_id):
             "alertId": alert.code if alert else None,
         }
     from app.common.ontology import require_ontology_id
+    from app.modules.delivery.collections import contains
+    if not await contains(session, user, trigger.get("collection"), rule.obj_kind, event.object_id):
+        return {**result, "reason": "outside_collection"}
     from app.common.sql_guard import governed_tables
     from app.modules.integration.action_edits import existing_row
     from app.modules.static.models import ObjectStatus, ObjectType
@@ -348,30 +408,39 @@ async def dispatch(session, user, *, rule_code, event_id):
                 if obj and g.object_type == obj.code and g.inherit is None), None)
     if obj is None or gov is None:
         raise unavailable("规则对象尚未映射受控业务表")
-    from app.modules.dynamic.rule_functions import bind_rule_functions
+    from app.core.config import get_settings
     tree = parse_expression(bound.get("expr", ""))
-    functions = await bind_rule_functions(session, user, tree)
-    from app.modules.dynamic.rule_relations import bind_rule_relations
-    relations = await bind_rule_relations(session, user, tree, obj, gov)
-    expression = EventExpression(tree, {f.api: f.name for f in fields}, snapshot, definition, obj, gov, functions, relations)
+    expression = await bind_event_expression(
+        session, user, tree, {f.api: f.name for f in fields}, snapshot, definition, obj, gov,
+        event.occurred_at, trigger.get("timezone", get_settings().display_tz),
+        object_identity=event.object_id,
+    )
     evaluated_at = now()
+    from app.common.source_read import record, snapshot as read_source_snapshot
+    from app.core.schema import _fmt_dt_seconds
+    record(session, [{"objectType": event.obj_kind, "mode": "event-payload",
+                      "eventId": event.code, "occurredAt": _fmt_dt_seconds(event.occurred_at),
+                      "readAt": _fmt_dt_seconds(evaluated_at)}])
     inputs = dict(event.payload)
     if expression.columns:
         row = await existing_row(session, user, obj, gov, event.object_id)
         inputs.update({f"__object__.{column}": row[column] for column in expression.columns})
-    matched, values = await expression.run(inputs, evaluated_at)
-    result.update({"evaluatedAt": evaluated_at.isoformat(), "evaluationMode": "current_object" if expression.columns else "event_payload"})
+    matched, values = await expression.run(inputs, event.occurred_at)
+    current_sources = bool(expression.columns or expression.bindings or expression.relation_calls)
+    result.update({"evaluatedAt": evaluated_at.isoformat(),
+                   "evaluationMode": "current_object" if current_sources else "event_payload"})
+    if expression.bindings:
+        result.update({"metricAt": _fmt_dt_seconds(event.occurred_at), "metricDataMode": "current"})
     if not matched:
         return result
-    if rule.output != RuleOutput.alert:
-        raise unavailable("通知规则缺少真实通知执行通道，不能冒充告警或已通知")
+    output_result = HitResult.notified if rule.output == RuleOutput.notify else HitResult.alert
     key, window = dedupe_spec(rule, event, fields)
     at = now()
     recent = select(RuleHit).where(
         RuleHit.rule_id == rule.id,
         RuleHit.rule_version == rule.version,
         RuleHit.dedupe_key == key,
-        RuleHit.result == HitResult.alert,
+        RuleHit.result == output_result,
         RuleHit.is_seed.is_(False),
     )
     if window is not None:
@@ -392,9 +461,21 @@ async def dispatch(session, user, *, rule_code, event_id):
         value=values[:200],
         threshold=threshold,
         dedupe_key=key,
-        result=HitResult.deduped if duplicate else HitResult.alert,
+        result=HitResult.deduped if duplicate else output_result,
         created_by=user.id,
+        source_read=read_source_snapshot(session),
     )
+    if rule.output == RuleOutput.notify:
+        session.add(hit)
+        await session.flush()
+        if duplicate:
+            receipt = await rule_notification_receipt(session, duplicate, user=user, related_hit=hit)
+        else:
+            receipt = await deliver_rule_notification(session, user, rule, hit)
+        if receipt is None:
+            raise unavailable("冷却期内通知缺少真实站内通知回执，请人工核对；未重复投递")
+        return {**result, **action, **receipt, "status": "deduped" if duplicate else "notified",
+                "hitId": hit.code, "alertId": None}
     if duplicate:
         hit.alert_id = duplicate.alert_id
         alert = await session.get(Alert, duplicate.alert_id) if duplicate.alert_id else None
@@ -413,7 +494,7 @@ async def dispatch(session, user, *, rule_code, event_id):
             value=values[:200],
             threshold=threshold,
             triggered_at=at,
-            data_cutoff=evaluated_at if expression.columns else event.occurred_at,
+            data_cutoff=evaluated_at if current_sources else event.occurred_at,
             status=AlertStatus.open,
             created_by=user.id,
         )
@@ -435,6 +516,10 @@ async def dispatch(session, user, *, rule_code, event_id):
     await session.flush()
     if not duplicate and (bound.get("autoStage") or {}).get("enabled"):
         action = await stage_action(session, user, rule, event, fields, alert, values, origin={"kind": "event", "eventCode": event.code})
+    if not duplicate and ((bound.get("trigger") or {}).get("automation") or {}).get("enabled"):
+        from app.modules.automation.rule_binding import start_from_rule
+        action = {**action, **await start_from_rule(session, user, rule, event, alert,
+            origin={"kind": "event", "eventCode": event.code})}
     return {
         **result,
         **action,

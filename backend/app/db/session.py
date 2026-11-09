@@ -28,8 +28,11 @@ def get_engine() -> AsyncEngine:
     if _engine is None:
         s = get_settings()
         _engine = create_async_engine(
-            s.database_url, echo=s.db_echo, pool_size=s.db_pool_size, pool_pre_ping=True
+            s.database_url, echo=s.db_echo, pool_size=s.db_pool_size,
+            max_overflow=s.db_max_overflow, pool_timeout=s.db_pool_timeout_s, pool_pre_ping=True,
         )
+        from app.core.telemetry import instrument_engine
+        instrument_engine(_engine, "main")
         from app.modules.governance.query_guard import PolicySession
         _sessionmaker = async_sessionmaker(_engine, class_=PolicySession, expire_on_commit=False)
     return _engine
@@ -48,6 +51,7 @@ def qa_readonly_engine_kwargs(statement_timeout_ms: int) -> dict:
             "server_settings": {
                 "statement_timeout": str(int(statement_timeout_ms)),
                 "default_transaction_read_only": "on",
+                "timezone": get_settings().display_tz,
             }
         },
         "pool_pre_ping": True,
@@ -67,9 +71,27 @@ def get_qa_readonly_engine() -> AsyncEngine:
         if not s.qa_readonly_database_url:
             raise QaReadonlyNotConfigured("未配置 RENGU_QA_READONLY_DATABASE_URL，问数网关拒绝执行")
         _qa_engine = create_async_engine(
-            s.qa_readonly_database_url, **qa_readonly_engine_kwargs(s.qa_statement_timeout_ms)
+            s.qa_readonly_database_url, isolation_level="REPEATABLE READ",
+            pool_size=s.qa_db_pool_size, max_overflow=s.qa_db_max_overflow,
+            pool_timeout=s.qa_db_pool_timeout_s,
+            **qa_readonly_engine_kwargs(s.qa_statement_timeout_ms)
         )
+        from app.core.telemetry import instrument_engine
+        instrument_engine(_qa_engine, "qa_readonly")
     return _qa_engine
+
+
+def pool_status() -> dict:
+    settings = get_settings()
+    result = {}
+    for name, engine, size, overflow, timeout in (
+        ("main", _engine, settings.db_pool_size, settings.db_max_overflow, settings.db_pool_timeout_s),
+        ("qa_readonly", _qa_engine, settings.qa_db_pool_size, settings.qa_db_max_overflow, settings.qa_db_pool_timeout_s),
+    ):
+        result[name] = {"initialized": engine is not None, "capacity": size + overflow,
+                        "poolSize": size, "maxOverflow": overflow, "timeoutSeconds": timeout,
+                        "checkedOut": engine.pool.checkedout() if engine is not None else None}
+    return result
 
 
 async def dispose_engine() -> None:
@@ -87,7 +109,9 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         context = {"session": session, "active": True}
         token = request_session.set(context)
         try:
-            yield session
+            from app.modules.qa.readonly import shared_local_reads
+            async with shared_local_reads(session):
+                yield session
             await session.commit()
         except Exception:
             await session.rollback()

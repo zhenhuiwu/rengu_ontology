@@ -99,6 +99,12 @@ async def bind_rule_relations(session, user, tree, obj, gov, *, source_row=None)
         if source_row is not None:
             statement = statement.where(target_key == source_row.get(local.name))
         rows = (await session.execute(statement.limit(2 if source_row is not None else 10001))).all()
+        from app.common.source_read import record
+        from app.core.clock import now
+        from app.core.schema import _fmt_dt_seconds
+
+        record(session, [{"sourceType": getattr(dg, "storage_kind", "local"), **(getattr(dg, "source_metadata", None) or {}),
+                          "objectType": dst.code, "mode": "current-object", "readAt": _fmt_dt_seconds(now())}])
         if len(rows) > 10000:
             raise unavailable("关联目标超过10000行，请缩小授权范围")
         values = {}

@@ -201,9 +201,6 @@ class DatabaseSubmissionChecker:
         kind, api = action.get("targetKind"), action.get("targetApi")
         if not isinstance(kind, str) or not isinstance(api, str):
             raise Unavailable("生命周期校验缺少动作明确绑定的对象类型/API")
-        current, target = refs.get(("上下文对象", "status")), refs.get(("参数", param["api"]))
-        if not isinstance(current, str) or not isinstance(target, str):
-            raise Unavailable("生命周期校验缺少有权读取的真实当前状态或有效目标状态")
         repo = ReleaseRepo(self.session)
         release = (
             await repo.by_ver(action["_releaseVer"]) if action.get("_releaseVer") else await repo.latest()
@@ -220,6 +217,32 @@ class DatabaseSubmissionChecker:
             raise Unavailable("绑定发布版缺少同版本动作定义，不能借用其他发布版生命周期")
         try:
             pairs = lifecycle_transition_pairs(snapshot, object_kind=kind, version=version)
+        except AppError as exc:
+            raise Unavailable(exc.message) from None
+        field = snapshot["lifecycles"][kind].get("field")
+        properties = snapshot.get("properties")
+        properties = properties.get(kind) if isinstance(properties, dict) else None
+        if not isinstance(field, str) or not field or not isinstance(properties, dict):
+            raise Unavailable("绑定发布版缺少生命周期状态字段或属性定义")
+        if field not in properties:
+            # Older snapshots stored the display label with its property API in brackets.
+            bracket = re.search(r"[（(]\s*([^（）()]+?)\s*[）)]\s*$", field)
+            api_field = bracket[1] if bracket else field.removeprefix(f"{kind}.")
+            matches = [key for key, prop in properties.items() if isinstance(prop, dict)
+                       and (key == api_field or prop.get("name") == field)]
+            if len(matches) != 1:
+                raise Unavailable("生命周期状态字段没有唯一的绑定发布版属性")
+            field = matches[0]
+        if not isinstance(properties[field], dict) or properties[field].get("api") != field:
+            raise Unavailable("生命周期状态字段没有完整的绑定发布版属性")
+        current, target = refs.get(("上下文对象API", field)), refs.get(("参数", param["api"]))
+        if not isinstance(current, str) or not isinstance(target, str):
+            raise Unavailable("生命周期校验缺少有权读取的真实当前状态或有效目标状态")
+        from app.modules.governance.policy import enforce
+        from app.modules.static.lineage import identity
+
+        try:
+            await enforce(self.session, self.user, [identity("property", kind, field)], "read", unmasked=True)
         except AppError as exc:
             raise Unavailable(exc.message) from None
         if (current, target) not in pairs:
@@ -352,27 +375,29 @@ class DatabaseSubmissionChecker:
         rows = (await self.session.execute(stmt.limit(2))).mappings().all()
         if len(rows) != 1:
             return refs
+        from app.modules.dynamic.rules_models import Lifecycle
+        from app.modules.dynamic.lifecycle_runtime import property_api
+
+        lifecycle = await self.session.scalar(select(Lifecycle).where(
+            Lifecycle.object_type_id == obj.id, Lifecycle.version.is_not(None)))
+        state_field = property_api(obj, lifecycle.field) if lifecycle else None
         for prop in props:
             value = rows[0][prop.api_name]
             if isinstance(value, Enum):
                 value = value.value
             if value is None or isinstance(value, str | int | float | bool):
+                refs[("上下文对象API", prop.api_name)] = value
                 fields = {prop.display_name, prop.api_name}
-                # Published conditions use 状态; bind only the governed physical status property.
-                if (
-                    prop.api_name == "status"
-                    and columns[prop.api_name].name == "status"
-                    and not any(
-                        p.api_name != "status" and "状态" in (p.display_name, p.api_name) for p in props
-                    )
-                ):
+                if state_field and prop.api_name != state_field:
+                    fields.discard("状态")
+                if prop.api_name == state_field:
                     fields.add("状态")
                 for name in (obj.display_name, obj.api_name, "上下文对象"):
                     for field in fields:
                         refs[(name, field)] = value
         return refs
 
-    async def run(self, action: dict, context: dict[str, Any]) -> dict:
+    async def run(self, action: dict, context: dict[str, Any], *, completed_http_run=None) -> dict:
         failed: list[dict[str, str]] = []
         conds, params_def = action.get("conds"), action.get("params")
         if not isinstance(conds, list) or not isinstance(params_def, list):
@@ -390,6 +415,13 @@ class DatabaseSubmissionChecker:
             }
         except Unavailable as exc:
             return {"passed": False, "checked": len(conds), "failed": [{"name": "参数", "fail": str(exc)}]}
+        completed_http = None
+        if completed_http_run is not None:
+            from app.modules.integration.http_lifecycle import verified_completion
+            try:
+                completed_http = verified_completion(completed_http_run, action, context, params)
+            except AppError as exc:
+                return {"passed": False, "checked": len(conds), "failed": [{"name": "生命周期回执", "fail": exc.message}]}
         if self.user.is_service_account:  # 服务账号不是 sys_user：用密钥鉴权解析出的绑定角色
             roles = list(await self.session.scalars(select(SysRole).where(SysRole.code.in_(self.user.roles))))
             bundles = await RoleService(self.session).bundles(roles)
@@ -481,6 +513,10 @@ class DatabaseSubmissionChecker:
             if rule in (None, "", "—") and p.get("_ast") is None:
                 continue
             name = p.get("name") or p["api"]
+            lifecycle = (
+                re.fullmatch(r"必须是生命周期 v([1-9]\d{0,5}) 中的合法迁移", rule)
+                if isinstance(rule, str) else None
+            )
             try:
                 if p.get("_ast") is not None:
                     raise Unavailable("参数AST格式尚未定义，不能按通过处理")
@@ -492,20 +528,19 @@ class DatabaseSubmissionChecker:
                             {"name": name, "fail": "参数值不在已声明枚举集合：" + " / ".join(choices)}
                         )
                     continue
-                lifecycle = (
-                    re.fullmatch(r"必须是生命周期 v([1-9]\d{0,5}) 中的合法迁移", rule)
-                    if isinstance(rule, str)
-                    else None
-                )
                 if lifecycle:
-                    reason = await self.lifecycle_parameter(action, p, int(lifecycle[1]), refs)
+                    target = ((action.get("httpMapping") or {}).get("lifecycle") or {}).get("to")
+                    if completed_http is not None and target == {"param": p["api"]}:
+                        reason = None if int(lifecycle[1]) == completed_http["lifecycleVersion"] else "参数规则与原成功合同版本不一致"
+                    else:
+                        reason = await self.lifecycle_parameter(action, p, int(lifecycle[1]), refs)
                     if reason:
                         failed.append({"name": name, "fail": reason})
                     continue
                 if not evaluate(rule, refs):
                     failed.append({"name": name, "fail": "参数校验未通过"})
             except Unavailable as exc:
-                if human is None:
+                if human is None or lifecycle:
                     failed.append({"name": name, "fail": "参数规则不可校验：" + str(exc)})
                 else:
                     human.append({"name": name, "rule": str(rule or ""), "reason": str(exc)})
@@ -540,11 +575,12 @@ class DatabaseSubmissionChecker:
                     human.append(
                         {"name": cond["name"], "rule": str(cond.get("expr") or ""), "reason": str(exc)}
                     )
-        if not failed and action.get("writeback"):
+        if not failed and (action.get("writeback") or action.get("sysId")):
             from types import SimpleNamespace
 
             from app.modules.integration.action_edits import business_edits
             from app.modules.integration.action_effects import preflight_effects
+            from app.modules.integration.source_database import preflight_lifecycle
 
             run = SimpleNamespace(
                 code=context.get("actionRunId", "DRY-RUN"),
@@ -554,12 +590,19 @@ class DatabaseSubmissionChecker:
                 params=params,
                 params_text=None,
                 type_version=action.get("version"),
+                action_type_code=action.get("id"),
             )
             try:
-                await business_edits(self.session, self.user, run, action)
-                await preflight_effects(self.session, self.user, run, action)
+                await preflight_lifecycle(self.session, self.user, run, action)
+                from app.modules.integration.http_lifecycle import prepare as prepare_http_lifecycle
+                if completed_http is None:
+                    await prepare_http_lifecycle(self.session, self.user, run, action)
+                if action.get("writeback"):
+                    await business_edits(self.session, self.user, run, action)
+                    await preflight_effects(self.session, self.user, run, action)
             except AppError as exc:
-                failed.append({"name": "操作与副作用映射", "fail": exc.message})
+                label = "生命周期条件" if exc.code.startswith("LIFECYCLE_") else "操作与副作用映射"
+                failed.append({"name": label, "fail": exc.message})
         result = {"passed": not failed, "checked": len(conds), "failed": failed}
         if human:
             result["humanChecks"] = human

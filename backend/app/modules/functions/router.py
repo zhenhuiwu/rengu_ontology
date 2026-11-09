@@ -2,7 +2,7 @@
 
 import time
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request, Response
 
 from app.common.auth import CurrentUserDep, require_func
 from app.common.ontology import require_ontology_id
@@ -15,7 +15,7 @@ from app.modules.admin.api_keys import require_api_scope
 from app.modules.functions import runtime, service
 from app.modules.functions.executor import authorize, invoke_snapshot
 from app.modules.functions.remote import targets
-from app.modules.functions.schemas import CreateIn, RollbackIn, SaveIn, TestIn
+from app.modules.functions.schemas import CreateIn, JobCreateIn, JobLookupIn, RollbackIn, SaveIn, TestIn
 
 router = APIRouter(tags=["functions"], dependencies=[Depends(require_func("functions", "view"))])
 Manage = Depends(require_func("functions", "manage"))
@@ -58,6 +58,7 @@ async def versions(
     dependencies=[Depends(require_api_scope("functions:invoke", function_type="{code}"))],
 )
 async def test_function(code: str, body: TestIn, session: SessionDep, user: CurrentUserDep) -> dict:
+    session.info["function_origin"] = {"kind": "test", "phase": "test"}
     fn = await service.detail(session, path_code(code))
     start = time.perf_counter()
     if body.version:
@@ -66,12 +67,21 @@ async def test_function(code: str, body: TestIn, session: SessionDep, user: Curr
     else:
         await authorize(session, user, code)
         output = await invoke_snapshot(fn, body.input, ontology_id=require_ontology_id(session),
-                                       code=code, version=fn["version"])
+                                       code=code, version=fn["version"], session=session, user=user)
     return {
         "output": output,
+        "invocationId": session.info.get("last_function_invocation"),
         "ms": max(0, round((time.perf_counter() - start) * 1000)),
         "at": _fmt_dt_seconds(clock.now()),
     }
+
+
+@router.get("/functions/{code}/invocations", dependencies=[Depends(require_api_scope("functions:invoke", function_type="{code}"))])
+async def invocations(code: str, session: SessionDep, user: CurrentUserDep, page: int = Query(1, ge=1),
+                      size: int = Query(10, ge=1, le=200), kind: str = Query("", max_length=16),
+                      status: str = Query("", max_length=16)):
+    from app.modules.functions.invocations import list_page
+    return await list_page(session, user, path_code(code), PageParams(page=page, size=size), kind=kind, status=status)
 
 
 @router.post("/functions/{code}:rollback", dependencies=[Manage])
@@ -87,6 +97,79 @@ async def update_function(code: str, body: SaveIn, session: SessionDep, user: Cu
 @router.get("/function-targets", dependencies=[Depends(require_api_scope("meta:read"))])
 async def function_targets(session: SessionDep) -> dict:
     return {"items": [target.public() for target in targets(require_ontology_id(session))]}
+
+
+def bind_job_key(session, request):
+    context = getattr(request.state, "api_key", None)
+    if context is not None:
+        session.info["function_job_api_key_id"] = context.key_id
+
+
+@router.post("/functions/{code}/jobs", status_code=201,
+             dependencies=[Depends(require_api_scope("functions:invoke", function_type="{code}"))])
+async def create_job(code: str, body: JobCreateIn, session: SessionDep, user: CurrentUserDep,
+                     request: Request, response: Response, background: BackgroundTasks,
+                     idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=200)):
+    from app.modules.functions import jobs
+    bind_job_key(session, request)
+    row = await jobs.create(session, user, path_code(code), body.version, body.input, idempotency_key, kind=body.kind)
+    if not session.info["function_job_created"]:
+        response.status_code = 200
+    if row.state == "queued":
+        background.add_task(jobs.dispatch, row.code, require_ontology_id(session))
+    return jobs.public(row)
+
+
+@router.post("/functions/{code}/jobs:lookup",
+             dependencies=[Depends(require_api_scope("functions:invoke", function_type="{code}"))])
+async def lookup_job(code: str, body: JobLookupIn, session: SessionDep, user: CurrentUserDep, request: Request):
+    from app.modules.functions import jobs
+    bind_job_key(session, request)
+    row = await jobs.lookup(session, user, path_code(code), body.request_key)
+    return {"job": jobs.public(row) if row is not None else None}
+
+
+@router.get("/functions/{code}/jobs",
+            dependencies=[Depends(require_api_scope("functions:invoke", function_type="{code}"))])
+async def list_jobs(code: str, session: SessionDep, user: CurrentUserDep, page: int = Query(1, ge=1),
+                    size: int = Query(10, ge=1, le=200), status: str = Query("", max_length=32)):
+    from app.modules.functions import jobs
+    return await jobs.list_page(session, user, path_code(code), PageParams(page=page, size=size), status=status)
+
+
+@router.get("/function-jobs/{job_id}", dependencies=[Depends(require_api_scope("functions:invoke"))])
+async def job_detail(job_id: str, session: SessionDep, user: CurrentUserDep):
+    from app.modules.functions import jobs
+    return jobs.public(await jobs.get(session, user, path_code(job_id)))
+
+
+@router.post("/function-jobs/{job_id}:query", dependencies=[Depends(require_api_scope("functions:invoke"))])
+async def query_job(job_id: str, session: SessionDep, user: CurrentUserDep):
+    from app.modules.functions import jobs
+    row = await jobs.get(session, user, path_code(job_id))
+    oid, code = require_ontology_id(session), row.code
+    # Commit authorization/quota work before opening an independent network-control round.
+    await session.commit()
+    await jobs.dispatch(code, oid, query_only=True)
+    session.expire_all()
+    return jobs.public(await jobs.get(session, user, code))
+
+
+@router.post("/function-jobs/{job_id}:cancel", dependencies=[Depends(require_api_scope("functions:invoke"))])
+async def cancel_job(job_id: str, session: SessionDep, user: CurrentUserDep, background: BackgroundTasks):
+    from app.modules.functions import jobs
+    row = await jobs.request_cancel(session, user, await jobs.get(session, user, path_code(job_id)))
+    if row.state not in jobs.TERMINAL:
+        background.add_task(jobs.dispatch, row.code, require_ontology_id(session), query_only=True)
+    return jobs.public(row)
+
+
+@router.post("/function-jobs/{job_id}:resume", dependencies=[Depends(require_api_scope("functions:invoke"))])
+async def resume_job(job_id: str, session: SessionDep, user: CurrentUserDep, background: BackgroundTasks):
+    from app.modules.functions import jobs
+    row = await jobs.resume(session, user, await jobs.get(session, user, path_code(job_id)))
+    background.add_task(jobs.dispatch, row.code, require_ontology_id(session))
+    return jobs.public(row)
 
 
 @router.get("/functions/{code}")

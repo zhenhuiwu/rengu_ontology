@@ -45,6 +45,6 @@ async def channel_status(session: SessionDep):
     # Readiness is backed by the deployed table; no user inbox contents leave this settings endpoint.
     await session.execute(select(Notification.id).limit(0))
     return {
-        "inbox": {"enabled": True, "sources": ["cr-review", "page-subscription"]},
+        "inbox": {"enabled": True, "sources": ["cr-review", "page-subscription", "rule-hit"]},
         "externalChannelsConfigured": False,
     }

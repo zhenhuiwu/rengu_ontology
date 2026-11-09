@@ -178,6 +178,10 @@ class ActionRunOut(ApiModel):
     rule_id: str | None = None
 
     dispatch_phase: Literal["queued", "claimed"] | None = None
+    local_effects_state: Literal["pending", "failed", "applied"] | None = None
+    local_effects_error: str | None = None
+    unknown_event_state: Literal["pending", "failed", "applied"] | None = None
+    unknown_event_error: str | None = None
     params_unavailable: str | None = None
 
 
@@ -187,11 +191,13 @@ class ActionCan(ApiModel):
     approve: bool
     resubmit: bool
     reconcile: bool
+    restore_local_effects: bool = False
     delete: bool = False
     reasons: dict[str, str] = Field(default_factory=dict)
 
 
 class ActionRunDetail(ActionRunOut):
+    http_lifecycle: dict[str, Any] | None = None
     log: list[ActionLogOut]
     can: ActionCan
     human_checks: list[dict[str, Any]] | None = None

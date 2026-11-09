@@ -177,7 +177,9 @@ class QaSession(CodeMixin, MutableTableMixin, Base):
 
     __tablename__ = "qa_session"
     __table_args__ = (
+        CheckConstraint("origin IN ('user','evaluation')", name="qa_session_origin"),
         Index("ix_qa_session_owner_id_last_at", "owner_id", "last_at"),
+        Index("ix_qa_session_interactive_owner", "ontology_id", "owner_id", "last_at", "code", postgresql_where=text("origin='user'")),
         {"comment": "问数会话"},
     )
 
@@ -185,6 +187,7 @@ class QaSession(CodeMixin, MutableTableMixin, Base):
         BigInteger, ForeignKey("sys_user.id"), nullable=False, comment="拥有者（sys_user.id）"
     )
     title: Mapped[str] = mapped_column(String(60), nullable=False)
+    origin: Mapped[str] = mapped_column(String(12), nullable=False, default="user", server_default="user")
     scope: Mapped[str | None] = mapped_column(String(60), comment="范围（QA_SCOPE_OPTIONS.value，如 华东）")
     caliber: Mapped[str | None] = mapped_column(
         String(32), comment="会话口径：指标口径变体标签（如 不含税 / 含税），自由文本，空 = 不限（qa_0004）"
@@ -506,6 +509,14 @@ class QaEvalQuestion(CodeMixin, MutableTableMixin, Base):
     )
     last_result: Mapped[EvalLast | None] = mapped_column(enum_column(EvalLast, 8))
     cr_code: Mapped[str | None] = mapped_column(String(32))
+
+
+class QaEvalGate(IdMixin, MutableTableMixin, Base):
+    __tablename__ = "qa_eval_gate"
+    __table_args__ = (UniqueConstraint("ontology_id"),)
+
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    config: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
 
 
 class QaEvalRun(CodeMixin, OntologyVersionMixin, MutableTableMixin, Base):

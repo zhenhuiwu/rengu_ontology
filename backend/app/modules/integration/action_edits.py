@@ -31,6 +31,7 @@ from app.core.errors import AppError, Forbidden
 from app.modules.action.checker import structured_params
 from app.modules.action.models import ActionType, TypeStatus
 from app.modules.action.sections import action_def
+from app.modules.functions.invocations import action_invocations
 from app.modules.static.repo import StaticRepo
 
 # Identity, money, personal data and scope columns are deliberately not writable here.
@@ -247,6 +248,7 @@ async def value_source(session, user, source, params, *, depth=0):
     raise unavailable("值只能来自已声明参数、JSON字面量或固定版本函数")
 
 
+@action_invocations
 async def resolved_params(session, user, definition, params):
     values = dict(params)
     for param in definition.get("params", []):
@@ -299,6 +301,8 @@ async def validate_source_definition(session, source):
     if record is None:
         raise unavailable("函数绑定版本未发布或不可用")
     snapshot = record[1].snapshot
+    if isinstance(snapshot, dict) and snapshot.get("runtimeMode") == "remote_job":
+        raise unavailable("异步函数不能用于立即值映射，请先在自动化函数步骤取得结果")
     if (
         not isinstance(snapshot, dict)
         or not isinstance(snapshot.get("code"), str)
@@ -404,6 +408,12 @@ async def object_operation(session, user, obj, definition):
 async def existing_row(session, user, obj, governed, code, *, lock=True):
     if not isinstance(code, str) or not code or len(code) > 64 or "\x00" in code:
         raise unavailable("对象引用须为真实对象编号")
+    if obj.code in session.info.get("object_compositions", {}):
+        from app.modules.data.object_composition import enforce_sources, scope_compositions
+        session.info["composition_viewer"] = user
+        await scope_compositions(session, user)
+        governed = next(g for g in governed_tables(user.ontology_id, session).values() if g.object_type == obj.code and not g.inherit)
+        await enforce_sources(session, user, [obj.code])
     # Count before row filtering: duplicate historical business codes are never silently selected.
     identities = identity_rows(governed).subquery()
     ids = list(
@@ -416,6 +426,12 @@ async def existing_row(session, user, obj, governed, code, *, lock=True):
         raise Forbidden("没有引用对象的行权限")
     # 外部镜像没有 public.<对象名>，按已限定的同步结果取行；子查询不能 FOR UPDATE。
     source = row_source(governed)
+    if lock and source is not governed.table and governed.storage_kind == "local" and (governed.source_metadata or {}).get("kind") == "composition":
+        locked = await session.scalar(select(governed.table.c.id).where(
+            governed.table.c.id == ids[0], governed.table.c.ontology_id == user.ontology_id,
+        ).with_for_update())
+        if locked is None:
+            raise Forbidden("引用对象已变化或超出当前本体")
     query = select(source).where(row_identity_column(governed, source) == ids[0])
     if governed.projection is not None:
         query = query.where(source.c[governed.scope_column] == user.ontology_id)
@@ -426,6 +442,14 @@ async def existing_row(session, user, obj, governed, code, *, lock=True):
     row = (await session.execute(query)).mappings().one_or_none()
     if row is None:
         raise Forbidden("引用对象不存在、不唯一或超出当前用户行权限")
+    from app.common.source_read import record
+    from app.core.schema import _fmt_dt_seconds
+    from app.core import clock
+
+    # Record the observed configured sources without claiming a historical read snapshot.
+    record(session, [{"sourceType": governed.storage_kind, **(getattr(governed, "source_metadata", None) or {}),
+                      "objectType": obj.code, "mode": "current-object",
+                      "readAt": _fmt_dt_seconds(clock.now())}])
     return row
 
 
@@ -501,10 +525,37 @@ async def relation_binding(session, identity):
     return link, src, sg, dst, dg, column
 
 
+async def recheck_local_effects(session, user, run, definition):
+    """Lock local write targets before checking the original run against current facts."""
+    await business_edits(session, user, run, definition)
+    if definition.get("targetKind"):
+        if run.obj_kind != definition["targetKind"]:
+            raise unavailable("动作目标与已发布定义不匹配")
+        obj, governed = await object_binding(session, definition["targetKind"])
+        await object_operation(session, user, obj, definition)
+        await existing_row(session, user, obj, governed, run.obj_id)
+    from app.modules.action.checker import DatabaseSubmissionChecker
+    from app.modules.integration.execution import criteria_user
+
+    checker_options = {"completed_http_run": run} if "lifecycle" in (definition.get("httpMapping") or {}) else {}
+    result = await DatabaseSubmissionChecker(session, await criteria_user(session, user, run)).run(
+        definition, {"objKind": run.obj_kind, "objId": run.obj_id,
+                     "params": structured_params(run.params if run.params is not None else run.params_text),
+                     "actionRunId": run.code},
+        **checker_options,
+    )
+    if result["failed"]:
+        raise AppError("本体效果执行前的条件已不满足", code="SUBMISSION_CRITERIA_FAILED",
+                       status_code=422, details={"failed": result["failed"]})
+
+
+@action_invocations
 async def business_edits(session, user, run, definition, *, apply=False):
     edits = definition["writeback"]["edits"]
     if not edits:
         return
+    if apply:
+        await recheck_local_effects(session, user, run, definition)
     check_func(user, "action-center", "manage")
     params = structured_params(run.params if run.params is not None else run.params_text)
     touched = set()
@@ -527,6 +578,14 @@ async def business_edits(session, user, run, definition, *, apply=False):
                 raise unavailable("同一关系属性不能重复赋值")
             touched.add((obj.code, source_code, column.name))
             values = {column.name: target[next(iter(column.foreign_keys)).column.name]}
+            from app.modules.dynamic.lifecycle_runtime import retain_action_change
+
+            original_columns = set(values)
+            await retain_action_change(session, user, run, obj, governed, source_code, row, values, apply=apply)
+            for changed_column in values.keys() - original_columns:
+                if (obj.code, source_code, changed_column) in touched:
+                    raise unavailable("生命周期结果与其他编辑重复赋值")
+                touched.add((obj.code, source_code, changed_column))
             await result_scope(session, user, obj, governed, row["id"], values)
             # Reparenting may move a row out of scope: evaluate the resulting row before committing.
             if apply:
@@ -539,7 +598,7 @@ async def business_edits(session, user, run, definition, *, apply=False):
             continue
         obj, governed = await object_binding(session, edit.get("obj"))
         await object_operation(session, user, obj, definition)
-        if governed.source_sql:
+        if governed.source_sql and (governed.storage_kind == "mirror" or (governed.source_metadata or {}).get("kind") != "composition"):
             raise unavailable("外部镜像为只读数据，属性编辑须由已授权外部动作执行，不能在本地修改镜像")
         if governed.write_columns is not None and edit.get("op") != "修改":
             raise unavailable("配置绑定仅允许修改已授权字段")
@@ -586,7 +645,6 @@ async def business_edits(session, user, run, definition, *, apply=False):
                 governed.table.c[column], await value_source(session, user, source, params)
             )
             touched.add((obj.code, assignment_target, column))
-        await result_scope(session, user, obj, governed, row["id"], values)
         if edit.get("op") == "新建":
             identity = (
                 "NEW-" + hashlib.sha256(f"{run.ontology_id}:{run.code}:{obj.code}".encode()).hexdigest()[:24]
@@ -617,12 +675,26 @@ async def business_edits(session, user, run, definition, *, apply=False):
                     if hasattr(original, "value"):
                         original = original.value
                     required[column.name] = column_value(column, original)
+            from app.modules.dynamic.lifecycle_runtime import retain_action_change
+
+            complete = {**required, **values}
+            await retain_action_change(session, user, run, obj, governed, identity, row, complete, apply=apply, create=True)
+            await result_scope(session, user, obj, governed, row["id"], complete)
             if apply:
                 await session.execute(
-                    insert(governed.table).values(**{**required, **values}, created_by=user.id)
+                    insert(governed.table).values(**complete, created_by=user.id)
                 )
                 await existing_row(session, user, obj, governed, identity)
         elif edit.get("op") == "修改":
+            from app.modules.dynamic.lifecycle_runtime import retain_action_change
+
+            original_columns = set(values)
+            await retain_action_change(session, user, run, obj, governed, code, row, values, apply=apply)
+            for column in values.keys() - original_columns:
+                if (obj.code, code, column) in touched:
+                    raise unavailable("生命周期结果与其他编辑重复赋值")
+                touched.add((obj.code, code, column))
+            await result_scope(session, user, obj, governed, row["id"], values)
             if apply:
                 await session.execute(
                     update(governed.table)

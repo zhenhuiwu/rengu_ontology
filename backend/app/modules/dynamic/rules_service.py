@@ -19,7 +19,7 @@ from app.common.ontology import require_ontology_id
 from app.common.pagination import Page, PageParams
 from app.core.clock import now
 from app.core.errors import AppError, NotFound
-from app.core.schema import _fmt_dt, _fmt_dt_seconds, parse_display_dt
+from app.core.schema import _fmt_dt_seconds, parse_display_dt
 from app.db.dialects import get_adapter
 from app.modules.action.models import ActionType
 from app.modules.dynamic.cr_link import CrLink, lifecycle_sections, rule_sections
@@ -240,7 +240,7 @@ class RuleService:
     async def meta(self) -> dict[str, Any]:
         from app.modules.action.models import TypeStatus
         from app.modules.dynamic.catalog import get_list_catalog
-        from app.modules.event.models import EventPayloadField, EventType
+        from app.modules.event.models import EventPayloadField, EventSubscription, EventType
         from app.modules.event.payload_schema import field_paths
 
         rows = (
@@ -308,6 +308,17 @@ class RuleService:
             if self.user.func.get("event-types") in ("view", "manage")
             else []
         )
+        subscriptions = {}
+        if events:
+            for event_id, name, kind, rule_code, status in await self.session.execute(
+                select(EventSubscription.event_type_id, EventSubscription.name, EventSubscription.kind,
+                       EventSubscription.rule_code, EventSubscription.status)
+                .where(EventSubscription.event_type_id.in_([event.id for event in events]))
+                .order_by(EventSubscription.event_type_id, EventSubscription.seq, EventSubscription.id)
+            ):
+                subscriptions.setdefault(event_id, []).append({
+                    "name": name, "kind": kind.value, "ruleId": rule_code, "status": status.value,
+                })
         functions = []
         if self.user.func.get("functions") in ("view", "manage"):
             from app.modules.functions.models import FnVersion, Function
@@ -322,6 +333,8 @@ class RuleService:
                 snapshot = version.snapshot
                 try:
                     if not isinstance(snapshot, dict) or type(snapshot.get("timeoutS")) is not int:
+                        continue
+                    if snapshot.get("runtimeMode") == "remote_job":
                         continue
                     inputs, _ = definition_signature(snapshot)
                 except (AppError, KeyError, TypeError):
@@ -361,6 +374,7 @@ class RuleService:
                     relations.append({"id": bound.code, "name": bound.display_name, "from": src.code, "to": dst.code, "fields": fields})
         return {
             "confirmers": list(dict.fromkeys(confirmers)),
+            "notificationRecipients": catalog.data["people"],
             "mappingSources": sorted(sources),
             "triggers": ["全部", "定时", "事件"],
             "statuses": ["全部", *statuses],
@@ -411,6 +425,7 @@ class RuleService:
                     "id": event.code,
                     "name": event.name,
                     "objKind": event.obj_kind,
+                    "subscriptions": subscriptions.get(event.id, []),
                     "fields": [
                         {
                             "api": path,
@@ -592,7 +607,7 @@ class RuleService:
                     "ver": d.version,
                     "status": "草稿",
                     "by": d.by,
-                    "at": _fmt_dt(d.at) if d.at else None,
+                    "at": _fmt_dt_seconds(d.at) if d.at else None,
                     "change": d.change,
                     "cr": d.cr_code,
                 }
@@ -603,7 +618,7 @@ class RuleService:
                     "ver": v.version,
                     "status": "生效中" if v.version == r.version else "已替代",
                     "by": v.by,
-                    "at": _fmt_dt(v.at),
+                    "at": _fmt_dt_seconds(v.at),
                     "change": v.change,
                 }
             )
@@ -711,6 +726,8 @@ class RuleService:
         return TargetIn(kind="rule", id=r.code, is_new=r.version is None, name=r.name)
 
     async def _open(self, r: Rule, cr: str) -> RuleDraft:
+        from app.modules.dynamic.rule_editor import assert_unmanaged_rule
+        assert_unmanaged_rule(r)
         d = (await self._drafts()).get(r.id)
         if d is not None:
             if d.cr_code != cr:
@@ -745,6 +762,8 @@ class RuleService:
     async def discard_draft(self, code: str, cr: str | None) -> None:
         """放弃本规则草稿：删草稿行；从未发布过的新规则连同规则一起删。"""
         r = await self.get(code)
+        from app.modules.dynamic.rule_editor import assert_unmanaged_rule
+        assert_unmanaged_rule(r)
         d = (await self._drafts()).get(r.id)
         if d is None or (cr and cr != d.cr_code):
             raise NotFound("该规则没有草稿", details={"id": code, "cr": cr})
@@ -767,6 +786,9 @@ class RuleService:
     async def save_draft(self, code: str, body: RuleDraftIn) -> dict[str, Any]:
         """R7 保存到草稿：只有在变更单里的规则能改；自动暂存开启时必填参数都要有取值来源。"""
         r = await self.get(code)
+        from app.modules.dynamic.rule_editor import assert_unmanaged_rule, reject_interface_origin
+        assert_unmanaged_rule(r)
+        reject_interface_origin(body.trigger)
         drafts = await self._drafts()
         d = drafts.get(r.id)
         if d is None or (body.cr and body.cr != d.cr_code):
@@ -800,10 +822,34 @@ class RuleService:
         catalog = await get_catalog(self.session, self.user)
         if st.confirmer and catalog.person(st.confirmer) is None:
             errs.append(("autoStage.confirmer", "确认人不能定位唯一在用用户，请重新选择"))
-        sources = (await self.meta())["mappingSources"]
+        from app.modules.action.models import TypeStatus
+        from app.modules.dynamic.rule_mapping import mapping_sources
+        from app.modules.event.models import EventType
+
+        trigger = body.trigger if body.trigger is not None else cur["trigger"]
+        event = None
+        if trigger.get("kind") == "事件" and trigger.get("eventId"):
+            event = await self.session.scalar(select(EventType).where(
+                EventType.code == trigger["eventId"], EventType.status != TypeStatus.draft,
+                EventType.retired_release_id.is_(None),
+            ))
+        sources = mapping_sources(event.payload if event is not None else ())
+        from app.modules.action.checker import param_valid
+        by_name = {p.name: p for p in at.params} if at is not None else {}
+        seen = set()
         for i, m in enumerate(st.mapping):
+            if m.param not in by_name or m.param in seen:
+                errs.append((f"autoStage.mapping[{i}].param", "动作参数不存在或重复"))
+            seen.add(m.param)
             if m.from_ and m.from_ not in sources and not m.from_.startswith("固定值："):
                 errs.append((f"autoStage.mapping[{i}].from", "取值来源不在可选列表里"))
+            if m.from_ == "固定值" and m.param in by_name:
+                try:
+                    valid = param_valid(by_name[m.param].type, m.value)
+                except AppError:
+                    valid = False
+                if not valid:
+                    errs.append((f"autoStage.mapping[{i}].value", "固定值类型必须与动作参数类型一致"))
         if errs:
             raise validation(errs)
         if st.enabled and at is not None:
@@ -830,10 +876,10 @@ class RuleService:
             "validitySeconds": st.validity_seconds,
             "actionTypeId": st.action_type_id,
             "confirmer": st.confirmer,
-            "mapping": [{"param": m.param, "from": m.from_} for m in st.mapping],
+            "mapping": [m.model_dump(by_alias=True, exclude_unset=True) for m in st.mapping],
         }
         patch = {**d.patch, "conds": conds, "autoStage": auto}
-        for key in ("logic", "obj_kind", "dedupe", "cooldown", "expr"):
+        for key in ("name", "desc", "level", "logic", "obj_kind", "dedupe", "cooldown", "expr", "output"):
             value = getattr(body, key)
             if value is not None:
                 patch[{"obj_kind": "objKind"}.get(key, key)] = value
@@ -852,9 +898,13 @@ class RuleService:
 
             patch["expr"] = ast.unparse(selected_expression(cur, {**cur, "conds": conds}))
         if any(
-            value is not None for value in (body.conds, body.logic, body.expr, body.trigger, body.obj_kind)
+            value is not None for value in (body.conds, body.logic, body.expr, body.trigger, body.obj_kind, body.output)
         ):
             await validate_definition(self.session, self.user, {**cur, **patch})
+        from app.modules.automation.rule_binding import validate_binding
+        await validate_binding(self.session, self.user, {**cur, **patch})
+        from app.modules.dynamic.rule_notifications import validate_rule_notification
+        await validate_rule_notification(self.session, {**cur, **patch})
         d.patch = patch
         d.by, d.at = self.user.name, now()
         await self.session.flush()
@@ -1273,7 +1323,7 @@ class LifecycleService:
                 "ver": v.version,
                 "status": "生效中" if v.version == eff else "已替代",
                 "by": v.by,
-                "at": _fmt_dt(v.at),
+                "at": _fmt_dt_seconds(v.at),
                 "change": v.change,
             }
             if v.release_id:
@@ -1304,7 +1354,7 @@ class LifecycleService:
             if vs and vs[0]["ver"] != lc.version:
                 v = await version_row(self.session, lc, vs[0]["ver"])
                 assert v is not None and v.snapshot is not None
-                head = {**lifecycle_head(lc), "version": v.version, "updatedAt": _fmt_dt(v.at)}
+                head = {**lifecycle_head(lc), "version": v.version, "updatedAt": _fmt_dt_seconds(v.at)}
                 return {**head, **v.snapshot, "versions": vs, "draft": None, "readonly": True}
             return {
                 **(await lifecycle_def(self.session, lc)),
@@ -1346,7 +1396,7 @@ class LifecycleService:
         lc = await self.get(object_id)
         statement = select(LifecycleChange).where(LifecycleChange.lifecycle_id == lc.id)
         if illegal:
-            statement = statement.where(LifecycleChange.transition_id.is_(None))
+            statement = statement.where(LifecycleChange.transition_id.is_(None), ~LifecycleChange.by.contains(" · 未核验 "))
         total = int(await self.session.scalar(select(func.count()).select_from(statement.subquery())) or 0)
         page = params.clamp(total)
         rows = list(
@@ -1363,7 +1413,7 @@ class LifecycleService:
     ) -> list[dict[str, Any]]:
         q = select(LifecycleChange).where(LifecycleChange.lifecycle_id == lc.id)
         if illegal:
-            q = q.where(LifecycleChange.transition_id.is_(None))
+            q = q.where(LifecycleChange.transition_id.is_(None), ~LifecycleChange.by.contains(" · 未核验 "))
         if since is not None:
             q = q.where(LifecycleChange.at >= since)
         if until is not None:
@@ -1403,6 +1453,7 @@ class LifecycleService:
                 "from": r.from_state,
                 "to": r.to_state,
                 "trId": trs.get(r.transition_id) if r.transition_id else None,
+                "verification": "unverified" if " · 未核验 " in r.by else "matched" if r.transition_id else "illegal",
                 "by": r.by,
                 "alertId": alerts.get(r.alert_id) if r.alert_id else None,
             }

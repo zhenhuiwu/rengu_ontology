@@ -241,6 +241,8 @@ class ObjectSource:
     url: object
     datasource: str
     ontology_id: int
+    storage_kind: str = "external"
+    source_metadata: dict | None = None
 
     @property
     def is_dm(self):
@@ -461,4 +463,6 @@ async def resolve_source(session, obj, *, allow_dm=False):
     table = Table(
         item["table"], MetaData(), *(Column(name, typ) for name, typ in types.items()), schema=item["schema"]
     )
-    return ObjectSource(table, columns, columns[pk], url, ds.code, ontology_id)
+    return ObjectSource(table, columns, columns[pk], url, ds.code, ontology_id,
+                        source_metadata={"objectType": obj.code, "datasourceId": ds.code,
+                                         "sourceType": ds.type.value, "table": source_table, "readMode": "external"})

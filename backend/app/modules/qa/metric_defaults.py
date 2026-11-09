@@ -35,6 +35,7 @@ class PublishedRange:
     timezone: str
     direct_source: bool = False
     program: bool = False
+    bare_metric: bool = False
 
     @property
     def note(self):
@@ -144,6 +145,8 @@ async def resolve_default(session, user, question, *, ver=None):
             "options": [f"{m.display_name}（{m.api_name}）" for m in matches[:6]],
         }
     metric = matches[0]
+    words = [metric.code, metric.api_name, metric.display_name, *meta_def(metric.def_rows)["synonyms"]]
+    bare_metric = any(question.strip().rstrip("?？").casefold() == str(word).casefold() for word in words)
     if all_time_requested(question):
         return None, None
     value = exec_def(metric.def_rows).get("defaultRange")
@@ -152,18 +155,21 @@ async def resolve_default(session, user, question, *, ver=None):
     try:
         configured = default_range(value)
         from app.modules.static.metric_program import is_program
-        from app.modules.static.metric_trial import parse_formula, program_details
-        if is_program(parse_formula(metric.formula)):
-            info = await program_details(session, user, {"id": metric.code, "formula": metric.formula,
-                                                       "def": metric.def_rows})
+        from app.modules.static.metric_trial import metric_definition, parse_formula, program_details
+        from app.modules.static.metric_relation import parse_relation_plan, relation_details
+
+        saved = await metric_definition(session, metric.code, user)
+        relation = parse_relation_plan(saved) is not None
+        if relation or is_program(parse_formula(saved["formula"])):
+            info = await relation_details(session, user, saved) if relation else await program_details(session, user, saved)
             if not info["hasTimeField"]:
                 raise AppError("快照组合指标不能配置默认时间范围", code="METRIC_DEFAULT_UNAVAILABLE", status_code=422)
             start, end, lo, hi = metric_window(configured["days"])
             return PublishedRange(metric.code, metric.display_name, metric.version, "", "", configured["days"],
                                   str(start), str(end), lo.isoformat(), hi.isoformat(), (), str(lo.tzinfo),
-                                  program=True), None
+                                  program=True, bare_metric=bare_metric), None
         objects = list(await session.scalars(select(ObjectType)))
-        definition = {"formula": metric.formula, "def": metric.def_rows}
+        definition = saved
         from app.common.sql_guard import ensure_governed_tables
 
         await ensure_governed_tables(session)
@@ -179,15 +185,7 @@ async def resolve_default(session, user, question, *, ver=None):
         if is_deny_all(user.row_filters.get(bound.object.code, {"deny": True})):
             raise AppError("当前身份无权查询该指标对象", code="NO_PERMISSION", status_code=403)
         direct_source = getattr(bound.governed, "binding", None) is not None
-        if direct_source and not any(
-            question.strip().rstrip("?？").casefold() == str(word).casefold()
-            for word in (
-                metric.code,
-                metric.api_name,
-                metric.display_name,
-                *meta_def(metric.def_rows)["synonyms"],
-            )
-        ):
+        if direct_source and not bare_metric:
             raise AppError(
                 "该来源当前仅支持直接提问已发布指标名称以计算默认范围汇总；额外条件或分组尚不可执行",
                 code="METRIC_DEFAULT_UNAVAILABLE",
@@ -214,6 +212,7 @@ async def resolve_default(session, user, question, *, ver=None):
             predicates,
             str(metric_window(configured["days"])[2].tzinfo),
             direct_source,
+            bare_metric=bare_metric,
         ), None
     except (ValueError, AppError) as error:
         reason = error.message if isinstance(error, AppError) else "默认时间范围配置不合法"

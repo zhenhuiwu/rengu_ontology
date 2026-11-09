@@ -214,6 +214,7 @@ class QueryResponse(ApiModel):
     model_config = ConfigDict(extra="forbid")
     ext_status: ExtStatus
     ext_ref: str | None = Field(default=None, max_length=128)
+    rengu_lifecycle_receipt: dict | None = None
 
     @field_validator("ext_ref")
     @classmethod
@@ -331,13 +332,15 @@ class HttpAdapter:
             if len(response.content) > 65_536:
                 raise ValueError
             result = QueryResponse.model_validate(response.json())
-        except (ValidationError, ValueError):
+        except (ValidationError, ValueError, RecursionError):
             raise AppError(
                 "外部幂等查询响应不符合约定，不能推断执行结果",
                 code="EXT_QUERY_INVALID_RESPONSE",
                 status_code=503,
             ) from None
-        return KeyQueryResult(result.ext_status, result.ext_ref)
+        from app.modules.integration.http_lifecycle import RECEIPT_FIELD
+        raw = {RECEIPT_FIELD: result.rengu_lifecycle_receipt} if result.rengu_lifecycle_receipt is not None else {}
+        return KeyQueryResult(result.ext_status, result.ext_ref, raw)
 
 
 def probe_address_allowed(address, port, policy):

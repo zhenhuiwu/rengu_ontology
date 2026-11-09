@@ -162,6 +162,13 @@ async def restore_sections(session: AsyncSession, snapshot: Snapshot, release_id
     async with session.begin_nested():
         for builder, content in hooks:
             await builder.restore_section(session, content, release_id=release_id)
+        if any(name in snapshot or name in _registry for name in ("objectInterfaces", "sharedProperties")):
+            from sqlalchemy import select
+            from app.modules.interfaces.models import ObjectInterface
+            from app.modules.interfaces.service import validate_interface
+
+            for interface in await session.scalars(select(ObjectInterface)):
+                await validate_interface(session, interface)
 
 
 def seed_snapshot(ver: str, ctx: Any) -> Snapshot:

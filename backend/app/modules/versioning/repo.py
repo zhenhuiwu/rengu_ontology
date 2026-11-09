@@ -1,11 +1,12 @@
 from collections.abc import Sequence
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import defaultload, defer
+from sqlalchemy.orm import defaultload, load_only
 
 from app.common.pagination import PageParams
 from app.common.repository import BaseRepository
 from app.core.errors import NotFound
+from app.modules.admin.models import SysUser
 from app.modules.versioning.models import OntologyRelease
 
 
@@ -34,17 +35,29 @@ class ReleaseRepo(BaseRepository[OntologyRelease]):
         return await self.session.scalar(self._ordered().limit(1))
 
     async def formal(self) -> Sequence[OntologyRelease]:
-        return (await self.session.scalars(self._ordered().where(OntologyRelease.scope == "formal"))).all()
+        return (await self.session.scalars(self._metadata().where(OntologyRelease.scope == "formal"))).all()
+
+    def _metadata(self):
+        return self._ordered().options(
+            load_only(
+                OntologyRelease.id, OntologyRelease.ver, OntologyRelease.scope,
+                OntologyRelease.parent_id, OntologyRelease.rollback_of_id, OntologyRelease.kind,
+                OntologyRelease.note, OntologyRelease.published_by_id, OntologyRelease.published_at,
+                OntologyRelease.change_order_ids, raiseload=True,
+            ),
+            defaultload(OntologyRelease.parent).load_only(OntologyRelease.ver, raiseload=True).raiseload("*"),
+            defaultload(OntologyRelease.rollback_target).load_only(OntologyRelease.ver, raiseload=True).raiseload("*"),
+            defaultload(OntologyRelease.publisher).load_only(SysUser.name, SysUser.code, raiseload=True).raiseload("*"),
+        )
+
+    async def latest_metadata(self, *, formal: bool = False) -> OntologyRelease | None:
+        stmt = self._metadata()
+        if formal:
+            stmt = stmt.where(OntologyRelease.scope == "formal")
+        return await self.session.scalar(stmt.limit(1))
 
     async def formal_page(self, page: PageParams, kw: str = "") -> tuple[Sequence[OntologyRelease], int]:
-        stmt = self._ordered().where(OntologyRelease.scope == "formal").options(
-            defer(OntologyRelease.snapshot, raiseload=True),
-            defer(OntologyRelease.change_summary, raiseload=True),
-            defaultload(OntologyRelease.parent).load_only(OntologyRelease.ver, raiseload=True).raiseload("*"),
-            defaultload(OntologyRelease.rollback_target).load_only(
-                OntologyRelease.ver, raiseload=True
-            ).raiseload("*"),
-        )
+        stmt = self._metadata().where(OntologyRelease.scope == "formal")
         if kw.strip():
             stmt = stmt.where(or_(
                 OntologyRelease.ver.icontains(kw.strip(), autoescape=True),

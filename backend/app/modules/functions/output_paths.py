@@ -42,6 +42,8 @@ def access(node):
 
 
 def options(snapshot):
+    if snapshot.get("runtimeMode") == "remote_job":
+        return []
     if snapshot.get("runtimeMode", "local") != "remote_http":
         _, output = definition_signature(snapshot)
         kind = {"str": "string", "int": "integer", "float": "number", "bool": "boolean",
@@ -63,6 +65,8 @@ def options(snapshot):
 
 
 def selected_schema(snapshot, path):
+    if snapshot.get("runtimeMode") == "remote_job":
+        raise invalid("异步函数结果须通过持久流程步骤使用，不能作为逐行规则条件")
     if snapshot.get("runtimeMode", "local") != "remote_http":
         if path:
             raise invalid("该旧函数版本没有字段级输出合同，不能猜测返回路径")

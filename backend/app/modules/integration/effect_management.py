@@ -8,7 +8,7 @@ from app.common.outbox import OutboxEvent
 from app.common.pagination import PageParams
 from app.core import clock
 from app.core.errors import Conflict, Forbidden, NotFound
-from app.core.schema import _fmt_dt
+from app.core.schema import _fmt_dt_seconds as _fmt_dt
 from app.modules.dynamic.models import ActionRun
 from app.modules.dynamic.row_scope import scoped_instances
 from app.modules.dynamic.run_visibility import params_unavailable

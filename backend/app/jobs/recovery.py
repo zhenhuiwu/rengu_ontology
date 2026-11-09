@@ -1,9 +1,11 @@
 """Retire only orphaned periodic queue shells; never retry a business operation."""
 
 import asyncio
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 import logging
+import re
+from types import SimpleNamespace
 import zlib
 
 import procrastinate
@@ -18,6 +20,7 @@ PERIODIC = frozenset({
     ("rules", "rule.sweep"), ("qa_pages", "qa.page.sweep"),
     ("quality", "quality.sweep"),
     ("qa-eval", "qa.eval.generate"), ("qa-eval", "qa.eval.daily"),
+    ("functions", "function.jobs"), ("reconcile", "automation.resume"),
 })
 
 
@@ -120,6 +123,58 @@ async def _recovery_loop(app, queues):
             log.error("Periodic recovery unavailable: %s", type(error).__name__)
 
 
+class _SessionConnector:
+    """Use the same recovery guards inside the HTTP audit transaction."""
+
+    def __init__(self, session):
+        self.session = session
+        self.pool = SimpleNamespace(connection=self.connection)
+
+    @asynccontextmanager
+    async def connection(self):
+        yield self
+
+    def transaction(self):
+        return self.session.begin_nested()
+
+    async def execute_query_all_async_with_connection(self, connection, *, query, **values):
+        from sqlalchemy import text
+
+        query = re.sub(r"%\((\w+)\)s", r":\1", query)
+        return [dict(row) for row in (await self.session.execute(text(query), values)).mappings()]
+
+    async def execute_query_one_async_with_connection(self, connection, *, query, **values):
+        rows = await self.execute_query_all_async_with_connection(connection, query=query, **values)
+        return rows[0]
+
+
+async def recover_registered_periodic(session):
+    """Retire fixed registered shells atomically with the caller's human audit."""
+    from sqlalchemy import text
+
+    # Daily model evaluation is opt-in and cannot be enabled by an operations request.
+    allowed = PERIODIC - {("qa-eval", "qa.eval.daily")}
+
+    async def candidates(*, queue, task_name, seconds_since_heartbeat):
+        rows = await session.scalars(text("""
+            SELECT j.id FROM procrastinate_jobs j
+            LEFT JOIN procrastinate_workers w ON w.id=j.worker_id
+            WHERE j.queue_name=:queue AND j.task_name=:task AND j.status='doing'
+              AND (w.id IS NULL OR w.last_heartbeat < clock_timestamp() - make_interval(secs=>:seconds))
+            ORDER BY j.id LIMIT 100
+        """), {"queue": queue, "task": task_name, "seconds": seconds_since_heartbeat})
+        return [SimpleNamespace(id=identity) for identity in rows]
+
+    app = SimpleNamespace(
+        connector=_SessionConnector(session), job_manager=SimpleNamespace(get_stalled_jobs=candidates),
+        periodic_registry=SimpleNamespace(periodic_tasks={
+            (queue, task): SimpleNamespace(task=SimpleNamespace(queue=queue, name=task))
+            for queue, task in allowed
+        }),
+    )
+    return await recover_periodic(app)
+
+
 class ReliableApp(procrastinate.App):
     """Use the public worker lifecycle and middleware hooks for every existing CLI."""
 
@@ -129,12 +184,17 @@ class ReliableApp(procrastinate.App):
         super().__init__(worker_defaults=defaults, **kwargs)
 
     async def run_worker_async(self, **kwargs):
+        from app.jobs.observability import process_lifespan
+
         queues = kwargs.get("queues", self.worker_defaults.get("queues"))
-        await recover_periodic(self, queues)
-        recovery = asyncio.create_task(_recovery_loop(self, queues))
-        try:
-            await super().run_worker_async(**kwargs)
-        finally:
-            recovery.cancel()
-            with suppress(asyncio.CancelledError):
-                await recovery
+        concurrency = kwargs.get("concurrency", self.worker_defaults.get("concurrency", 1))
+        async with process_lifespan("worker", queues=queues if queues is not None else ["*"],
+                                    concurrency=concurrency, connector=self.connector):
+            await recover_periodic(self, queues)
+            recovery = asyncio.create_task(_recovery_loop(self, queues))
+            try:
+                await super().run_worker_async(**kwargs)
+            finally:
+                recovery.cancel()
+                with suppress(asyncio.CancelledError):
+                    await recovery

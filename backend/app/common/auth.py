@@ -103,6 +103,7 @@ def definition_only_request(request: Request) -> bool:
         api_prefix("data") + path for path in (
             "/datasources", "/datasources/meta", "/datasources/{ds_id}",
             "/datasources/{ds_id}/tables", "/datasources/{ds_id}/mappings",
+            "/datasources/{ds_id}/sync-status", "/external-read-bindings/{code}/health",
             "/ext-systems", "/ext-systems/{sys_id}", "/ext-systems/{sys_id}/http-endpoints",
         )
     }:
@@ -114,6 +115,8 @@ def definition_only_request(request: Request) -> bool:
         prefix + path for path in (
             "/object-types", "/object-types/brief", "/object-types/{id}",
             "/object-types/{id}/properties", "/object-types/{id}/links", "/object-types/{id}/mappings",
+            "/shared-properties", "/shared-properties/{id}", "/object-interfaces", "/object-interfaces/{id}",
+            "/object-interfaces/{interface_id}/rules",
             "/link-types", "/link-types/{id}", "/link-types/{id}/history",
             "/link-types/catalog", "/link-types/paths", "/ontology/graph",
             "/metrics", "/metrics/groups", "/metrics/{id}", "/metrics/{id}/versions",
@@ -304,6 +307,10 @@ async def get_current_user(
                 "/action-types/{type_id}:dry-run",
                 "/object-types/{code}/search",
                 "/objects/{kind}/search",
+                "/interfaces/{id}/search",
+                "/metrics/{id}/query",
+                "/metrics/{id}/executions/{execution_id}/replay",
+                "/collections/{code}/query",
                 "/scoped-ask",
             }
             own_read_markers = {

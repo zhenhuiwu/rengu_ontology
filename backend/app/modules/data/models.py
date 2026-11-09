@@ -32,6 +32,7 @@ class DsType(LabelEnum):
     dm8 = "达梦 DM8"
     kingbase = "人大金仓 KingbaseES"
     mysql = "MySQL"
+    elasticsearch = "Elasticsearch"
     erp = "ERP"
 
 
@@ -67,7 +68,7 @@ class Datasource(CodeMixin, MutableTableMixin, Base):
     type: Mapped[DsType] = mapped_column(enum_column(DsType, 16), nullable=False, comment="类型")
     host: Mapped[str] = mapped_column(String(255), nullable=False, comment="主机")
     port: Mapped[int] = mapped_column(Integer, nullable=False, comment="端口")
-    database: Mapped[str] = mapped_column(String(128), nullable=False, comment="库名（ERP：应用编码）")
+    database: Mapped[str] = mapped_column(String(255), nullable=False, comment="库名（ES：索引范围；ERP：应用编码）")
     username: Mapped[str] = mapped_column(String(128), nullable=False, comment="用户名（接口 user）")
     password_enc: Mapped[str | None] = mapped_column(
         String(255), comment="密码摘要（只写不读，接口不返回；seed 行为空）"
@@ -144,7 +145,7 @@ class DatasourceTable(IdMixin, MutableTableMixin, Base):
     )
     seq: Mapped[int] = mapped_column(Integer, nullable=False, comment="展示顺序")
     schema_name: Mapped[str] = mapped_column(String(64), nullable=False, comment="接口 schema")
-    name: Mapped[str] = mapped_column(String(128), nullable=False, comment="表名")
+    name: Mapped[str] = mapped_column(String(255), nullable=False, comment="表名或ES索引名")
     comment: Mapped[str] = mapped_column(String(255), nullable=False, default="", comment="说明")
     row_count: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, comment="接口 rows")
     col_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, comment="接口 cols")
@@ -171,9 +172,11 @@ class ExternalReadBinding(IdMixin, MutableTableMixin, Base):
     object_code: Mapped[str] = mapped_column(String(64), nullable=False)
     datasource_code: Mapped[str] = mapped_column(String(64), nullable=False)
     schema_name: Mapped[str] = mapped_column(String(128), nullable=False)
-    table_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    table_name: Mapped[str] = mapped_column(String(255), nullable=False)
     read_columns: Mapped[list] = mapped_column(JsonType, nullable=False)
     declared_unique_key: Mapped[str | None] = mapped_column(String(128), comment="显式声明并逐次验证的视图唯一键")
+    supplementary: Mapped[dict | None] = mapped_column(JsonType, deferred=True)
+    composition_version: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1, server_default="1", deferred=True)
 
 
 class ExternalMirrorState(IdMixin, MutableTableMixin, Base):
@@ -214,6 +217,26 @@ class ExternalMirrorRun(IdMixin, Base):
     complete: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     error: Mapped[str | None] = mapped_column(Text)
     actor: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class MirrorHistorySnapshot(IdMixin, Base):
+    __tablename__ = "mirror_history_snapshot"
+    object_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    binding_signature: Mapped[str] = mapped_column(String(64), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    source_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    definition_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_metadata: Mapped[dict] = mapped_column(JsonType, nullable=False)
+
+
+class MirrorHistoryRow(IdMixin, Base):
+    __tablename__ = "mirror_history_row"
+    object_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    binding_signature: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    payload: Mapped[dict] = mapped_column(JsonType, nullable=False)
+    valid_from: Mapped[int] = mapped_column(BigInteger, ForeignKey("mirror_history_snapshot.id"), nullable=False)
+    valid_to: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("mirror_history_snapshot.id"))
 
 
 class ExternalCdcSubscription(IdMixin, Base):

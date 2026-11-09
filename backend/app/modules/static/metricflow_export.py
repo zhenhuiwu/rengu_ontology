@@ -53,6 +53,7 @@ class _Model:
     """一个对象对应一个 semantic model；维度按引用逐步登记。"""
 
     def __init__(self, obj: ObjectType, gov):
+        from app.common.object_identity import property_binding
         from app.modules.qa.object_source import primary_property
 
         pk = primary_property(obj)
@@ -68,10 +69,7 @@ class _Model:
                 {
                     "name": obj.code,
                     "type": "primary",
-                    "expr": (
-                        pk.source_column if getattr(gov, "source_sql", None)
-                        else pk.backing_column or pk.source_column
-                    ) if pk is not None else "id",
+                    "expr": property_binding(pk, gov) if pk is not None else "id",
                 }
             ],
             "dimensions": [],
@@ -132,9 +130,15 @@ def _export_metric(
         metric, objects, ontology_id, bindings, session
     )
     tree = parse_formula(metric.get("formula"))
-    if getattr(bound.governed, "binding", None) is not None or any(
+    metadata = {r.get("k"): r.get("v") for r in metric.get("def", []) if isinstance(r, dict)}
+    default_filter = (parse_formula("1 WHERE " + metadata["默认过滤"], normalize_separators=True)
+                      if metadata.get("默认过滤") else None)
+    if getattr(bound.governed, "binding", None) is not None or getattr(bound, "native_calculation", None) is not None or any(
         isinstance(n, (exp.Case, exp.Distinct, exp.Coalesce, exp.Round, exp.Abs)) for n in tree.walk()
-    ) or any(not isinstance(n.this, exp.Column) for n in tree.find_all(*AGG)):
+    ) or any(not isinstance(n.this, exp.Column) for n in tree.find_all(*AGG)) or any(
+        isinstance(n, (exp.In, exp.Or, exp.Not)) for expression in (tree, default_filter)
+        if expression is not None for n in expression.walk()
+    ):
         return [{"name": row.api_name, "type": "program", "label": row.display_name,
                  "description": metric.get("formula"), "type_params": {"metricCode": row.code},
                  "config": {"meta": {"rengu": {"id": row.code, "version": row.version,
@@ -150,10 +154,8 @@ def _export_metric(
     filters: list[str] = []
     if tree.args.get("where"):
         filters += _filters(bound, model, tree.args["where"].this)
-    metadata = {r.get("k"): r.get("v") for r in metric.get("def", []) if isinstance(r, dict)}
-    if metadata.get("默认过滤"):
-        where = parse_formula("1 WHERE " + metadata["默认过滤"], normalize_separators=True)
-        filters += _filters(bound, model, where.args["where"].this)
+    if default_filter is not None:
+        filters += _filters(bound, model, default_filter.args["where"].this)
     root = tree.expressions[0]
     while isinstance(root, exp.Paren):
         root = root.this
@@ -206,8 +208,6 @@ def _export_metric(
 
 async def export_metricflow(session, user: CurrentUser, *, ver=None) -> dict:
     check_func(user, "metrics", "view")
-    if ver:
-        raise unavailable("历史快照没有保存完整执行映射，不能导出")
     ontology_id = require_ontology_id(session)
     objects = list(await session.scalars(select(ObjectType)))
     models: dict[str, _Model] = {}
@@ -219,13 +219,30 @@ async def export_metricflow(session, user: CurrentUser, *, ver=None) -> dict:
             from app.modules.static.metric_program import is_program
 
             await enforce(session, user, [identity("metric", row.code)], "read")
-            metric = await metric_definition(session, row.code, user)
+            from app.modules.static.metric_relation import parse_relation_plan, relation_details
+
+            metric = await metric_definition(session, row.code, user, ver=ver)
+            if parse_relation_plan(metric) is not None:
+                info = await relation_details(session, user, metric)
+                metrics.append({"name": metric.get("api") or row.api_name, "type": "program", "label": metric.get("name") or row.display_name,
+                                "description": metric.get("savedFormula") or metric["formula"], "type_params": {"metricCode": row.code},
+                                "config": {"meta": {"rengu": {"id": row.code, "version": metric["version"],
+                                "unit": metric.get("unit", row.unit), "status": "已发布", "metricKind": "relation",
+                                "releaseVersion": ver, **info}}}})
+                continue
             if is_program(parse_formula(metric["formula"])):
                 info = await program_details(session, user, metric)
-                metrics.append({"name": row.api_name, "type": "program", "label": row.display_name,
+                metrics.append({"name": metric.get("api") or row.api_name, "type": "program", "label": metric.get("name") or row.display_name,
                                 "description": metric["formula"], "type_params": {"metricCode": row.code},
-                                "config": {"meta": {"rengu": {"id": row.code, "version": row.version,
-                                "unit": row.unit, "status": row.status.value, **info}}}})
+                                "config": {"meta": {"rengu": {"id": row.code, "version": metric["version"],
+                                "unit": metric.get("unit", row.unit), "status": "已发布", "releaseVersion": ver, **info}}}})
+                continue
+            if ver:
+                metrics.append({"name": metric.get("api") or row.api_name, "type": "program", "label": metric.get("name") or row.display_name,
+                                "description": metric.get("savedFormula") or metric["formula"], "type_params": {"metricCode": row.code},
+                                "config": {"meta": {"rengu": {"id": row.code, "version": metric["version"],
+                                "unit": metric.get("unit", row.unit), "status": "已发布", "releaseVersion": ver,
+                                "hasTimeField": bool((metric.get("execDef") or {}).get("timeField"))}}}})
                 continue
             bindings = await execution_bindings(session, objects, metric)
             from app.common.sql_guard import ensure_governed_tables

@@ -1,11 +1,9 @@
-"""T11 运行评测的后台任务：逐题走问数链路（chain.answer），按期望语义计划判定，
+"""T11 运行评测的后台任务：逐题走真实问数会话链路，按期望语义计划判定，
 结果写 qa_eval_run / qa_eval_fail。
 
 - 复用 eval/run.py 的做法：每题在只读连接的事务里跑、整体回滚，不改任何数据和口径。
-- [推断] 判定规则（路线 B 的链路不产出 SemPlan，只能看回答）：
-  默认反问 / 拒答 / 执行失败 → 未召回指标；显式声明的拒答或追问另按合同验证；0 行 → 过滤条件缺失；
-  回答的列名里找不到期望指标名（去掉括号注释）→ 指标选错；
-  期望维度在列名里找不到 → 维度不匹配；其余算通过。时间范围不判。
+- 保留指标/维度和显式拒答/追问合同；时间、过滤和动作目标/完整类型化参数按 eval/contracts.py。
+  缺少可信证据或旧自然语言期望为不可判定，绝不计通过。
 - Procrastinate持久队列，独立QA worker执行；每次运行持有全局与单run会话锁。
   启动只把无人执行的运行中任务标失败，保留已提交结果；不重跑已经完成的题。
 """
@@ -25,10 +23,14 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.common.ontology import DEFAULT_ONTOLOGY_ID, require_ontology_id, set_ontology_scope
+from app.core import clock
 from app.core.errors import AppError
 from app.db.dialects import get_adapter
 from app.jobs.scope import scoped_sessions, workspace_ids
 from app.modules.qa import catalog, chain
+from app.modules.qa.eval.contracts import describe, digest
+from app.modules.qa.eval.scoring import Evaluation, score
+from app.modules.qa.eval.quality import ENVIRONMENT_KEYS, EVALUATION_ENGINE_VERSION, prepare_run
 from app.modules.qa.llm import LLMClient
 from app.modules.qa.models import EvalLast, FailKind, QaEvalFail, QaEvalQuestion, QaEvalRun, RunStatus
 from app.modules.qa.readonly import scope_readonly_conn
@@ -115,7 +117,7 @@ def _expected_response_matches(expect, kind, snap, sql):
     )
 
 
-def judge(
+def _judge_basic(
     q: QaEvalQuestion,
     kind: str,
     snap: dict[str, Any],
@@ -125,7 +127,7 @@ def judge(
 ) -> tuple[FailKind, str] | None:
     """返回 None = 通过；否则 (失败类型, 实际结果文字)。"""
     if (q.expect or {}).get("action"):
-        return judge_action(q, kind, snap, sql=sql)
+        return _judge_action_basic(q, kind, snap, sql=sql)
     m = catalog.metric_of(metrics, (q.expect or {}).get("metric"))
     if m is None or not _stem(m["name"]):
         return FailKind.metric_not_recalled, "期望指标不可用：数据库目录中不存在该指标"
@@ -140,6 +142,8 @@ def judge(
         return FailKind.metric_not_recalled, f"反问：{ans.get('text', '')}"
     if kind == "empty":
         return FailKind.missing_filter, "查询结果为 0 行"
+    if (q.expect or {}).get("schemaVersion") == 2 and kind == "answer" and ans.get("card") == "table":
+        return None  # Structured scoring decides whether the execution evidence proves the metric.
     table = ans.get("table") or {}
     cols = [str(c.get("title") or c.get("key") or "") for c in table.get("columns") or []]
     hay = " ".join(cols)  # 只看列名：table.title 是问题原文，text 由列名拼出
@@ -152,7 +156,7 @@ def judge(
     return None
 
 
-def judge_action(
+def _judge_action_basic(
     q: QaEvalQuestion, kind: str, snap: dict[str, Any], *, sql: Any = _SQL_UNKNOWN
 ) -> tuple[FailKind, str] | None:
     """动作题（eval_gen）：回答是期望动作的建议卡就算通过（只建议，从不执行）。"""
@@ -172,6 +176,44 @@ def judge_action(
     return None
 
 
+def failure_kind(result: Evaluation) -> FailKind:
+    return {"time": FailKind.time_parse, "action": FailKind.wrong_metric,
+            "dimensions": FailKind.dim_mismatch, "metric": FailKind.metric_not_recalled}.get(
+                result.dimension, FailKind.missing_filter)
+
+
+def evaluate(q, kind, snap, metrics, *, sql=_SQL_UNKNOWN) -> Evaluation:
+    expect = q.expect or {}
+    if expect.get("scenario"):
+        return score(expect, snap, sql)
+    if expect.get("refuse") or expect.get("allowClarify"):
+        if _expected_response_matches(expect, kind, snap, sql):
+            return Evaluation("pass", "RESPONSE_CONTRACT_MATCH", "显式拒答/追问合同通过")
+        return Evaluation("fail", "RESPONSE_MISMATCH", "回答不满足已声明的拒答/追问合同")
+    if kind == "empty" and expect.get("result"):
+        snap = {**snap, "table": {"items": [], "columns": []}}
+    if kind == "empty" and not expect.get("result"):
+        return Evaluation("unknown", "EMPTY_RESULT", "零行本身不能证明过滤缺失或时间正确")
+    if kind == "unavailable":
+        return Evaluation("unknown", "METRIC_UNAVAILABLE", "当前本体目录无法核对期望指标", "metric")
+    baseline = None if expect.get("expectedSql") and expect.get("result") else _judge_basic(q, kind, snap, metrics, sql=sql)
+    if baseline:
+        return Evaluation("fail", "RESPONSE_MISMATCH", baseline[1],
+                          {FailKind.dim_mismatch: "dimensions", FailKind.wrong_metric: "action"}.get(
+                              baseline[0], "metric"))
+    return score(expect, snap, sql)
+
+
+def judge(q, kind, snap, metrics, *, sql=_SQL_UNKNOWN) -> tuple[FailKind, str] | None:
+    """Compatibility for existing manual/auto evaluators; unknown has an explicit, stable prefix."""
+    result = evaluate(q, kind, snap, metrics, sql=sql)
+    return None if result.status == "pass" else (failure_kind(result), result.actual)
+
+
+def judge_action(q, kind, snap, *, sql=_SQL_UNKNOWN) -> tuple[FailKind, str] | None:
+    return judge(q, kind, snap, {}, sql=sql)
+
+
 async def execute(
     session: AsyncSession,
     conn: AsyncConnection,
@@ -187,42 +229,186 @@ async def execute(
 
     checkpoint 每题后调用（后台任务里 commit 让前端看到进度）。
     """
-    oid = require_ontology_id(session)
-    qs = [q for q in (await session.scalars(questions_query(group))).all() if own_question(q, oid)][:limit]
-    metrics, _ = await catalog.directory(session)
-    from app.modules.qa import service as qa_service
-
+    from types import SimpleNamespace
+    from app.modules.qa.eval.quality import environment_snapshot
+    await session.refresh(run, with_for_update=True)
+    if run.status == RunStatus.queued:
+        run.status = RunStatus.running
+        await session.flush()
+    if run.status != RunStatus.running:
+        return run
     context = run.execution_context or {}
-    lines = qa_service.caliber_lines(context.get("caliber"), await qa_service.variant_index(session))
-    answer_context = {}
-    if lines or context.get("scope"):
-        answer_context = {"caliber_lines": lines, "session_scope": context.get("scope")}
-    run.total, run.passed = len(qs), 0
-    for q in qs:
+    if not any(key in context for key in ("questions", "evaluationResults", "scenarioProgress")) and not getattr(run, "passed", 0):
+        await prepare_run(session, user, run, group)
+    context = dict(run.execution_context or {})
+    if context.get("evaluationEngineVersion") != EVALUATION_ENGINE_VERSION:
+        raise AppError("执行与评分引擎版本已变化，请创建新评测运行", code="QA_EVAL_SNAPSHOT_CHANGED", status_code=409)
+    frozen = context["questions"][:limit]
+    ids = [q["id"] for q in frozen]
+    rows = {q.code: q for q in (await session.scalars(select(QaEvalQuestion).where(QaEvalQuestion.code.in_(ids)))).all()}
+    metrics, _ = await catalog.directory(session)
+    completed = context.get("evaluationResults") or {}
+    run.total = len(frozen)
+    run.passed = sum(r.get("status") == "pass" for r in completed.values())
+    summary = {"passed": run.passed, "failed": sum(r.get("status") == "fail" for r in completed.values()),
+               "unknown": sum(r.get("status") == "unknown" for r in completed.values()),
+               "unrun": len(frozen) - len(completed), "unknownKinds": {}}
+    run.execution_context = {**(run.execution_context or {}), "evaluationSummary": dict(summary)}
+    await session.flush()
+    if checkpoint:
+        await checkpoint()
+    for frozen_q in frozen:
+        if frozen_q["id"] in completed:
+            continue
+        q = rows.get(frozen_q["id"])
+        if q is None:
+            raise AppError("固定题集已缺失", code="QA_EVAL_SNAPSHOT_CHANGED", status_code=409)
+        expected = frozen_q["expectedPlan"] or {}
         try:
-            exp = q.expect or {}
-            if not exp.get("action") and catalog.metric_of(metrics, exp.get("metric")) is None:
+            exp = expected
+            if exp.get("schemaVersion") != 2 and not (
+                "refuse" in exp or "allowClarify" in exp
+            ):
+                result = score(exp, {}, None)  # Unreviewed/incomplete scene: do not spend a model call.
+            elif not exp.get("action") and not exp.get("refuse") and not exp.get("allowClarify") and catalog.metric_of(metrics, exp.get("metric")) is None:
                 kind, snap, sql = "unavailable", {}, None
+                result = evaluate(SimpleNamespace(expect=exp), kind, snap, metrics, sql=sql)
             else:
-                kind, snap, _n, _ms, sql = await chain.answer(
-                    session, conn, llm, user, q.question, **answer_context
-                )
-            res = judge(q, kind, snap, metrics, sql=sql)
+                result = await execute_scenario(session, conn, llm, user, run, frozen_q, metrics, checkpoint=checkpoint)
+            current = await environment_snapshot(session, user)
+            if any(current[key] != context.get(key) for key in ENVIRONMENT_KEYS):
+                raise AppError("固定评测快照发生变化", code="QA_EVAL_SNAPSHOT_CHANGED", status_code=409)
         except (AppError, DBAPIError) as e:  # SQL 被拒 / 超时 / 大模型失败：记失败，不中断整轮
             code = getattr(e, "code", None) or type(e).__name__
-            res = FailKind.metric_not_recalled, f"执行失败：{code}"
-        if res is None:
+            result = Evaluation("fail", "EXECUTION_FAILED", f"执行失败：{code}", "metric")
+        await session.refresh(run, with_for_update=True)
+        if run.status != RunStatus.running:
+            return run
+        await session.refresh(q)
+        expectation_current = digest(q.expect) == digest(expected)
+        if result.status == "pass":
             run.passed += 1
-            q.last_result = EvalLast["pass"]
+            if expectation_current:
+                q.last_result = EvalLast["pass"]
         else:
-            q.last_result = EvalLast["fail"]
-            session.add(QaEvalFail(run_id=run.id, question_id=q.id, kind=res[0], actual=res[1][:500]))
+            if expectation_current:
+                q.last_result = EvalLast["fail"] if result.status == "fail" else None
+            fk = failure_kind(result)
+            session.add(QaEvalFail(run_id=run.id, question_id=q.id, kind=fk, actual=result.actual[:500]))
+            if result.status == "unknown":
+                summary["unknownKinds"][fk.value] = summary["unknownKinds"].get(fk.value, 0) + 1
+        summary[{"pass": "passed", "fail": "failed", "unknown": "unknown"}[result.status]] += 1
+        summary["unrun"] -= 1
+        if expectation_current:
+            q.meta = {**(q.meta or {}), "evaluation": {"status": result.status, "runId": run.code,
+                      "checkedAt": clock.now().isoformat(), "expectedDigest": digest(expected),
+                      "reasons": [{"code": result.code, "message": result.message, "dimension": result.dimension}],
+                      "checks": result.checks}}
+        run.execution_context = {**(run.execution_context or {}), "evaluationSummary": dict(summary),
+            "evaluationResults": {**((run.execution_context or {}).get("evaluationResults") or {}),
+                q.code: {"expectedDigest": digest(expected), "expectedPlan": expected,
+                         "expectText": describe(expected, metrics), "status": result.status,
+                         "reasons": [{"code": result.code, "message": result.message,
+                                      "dimension": result.dimension}], "checks": result.checks}}}
         await session.flush()
         if checkpoint:
             await checkpoint()
+    await session.refresh(run, with_for_update=True)
+    if run.status != RunStatus.running:
+        return run
     run.status = RunStatus.done
+    run.note = None
+    run.execution_context = {**(run.execution_context or {}), "finishedAt": clock.now().isoformat()}
     await session.flush()
     return run
+
+
+async def execute_scenario(session, conn, llm, user, run, frozen, metrics, *, checkpoint=None):
+    """Use the production session/turn path, with an isolated persistent conversation per case."""
+    from types import SimpleNamespace
+    from app.common.context import ViewContext
+    from app.modules.qa.router import _ask_once
+    from app.modules.qa.schemas import AskIn
+    from app.modules.qa.models import QaSession
+    from app.modules.qa.service import effective_user
+    from app.modules.qa.eval.quality import environment_snapshot
+
+    exp = frozen["expectedPlan"] or {}
+    scenario = exp.get("scenario") or []
+    if len(frozen["question"]) > 500:
+        return Evaluation("unknown", "QUESTION_TOO_LONG", "题目超过真实问数入口的500字限制，请缩短题目")
+    if any(isinstance(turn, str) for turn in scenario):
+        return Evaluation("unknown", "SCENARIO_EXPECTATION_MISSING", "旧场景续问缺少逐轮结构化期望，请重新配置")
+    ctx = ViewContext()
+    pk, _ = await effective_user(session, user, ctx)
+    context = run.execution_context or {}
+    progress = dict((context.get("scenarioProgress") or {}).get(frozen["id"]) or {})
+    sid = progress.get("sessionId")
+    if not sid:
+        await session.refresh(run, with_for_update=True)
+        if run.status != RunStatus.running:
+            await session.rollback()
+            return Evaluation("unknown", "EVALUATION_CANCELLED", "评测已取消")
+        context = run.execution_context or {}
+        sid = "E" + uuid4().hex[:24]
+        session.add(QaSession(code=sid, owner_id=pk, origin="evaluation", title="评测 · " + frozen["question"][:40],
+                              last_at=clock.now(), scope=context.get("scope"), caliber=context.get("caliber")))
+        await session.flush()
+        progress = {"sessionId": sid, "turns": []}
+        run.execution_context = {**context, "scenarioProgress": {**(context.get("scenarioProgress") or {}), frozen["id"]: progress}}
+        if checkpoint:
+            await checkpoint()
+    turns = [{"question": frozen["question"], "expectedPlan": {**exp, "scenario": []}}, *scenario]
+    if progress["turns"] and progress["turns"][-1].get("turnId") is None:
+        last = progress["turns"][-1]
+        return Evaluation("fail", last["code"], f"第 {last['index'] + 1} 轮 {last['message']}")
+    for index, turn_def in enumerate(turns):
+        if index < len(progress["turns"]):
+            continue
+        await session.refresh(run)
+        if run.status != RunStatus.running:
+            return Evaluation("unknown", "EVALUATION_CANCELLED", "评测已取消")
+        current = await environment_snapshot(session, user)
+        if any((run.execution_context or {}).get(key) != current[key] for key in ENVIRONMENT_KEYS):
+            raise AppError("固定评测快照发生变化", code="QA_EVAL_SNAPSHOT_CHANGED", status_code=409)
+        conversation = await session.scalar(select(QaSession).where(QaSession.code == sid).execution_options(populate_existing=True))
+        if conversation is None or conversation.scope != context.get("scope") or conversation.caliber != context.get("caliber"):
+            raise AppError("隔离评测会话已变化", code="QA_EVAL_CONTEXT_CHANGED", status_code=409)
+        head = progress["turns"][-1]["turnId"] if progress["turns"] else None
+        turn_code = None
+        try:
+            async with session.begin_nested():
+                turn = await _ask_once(session, conn, llm, user, ctx, pk, sid,
+                                       AskIn(question=turn_def["question"], expected_head=head))
+                result = evaluate(SimpleNamespace(expect=turn_def["expectedPlan"]), turn.kind.value,
+                                  {**turn.snapshot, "_evaluationResultLimit": chain.ROW_LIMIT}, metrics, sql=turn.sql_text)
+                turn_code = turn.code
+        except (AppError, DBAPIError) as error:
+            code = getattr(error, "code", None) or type(error).__name__
+            message = error.message if isinstance(error, AppError) and code == "QA_CONTEXT_INVALID" else code
+            result = Evaluation("fail", "EXECUTION_FAILED", f"执行失败：{code}：{message}" if message != code else f"执行失败：{code}")
+        # Refresh before publication so a concurrent cancellation cannot be overwritten.
+        await session.refresh(run, with_for_update=True)
+        if run.status != RunStatus.running:
+            await session.rollback()
+            return Evaluation("unknown", "EVALUATION_CANCELLED", "评测已取消")
+        progress = {**progress, "turns": [*progress["turns"], {"turnId": turn_code, "index": index,
+                    "status": result.status, "code": result.code, "message": result.message,
+                    "checks": result.checks, "expectedDigest": digest(turn_def["expectedPlan"])}]}
+        context = run.execution_context or {}
+        run.execution_context = {**context, "scenarioProgress": {**(context.get("scenarioProgress") or {}), frozen["id"]: progress}}
+        await session.flush()
+        if checkpoint:
+            await checkpoint()
+        if turn_code is None:
+            break
+    outcomes = progress["turns"]
+    failed = next((r for r in outcomes if r["status"] == "fail"), None)
+    unknown = next((r for r in outcomes if r["status"] == "unknown"), None)
+    issue = failed or unknown
+    if issue:
+        return Evaluation(issue["status"], issue["code"], f"第 {issue['index'] + 1} 轮 {issue['message']}")
+    return Evaluation("pass", "SCENARIO_MATCH", f"同一隔离会话 {len(turns)} 轮全部通过")
 
 
 # ---------------------------------------------------------------- 持久队列执行与孤儿恢复
@@ -286,11 +472,12 @@ async def _background(
 async def _mark_failed(session: AsyncSession, run_code: str, owner: str | None, reason: str) -> None:
     await session.rollback()
     run = await session.scalar(
-        select(QaEvalRun).where(QaEvalRun.code == run_code).execution_options(populate_existing=True)
+        select(QaEvalRun).where(QaEvalRun.ontology_id == require_ontology_id(session), QaEvalRun.code == run_code)
+        .with_for_update().execution_options(populate_existing=True)
     )
     if run is not None and run.status == RunStatus.running and run.worker_id == owner:
         run.status = RunStatus.failed
-        run.note = f"运行中断：{reason}；已保留完成题目的结果，请重新运行评测"
+        run.note = f"运行中断：{reason}；已保留完成轮次，可在快照一致时恢复"
         await session.commit()
 
 
@@ -301,7 +488,9 @@ async def _execute_background(
     from app.db.session import get_qa_readonly_engine
     from app.modules.qa.llm import get_llm
 
-    run = await s.scalar(select(QaEvalRun).where(QaEvalRun.code == run_code))
+    run = await s.scalar(select(QaEvalRun).where(
+        QaEvalRun.ontology_id == require_ontology_id(s), QaEvalRun.code == run_code,
+    ).with_for_update().execution_options(populate_existing=True))
     if run is None or run.status not in (RunStatus.queued, RunStatus.running):
         return  # 重复交付/迟到任务不能覆盖恢复后的终态。
     owner = current_worker_id()
@@ -309,6 +498,7 @@ async def _execute_background(
     await s.commit()
     try:
         context = run.execution_context or {}
+        s.info["data_purpose"] = context.get("dataPurpose")
         if context.get("ontologyId", run.ontology_id) != require_ontology_id(s):
             raise AppError("评测工作空间上下文不匹配", code="ONTOLOGY_SCOPE_CONFLICT", status_code=409)
         if context:
@@ -368,7 +558,7 @@ async def _recover_workspace(ontology_id: int) -> int:
                     from app.modules.qa.eval.queue import fail_interrupted
 
                     await fail_interrupted(session, run.queue_job_id)
-                note = "运行中断：服务重启，已保留完成题目的结果，请重新运行评测"
+                note = "运行中断：服务重启，已保留完成轮次，可在快照一致时恢复"
                 run.note = f"{run.note}\n{note}" if run.note else note
                 recovered += 1
         await session.commit()

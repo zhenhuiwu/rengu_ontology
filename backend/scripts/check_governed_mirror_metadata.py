@@ -84,6 +84,7 @@ exec(compile(FixtureImports().visit(ast.Module(body=functions, type_ignores=[]))
 
 class Session:
     def __init__(self, rows, states=None, ready=True):
+        self.info = {}
         self.rows = rows
         self.states = states if states is not None else [fixture[0] for fixture in rows]
         self.ready = ready
@@ -117,7 +118,8 @@ def fixture(code):
     src = NS(code="source", name="Source", type=NS(value="dm8"), host="fixture.invalid", port=1234,
              database="fixture", username="fixture", ssl=False, password_enc="", lock_version=1)
     state = NS(object_code=code, binding_signature=namespace["signature"](binding, src, obj),
-               status="succeeded", complete=True, cursor_value={"deletionsAligned": True})
+               status="succeeded", complete=True, cursor_value={"deletionsAligned": True},
+               lock_version=1, active_run_id=1)
     return state, obj, binding, src
 
 

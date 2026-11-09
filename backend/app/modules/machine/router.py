@@ -26,7 +26,7 @@ from app.modules.functions.models import Function
 from app.modules.functions.router import path_code
 from app.modules.functions.schemas import TestIn
 from app.modules.machine import tools
-from app.modules.qa.explore_api import ExploreIn, _bind, _facets, _item
+from app.modules.qa.explore_api import ExploreIn, _bind, _facets, _item, _read_consistency, _read_source_metadata
 from app.modules.qa.object_source import check_object_read
 
 router = APIRouter(tags=["machine"])
@@ -83,6 +83,9 @@ async def objects_query(body: ObjectsQueryIn, session: SessionDep, user: Current
         "bound": True,
         "boundProps": bd.out,
         "facets": facets,
+        "dataSource": _read_source_metadata(bd),
+        "mirrorCompleteness": getattr(bd.source, "mirror_completeness", None),
+        "consistency": _read_consistency(bd),
     }
 
 
@@ -95,6 +98,7 @@ async def objects_query(body: ObjectsQueryIn, session: SessionDep, user: Current
     summary="机器接口：调用已发布函数（本地或受控远程纯计算）",
 )
 async def function_invoke(code: str, body: TestIn, session: SessionDep, user: CurrentUserDep) -> dict:
+    session.info.setdefault("function_origin", {"kind": "api", "phase": "execute"})
     code = path_code(code)
     status = await session.scalar(select(Function.status).where(Function.code == code))
     if status != "published":
@@ -102,6 +106,12 @@ async def function_invoke(code: str, body: TestIn, session: SessionDep, user: Cu
             "函数不存在或未发布", code="FUNCTION_NOT_PUBLISHED", status_code=404 if status is None else 409
         )
     fn = await service.detail(session, code)
+    if not body.version and fn.get("runtimeMode") == "remote_job":
+        from app.core.config import api_prefix
+
+        raise AppError("异步函数需要通过持久任务提交", code="FUNCTION_ASYNC_REQUIRED", status_code=422,
+                       details={"submitPath": f"{api_prefix('ontology')}/functions/{code}/jobs",
+                                "idempotencyHeader": "Idempotency-Key"})
     start = time.perf_counter()
     if body.version:
         from app.contracts.functions import invoke_version
@@ -111,10 +121,11 @@ async def function_invoke(code: str, body: TestIn, session: SessionDep, user: Cu
         from app.modules.functions.executor import authorize, invoke_snapshot
         await authorize(session, user, code)
         output = await invoke_snapshot(fn, body.input, ontology_id=require_ontology_id(session),
-                                       code=code, version=fn["version"])
+                                       code=code, version=fn["version"], session=session, user=user)
     return {
         "ok": True,
         "functionId": code,
+        "invocationId": session.info.get("last_function_invocation"),
         "version": body.version or fn["version"],
         "output": output,
         "ms": max(0, round((time.perf_counter() - start) * 1000)),

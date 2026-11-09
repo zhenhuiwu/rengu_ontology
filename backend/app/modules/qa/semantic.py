@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -31,8 +32,12 @@ METRIC_GUIDE = (
     '"filters": [{"dimension": "模型__维度", "op": "=", "value": "库里的取值"}], '
     '"time": {"start": "YYYY-MM-DD", "end": "YYYY-MM-DD", "grain": "day 或 none"}}} ```；'
     "名字只能照抄“指标层”里的；end 不含当天（左闭右开）；grain=day 表示按天看趋势，"
-    "none 表示整段汇总；不问时间就不写 time。要按月 / 周、跨模型维度、IN / LIKE / 排序取前几名等"
-    "指标层表达不了的，照常写 SQL。\n"
+    "none 表示整段汇总；不问时间就不写 time。已保存的程序指标按各条目声明的日/周/月、维度和筛选合同执行。"
+    "程序指标的dimensions与filters.dimension必须照抄目录中的裸维度id，例如city；时间粒度写入time.grain。"
+    "程序维度禁止添加源模型前缀或改写为模型__维度。"
+    "普通语义模型无法表达的维度、LIKE或排序需求，需SQL时按查询理解技能返回完整query.sql与query.context JSON；信息不足应澄清。\n"
+    '完整新指标问题可在metric内部明确"context":{"mode":"new","sourceTurnId":null}，即使有previous_query或previous_query_plan也不继承旧筛选；'
+    '只有在用户确实开始新统计任务时使用。若延续先前筛选或关联，仍须用query/queryPlan的完整context合同，不得以metric入口静默丢掉条件。\n'
 )
 
 
@@ -48,6 +53,7 @@ class MetricPlan:
     labels: dict[str, str] = field(default_factory=dict)  # 输出列名 → 中文标题
     echo: dict[str, Any] = field(default_factory=dict)  # 回答里展示的指标查询（不含 SQL）
     caliber: str = CALIBER
+    execution: dict[str, Any] = field(default_factory=dict)
 
 
 async def metric_layer(session, user) -> dict[str, Any] | None:
@@ -104,9 +110,14 @@ def semantic_lines(manifest: dict[str, Any] | None) -> list[str]:
     out = []
     for m in top_metrics(manifest)[:MAX_METRICS]:
         if m.get("type") == "program":
-            out.append(f"- 组合指标 {m['name']}：{m.get('label') or m['name']}；固定版本引用，"
-                       "使用 metric 查询；支持 time.grain=day/week/month/none，不能追加维度或过滤。"
-                       "窗口查询必须给 time.start/end，整体快照可不写 time。")
+            meta = m.get("config", {}).get("meta", {}).get("rengu", {})
+            dimensions = "、".join(f"{item['id']}（{item['label']}）" for item in meta.get("dimensions", [])) or "无"
+            out.append(f"- 已保存指标 {m['name']}：{m.get('label') or m['name']}；当前口径{meta.get('version')}。"
+                       f"使用metric确定性查询，允许的dimensions编号为{dimensions}。"
+                       "dimensions与filters.dimension照抄上述裸id，禁止添加源模型前缀。"
+                       "这些维度支持filters中相等(=)或属于(in)的真实类型条件。"
+                       "时间粒度只写time.grain，支持day/week/month/none，时序须给start/end，整体快照可不写time。"
+                       "明确查询旧口径可在metric.versions中按指标名指定版本，如{指标名:v1}。")
     for model in manifest.get("semantic_models") or []:
         ms = by_model.get(model["name"])
         if not ms:
@@ -133,22 +144,69 @@ def semantic_lines(manifest: dict[str, Any] | None) -> list[str]:
     return out
 
 
+def query_body(obj):
+    body = obj.get("metric") if isinstance(obj.get("metric"), dict) else {}
+    if set(body) - {"metrics", "dimensions", "filters", "time", "versions", "context"}:
+        raise MetricPlanInvalid("指标查询包含未支持的字段，请按目录提供指标、维度、筛选、时间和版本")
+    for key in ("metrics", "dimensions"):
+        values = body.get(key, [])
+        if not isinstance(values, list) or any(not isinstance(value, str) or not value.strip() for value in values):
+            raise MetricPlanInvalid("指标和维度须为有效名称数组")
+    time = body.get("time")
+    if time is not None and (not isinstance(time, dict) or set(time) - {"start", "end", "grain"}
+                             or any(not isinstance(value, str) or not value.strip() for value in time.values())):
+        raise MetricPlanInvalid("时间只支持start、end和grain，须使用明确的文本值")
+    filters = body.get("filters", [])
+    if not isinstance(filters, list) or any(
+        not isinstance(item, dict) or set(item) - {"dimension", "op", "value"}
+        or not isinstance(item.get("dimension"), str) or not item["dimension"].strip()
+        or not isinstance(item.get("op", "="), str) or "value" not in item
+        for item in filters
+    ):
+        raise MetricPlanInvalid("filters每项须明确dimension、文本op和value")
+    return body
+
+
+def metric_dimension_repair_preserves(original, candidate):
+    """A repair may rename dimension references while preserving every other JSON value."""
+    if any(not isinstance(value, dict) for value in (original, candidate)):
+        return False
+    try:
+        shapes = []
+        for request in (original, candidate):
+            body = query_body({"metric": request})
+            shape = {**body}
+            if "dimensions" in body:
+                shape["dimensions"] = [None] * len(body["dimensions"])
+            if "filters" in body:
+                shape["filters"] = [{**condition, "dimension": None} for condition in body["filters"]]
+            shapes.append(json.dumps(
+                shape, sort_keys=True, ensure_ascii=False, allow_nan=False,
+            ))
+    except (MetricPlanInvalid, TypeError, ValueError):
+        return False
+    return shapes[0] == shapes[1]
+
+
 async def execute_program(session, user, obj, manifest, now, limit):
     from app.modules.static.metric_program import query_programs
 
-    body = obj.get("metric") if isinstance(obj.get("metric"), dict) else {}
+    body = query_body(obj)
     names = body.get("metrics") or []
-    if not isinstance(names, list) or any(not isinstance(n, str) for n in names):
-        raise MetricPlanInvalid("指标名称须为数组")
     result = await query_programs(session, user, manifest, names,
                                   group_by=body.get("dimensions") or [],
                                   where=body.get("filters") or [],
-                                  time_range=body.get("time"), now=now, limit=limit)
+                                  time_range=body.get("time"), now=now, limit=limit,
+                                  versions=body.get("versions"))
     if result is None:
         return None
     labels = {m["name"]: m.get("label") or m["name"] for m in manifest["metrics"]}
     labels[METRIC_TIME] = TIME_LABEL
+    for metric in manifest["metrics"]:
+        for dimension in metric.get("config", {}).get("meta", {}).get("rengu", {}).get("dimensions", []):
+            labels[dimension["id"]] = dimension["label"]
     p = MetricPlan(names, labels=labels, echo=body, caliber="固定版本指标组合 · 受控确定性执行")
+    p.execution = {"definitionVersions": result.get("definitionVersions", []), "dataMode": result.get("dataMode")}
     return p, result
 
 
@@ -182,7 +240,7 @@ def plan(obj: dict[str, Any], manifest: dict[str, Any], now: datetime) -> Metric
 
     时间上界不超过 now（未来的数据不存在，跟 SQL 路径的 cap_time_upper 一致）。
     """
-    body = obj.get("metric") if isinstance(obj.get("metric"), dict) else {}
+    body = query_body(obj)
     metrics = [str(m) for m in body.get("metrics") or [] if str(m).strip()]
     if not metrics:
         raise MetricPlanInvalid("至少要一个指标")
@@ -221,7 +279,7 @@ def plan(obj: dict[str, Any], manifest: dict[str, Any], now: datetime) -> Metric
             where.append(f"{ref} >= '{window['start']}'")
         cap = now.strftime("%Y-%m-%d %H:%M:%S")
         end = _time_value(time["end"]) if time.get("end") else cap
-        end = min(end if len(end) > 10 else end + " 00:00:00", cap)
+        end = end if len(end) > 10 else end + " 00:00:00"
         window["end"] = end
         where.append(f"{ref} < '{end}'")
     out_labels = {m: labels.get(m, m) for m in metrics}
@@ -251,5 +309,5 @@ def fallback_message(error: MetricQueryInvalid) -> str:
     return (
         f"上面的指标查询指标层编译不了：{error.message}"
         + (f"（{details}）" if details else "")
-        + "。请改为直接输出一条 SQL。"
+        + "。请按查询理解技能返回完整query.sql与query.context JSON，不要单独输出SQL；不能可靠表达原要求时应澄清。"
     )

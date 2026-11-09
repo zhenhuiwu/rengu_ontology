@@ -46,6 +46,10 @@ class HttpEndpoint(ApiModel):
             rows = self.http_mapping.get("request", []) if isinstance(self.http_mapping, dict) else []
             rows = rows if isinstance(rows, list) else []
             params = {row["source"][7:] for row in rows if isinstance(row, dict) and isinstance(row.get("source"), str) and row["source"].startswith("params.") and KEY.fullmatch(row["source"][7:])}
+            lifecycle = self.http_mapping.get("lifecycle") if isinstance(self.http_mapping, dict) else None
+            target = lifecycle.get("to") if isinstance(lifecycle, dict) else None
+            if isinstance(target, dict) and isinstance(target.get("param"), str):
+                params.add(target["param"])
             validate_mapping(self.http_mapping, params)
         return self
 
@@ -75,6 +79,10 @@ def validate_endpoint_params(mapping, params):
         return  # The existing mapping validator reports malformed request containers as 422.
     fields = [f"httpMapping.request.{index}.source" for index, row in enumerate(rows) if isinstance(row, dict)
               and isinstance(row.get("source"), str) and row["source"].startswith("params.") and row["source"][7:] not in params]
+    lifecycle = mapping.get("lifecycle") if isinstance(mapping, dict) else None
+    target = lifecycle.get("to") if isinstance(lifecycle, dict) else None
+    if isinstance(target, dict) and isinstance(target.get("param"), str) and target["param"] not in params:
+        fields.append("httpMapping.lifecycle.to.param")
     if fields:
         raise endpoint_conflict("PARAM_UNDEFINED", "接口映射引用了动作未定义的参数，请先补齐动作参数或调整映射，再重新选择接口并发布", fields, status_code=422)
 

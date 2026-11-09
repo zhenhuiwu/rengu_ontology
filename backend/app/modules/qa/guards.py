@@ -42,8 +42,8 @@ _ASK = re.compile(
 _GROUP = re.compile(r"按|各|每个|每一|每家|每种|分别|分[^钟别享]|\bby\b|\bper\b|\beach\b", re.I)
 _GROUP_LEAD = re.compile(r"(?:按照|按|各个|各|每个|每一个|每|分)")
 _STOP = set("的了和与及在是看按各每分个家种个查问下给我们咱你把对比")
-
-
+_QUERY_VERBS = {"列出", "显示", "统计", "查询", "查看", "输出", "返回", "筛选", "取消", "去掉", "移除"}
+_VALUE_END = re.compile(r"的|且|并且|以及|同时|或者|或|和|与|及|[，,。；;！？!?、]")
 def time_expressed(question: str) -> bool:
     return bool(_TIME.search(question))
 
@@ -84,6 +84,24 @@ def _is_concept(idx: ValueIndex, x: str) -> bool:
     return any(x in c or c in x for c in idx.concepts if len(c) >= 2)
 
 
+def _explicit_value(suffix: str, known: set[str]) -> str | None:
+    match = re.match(
+        r'''^(?:是不是|(?:是否)?(?:不等于|不为|不是|等于|为|是)|!=|<>|=)'''
+        r'''(?:"([^"]*)"|'([^']*)'|“([^”]*)”|‘([^’]*)’|(.+))''',
+        suffix,
+    )
+    if not match:
+        return None
+    value = next(part for part in match.groups() if part is not None)
+    if match.lastindex != 5:
+        return value
+    for word in sorted(known, key=len, reverse=True):
+        if value == word or (value.startswith(word) and _VALUE_END.match(value[len(word):])):
+            return word
+    value = _VALUE_END.split(value, maxsplit=1)[0]
+    return None if value in {"空", "空值", "null", "非空"} else value
+
+
 def unknown_value_clarify(
     question: str,
     idx: ValueIndex,
@@ -91,19 +109,39 @@ def unknown_value_clarify(
     col_labels: dict[str, list[Col]],
     time_words: Iterable[str] = (),
 ) -> dict | None:
-    """“X + 列名”（如“某某渠道”），X 是 2 个字、不是任何取值 / 取值简称 / 概念词 → 反问 X 指哪个值。"""
+    """先精确核对“列名为X”，再检测“未知X + 列名”；查询动词和对象范围不作取值。"""
     q = norm(question)
     tw = {norm(w) for w in time_words if w}
     for lab in sorted(col_labels, key=len, reverse=True):
         cols = [c for c in col_labels[lab] if c.values and not c.is_name]
         if not cols:
             continue
+        known = {norm(value) for col in cols for value in [*col.values, *col.labels] if norm(value)}
+        known |= {hit.phrase for hit in res.hits if any(hit.col.key == col.key for col in cols)}
         for m in re.finditer(re.escape(lab), q):
+            prefix = q[:m.start()]
+            if re.search(r"(?:不(?:再)?(?:限制|限定|过滤|筛选)|不限|取消|解除|去掉|移除)(?:对)?$", prefix):
+                continue
+            value = _explicit_value(q[m.end():], known)
+            if value is not None and value not in known:
+                opts = [v for col in cols for v in col.values if v and not v.isspace()]
+                return _clarify(value, f"“{value}”在{lab}中没有对应的取值，请问指的是哪一个？", opts)
+            # Bilingual field lists such as “显示名称name、状态state” are projections, not enum values.
+            clause = re.split(r"[，,。；;！？!?]", prefix)[-1]
+            if re.match(r"^(?:只|仅)?(?:显示|展示|输出|返回|列出)(?:的)?", clause) and re.match(r"^(?:[、，,。；;！？!?]|和|与|及|$)", q[m.end():]):
+                continue
             i = m.start()
             if i < 2:
                 continue
+            # “对象中/里/内 + 属性”前的两字跨越概念边界，不是属性取值。
+            if any(
+                q[:i].endswith(concept + locative)
+                for concept in idx.object_terms if len(concept) >= 2
+                for locative in ("中", "里", "内")
+            ):
+                continue
             x = q[i - 2 : i]
-            if not re.fullmatch(r"[\u4e00-\u9fff]{2}", x) or set(x) & _STOP:
+            if not re.fullmatch(r"[\u4e00-\u9fff]{2}", x) or set(x) & _STOP or x in _QUERY_VERBS:
                 continue
             if _covered(res, i - 2, i) or _partial(idx, x) or _is_concept(idx, x) or _TIME.search(x):
                 continue

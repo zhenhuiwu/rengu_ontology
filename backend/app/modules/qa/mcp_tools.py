@@ -5,7 +5,7 @@
   `ping` / `tools/list` / `tools/call`。协议形状按 MCP 规范（2025-06-18）自写，不引第三方 SDK
   （官方 `mcp` Python SDK 是 MIT，可替换；pyproject 不归问数管，见 handoff）。
 - 工具：
-  - 问数专属（本文件）：`qa_ask`（objects:read）、`metric_query`（meta:read）。
+  - 问数专属（本文件）：`qa_ask`、`metric_query`（objects:read）。
   - `object_query`（objects:read）：转发到平台 `POST /machine/objects:query`，不另写对象查询。
   - 动作 / 事件 / 函数：清单就是 `machine.tools.export(..., "mcp")`（能力目录 + 密钥 scope / 白名单 +
     执行策略过滤，归 palantir），调用按导出的 binding 转发到平台机器接口（同一调用身份的请求头，
@@ -222,21 +222,26 @@ def _idempotency_key(c: Ctx, name: str, args: dict[str, Any], rid: Any) -> str:
 
 
 async def _metric_query(c: Ctx, args: dict[str, Any]) -> Any:
+    from pydantic import ValidationError
+    from app.modules.qa.metric_query import MetricQueryIn
     from app.modules.static.metric_trial import evaluate_metric
 
-    if set(args) - {"metric", "days", "period", "snapshot"}:
+    if set(args) - {"metric", "days", "period", "snapshot", "metricVersion", "releaseVersion", "at", "groupBy", "filters"}:
         raise _ParamError("指标工具包含未支持的字段，不能忽略时间、分组或过滤条件")
     code = str(args.get("metric") or "").strip()
     if not code or len(code) > 64:
         raise _ParamError("metric 必填（指标编号）")
-    period = str(args.get("period") or "day")
-    if period not in ("day", "week", "month", "none"):
-        raise _ParamError("period 只能是 day / week / month / none")
-    snapshot = args.get("snapshot", False)
-    if not isinstance(snapshot, bool) or snapshot and ("days" in args or "period" in args):
-        raise _ParamError("snapshot 须为布尔值，快照不能附带 days / period")
-    days = _int(args, "days", 30, 1, 93)
-    return await evaluate_metric(c.session, c.user, code, days=days, period=period, snapshot=snapshot)
+    values = {key: value for key, value in args.items() if key != "metric"}
+    values.setdefault("snapshot", False)
+    values.setdefault("period", "none" if values["snapshot"] else "day")
+    try:
+        query = MetricQueryIn.model_validate(values)
+    except ValidationError:
+        raise _ParamError("指标时间、版本、分组或筛选参数不符合查询合同") from None
+    c.session.info["data_purpose"] = c.request.headers.get("X-Data-Purpose") or None
+    return await evaluate_metric(c.session, c.user, code, days=query.days, period=query.period,
+                                 snapshot=query.snapshot, at=query.at, metric_version=query.metric_version,
+                                 ver=query.release_version, group_by=query.group_by, filters=query.filters)
 
 
 class _ParamError(Exception):
@@ -299,7 +304,7 @@ TOOLS: dict[str, Tool] = {
             "metric_query",
             "指标查询",
             "按已发布指标定义计算最近 N 天的指标值（按日 / 周 / 月分组；当前身份可见数据）。",
-            "meta:read",
+            "objects:read",
             {
                 "type": "object",
                 "properties": {
@@ -310,6 +315,12 @@ TOOLS: dict[str, Tool] = {
                     "days": {"type": "integer", "minimum": 1, "maximum": 93, "default": 30},
                     "period": {"type": "string", "enum": ["day", "week", "month", "none"], "default": "day"},
                     "snapshot": {"type": "boolean", "default": False, "description": "整体快照，不限定时间；不能同时给days/period"},
+                    "metricVersion": {**_STR, "description": "已保存的固定指标口径版本，如v1"},
+                    "releaseVersion": {**_STR, "description": "完整本体发布版本，须与口径版本一致"},
+                    "at": {**_STR, "description": "带时区的时间截止，作用于当前数据的业务时间字段"},
+                    "groupBy": {"type": "array", "items": _STR, "maxItems": 6,
+                                "description": "关系指标声明的维度编号，空数组表示整体汇总"},
+                    "filters": {"type": "object", "description": "维度编号到真实类型取值数组的筛选"},
                 },
                 "required": ["metric"],
                 "additionalProperties": False,
@@ -404,8 +415,21 @@ async def _call_machine(c: Ctx, name: str, args: dict[str, Any], rid: Any) -> di
     if not isinstance(args, dict):
         return _err(rid, INVALID_PARAMS, "arguments 须为对象")
     extra = {h: _idempotency_key(c, name, args, rid) for h in binding.get("headers") or []}
+    body, path = dict(args), binding["path"]
+    if binding["kind"] == "function_job_submit":
+        key = body.pop("idempotencyKey", None)
+        if not isinstance(key, str) or not 1 <= len(key) <= 200 or any(not 33 <= ord(char) <= 126 for char in key):
+            return _err(rid, INVALID_PARAMS, "异步任务需要1至200位可见ASCII字符的稳定idempotencyKey")
+        extra["Idempotency-Key"] = key
+    if binding["kind"] == "function_job":
+        import re
+
+        job_id = body.pop("jobId", None)
+        if not isinstance(job_id, str) or not re.fullmatch(r"FJ-[A-Za-z0-9_-]{1,61}", job_id) or body:
+            return _err(rid, INVALID_PARAMS, "需要有效的jobId")
+        path = path.replace("{jobId}", job_id)
     try:
-        value = await _forward(c, binding["method"], binding["path"], args, extra)
+        value = await _forward(c, binding["method"], path, body, extra)
     except _Remote as e:
         return _ok(rid, _tool_result({"status": e.status, **_as_dict(e.body)}, True))
     return _ok(rid, _tool_result(value))

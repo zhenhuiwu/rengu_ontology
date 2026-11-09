@@ -6,6 +6,7 @@ from sqlalchemy import and_, exists, false, func, or_, select
 from sqlalchemy.orm import raiseload
 
 from app.common.pagination import Page
+from app.core.schema import display_time
 from app.db.dialects import get_adapter
 from app.modules.static import shapes
 from app.modules.static.models import (
@@ -91,7 +92,8 @@ async def view_page(svc, code, parent, q, flt, p, cr_code, affected_only):
         )
     rows, total, actual = await svc.repo.page(stmt, p)
     out = [
-        {**shapes.view(row, code), "affectedProps": [key for key in row.props or [] if key in changed]}
+        {**shapes.view(row, code), "lastUsed": display_time(row.last_used_at),
+            "affectedProps": [key for key in row.props or [] if key in changed]}
         for row in rows
     ]
     result = Page.of(out, total, actual).model_dump()

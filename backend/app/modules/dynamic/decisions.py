@@ -27,7 +27,7 @@ from app.common.context import ViewContext
 from app.common.pagination import Page, PageParams
 from app.core import clock
 from app.core.errors import AppError, Forbidden, NotFound
-from app.core.schema import ApiModel
+from app.core.schema import ApiModel, display_time
 from app.modules.action import policy as action_policy
 from app.modules.action.models import ActionType, TypeStatus
 from app.modules.dynamic import param_expr
@@ -440,7 +440,7 @@ class DecisionService:
     async def _prefill(
         self, params: list, mapping: list, ctx: dict, same_kind: bool
     ) -> tuple[dict, dict, list]:
-        by_name = {m.get("param"): m.get("from") for m in mapping if m.get("param") and m.get("from")}
+        by_name = {m.get("param"): m for m in mapping if m.get("param") and m.get("from")}
         values: dict[str, Any] = {}
         sources: dict[str, str] = {}
         unfilled = []
@@ -448,9 +448,13 @@ class DecisionService:
             api, name, ptype = p.get("api"), p.get("name"), str(p.get("type") or "")
             if not api:
                 continue
-            mapped = by_name.get(name) or by_name.get(api)
+            mapping_item = by_name.get(name) or by_name.get(api)
+            mapped = mapping_item.get("from") if mapping_item else None
             value, source, reason = None, None, None
-            if mapped:
+            if mapped == "固定值" and "value" in mapping_item:
+                from app.modules.dynamic.rule_mapping import mapping_value
+                value, source = mapping_value(mapping_item, {}), "规则映射：固定值"
+            elif mapped:
                 value, source = self._source(str(mapped), ctx), f"规则映射：{mapped}"
             numeric = any(t in ptype.lower() for t in NUMERIC_TYPES)
             if value is None and numeric:
@@ -642,7 +646,7 @@ class DecisionService:
         recs = (row.output or {}).get("recommendations") or []
         base = {
             "decisionId": row.code,
-            "createdAt": row.created_at.isoformat(),
+            "createdAt": display_time(row.created_at),
             "caller": caller,
             "objKind": row.obj_kind,
             "objId": row.obj_id,

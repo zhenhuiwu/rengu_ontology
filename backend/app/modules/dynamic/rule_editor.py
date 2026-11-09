@@ -18,6 +18,35 @@ from app.modules.event.models import EventType
 from app.modules.static.models import ObjectStatus, ObjectType
 
 
+def interface_rule_origin(rule):
+    trigger = rule.trigger or {}
+    if not isinstance(trigger, dict):
+        raise AppError("规则触发定义已损坏，请人工核对定义", code="INTERFACE_RULE_ORIGIN_INVALID", status_code=409)
+    if "interfaceOrigin" not in trigger:
+        return None
+    origin = trigger["interfaceOrigin"]
+    if not isinstance(origin, dict) or any(
+        not isinstance(origin.get(key), str) or not origin[key] for key in ("interfaceId", "ruleId")
+    ):
+        raise AppError("规则共享接口来源已损坏，请人工核对定义", code="INTERFACE_RULE_ORIGIN_INVALID", status_code=409)
+    return origin
+
+
+def reject_interface_origin(trigger):
+    if isinstance(trigger, dict) and "interfaceOrigin" in trigger:
+        raise AppError("共享接口来源由系统维护，普通规则不能设置", code="INTERFACE_RULE_ORIGIN_RESERVED", status_code=409)
+
+
+def assert_unmanaged_rule(rule):
+    origin = interface_rule_origin(rule)
+    if origin is not None:
+        raise AppError(
+            "该规则由共享接口统一维护，请到共享接口编辑或删除公共规则",
+            code="INTERFACE_RULE_MANAGED", status_code=409,
+            details={"interfaceId": origin.get("interfaceId"), "ruleId": origin.get("ruleId")},
+        )
+
+
 def condition_expression(condition):
     if not isinstance(condition, dict) or not isinstance(condition.get("op"), str):
         raise unavailable("条件必须包含明确比较方式")
@@ -83,16 +112,16 @@ def validate_trigger(trigger):
         raise unavailable("请选择定时或事件触发")
     if type(trigger.get("enabled", False)) is not bool:
         raise unavailable("启用配置必须是明确布尔值")
+    try:
+        zone = ZoneInfo(trigger.get("timezone", "Asia/Shanghai"))
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        raise unavailable("请选择有效时区") from None
     if trigger.get("kind") == "定时":
         cron = trigger.get("cron")
         if not isinstance(cron, str) or len(cron.split()) != 5 or not croniter.is_valid(cron):
             raise unavailable("定时表达式必须为有效的五段cron")
         if re.search(r"(?<![A-Za-z])[rh](?=\W|$)", cron, re.IGNORECASE):
             raise unavailable("定时表达式不能包含随机或散列占位符")
-        try:
-            zone = ZoneInfo(trigger.get("timezone", "Asia/Shanghai"))
-        except (ZoneInfoNotFoundError, ValueError, TypeError):
-            raise unavailable("请选择有效时区") from None
         try:
             croniter(cron, now().astimezone(zone)).get_next(datetime)
         except (CroniterBadDateError, CroniterBadCronError, ValueError, OverflowError):
@@ -105,6 +134,11 @@ def validate_trigger(trigger):
 
 
 async def validate_definition(session, user, definition):
+    from app.modules.automation.rule_binding import validate_binding
+    await validate_binding(session, user, definition)
+    if definition.get("output") == "通知":
+        from app.modules.dynamic.rule_notifications import validate_rule_notification
+        await validate_rule_notification(session, definition)
     obj = await session.scalar(
         select(ObjectType).where(
             ObjectType.code == definition["objKind"], ObjectType.status == ObjectStatus.published
@@ -114,6 +148,9 @@ async def validate_definition(session, user, definition):
         raise unavailable("规则对象必须是已发布的真实对象")
     trigger = definition["trigger"]
     validate_trigger(trigger)
+    if trigger.get("collection") is not None:
+        from app.modules.delivery.collections import target
+        await target(session, user, trigger["collection"], obj.code)
     if trigger["kind"] == "事件":
         event = await session.scalar(
             select(EventType).where(
@@ -126,6 +163,8 @@ async def validate_definition(session, user, definition):
         actor = await resolve_user(session, trigger.get("runAsUserId") or user.id)
         for page in ("rules", "alerts"):
             check_func(actor, page, "manage")
+        if trigger.get("collection") is not None:
+            await target(session, actor, trigger["collection"], obj.code)
         if trigger["kind"] == "事件":
             check_func(actor, "event-types", "manage")
         missing = [name for name in ("conds", "expr") if not definition.get(name)]
@@ -139,6 +178,8 @@ async def validate_definition(session, user, definition):
         ):
             raise unavailable("启用规则需要明确去重字段和冷却时间")
     tree = parse_expression(definition.get("expr", ""))
+    from app.modules.dynamic.metric_rules import validate_metric_calls
+    tree = await validate_metric_calls(session, user, tree, obj)
     from app.modules.dynamic.rule_functions import bind_rule_functions
     await bind_rule_functions(session, user, tree)
     if any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "related" for n in ast.walk(tree)):

@@ -40,7 +40,7 @@ class SessionRepo(BaseRepository[QaSession]):
     not_found_message = "会话不存在"
 
     def list_query(self, owner_pk: int, q: str | None, since: datetime | None) -> Select:
-        stmt = self.base_query().where(QaSession.owner_id == owner_pk)
+        stmt = self.base_query().where(QaSession.owner_id == owner_pk, QaSession.origin == "user")
         if q:
             stmt = stmt.where(QaSession.title.contains(q, autoescape=True))
         if since is not None:

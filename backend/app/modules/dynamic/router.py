@@ -498,17 +498,28 @@ async def reconcile_action(code: DynamicPathCode, body: ReconcileIn, svc: Action
 
 @router.post('/action-runs/{code}:query-result', response_model=ActionRunDetail, dependencies=ACTIONS_MANAGE)
 async def query_action_result(code: DynamicPathCode, svc: ActionSvc) -> ActionRunDetail:
+    from sqlalchemy import or_, select
     from app.core import clock
     from app.core.errors import Conflict
     from app.modules.dynamic.models import ActionStatus
     from app.modules.dynamic.service import DynamicReconciliationListener
-    from app.modules.integration.models import ReconcileState
+    from app.modules.integration.execution import CLAIMED, QUEUED
+    from app.modules.integration.models import CallKind, ReconcileState, ReconcileTask, WritebackCall
     from app.modules.integration.reconcile import DatabaseReconcileScheduler, lock_run, process
     await svc.get(code)  # Same scoped row visibility as the action detail; never accepts a foreign run.
     run = await lock_run(svc.session, code)
     await svc._operation_access(run)
     if run.is_seed or run.status != ActionStatus.unknown or not run.sys_code:
         raise Conflict('只有真实外部结果未知的动作可以查询原幂等回执', code='STATE_INVALID')
+    pending = await svc.session.scalar(select(WritebackCall.id).outerjoin(
+        ReconcileTask, ReconcileTask.action_run_id == WritebackCall.action_run_id,
+    ).where(
+        WritebackCall.action_run_id == run.id, WritebackCall.kind == CallKind.write,
+        WritebackCall.msg.in_((QUEUED, CLAIMED)),
+        or_(WritebackCall.msg == QUEUED, ReconcileTask.manual.is_not(True)),
+    ).limit(1))
+    if pending:
+        raise Conflict('动作仍在排队或调用中，请刷新本平台执行状态', code='ACTION_STILL_QUEUED')
     task = await DatabaseReconcileScheduler(svc.session).ensure(run)
     task.state, task.manual, task.next_at = ReconcileState.querying, False, clock.now()
     task = await process(svc.session, code, DynamicReconciliationListener(svc.session, svc.catalog, svc.ports))
@@ -516,6 +527,13 @@ async def query_action_result(code: DynamicPathCode, svc: ActionSvc) -> ActionRu
         await svc._log(run, '已查询原幂等回执，结果仍未知', task.last_error or task.last_ext_status or '尚无终态回执')
         run.unknown_reason = '只读回执查询尚未核实终态：' + (task.last_error or task.last_ext_status or '尚无终态回执')
     return await svc.detail(run)
+
+
+@router.post(
+    '/action-runs/{code}:restore-local-effects', response_model=ActionRunDetail, dependencies=ACTIONS_MANAGE,
+)
+async def restore_action_local_effects(code: DynamicPathCode, svc: ActionSvc) -> ActionRunDetail:
+    return await svc.detail(await svc.restore_local_effects(code))
 
 
 # ---------------- 决策评估（只给建议，不暂存不执行）----------------

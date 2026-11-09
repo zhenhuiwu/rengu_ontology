@@ -17,13 +17,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.qa.models import QaTurn, QaTurnEvent
+from app.modules.qa.safe_values import safe_values
 
 MEDIA_TYPE = "text/event-stream"
 HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}  # 反向代理别缓冲（qa-api §12 信创备注）
 
 
 def sse(event: str, data: Any, eid: int | None = None) -> str:
-    body = json.dumps(data, ensure_ascii=False, default=str)
+    body = json.dumps(safe_values(data), ensure_ascii=False, default=str)
     head = f"id: {eid}\n" if eid is not None else ""
     return (
         head + f"event: {event}\n" + "".join(f"data: {line}\n" for line in body.splitlines() or [""]) + "\n"

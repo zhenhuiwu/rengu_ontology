@@ -192,6 +192,8 @@ async def change_workspace_deleted(session, user, ontology_id: int, request: Req
     if not restore:
         # Only workspace-owned cache and credentials are removed; source data and audit remain.
         await session.execute(text("DELETE FROM external_mirror_row WHERE ontology_id = :id"), {"id": ontology_id})
+        await session.execute(text("DELETE FROM mirror_history_row WHERE ontology_id = :id"), {"id": ontology_id})
+        await session.execute(text("DELETE FROM mirror_history_snapshot WHERE ontology_id = :id"), {"id": ontology_id})
         await session.execute(text("UPDATE datasource SET password_enc = NULL, sync_next_run = NULL, mirror_schedule_actor = NULL WHERE ontology_id = :id"), {"id": ontology_id})
         workspace.deleted_at = clock.now()
         workspace.permanently_deleted_at = workspace.deleted_at
@@ -212,20 +214,29 @@ async def restore_workspace(ontology_id: int, session: SessionDep, user: Current
 
 @router.post("/workspaces/{ontology_id}:resume-workers")
 async def resume_workspace_workers(ontology_id: int, session: SessionDep, user: CurrentUserDep, request: Request) -> dict:
+    return await set_workspace_workers(session, user, ontology_id, request, paused=False)
+
+
+@router.post("/workspaces/{ontology_id}:pause-workers")
+async def pause_workspace_workers(ontology_id: int, session: SessionDep, user: CurrentUserDep, request: Request) -> dict:
+    return await set_workspace_workers(session, user, ontology_id, request, paused=True)
+
+
+async def set_workspace_workers(session, user, ontology_id, request, *, paused):
     from app.modules.admin.repo import insert_audit
     from app.common.ontology import set_ontology_scope
 
     if user.ontology_ids is not None or user.is_service_account:
-        raise Forbidden("只有真实工作空间所有者可以启用后台任务")
+        raise Forbidden("只有真实工作空间所有者可以管理后台任务")
     if not await session.scalar(text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"ontology-lifecycle:{ontology_id}"}):
         raise Conflict("工作空间有正在执行的任务，请稍后重试", code="WORKSPACE_BUSY")
     workspace = await session.scalar(select(OntologyWorkspace).where(OntologyWorkspace.id == ontology_id).with_for_update())
     await require_owner(session, ontology_id, user)
     await set_ontology_scope(session, ontology_id)
-    workspace.workers_paused = False
-    await insert_audit(session, actor=f"{user.name}（{user.id}）", action="启用工作空间后台任务", target=f"{workspace.code} ({workspace.id})", ip=request.client.host if request.client else "", created_by=user.id)
+    workspace.workers_paused = paused
+    await insert_audit(session, actor=f"{user.name}（{user.id}）", action="暂停工作空间后台任务" if paused else "启用工作空间后台任务", target=f"{workspace.code} ({workspace.id})", ip=request.client.host if request.client else "", created_by=user.id)
     await session.flush()
-    return {"id": workspace.id, "code": workspace.code, "name": workspace.name, "deleted": False, "workersPaused": False}
+    return {"id": workspace.id, "code": workspace.code, "name": workspace.name, "deleted": False, "workersPaused": paused}
 
 
 @router.get("/workspaces/{ontology_id}/members")

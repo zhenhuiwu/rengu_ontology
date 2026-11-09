@@ -7,6 +7,7 @@
 - 生命周期：target kind=object（id = 对象类型），section lc_states / lc_transitions。
 """
 
+import json
 from typing import Any
 
 from sqlalchemy import delete, func, select
@@ -147,13 +148,19 @@ def rule_sections(pub: Row | None, cur: Row) -> dict[str, list[Row]]:
         conds.append(_row(f"cond{i + 1}", "delete", old, None, "规则条件", old.get("field") or ""))
     st_cur = cur.get("autoStage") or {}
     st_pub = {} if new else ((pub or {}).get("autoStage") or {})
-    mp_cur = {m["param"]: m.get("from") for m in st_cur.get("mapping") or []}
-    mp_pub = {m["param"]: m.get("from") for m in st_pub.get("mapping") or []}
+
+    def mapping_identity(m):
+        if m.get("from") == "固定值" and "value" in m:
+            return {"from": m["from"], "value": m["value"]}
+        return m.get("from")
+
+    mp_cur = {m["param"]: mapping_identity(m) for m in st_cur.get("mapping") or []}
+    mp_pub = {m["param"]: mapping_identity(m) for m in st_pub.get("mapping") or []}
     mapping: list[Row] = []
     for p, f in mp_cur.items():
         if p not in mp_pub:
             mapping.append(_row(f"map.{p}", "add", None, f, "参数映射", p))
-        elif mp_pub[p] != f:
+        elif json.dumps(mp_pub[p], sort_keys=True) != json.dumps(f, sort_keys=True):
             mapping.append(_row(f"map.{p}", "update", mp_pub[p], f, "参数映射", p))
     for p, f in mp_pub.items():
         if p not in mp_cur:

@@ -16,7 +16,7 @@ from app.common.pagination import Page, PageParamsDep
 from app.core.errors import AppError
 from app.core.schema import ApiModel
 from app.db.session import SessionDep
-from app.modules.data.models import DatasourceRun, DatasourceTable, DsType
+from app.modules.data.models import DatasourceRun, DatasourceTable, DsSyncMode, DsType
 from app.modules.data.schemas import (
     DatasourceCreate,
     DatasourceOut,
@@ -141,8 +141,8 @@ async def list_tables(
 async def create_datasource(
     body: DatasourceCreate, session: SessionDep, user: CurrentUserDep
 ) -> DatasourceOut:
-    if body.type.value == "达梦 DM8" and body.mode.value != "手动" and user.ontology_role != "owner":
-        raise AppError("只有工作空间所有者可启用镜像定时同步", code="FORBIDDEN", status_code=403)
+    if body.type in (DsType.dm8, DsType.mysql) and body.mode != DsSyncMode.manual and user.ontology_role != "owner":
+        raise AppError("只有工作空间所有者可启用镜像定时同步或实时（CDC）", code="FORBIDDEN", status_code=403)
     svc = DatasourceService(session)
     ds = await svc.create(body, actor=user.id)
     return await _out(session, await svc.get(ds.code))
@@ -150,8 +150,8 @@ async def create_datasource(
 
 @router.put("/datasources/{ds_id}", response_model=DatasourceOut, summary="修改数据连接", dependencies=MANAGE)
 async def update_datasource(ds_id: str, body: DatasourceUpdate, session: SessionDep, user: CurrentUserDep) -> DatasourceOut:
-    if body.type == DsType.dm8 and body.mode.value != "手动" and user.ontology_role != "owner":
-        raise AppError("只有工作空间所有者可启用镜像定时同步", code="FORBIDDEN", status_code=403)
+    if body.type in (DsType.dm8, DsType.mysql) and body.mode != DsSyncMode.manual and user.ontology_role != "owner":
+        raise AppError("只有工作空间所有者可启用镜像定时同步或实时（CDC）", code="FORBIDDEN", status_code=403)
     return await _out(session, await DatasourceService(session).update(ds_id, body, actor=user.id))
 
 

@@ -7,7 +7,7 @@
 import json
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
 
 from app.core.errors import AppError
 from app.core.schema import ApiModel
@@ -27,6 +27,20 @@ class JsonInput(ApiModel):
 class MappingIn(ApiModel):
     param: str = Field(max_length=64)
     from_: str = Field("", alias="from")
+    value: StrictStr | StrictBool | StrictInt | StrictFloat | None = None
+
+    @model_validator(mode="after")
+    def literal_contract(self):
+        if "value" in self.model_fields_set and self.from_ != "固定值":
+            raise ValueError("只有固定值来源可以携带value")
+        if self.from_ == "固定值":
+            if "value" not in self.model_fields_set:
+                raise ValueError("请填写固定值")
+            json.dumps(self.value, allow_nan=False)
+            if len(json.dumps(self.value, ensure_ascii=False).encode("utf-8")) > 65_536:
+                raise ValueError("固定值不能超过64KiB")
+            ItemIn.jsonb_text(self.value)
+        return self
 
 
 class AutoStageIn(ApiModel):
@@ -51,6 +65,11 @@ class RuleConditionMetadata(ApiModel):
     transform: str | None = None
 
 
+class RuleNotificationIn(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    recipient_user_id: str = Field(min_length=1, max_length=64, strict=True)
+
+
 class RuleTriggerMetadata(ApiModel):
     kind: str
     enabled: bool = False
@@ -60,11 +79,13 @@ class RuleTriggerMetadata(ApiModel):
     event_id: str | None = None
     filter: str | None = None
     text: str | None = None
+    notification: RuleNotificationIn | None = None
 
 
 class RuleMappingMetadata(ApiModel):
     param: str
     from_: str = Field("", alias="from")
+    value: StrictStr | StrictBool | StrictInt | StrictFloat | None = None
 
 
 class RuleAutoStageMetadata(ApiModel):
@@ -107,6 +128,9 @@ class RuleDraftIn(JsonInput):
     """PUT /rules/{id}/draft：保存到草稿（R7）。前端只改自动暂存配置和阈值。"""
 
     cr: str | None = None
+    name: str | None = Field(None, min_length=1, max_length=60)
+    desc: str | None = Field(None, max_length=8192)
+    level: Literal["高", "中", "低"] | None = None
     auto_stage: AutoStageIn
     thresholds: list[str] = []
     lock_version: int | None = None
@@ -117,6 +141,7 @@ class RuleDraftIn(JsonInput):
     obj_kind: str | None = Field(None, max_length=32)
     dedupe: str | None = Field(None, max_length=200)
     cooldown: str | None = Field(None, max_length=64)
+    output: Literal["告警", "通知"] | None = None
 
     @model_validator(mode="before")
     @classmethod

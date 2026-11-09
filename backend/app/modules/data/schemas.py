@@ -119,6 +119,16 @@ class _DsWriteBase(ApiModel):
 
     @model_validator(mode="after")
     def require_database_for_other_types(self):
+        if self.type == DsType.elasticsearch:
+            if "ssl" not in self.model_fields_set:
+                self.ssl = False
+            if not getattr(self, "database", ""):
+                self.database = "*"
+            if "mode" not in self.model_fields_set:
+                self.mode = DsSyncMode.manual
+            if self.mode != DsSyncMode.manual:
+                raise ValueError("Elasticsearch 使用原生实时读取，不支持镜像同步计划或 CDC")
+            self.cron = "-"
         if self.type == DsType.dm8 and "ssl" not in self.model_fields_set:
             self.ssl = False
         if self.type != DsType.dm8 and not getattr(self, "database", ""):
@@ -137,6 +147,13 @@ class DatasourceCreate(_DsWriteBase):
     database: Str = ""
     user: Required
     password: Annotated[str, StringConstraints(min_length=1)]
+
+    @model_validator(mode="after")
+    def default_manual_for_mirror_sources(self):
+        # POST 未显式指定时，不默认启动达梦/MySQL 的定时或 CDC；PUT 保持整表单合同。
+        if self.type in (DsType.dm8, DsType.mysql) and "mode" not in self.model_fields_set:
+            self.mode = DsSyncMode.manual
+        return self
 
 
 class DatasourceUpdate(_DsWriteBase):
@@ -167,8 +184,10 @@ class DsTestIn(ApiModel):
 
     @model_validator(mode="after")
     def dm_tls_default(self):
-        if self.type == DsType.dm8 and "ssl" not in self.model_fields_set:
+        if self.type in (DsType.dm8, DsType.elasticsearch) and "ssl" not in self.model_fields_set:
             self.ssl = False
+        if self.type == DsType.elasticsearch and not self.database:
+            self.database = "*"
         return self
 
     @field_validator("compat_mode")

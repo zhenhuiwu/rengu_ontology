@@ -73,13 +73,32 @@ def legacy_probe(path: str, ids: set[str]) -> dict:
 
 
 @router.get("/ext-systems/{sys_id}/http-endpoints")
-async def http_endpoints(sys_id: str, session: SessionDep, user: CurrentUserDep):
+async def http_endpoints(
+    sys_id: str,
+    session: SessionDep,
+    user: CurrentUserDep,
+    request: Request,
+    page: Annotated[int, Query(ge=1)] = 1,
+    size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 10,
+    kw: Annotated[str | None, Query()] = None,
+    purpose: Annotated[Literal["probe", "action"] | None, Query()] = None,
+):
     check_func(user, "external-systems", "view")
     system = await ExtSystemService(session).repo.get_by_code_or_404(sys_id)
     endpoints = system.http_endpoints
     if endpoints is None:
         endpoints = [legacy_probe(system.probe_path, set())] if system.probe_path else []
-    return {"version": system.lock_version, "endpoints": endpoints}
+    if not any(key in request.query_params for key in ("page", "size", "kw", "purpose")):
+        return {"version": system.lock_version, "endpoints": endpoints}
+    term = (kw or "").strip().casefold()
+    items = [endpoint for endpoint in endpoints
+             if (purpose is None or endpoint["purpose"] == purpose)
+             and (not term or any(term in (endpoint.get(field) or "").casefold()
+                                  for field in ("id", "name", "method", "path", "description")))]
+    total = len(items)
+    params = PageParams(page=page, size=size).clamp(total)
+    return {"version": system.lock_version, "items": items[params.offset:params.offset + params.size],
+            "total": total, "page": params.page, "size": params.size}
 
 
 @router.put("/ext-systems/{sys_id}/http-endpoints")
@@ -249,7 +268,7 @@ _ext_manage = require_func("external-systems", "manage")
 
 async def ext_list_access(
     user: CurrentUserDep,
-    writeback: Annotated[int, Query(ge=0, le=1, description="1 = 只要可写回的（生产环境且未停用）")] = 0,
+    writeback: Annotated[int, Query(ge=0, le=1, description="1 = 可用动作写回目标，包含测试环境数据库；停用及未授权本地演示系统除外")] = 0,
 ) -> tuple[CurrentUser, int]:
     """external-systems · view；`writeback=1`（动作类型写回 tab 选系统用）有 action-types · view 也可以。
 

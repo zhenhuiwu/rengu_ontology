@@ -17,6 +17,10 @@ from app.modules.static.models import ObjectType
 
 async def validate_metric_definition(session, user, definition, objects=None):
     check_func(user, "metrics", "view")
+    from app.modules.static.metric_relation import parse_relation_plan, relation_details
+
+    if parse_relation_plan(definition) is not None:
+        return {"program": True, "relation": True, **await relation_details(session, user, definition)}
     if is_program(parse_formula(definition.get("formula"))):
         return {"program": True, **await program_details(session, user, definition)}
     from app.modules.governance.policy import enforce

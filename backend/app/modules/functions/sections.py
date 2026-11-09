@@ -32,6 +32,7 @@ async def publish_definition(ctx: Ctx, code: str, rows: list[CrItem]) -> set[str
             code=values["code"],
             runtime_mode=values.get("runtimeMode", "local"),
             remote=values.get("remote"),
+            job_timeout_s=(values.get("remote") or {}).get("jobTimeoutS"),
         )
         execution = execution_fields(body, require_ontology_id(ctx.session))
         # Re-infer the stored signature; CR callers cannot inject different parameter metadata.
@@ -99,7 +100,7 @@ async def publish_definition(ctx: Ctx, code: str, rows: list[CrItem]) -> set[str
         new_signature[("out", 0)] = (output["name"], output["type"])
         if used and old_signature != new_signature:
             raise writeback_error("函数被动作或规则引用，不能发布不兼容的签名变更", id=code)
-        if used and body.runtime_mode == "remote_http":
+        if used and body.runtime_mode in ("remote_http", "remote_job"):
             latest = await ctx.session.scalar(
                 select(FnVersion).where(FnVersion.function_id == fn.id)
                 .order_by(FnVersion.id.desc()).limit(1)

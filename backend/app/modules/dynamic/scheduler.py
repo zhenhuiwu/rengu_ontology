@@ -142,21 +142,24 @@ async def claim(session, cursor_id):
 
 
 async def create_alerts(session, user, rule, run, matches):
-    if rule.output != RuleOutput.alert:
-        raise unavailable("通知规则尚无真实通知通道，未标记已通知")
     obj = await session.scalar(select(ObjectType).where(ObjectType.code == rule.obj_kind))
-    at, counts = now(), {"alerts": 0, "deduped": 0, "actions": 0}
+    at, counts = now(), {"alerts": 0, "notifications": 0, "deduped": 0, "actions": 0}
+    output_result = HitResult.notified if rule.output == RuleOutput.notify else HitResult.alert
     local = at.astimezone(ZoneInfo(rule.trigger.get("timezone", "Asia/Shanghai")))
     fields = [
-        SimpleNamespace(api="date", name="日期"),
-        SimpleNamespace(api="week", name="周"),
-        SimpleNamespace(api="hour", name="小时"),
+        SimpleNamespace(api="date", name="日期", type="字符串"),
+        SimpleNamespace(api="week", name="周", type="字符串"),
+        SimpleNamespace(api="hour", name="小时", type="字符串"),
     ]
     seq = int(await session.scalar(select(func.max(RuleHit.seq)).where(RuleHit.rule_id == rule.id)) or 0)
     for item in matches:
         identity = hashlib.sha256(
             f"schedule\0{run.ontology_id}\0{rule.id}\0{run.rule_version}\0{run.scheduled_at.isoformat()}\0{item['objId']}".encode()
         ).hexdigest()[:60]
+        previous = await session.scalar(select(RuleHit).where(RuleHit.code == f"RH-{identity}"))
+        if previous is not None:
+            counts["deduped"] += 1
+            continue
         event = SimpleNamespace(
             code=f"schedule:{run.id}",
             object_id=item["objId"],
@@ -172,7 +175,7 @@ async def create_alerts(session, user, rule, run, matches):
             RuleHit.rule_id == rule.id,
             RuleHit.rule_version == rule.version,
             RuleHit.dedupe_key == key,
-            RuleHit.result == HitResult.alert,
+            RuleHit.result == output_result,
             RuleHit.is_seed.is_(False),
         )
         if window is not None:
@@ -192,13 +195,22 @@ async def create_alerts(session, user, rule, run, matches):
             value=item["value"][:200],
             threshold=rule.expr[:200],
             dedupe_key=key,
-            result=HitResult.deduped if duplicate else HitResult.alert,
+            result=HitResult.deduped if duplicate else output_result,
             created_by=user.id,
+            source_read=item.get("sourceRead") or (run.result or {}).get("sourceRead"),
         )
         if duplicate:
             hit.alert_id = duplicate.alert_id
             session.add(hit)
             counts["deduped"] += 1
+            continue
+        if rule.output == RuleOutput.notify:
+            from app.modules.dynamic.rule_notifications import deliver_rule_notification
+
+            session.add(hit)
+            await session.flush()
+            await deliver_rule_notification(session, user, rule, hit)
+            counts["notifications"] += 1
             continue
         alert = Alert(
             code=f"AL-{identity}",
@@ -241,6 +253,13 @@ async def create_alerts(session, user, rule, run, matches):
                                       obj_label=item["objLabel"], payload={})
             await stage_action(session, user, rule, context, [], alert, item["value"], origin={"kind": "schedule", "scheduleRunId": run.id})
             counts["actions"] += 1
+        if ((rule.trigger or {}).get("automation") or {}).get("enabled"):
+            from app.modules.automation.rule_binding import start_from_rule
+            context = SimpleNamespace(obj_kind=rule.obj_kind, object_id=item["objId"],
+                                      obj_label=item["objLabel"], payload={})
+            await start_from_rule(session, user, rule, context, alert,
+                origin={"kind": "schedule", "scheduleRunId": run.id})
+            counts["flows"] = counts.get("flows", 0) + 1
     return counts
 
 
@@ -290,8 +309,12 @@ async def process(session, run_id):
             ):
                 raise unavailable("已发布规则定义发生变化，已取消本次运行")
             body = SimpleNamespace(mode="snapshot", range="30d", anchor=None, page=1, size=10000)
-            result = await run_rule(session, user, run.definition, run.definition, body, internal=True)
+            from app.modules.functions.invocations import invocation_origin
+            with invocation_origin(session, {"kind": "rule", "runId": f"schedule:{run.id}", "ruleId": rule.code, "phase": "execute"}):
+                result = await run_rule(session, user, run.definition, run.definition, body, internal=True)
             matches = result.pop("_matches")
+            if result.get("sourceRead"):
+                run.result = {**(run.result or {}), "sourceRead": result["sourceRead"]}
             counts = await create_alerts(session, user, rule, run, matches)
             run.result = {
                 **(run.result or {}),

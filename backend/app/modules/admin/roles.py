@@ -119,6 +119,26 @@ async def load_perm_objects(session: AsyncSession) -> list[dict[str, Any]]:
     return out
 
 
+async def _scope_values(session, user, governed, statement):
+    if governed.storage_kind != "elasticsearch":
+        return (await session.scalars(statement)).all()
+    from sqlalchemy.dialects import postgresql
+    from app.common.sql_guard import run_guarded
+    dialect = postgresql.dialect()
+    dialect._backslash_escapes = False
+    sql = str(statement.limit(10001).compile(dialect=dialect, compile_kwargs={"literal_binds": True}))
+    try:
+        result = await run_guarded(await session.connection(), sql, user, session=session)
+        values = result.scalars().all()
+    except AppError as exc:
+        if exc.code != "ES_QUERY_UNSUPPORTED":
+            raise
+        # Unsupported native scalar mappings must not become selectable permission values.
+        return []
+    # shortcut: 候选值超过 10000 时不提供，需分页候选接口后再开放高基数字段。
+    return values if len(values) <= 10000 else []
+
+
 async def load_scope_props(session: AsyncSession, user: CurrentUser) -> list[dict[str, Any]]:
     """可筛选的离散属性 ∩ 已登记的行级依据；取值与实际执行范围使用同一受控列。
 
@@ -181,9 +201,10 @@ async def load_scope_props(session: AsyncSession, user: CurrentUser) -> list[dic
                 col = columns.get(field)
             if col is None:
                 continue
-            stmt = select(col).select_from(source).where(col.is_not(None)).distinct()
+            stmt = select(col).select_from(source).where(col.is_not(None))
+            stmt = stmt.group_by(col) if g.storage_kind == "elasticsearch" else stmt.distinct()
             stmt = await apply_row_filter(stmt, user, obj.code, columns, g.links)
-            vals = (await session.scalars(stmt)).all()
+            vals = await _scope_values(session, user, g, stmt)
             values = {str(getattr(v, "value", v)) for v in vals}
             aliases = g.value_alias.get(name, {})
             out.append(
@@ -206,7 +227,8 @@ async def load_scope_props(session: AsyncSession, user: CurrentUser) -> list[dic
         col = columns.get(org_fields.get(obj.code, ""))
         if col is None:
             continue
-        stmt = select(col).select_from(source).where(col.is_not(None)).distinct()
+        stmt = select(col).select_from(source).where(col.is_not(None))
+        stmt = stmt.group_by(col) if g.storage_kind == "elasticsearch" else stmt.distinct()
         stmt = await apply_row_filter(stmt, user, obj.code, columns, g.links)
         out.append(
             {
@@ -215,7 +237,7 @@ async def load_scope_props(session: AsyncSession, user: CurrentUser) -> list[dic
                 "prop": ORG_PROP,
                 "displayName": ORG_LABEL,
                 "dataType": "string",
-                "values": sorted({str(getattr(v, "value", v)) for v in (await session.scalars(stmt)).all()}),
+                "values": sorted({str(getattr(v, "value", v)) for v in await _scope_values(session, user, g, stmt)}),
             }
         )
     return out

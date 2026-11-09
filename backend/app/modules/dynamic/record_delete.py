@@ -10,7 +10,7 @@ from app.core.errors import AppError, NotFound, VersionConflict
 from app.db.dialects import get_adapter
 from app.modules.admin.repo import insert_audit
 from app.modules.dynamic.models import IN_FLIGHT, ActionRun, ActionStatus, AlertOp, AlertStatus
-from app.modules.integration.execution import CLAIMED, QUEUED
+from app.modules.integration.execution import CLAIMED, QUEUED, UNKNOWN_TOPIC
 from app.modules.integration.models import ReconcileState, ReconcileTask, WritebackCall
 
 TERMINAL = {ActionStatus.succeeded, ActionStatus.failed, ActionStatus.withdrawn, ActionStatus.reconciled}
@@ -36,6 +36,8 @@ def action_state_reason(run):
 async def action_reason(session, run):
     if reason := action_state_reason(run):
         return reason
+    if ((run.review_snapshot or {}).get("unknownEvent") or {}).get("state") in ("pending", "failed"):
+        return "原未知结果事件尚待恢复，不能删除执行证据"
     if await session.scalar(
         select(WritebackCall.id)
         .where(WritebackCall.action_run_id == run.id, WritebackCall.msg.in_((QUEUED, CLAIMED)))
@@ -53,7 +55,7 @@ async def action_reason(session, run):
     if await session.scalar(
         select(OutboxEvent.id)
         .where(
-            OutboxEvent.topic == TOPIC,
+            OutboxEvent.topic.in_((TOPIC, UNKNOWN_TOPIC)),
             OutboxEvent.payload["runId"].as_string() == run.code,
             OutboxEvent.dispatched_at.is_(None),
         )

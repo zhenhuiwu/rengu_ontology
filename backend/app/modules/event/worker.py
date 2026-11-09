@@ -6,6 +6,7 @@
 import argparse
 import asyncio
 import logging
+import re
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -17,7 +18,8 @@ if __name__ == "__main__":
     load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
 
 import procrastinate
-from sqlalchemy import case, exists, func, or_, select
+from sqlalchemy import cast, exists, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app.core.config import get_settings
 from app.db import models as _models  # noqa: F401
@@ -30,6 +32,23 @@ from app.modules.event.models import Event, EventDelivery, EventOutcome, EventTy
 
 QUEUE = "event-delivery"
 logger = logging.getLogger(__name__)
+
+
+def log_delivery_failure(identity, exc):
+    """Driver messages can contain SQL, payloads and credentials; log only structural diagnostics."""
+    original = getattr(exc, "orig", None)
+    sqlstate = getattr(original, "sqlstate", None) or getattr(exc, "sqlstate", None)
+    if not isinstance(sqlstate, str) or not re.fullmatch(r"[A-Z0-9]{5}", sqlstate):
+        sqlstate = "unknown"
+    frames, trace = [], exc.__traceback__
+    while trace:
+        module = trace.tb_frame.f_globals.get("__name__", "")
+        if module.startswith("app."):
+            frames.append(f"{module}:{trace.tb_lineno}")
+        trace = trace.tb_next
+    logger.error("Event delivery transaction failed: identity=%s type=%s original=%s sqlstate=%s app=%s",
+                 identity, type(exc).__name__, type(original).__name__ if original else "none",
+                 sqlstate, " > ".join(frames))
 
 
 async def sweep(timestamp: int = 0) -> int:
@@ -56,9 +75,8 @@ async def _sweep_workspace(ontology_id: int) -> int:
             if claimed:
                 async with sessions() as session, session.begin():
                     await execute(session, delivery_id)
-        except Exception:
-            # Exception text from network/database drivers can include credentials or payloads.
-            logger.error("Event delivery transaction interrupted: delivery %s", delivery_id)
+        except Exception as exc:
+            log_delivery_failure(delivery_id, exc)
     return len(ids)
 
 
@@ -66,15 +84,13 @@ async def deliver_event(ontology_id: int, event_code: str, subscriber: str) -> i
     """Process only one explicitly selected event/subscriber, without sweeping other work."""
     sessions = scoped_sessions(ontology_id)
     async with sessions() as session, session.begin():
-        event = await session.scalar(select(Event).where(Event.code == event_code))
+        event = await session.scalar(select(Event).where(Event.ontology_id == ontology_id, Event.code == event_code))
         subscribers = (event.definition_snapshot or {}).get("subscribers") if event else None
         if (
             not isinstance(subscribers, list)
-            or len(subscribers) != 1
-            or not isinstance(subscribers[0], dict)
-            or subscribers[0].get("name") != subscriber
+            or sum(isinstance(item, dict) and item.get("name") == subscriber for item in subscribers) != 1
         ):
-            raise ValueError("Selected event must have exactly the named subscriber")
+            raise ValueError("Selected event must contain the named subscriber exactly once")
         await discover(session, event_code)
         delivery_id = await session.scalar(
             select(EventDelivery.id)
@@ -93,9 +109,17 @@ async def deliver_event(ontology_id: int, event_code: str, subscriber: str) -> i
     return int(claimed)
 
 
-async def run_selected(ontology_id: int, event_type: str, subscriber: str, after_id: int) -> None:
+async def run_selected(ontology_id: int, event_type: str, subscriber: str, after_id: int | None = None, *, after_event: str | None = None) -> None:
     from app.common.ontology import WorkspaceInactive
     try:
+        if (after_id is None) == (after_event is None) or (after_id is not None and after_id < 0):
+            raise ValueError("Select exactly one fixed event boundary")
+        if after_event is not None:
+            sessions = scoped_sessions(ontology_id)
+            async with sessions() as session:
+                after_id = await session.scalar(select(Event.id).where(Event.ontology_id == ontology_id, Event.code == after_event))
+            if after_id is None:
+                raise ValueError("Selected boundary event does not exist in this workspace")
         await _run_selected(ontology_id, event_type, subscriber, after_id)
     except WorkspaceInactive:
         return
@@ -129,11 +153,7 @@ async def _run_selected(ontology_id: int, event_type: str, subscriber: str, afte
                         Event.is_test.is_(False),
                         Event.outcome.in_((EventOutcome.pending, EventOutcome.partial)),
                         Event.definition_snapshot.is_not(None),
-                        case(
-                            (func.jsonb_typeof(subscribers) == "array", func.jsonb_array_length(subscribers)),
-                            else_=0,
-                        ) == 1,
-                        subscribers[0]["name"].as_string() == subscriber,
+                        cast(subscribers, JSONB).contains([{"name": subscriber}]),
                         or_(~exists(target), exists(due_target)),
                     )
                     .order_by(Event.id)
@@ -143,8 +163,8 @@ async def _run_selected(ontology_id: int, event_type: str, subscriber: str, afte
         for code in codes:
             try:
                 await deliver_event(ontology_id, code, subscriber)
-            except Exception:
-                logger.error("Selected event delivery failed for %s", code)
+            except Exception as exc:
+                log_delivery_failure(code, exc)
         await asyncio.sleep(10)
 
 
@@ -178,6 +198,8 @@ async def main(install_schema: bool = False) -> None:
             if install_schema:
                 if not row["installed"]:
                     await app.schema_manager.apply_schema_async()
+                from app.jobs.operations_setup import prepare_queue_operations
+                await prepare_queue_operations(app.connector)
                 return
             # Each task keeps its own global lock: event delivery cannot occupy the inbox slot.
             await app.run_worker_async(queues=[QUEUE], concurrency=2, shutdown_graceful_timeout=20)
@@ -194,21 +216,23 @@ if __name__ == "__main__":
     parser.add_argument("--ontology", type=int)
     parser.add_argument("--event-type")
     parser.add_argument("--subscriber")
-    parser.add_argument("--after-id", type=int)
+    boundary = parser.add_mutually_exclusive_group()
+    boundary.add_argument("--after-id", type=int)
+    boundary.add_argument("--after-event", help="Existing platform event code in the selected workspace; only later event IDs are processed")
     arguments = parser.parse_args()
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     selected = (arguments.ontology, arguments.event_type, arguments.subscriber, arguments.after_id)
-    if any(value is not None for value in selected):
+    if any(value is not None for value in selected) or arguments.after_event is not None:
         if (
             arguments.install_schema
-            or not arguments.ontology
+            or not arguments.ontology or arguments.ontology < 1
             or not arguments.event_type
             or not arguments.subscriber
-            or arguments.after_id is None
-            or arguments.after_id < 0
+            or (arguments.after_id is None and not arguments.after_event)
+            or (arguments.after_id is not None and arguments.after_id < 0)
         ):
-            parser.error("Selected mode requires --ontology, --event-type, --subscriber and --after-id")
-        asyncio.run(run_selected(*selected))
+            parser.error("Selected mode requires --ontology, --event-type, --subscriber and exactly one of --after-id or --after-event")
+        asyncio.run(run_selected(*selected, after_event=arguments.after_event))
     else:
         asyncio.run(main(arguments.install_schema))

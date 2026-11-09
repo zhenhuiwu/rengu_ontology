@@ -185,15 +185,15 @@ async def load_bindings(session, oid):
     stmt = select(GovernedBinding).where(GovernedBinding.ontology_id == oid)
     if has_extra:
         stmt = stmt.options(undefer(GovernedBinding.supplementary))
-    rows = list(await session.scalars(stmt))
+    rows = list(await session.scalars(stmt.execution_options(populate_existing=True)))
     objects = {obj.code: obj for obj in await session.scalars(
         select(ObjectType).where(ObjectType.ontology_id == oid,
-                                 ObjectType.code.in_([row.object_code for row in rows]))
+                                 ObjectType.code.in_([row.object_code for row in rows])).execution_options(populate_existing=True)
     )} if rows else {}
     labels = {obj.datasource_name for obj in objects.values() if obj.datasource_name}
     sources = list(await session.scalars(select(Datasource).where(
         Datasource.ontology_id == oid, Datasource.code.in_(labels) | Datasource.name.in_(labels)
-    ))) if labels else []
+    ).execution_options(populate_existing=True))) if labels else []
     sources_by_name = {}
     for source in sources:
         for label in {source.code, source.name}:
@@ -206,6 +206,10 @@ async def load_bindings(session, oid):
     blocked = set()
     extras = {}
     invalid_extras = set()
+    session.info["object_compositions"] = {}
+    session.info["composition_templates"] = {}
+    session.info["composition_source_scopes"] = {}
+    session.info["composition_versions"] = {}
     for row in rows:
         blocked.add(row.object_code)
         spec = row.supplementary if has_extra else None
@@ -225,7 +229,17 @@ async def load_bindings(session, oid):
             table = await conn.run_sync(lambda sync: Table(row.table_name, MetaData(), autoload_with=inspector, include_columns=allowed, resolve_fks=False))
             main = GovernedTable(table, row.object_code, {key: table.c[key] for key in row.read_columns}, ontology_id=oid, write_columns=frozenset(row.write_columns), projection=frozenset(row.read_columns))
             child = None
-            if spec:
+            from app.modules.data.object_composition import composition, compose_binding, validate_composition
+            if composition(spec):
+                tables = await validate_composition(session, obj, table, row.read_columns, row.write_columns, spec, inspector=inspector)
+                if any(not source.get("objectType") and (extra.name in main_tables or extra.name in result)
+                       for source, extra in zip(spec["sources"], tables)):
+                    raise invalid("补充表已绑定其他对象")
+                from dataclasses import replace
+                main = replace(compose_binding(obj, table, row.read_columns, spec, tables), write_columns=frozenset(row.write_columns))
+                session.info.setdefault("object_compositions", {})[row.object_code] = spec
+                session.info["composition_templates"][row.object_code] = (obj, table, row.read_columns, row.write_columns, spec, tables)
+            elif spec:
                 extra = await validate_supplementary(
                     session, obj, table, row.read_columns, spec, inspector=inspector,
                 )

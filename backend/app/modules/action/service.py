@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload
 
@@ -19,11 +19,11 @@ from app.common.pagination import Page, PageParams
 from app.core import clock
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
-from app.core.schema import _fmt_dt
+from app.core.schema import _fmt_dt_seconds as _fmt_dt
 from app.modules.action.models import ActionParam, ActionType, ActionTypeRule
 from app.modules.action.repo import ActionTypeRepo
 from app.modules.action.sections import SECTION, action_def
-from app.modules.dynamic.models import ActionRun, ActionStatus, Alert, AlertStatus
+from app.modules.dynamic.models import ActionRun, ActionStatus, Alert, AlertStatus, ReconcileResult
 from app.modules.dynamic.rules_models import Rule
 from app.modules.integration.models import ExtSystem
 from app.modules.versioning.repo import ReleaseRepo
@@ -36,6 +36,22 @@ INTERNAL = {
     "idempotent": True,
 }
 UNKNOWN_FOLLOWUP = "系统按幂等键自动查询，查不到再人工对账"
+
+
+def rule_references_action(rule: dict, type_id: str) -> bool:
+    stage = rule.get("autoStage") or {}
+    return rule.get("actionTypeId") == type_id or (
+        isinstance(stage, dict) and stage.get("actionTypeId") == type_id
+    )
+
+
+def execution_stat_status(status, result):
+    if status != ActionStatus.reconciled:
+        return status
+    return {
+        ReconcileResult.succeeded: ActionStatus.succeeded,
+        ReconcileResult.not_executed: ActionStatus.failed,
+    }.get(result, ActionStatus.unknown)
 
 
 async def defs_for_view(
@@ -219,18 +235,22 @@ class ActionTypeService:
         until = clock.now()
         groups = (
             await self.session.execute(
-                await read_scope(self.session, self.session.info.get("governance_user"), select(ActionRun.status, func.count(), func.sum(func.coalesce(ActionRun.elapsed_ms, 0)))
+                await read_scope(self.session, self.session.info.get("governance_user"), select(ActionRun.status, ActionRun.reconcile_result, func.count(), func.sum(func.coalesce(ActionRun.elapsed_ms, 0)))
                 .where(
                     ActionRun.action_type_code == type_id,
+                    ActionRun.deleted_at.is_(None),
                     ActionRun.submitted_at >= until - timedelta(days=days),
                     ActionRun.submitted_at <= until,
                 )
-                .group_by(ActionRun.status), ActionRun)
+                .group_by(ActionRun.status, ActionRun.reconcile_result), ActionRun)
             )
         ).all()
-        counts = {status: count for status, count, _ in groups}
+        counts = {}
+        for status, result, count, _ in groups:
+            outcome = execution_stat_status(status, result)
+            counts[outcome] = counts.get(outcome, 0) + count
         total = sum(counts.values())
-        ok = counts.get(ActionStatus.succeeded, 0) + counts.get(ActionStatus.reconciled, 0)
+        ok = counts.get(ActionStatus.succeeded, 0)
         pending = sum(
             counts.get(s, 0) for s in (ActionStatus.staged, ActionStatus.approving, ActionStatus.executing)
         )
@@ -244,7 +264,7 @@ class ActionTypeService:
             "pending": pending,
             "confirm": counts.get(ActionStatus.staged, 0),
             "rate": ok / done if done else 0,
-            "avgMs": int(sum(elapsed or 0 for _, _, elapsed in groups) / total + 0.5) if total else 0,
+            "avgMs": int(sum(elapsed or 0 for _, _, _, elapsed in groups) / total + 0.5) if total else 0,
         }
 
     async def groups(self, defs: list[dict[str, Any]]) -> list[str]:
@@ -295,30 +315,57 @@ class ActionTypeService:
             "policyStatus": status,
         }
 
-    async def used_by(self, ctx: ViewContext, type_id: str) -> list[dict[str, Any]]:
+    async def used_by(self, ctx: ViewContext, type_id: str, *, user) -> list[dict[str, Any]]:
         """关系成员随定义版本；告警总数 / 待处理数始终取当前记录。"""
+        from app.common.auth import check_func
+        from app.common.ontology import require_ontology_id
         from app.modules.governance.dynamic_guard import read_scope
-        ids = (await self.one(ctx, type_id)).get("usedBy") or []
-        if not ids:
-            return []
+        from app.modules.governance.policy import enforce
+        from app.modules.static.lineage import identity
+
+        check_func(user, "rules", "view")
+        definition = await self.one(ctx, type_id)
+        ids = list(dict.fromkeys(definition.get("usedBy") or []))
+        oid = require_ontology_id(self.session)
         modes: dict[str, str] = {}
         if ctx.ver:
             release = await ReleaseRepo(self.session).by_ver_or_404(ctx.ver)
             rules = (release.snapshot or {}).get("rules") or {}
+            ids = list(dict.fromkeys([*ids, *[
+                code for code, rule in rules.items()
+                if isinstance(rule, dict) and rule_references_action(rule, type_id)
+            ]]))
         else:
-            rows = (await self.session.scalars(select(Rule).where(Rule.code.in_(ids)))).all()
+            action_id = select(ActionType.id).where(ActionType.code == type_id, ActionType.ontology_id == oid)
+            referenced = or_(
+                Rule.action_type_id.in_(action_id), Rule.auto_stage["actionTypeId"].as_string() == type_id,
+            )
+            rows = (await self.session.execute(select(
+                Rule.code, Rule.name, Rule.trigger, Rule.auto_stage, referenced.label("referenced"),
+            ).where(
+                Rule.ontology_id == oid, Rule.version.is_not(None),
+                or_(Rule.code.in_(ids), referenced),
+            ).order_by(Rule.id))).all()
             rules = {r.code: {"name": r.name, "trigger": r.trigger, "autoStage": r.auto_stage} for r in rows}
+            ids = list(dict.fromkeys([*ids, *[r.code for r in rows if r.referenced]]))
             links = (
-                await self.session.scalars(
-                    select(ActionTypeRule).join(ActionType).where(ActionType.code == type_id)
+                await self.session.execute(
+                    select(ActionTypeRule.rule_code, ActionTypeRule.mode_text).join(ActionType).where(
+                        ActionType.code == type_id, ActionType.ontology_id == oid,
+                        ActionTypeRule.ontology_id == oid,
+                    )
                 )
             ).all()
             modes = {r.rule_code: r.mode_text for r in links if r.mode_text}
+        if not ids:
+            return []
+        # One batch permission decision; linked private definitions cannot leak through this read model.
+        await enforce(self.session, user, [identity("rule", code) for code in ids], "read", unmasked=True)
         counts: dict[str, dict[str, int]] = {}
         for code, status, count in (
             await self.session.execute(
-                await read_scope(self.session, self.session.info.get("governance_user"), select(Alert.rule_code, Alert.status, func.count())
-                .where(Alert.rule_code.in_(ids), Alert.deleted_at.is_(None))
+                await read_scope(self.session, user, select(Alert.rule_code, Alert.status, func.count())
+                .where(Alert.ontology_id == oid, Alert.rule_code.in_(ids), Alert.deleted_at.is_(None))
                 .group_by(Alert.rule_code, Alert.status), Alert)
             )
         ).all():
@@ -336,8 +383,11 @@ class ActionTypeService:
                 stage = rule.get("autoStage") or {}
                 mode = "处理告警时手动执行"
                 if stage.get("enabled") and stage.get("actionTypeId") == type_id:
-                    confirmer = stage.get("confirmer") or "确认人"
-                    mode = f"命中后生成动作 · 待 {confirmer} 确认后提交"
+                    if stage.get("executionMode", "confirm") == "auto":
+                        mode = "命中后按动作策略自动执行"
+                    else:
+                        confirmer = stage.get("confirmer") or "确认人"
+                        mode = f"命中后生成动作 · 待 {confirmer} 确认后提交"
             out.append(
                 {
                     "ruleId": code,
@@ -362,18 +412,23 @@ class ActionTypeService:
 
     async def versions(self, ctx: ViewContext, type_id: str) -> list[dict[str, Any]]:
         """和详情一样按视图判断可见：已下线（或 ?ver= 那一版里没有）的类型 404。"""
-        await self.one(ctx, type_id)
+        definition = await self.one(ctx, type_id)
         at: ActionType = await self.repo.get_by_code_or_404(type_id)
+        versions = list(await self.repo.versions(at.id))
+        active = definition.get("version") if ctx.ver else at.version
+        if ctx.ver:
+            cutoff = next((i for i, row in enumerate(versions) if row.ver == active), None)
+            versions = versions[cutoff:] if cutoff is not None else []
         return [
             {
                 "ver": v.ver,
                 "release": v.release_ver,
-                "status": "生效中" if v.ver == at.version else "已替代",
+                "status": "生效中" if v.ver == active else "已替代",
                 "by": v.by_name,
                 "at": v.at,
                 "change": v.change_note,
             }
-            for v in await self.repo.versions(at.id)
+            for v in versions
         ]
 
 
@@ -386,18 +441,21 @@ async def run_daily(session: AsyncSession, type_id: str, days: int) -> list[dict
     start, end = clock.last_days(days)
     day = func.date(func.timezone(get_settings().display_tz, ActionRun.submitted_at))
     rows = (await session.execute(
-        await read_scope(session, session.info.get("governance_user"), select(day, ActionRun.status, func.count())
+        await read_scope(session, session.info.get("governance_user"), select(day, ActionRun.status, ActionRun.reconcile_result, func.count())
         .where(ActionRun.action_type_code == at.code, ActionRun.deleted_at.is_(None), day >= start, day <= end, ActionRun.submitted_at <= clock.now())
-        .group_by(day, ActionRun.status), ActionRun)
+        .group_by(day, ActionRun.status, ActionRun.reconcile_result), ActionRun)
     )).all()
-    counts = {(d, status): count for d, status, count in rows}
+    counts = {}
+    for d, status, result, count in rows:
+        key = (d, execution_stat_status(status, result))
+        counts[key] = counts.get(key, 0) + count
     out = []
     for i in range(days):
         d = start + timedelta(days=i)
         out.append(
             {
                 "date": d.strftime("%m-%d"),
-                "ok": counts.get((d, ActionStatus.succeeded), 0) + counts.get((d, ActionStatus.reconciled), 0),
+                "ok": counts.get((d, ActionStatus.succeeded), 0),
                 "failed": counts.get((d, ActionStatus.failed), 0),
                 "unknown": counts.get((d, ActionStatus.unknown), 0),
             }

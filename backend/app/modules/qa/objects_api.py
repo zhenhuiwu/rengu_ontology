@@ -20,7 +20,7 @@ from app.common.pagination import MAX_PAGE_SIZE
 from app.common.row_filter import apply_row_filter, is_deny_all
 from app.common.sql_guard import governed_tables
 from app.core.errors import AppError, NotFound
-from app.core.schema import DATETIME_SEC_FORMAT, ApiModel, _tz
+from app.core.schema import ApiModel, display_time
 from app.db.session import SessionDep
 from app.modules.biz.governance import ORDER_COLUMNS, ORDER_LINKS, PRODUCT_COLUMNS, STORE_COLUMNS
 from app.modules.biz.models import BizOrder, OrderLine, Product, Store
@@ -157,7 +157,7 @@ class Data:
 
 
 def _local(dt: datetime | None) -> str | None:
-    return dt.astimezone(_tz()).strftime(DATETIME_SEC_FORMAT) if dt else None
+    return display_time(dt) if dt else None
 
 
 def _store_row(s: Store) -> dict:

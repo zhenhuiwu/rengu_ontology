@@ -83,7 +83,7 @@ async def save_policy(body: PolicySave, session: SessionDep, user: Manager, requ
     await insert_audit(
         session,
         actor=f"{user.name}（{user.id}）",
-        ip=request.client.host if request.client else "",
+        ip=request.client.host if request and request.client else "",
         action="更新治理策略",
         target=f"本体{oid}治理策略 v{row.revision}",
         result="成功",

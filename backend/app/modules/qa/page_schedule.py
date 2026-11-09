@@ -1,4 +1,4 @@
-"""我的页面定时刷新 + 订阅（问数侧钩子，挂在动态调度 worker 上）。
+"""我的页面定时刷新 + 订阅（由独立 QA 页面 worker 调度）。
 
 - `refresh_due_pages(session)`：取到点的页面（`qa_page.next_run <= now`，`FOR UPDATE SKIP LOCKED`，
   多实例不重刷），以**页面所有者**身份（`resolve_user`，现读角色 / 行级范围）走和
@@ -14,9 +14,8 @@
   - 摘要用页面最近一次刷新的缓存结果（所有者身份算的），收件人只认页面所有者和共享成员（按姓名匹配），
     其它姓名放 `unresolved` 不投——通知侧只能投 `to`。
 - 调度：`sweep()` 逐工作空间（`app.jobs.scope`）开带本体范围的会话执行；`register(app)` 把它登记成
-  Procrastinate 周期任务 `qa.page.sweep`（每分钟）。由动态调度 worker
-  （`app.modules.dynamic.worker.build_app`）调用 `register` 并把 `QUEUE` 加进消费队列——
-  这是动态侧要改的两行，问数不改动态代码（见 handoff/qa.md）。
+  Procrastinate 周期任务 `qa.page.sweep`（每分钟）。独立入口
+  `app.modules.qa.page_worker` 只登记和消费 `qa_pages`，与规则 worker 分进程运行。
 """
 
 from __future__ import annotations
@@ -325,8 +324,6 @@ async def _task(timestamp: int = 0) -> None:
 
 
 def register(app) -> None:
-    """给动态调度 worker 用（约定：`build_app()` 里调 `page_schedule.register(app)`，
-    `run_worker_async(queues=[..., page_schedule.QUEUE])`）：登记每分钟一次的 `qa.page.sweep`
-    （队列 `qa_pages`，全局锁防并发）。"""
+    """给 QA 页面 worker 登记每分钟一次的 `qa.page.sweep`，保留原队列和全局锁。"""
     task = app.task(name=TASK, queue=QUEUE, lock=LOCK)(_task)
     app.periodic(cron="* * * * *", periodic_id=TASK)(task)

@@ -18,7 +18,7 @@ from app.modules.qa import chain
 from app.modules.qa.llm import FakeLLM
 from app.modules.qa.metric_defaults import resolve_default
 from app.modules.static.metric_defaults import default_range
-from app.modules.static.metric_versions import exec_def, with_exec
+from app.modules.static.metric_versions import exec_def, with_exec, with_meta
 from app.modules.static.models import Metric, MetricStatus
 from tests import test_static_metric_source as source_support
 from tests import test_static_trials as support
@@ -83,21 +83,29 @@ async def test_real_range_and_saved_filters_are_enforced(configured):
             default.apply(parse_one("SELECT COUNT(*) FROM biz_order o WHERE " + expression, read="postgres"))
 
 
-@pytest.mark.parametrize("semantic_query", [False, True])
-async def test_actual_chain_uses_default_without_time_clarification(configured, semantic_query):
+async def test_actual_chain_uses_exact_default_without_model_or_sql(configured):
     session, metric, actor = configured
-    llm = FakeLLM(
-        '{"metric":{"metrics":["window_order_count"]}}'
-        if semantic_query
-        else "SELECT COUNT(*) AS 数量 FROM biz_order"
-    )
+    llm = FakeLLM("unused")
     kind, snap, rows, _, sql = await chain.answer(
         session, await session.connection(), llm, actor, metric.display_name
     )
     assert kind == "answer" and "clarify" not in snap["answer"]
     assert rows == 1 and snap["answer"]["table"]["items"][0]["c0"] == 3
-    assert "2026-10-19" in sql and "默认最近7天" in snap["answer"]["text"]
+    assert sql is None and not llm.prompts and "默认最近7天" in snap["answer"]["text"]
+    assert snap["answer"]["metricQuery"]["metrics"] == [{"name": "window_order_count", "label": metric.display_name}]
     assert "2026-10-25" in snap["answer"]["basis"]["defaultRange"]
+
+
+async def test_exact_default_names_do_not_absorb_extra_filter_or_grouping_requests(configured):
+    session, metric, actor = configured
+    metric.def_rows = with_meta(metric.def_rows, "synonyms", ["完整默认汇总别名"])
+    await session.flush()
+    for question in (metric.code, metric.api_name, metric.display_name, "完整默认汇总别名", metric.display_name + "？"):
+        default, problem = await resolve_default(session, actor, question)
+        assert problem is None and default.bare_metric
+    for question in ("只看线上" + metric.display_name, "按日统计" + metric.display_name):
+        default, problem = await resolve_default(session, actor, question)
+        assert problem is None and not default.bare_metric
 
 
 async def test_missing_default_asks_before_model_and_explicit_time_wins(configured):

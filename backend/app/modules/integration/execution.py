@@ -1,5 +1,7 @@
 """Durable action dispatch. A committed claim precedes every external POST."""
 
+import hashlib
+import json
 import logging
 import time
 import uuid
@@ -13,7 +15,7 @@ from app.contracts.actions import ReconcileOutcome, ReconcileResult, SubmitResul
 from app.core import clock
 from app.core.errors import AppError, Conflict
 from app.core.schema import ApiModel
-from app.jobs.scope import scoped_sessions, workspace_ids
+from app.jobs.scope import scoped_sessions, workspace_dispatch, workspace_ids
 from app.modules.action.checker import DatabaseSubmissionChecker, structured_params
 from app.modules.biz import governance as _governance  # noqa: F401
 from app.modules.dynamic.models import ActionRun, ActionStatus
@@ -26,7 +28,190 @@ from app.modules.machine.principal import actor_of, resolve_actor
 
 QUEUED = "ACTION_DISPATCH_QUEUED"
 CLAIMED = "ACTION_DISPATCH_CLAIMED"
+UNKNOWN_TOPIC = "action.outcome_unknown"
 logger = logging.getLogger(__name__)
+EXPIRED_CODES = frozenset({"RULE_ACTION_EXPIRED", "AUTOMATION_EXPIRED"})
+
+
+def standard_event_contract(definition):
+    """Canonical published event/subscription contract; unrelated workspace revisions are not inputs."""
+    digest = hashlib.sha256(json.dumps(definition, sort_keys=True, ensure_ascii=False,
+                                       separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    return {"id": definition["id"], "api": definition["api"], "version": definition["version"], "digest": digest}
+
+
+async def unknown_event_contract(session):
+    from sqlalchemy import or_
+
+    from app.contracts.actions import EVENT_ACTION_OUTCOME_UNKNOWN
+    from app.modules.action.models import TypeStatus
+    from app.modules.event.models import EventType
+    from app.modules.event.sections import event_def
+
+    rows = list(await session.scalars(select(EventType).where(or_(
+        EventType.code == EVENT_ACTION_OUTCOME_UNKNOWN, EventType.api == EVENT_ACTION_OUTCOME_UNKNOWN
+    )).with_for_update(read=True).execution_options(populate_existing=True)))
+    if len(rows) != 1 or rows[0].status != TypeStatus.published or rows[0].retired_release_id is not None:
+        raise AppError("原标准未知事件合同不可用，需人工核查", code="ACTION_UNKNOWN_EVENT_CONTRACT_UNAVAILABLE", status_code=409)
+    definition = event_def(rows[0])
+    if (definition.get("api") != EVENT_ACTION_OUTCOME_UNKNOWN or definition.get("source") != "动作"
+            or definition.get("objectApi") != "ActionRun" or definition.get("objKind")):
+        raise AppError("标准未知事件的平台上下文合同不可用", code="ACTION_UNKNOWN_EVENT_CONTRACT_UNAVAILABLE", status_code=409)
+    return standard_event_contract(definition)
+
+
+async def retain_unknown_notice(session, run, call):
+    """Persist the actual attempted-write fact and its notice in the same receipt transaction."""
+    from app.common.outbox import OutboxEvent, emit
+    from app.contracts.actions import EVENT_ACTION_OUTCOME_UNKNOWN
+    from app.modules.event.models import Event
+
+    if (call.attempt < 1 or call.result != CallResult.unknown or call.msg in (QUEUED, CLAIMED)
+            or call.idem_key != run.idem_key or call.action_run_id != run.id):
+        raise Conflict("缺少真实已提交的未知结果证据", code="ACTION_UNKNOWN_EVIDENCE_REQUIRED")
+    event_id = f"dynamic:action_run:{run.ontology_id}:{run.code}:outcome_unknown"
+    old = (run.review_snapshot or {}).get("unknownEvent") or {}
+    data = {"ontologyId": run.ontology_id, "runId": run.code, "callId": call.code,
+            "eventId": event_id, "occurredAt": old.get("occurredAt") or clock.now().isoformat(),
+            "elapsedMs": call.elapsed_ms,
+            "typeVersion": run.type_version}
+    run.review_snapshot = {**(run.review_snapshot or {}), "unknownEvent": {**data, "state": "pending"}}
+    try:
+        # Flush the external truth before this savepoint; even an outbox/event error cannot undo it.
+        async with session.begin_nested():
+            existing = await session.scalar(select(OutboxEvent).where(OutboxEvent.event_id == event_id))
+            if existing is not None:
+                run.review_snapshot = {**(run.review_snapshot or {}), "unknownEvent": {
+                    **existing.payload,
+                    "state": "applied" if existing.dispatched_at else "failed" if existing.last_error else "pending",
+                    **({"errorCode": existing.last_error} if existing.last_error else {}),
+                }}
+                return existing
+            # Legacy notices remain immutable; never replay their subscribers or occurrence time.
+            previous = await session.scalar(select(Event.code).where(
+                Event.source == "dynamic", Event.producer_object_type == "ActionRun", Event.object_id == run.code,
+                Event.producer_type == EVENT_ACTION_OUTCOME_UNKNOWN, Event.is_seed.is_(False),
+                Event.ingested_at.is_not(None)).limit(1))
+            if not previous:
+                if old.get("eventId"):
+                    if not isinstance(old.get("eventContract"), dict):
+                        raise Conflict("原未知事实没有保留标准事件合同，不能借当前定义补发",
+                                       code="ACTION_UNKNOWN_EVENT_CONTRACT_UNAVAILABLE")
+                    data["eventContract"] = old["eventContract"]
+                else:
+                    data["eventContract"] = await unknown_event_contract(session)
+                run.review_snapshot = {**(run.review_snapshot or {}), "unknownEvent": {**data, "state": "pending"}}
+            row = await emit(session, UNKNOWN_TOPIC, data, event_id=event_id)
+            if previous:
+                row.dispatched_at = clock.now()
+                run.review_snapshot = {**(run.review_snapshot or {}), "unknownEvent": {
+                    **data, "state": "applied", "retainedEventId": previous,
+                }}
+            return row
+    except Exception as exc:
+        await session.refresh(run)
+        run.review_snapshot = {**(run.review_snapshot or {}), "unknownEvent": {
+            **data, "state": "failed",
+            "errorCode": exc.code if isinstance(exc, AppError) else "ACTION_UNKNOWN_OUTBOX_FAILED",
+        }}
+        return None
+
+
+async def apply_unknown_notice(session, run, *, retry=False):
+    """Only reconstruct the original standard event/effects; never call the business adapter."""
+    from app.common.outbox import OutboxEvent
+    from app.contracts.actions import EVENT_ACTION_OUTCOME_UNKNOWN
+    from app.modules.dynamic.repo import ActionRunRepo
+    from app.modules.integration.emitter import DatabaseEventEmitter
+
+    marker = (run.review_snapshot or {}).get("unknownEvent") or {}
+    if marker.get("state") == "failed" and not retry:
+        return False
+    row = await session.scalar(select(OutboxEvent).where(
+        OutboxEvent.event_id == marker.get("eventId"), OutboxEvent.topic == UNKNOWN_TOPIC
+    ).with_for_update())
+    if row is None and retry:
+        call = await session.scalar(select(WritebackCall).where(
+            WritebackCall.action_run_id == run.id, WritebackCall.kind == CallKind.write,
+            WritebackCall.code == marker.get("callId")))
+        if call is not None:
+            row = await retain_unknown_notice(session, run, call)
+            marker = (run.review_snapshot or {}).get("unknownEvent") or {}
+            if row is None:
+                return False
+    if row is None:
+        raise Conflict("未保留原未知结果事件，不能补造", code="ACTION_UNKNOWN_EVIDENCE_REQUIRED")
+    if row.dispatched_at is not None:
+        run.review_snapshot = {**(run.review_snapshot or {}), "unknownEvent": {**marker, "state": "applied"}}
+        return True
+    if row.attempts and not retry:
+        return False
+    row.attempts += 1
+    try:
+        async with session.begin_nested():
+            if (row.payload.get("runId") != run.code or row.payload.get("ontologyId") != run.ontology_id
+                    or row.payload.get("typeVersion") != run.type_version
+                    or any(marker.get(key) != row.payload.get(key)
+                           for key in ("eventId", "callId", "occurredAt", "elapsedMs", "eventContract"))):
+                raise Conflict("原未知结果事件合同不匹配", code="ACTION_UNKNOWN_EVIDENCE_REQUIRED")
+            await DatabaseEventEmitter(session).emit(row.event_id, EVENT_ACTION_OUTCOME_UNKNOWN,
+                                                    {"actionRunId": run.code})
+    except Exception as exc:
+        # Only an application code is retained; driver/connector exception text can contain secrets.
+        error = exc.code if isinstance(exc, AppError) else "ACTION_UNKNOWN_EVENT_FAILED"
+        await session.refresh(run)
+        await session.refresh(row)
+        row.last_error = error
+        run.review_snapshot = {**(run.review_snapshot or {}), "unknownEvent": {
+            **marker, "state": "failed", "errorCode": error,
+        }}
+        await ActionRunRepo(session).add_log(run, at=clock.now(), actor="系统",
+            text=f"真实外部结果未知；标准事件待恢复（{error}），仅补发原事件，不重发业务请求")
+        return False
+    row.dispatched_at, row.last_error = clock.now(), None
+    run.review_snapshot = {**(run.review_snapshot or {}), "unknownEvent": {**marker, "state": "applied"}}
+    return True
+
+
+async def dispatch_unknown_notices(ontology_id):
+    from app.common.outbox import OutboxEvent
+
+    sessions = scoped_sessions(ontology_id)
+    async with sessions() as session:
+        codes = list(await session.scalars(select(OutboxEvent.payload["runId"].as_string()).where(
+            OutboxEvent.topic == UNKNOWN_TOPIC,
+            OutboxEvent.payload["ontologyId"].as_string() == str(ontology_id),
+            OutboxEvent.dispatched_at.is_(None), OutboxEvent.attempts == 0,
+        ).order_by(OutboxEvent.id).limit(100)))
+    for code in codes:
+        try:
+            await dispatch_unknown_notice(code, ontology_id)
+        except Exception:
+            logger.error("Unknown notice recovery interrupted for action %s", code)
+    return len(codes)
+
+
+@workspace_dispatch
+async def dispatch_unknown_notice(code, ontology_id):
+    async with scoped_sessions(ontology_id)() as session, session.begin():
+        await apply_unknown_notice(session, await lock_run(session, code))
+
+
+def check_dispatch_deadlines(rule_deadline=None, flow_deadline=None):
+    if rule_deadline is not None and clock.now() >= rule_deadline:
+        raise AppError("规则动作已超过配置有效期，未发送或执行外部请求", code="RULE_ACTION_EXPIRED", status_code=409)
+    from app.modules.automation.runner import check_flow_deadline
+    check_flow_deadline(flow_deadline)
+
+
+async def reject_before_dispatch(session, run, call, error):
+    call.msg, call.result = error.code, CallResult.failed
+    run.status, run.fail_reason, run.finished_at = ActionStatus.failed, error.message, clock.now()
+    run.unknown_reason = None
+    task = await DatabaseReconcileScheduler(session).ensure(run)
+    resolved(task, ReconcileOutcome.not_executed.value, "系统")
+    from app.modules.dynamic.service import log_alert_action_result
+    await log_alert_action_result(session, run, f"关联动作 {run.code} 执行前拒绝：{error.message}", failed=True)
 
 
 class ExecutionResponse(ApiModel):
@@ -59,6 +244,7 @@ async def http_object_values(session, user, run, definition):
     from datetime import date, datetime
     from decimal import Decimal
     from enum import Enum
+
     from app.common.object_identity import property_column
     from app.modules.functions.runtime import json_value
     from app.modules.integration.action_edits import existing_row, object_binding, object_operation
@@ -79,7 +265,8 @@ async def http_object_values(session, user, run, definition):
         props = [p for p in obj.properties if p.api_name == field]
         column = property_column(props[0], governed) if len(props) == 1 else None
         if column is None or any(
-            (p.source_column if governed.source_sql else p.backing_column or p.source_column) == column.name
+            (p.source_column if governed.storage_kind == "mirror"
+             else p.backing_column or p.source_column) == column.name
             and (p.is_sensitive or p.visibility == "hidden" or p.transform)
             for p in obj.properties
         ):
@@ -99,7 +286,23 @@ async def http_object_values(session, user, run, definition):
 
 
 async def preflight(session, user, run, *, review: dict | None = None):
+    from app.common.source_read import capture, snapshot
+
+    with capture(session):
+        definition = await _preflight(session, user, run, review=review)
+        source_read = snapshot(session)
+    values = dict(getattr(run, "review_snapshot", None) or {})
+    values.pop("sourceRead", None)
+    if source_read:
+        values["sourceRead"] = source_read
+    run.review_snapshot = values
+    return definition
+
+
+async def _preflight(session, user, run, *, review: dict | None = None):
     check_func(user, "action-center", "manage")
+    from app.modules.automation.runner import preflight_action
+    await preflight_action(session, run)
     from app.modules.governance.policy import enforce
     from app.modules.static.lineage import identity
     session.info["data_purpose"] = getattr(run, "data_purpose", session.info.get("data_purpose"))
@@ -112,14 +315,17 @@ async def preflight(session, user, run, *, review: dict | None = None):
             identity("external", definition["sysId"])], "external", unmasked=True)
         if definition.get("httpEndpointId"):
             await enforce(session, user, [identity("endpoint", definition["sysId"], definition["httpEndpointId"])], "external", unmasked=True)
+    from app.modules.functions.invocations import invocation_origin
     from app.modules.integration.action_edits import resolved_params
 
-    run.params = await resolved_params(
-        session,
-        user,
-        definition,
-        structured_params(run.params if run.params is not None else run.params_text),
-    )
+    with invocation_origin(session, {"kind": "action", "runId": run.code,
+            "actionId": run.action_type_code, "phase": "execute"}):
+        run.params = await resolved_params(
+            session,
+            user,
+            definition,
+            structured_params(run.params if run.params is not None else run.params_text),
+        )
     from app.modules.integration.http_mapping import validate_mapping
     if definition.get("httpEndpointId"):
         from app.modules.integration.http_endpoints import validate_endpoint_params
@@ -144,10 +350,13 @@ async def preflight(session, user, run, *, review: dict | None = None):
             status_code=422,
             details={"failed": failed},
         )
+    from app.modules.integration.http_lifecycle import prepare as prepare_http_lifecycle
+    run._http_lifecycle = await prepare_http_lifecycle(session, user, run, definition)
     await business_edits(session, user, run, definition)
     from app.modules.integration.action_effects import preflight_effects
 
     await preflight_effects(session, user, run, definition)
+    check_dispatch_deadlines(flow_deadline=getattr(run, "_automation_deadline", None))
     if review is not None:
         from app.modules.integration.action_edits import declared_writeback
 
@@ -241,7 +450,7 @@ class DatabaseActionSubmitter:
             from app.modules.integration.source_database import prepare
             if definition.get('httpEndpointId') or definition.get('httpMapping'):
                 raise AppError('数据库通道使用独立字段授权，不接受HTTP接口映射', code='SOURCE_WRITE_NOT_AUTHORIZED', status_code=422)
-            database_plan = await prepare(self.session, system, run)
+            database_plan = await prepare(self.session, system, run, user=self.user)
             method, target_url = 'SQL', database_plan.path
         else:
             adapter = submit_adapter(system, definition)
@@ -280,6 +489,7 @@ class DatabaseActionSubmitter:
             )
         )
         await self.session.flush()
+        await DatabaseReconcileScheduler(self.session).ensure(run)
         return SubmitResult(
             SubmitStatus.UNKNOWN,
             reason="已持久排队，尚未调用外部系统；等待执行器处理",
@@ -298,7 +508,19 @@ async def queued_call(session, run_id):
     )
 
 
-from app.jobs.scope import workspace_dispatch
+async def dispatch_phase(session, run):
+    """A committed queued/claimed attempt is distinct from an externally unknown result."""
+    from sqlalchemy import or_
+
+    from app.modules.integration.models import ReconcileTask
+    if run.status != ActionStatus.unknown:
+        return None
+    msg = await session.scalar(select(WritebackCall.msg).outerjoin(
+        ReconcileTask, ReconcileTask.action_run_id == WritebackCall.action_run_id,
+    ).where(WritebackCall.action_run_id == run.id, WritebackCall.kind == CallKind.write,
+        WritebackCall.msg.in_((QUEUED, CLAIMED)),
+        or_(WritebackCall.msg == QUEUED, ReconcileTask.manual.is_not(True))).limit(1))
+    return {QUEUED: "queued", CLAIMED: "claimed"}.get(msg)
 
 
 @workspace_dispatch
@@ -323,10 +545,12 @@ async def dispatch_one(call_id, ontology_id: int):
             from app.modules.dynamic.rule_dispatch_guard import validate_rule_dispatch
             deadline = await validate_rule_dispatch(session, user, run)
             definition = await preflight(session, user, run)
+            flow_deadline = getattr(run, "_automation_deadline", None)
             system = await session.get(ExtSystem, call.sys_id)
             if system.endpoint.startswith('database://'):
                 from app.modules.integration.source_database import prepare
-                database_plan = await prepare(session, system, run)
+                database_plan = await prepare(session, system, run, user=user)
+                database_plan.rule_deadline, database_plan.flow_deadline = deadline, flow_deadline
                 if call.path != database_plan.path or call.method != 'SQL' or call.idem_key != run.idem_key:
                     raise Conflict('排队后的数据库授权已变化', code='ACTION_DISPATCH_CONFIG_CHANGED')
             else:
@@ -338,18 +562,10 @@ async def dispatch_one(call_id, ontology_id: int):
                     secret = resolve_secret(adapter.config.signing_secret)
                 except SigningSecretInvalid as exc:
                     raise AppError("外部执行签名密钥不可用", code=str(exc), status_code=503) from None
-            if deadline is not None and clock.now() >= deadline:
-                raise AppError("规则动作已超过配置有效期，未发送外部请求", code="RULE_ACTION_EXPIRED", status_code=409)
+            check_dispatch_deadlines(deadline, flow_deadline)
         except AppError as exc:
-            call.msg, call.result = exc.code, CallResult.failed
-            run.status, run.fail_reason, run.finished_at = ActionStatus.failed, exc.message, clock.now()
-            run.unknown_reason = None
-            task = await DatabaseReconcileScheduler(session).ensure(run)
-            resolved(task, ReconcileOutcome.not_executed.value, "系统")
-            from app.modules.dynamic.service import log_alert_action_result
-            await log_alert_action_result(session, run, f"关联动作 {run.code} 执行前拒绝：{exc.message}", failed=True)
+            await reject_before_dispatch(session, run, call, exc)
             return
-        call.msg, call.attempt, call.at = CLAIMED, 1, clock.now()
         payload = {
             "ontologyId": ontology_id,
             "actionRunId": run.code,
@@ -367,10 +583,23 @@ async def dispatch_one(call_id, ontology_id: int):
         if declared:  # 自然语言编辑/副作用：声明由外部系统承担，本地不执行（status=external/declared）
             payload["declaredEdits"] = declared
         payload = request_body(definition.get("httpMapping"), payload, run._http_object_values)
+        http_lifecycle = run._http_lifecycle
+        if http_lifecycle is not None:
+            from app.modules.integration.http_lifecycle import REQUEST_FIELD
+            payload[REQUEST_FIELD] = http_lifecycle
+            run.review_snapshot = {**(run.review_snapshot or {}), "httpLifecycle": {
+                **http_lifecycle, "requestHash": hashlib.sha256(encode_body(payload)).hexdigest(),
+            }}
         mapping = definition.get("httpMapping")
         key = run.idem_key
+        try:
+            check_dispatch_deadlines(deadline, flow_deadline)
+        except AppError as exc:
+            await reject_before_dispatch(session, run, call, exc)
+            return
+        call.msg, call.attempt, call.at = CLAIMED, 1, clock.now()
     started = time.perf_counter()
-    status, response_code, result = None, None, None
+    status, response_code, result, lifecycle_receipt = None, None, None, None
     if database_plan is not None:
         from app.modules.integration.source_database import submit as submit_database
         submitted = await submit_database(database_plan)
@@ -379,6 +608,8 @@ async def dispatch_one(call_id, ontology_id: int):
         response_code = submitted.code
     else:
         headers = {"Accept": "application/json", "Idempotency-Key": key, "X-Ontology-Id": str(ontology_id)}
+        if http_lifecycle is not None and "expectedETag" in http_lifecycle:
+            headers["If-Match"] = http_lifecycle["expectedETag"]
         if system.auth_type != NO_AUTH and adapter.config.token:
             headers["Authorization"] = f"Bearer {adapter.config.token.get_secret_value()}"
         # Signed like Webhooks; deliberately no automatic resend here: unknown outcomes go to reconcile_task.
@@ -394,20 +625,46 @@ async def dispatch_one(call_id, ontology_id: int):
                 trust_env=False,
                 verify=verify,
             ) as client:
+                check_dispatch_deadlines(deadline, flow_deadline)
                 response = await client.request(call.method, pinned_url, content=body, headers=headers, extensions=extensions)
             status = response.status_code
-            if not 200 <= status < 300 or len(response.content) > 65_536:
+            lifecycle_conflict = http_lifecycle is not None and status in (409, 412)
+            if (not 200 <= status < 300 and not lifecycle_conflict) or len(response.content) > 65_536:
                 raise ValueError
             from app.modules.integration.http_mapping import response_body
-            result = ExecutionResponse.model_validate(response_body(mapping, response.json()))
+            response_data = response.json()
+            result = ExecutionResponse.model_validate(response_body(mapping, response_data))
             if result.status == SubmitStatus.SUCCESS and not (result.receipt_id and result.receipt_id.strip()):
                 raise ValueError
+            if http_lifecycle is not None:
+                from app.modules.integration.http_lifecycle import response_receipt
+                lifecycle_receipt = response_receipt(http_lifecycle, response_data, status, result)
             response_code = result.code
-        except (httpx.HTTPError, ValidationError, ValueError):
+        except AppError as exc:
+            if exc.code not in EXPIRED_CODES:
+                raise
+            result = ExecutionResponse(status=SubmitStatus.FAILED, reason=exc.message, code=exc.code)
+            response_code = exc.code
+        except (httpx.HTTPError, ValidationError, ValueError, TypeError, RecursionError):
             result = ExecutionResponse(
                 status=SubmitStatus.UNKNOWN, reason="外部调用超时、连接失败或响应无法确认；只对账，不重发业务写入"
             )
     elapsed = round((time.perf_counter() - started) * 1000)
+    if result.status == SubmitStatus.UNKNOWN:
+        # Commit the uncertain external attempt before trying any event or local side effect.
+        async with sessions() as session, session.begin():
+            run = await lock_run(session, code)
+            call = await session.get(WritebackCall, call_id, with_for_update=True)
+            call.http_status, call.elapsed_ms = status, elapsed
+            call.result, call.msg = CallResult.unknown, result.reason or SubmitStatus.UNKNOWN.value
+            run.elapsed_ms, run.result_code, run.unknown_reason = elapsed, response_code, result.reason
+            if result.receipt_id:
+                run.ext_ref = result.receipt_id
+            await DatabaseReconcileScheduler(session).ensure(run)
+            await retain_unknown_notice(session, run, call)
+        async with sessions() as session, session.begin():
+            await apply_unknown_notice(session, await lock_run(session, code))
+        return
     # Remote outcome is retained even when applying local edits/events fails.
     async with sessions() as session, session.begin():
         run = await lock_run(session, code)
@@ -422,12 +679,35 @@ async def dispatch_one(call_id, ontology_id: int):
         run.elapsed_ms, run.result_code = elapsed, response_code
         if result.receipt_id:
             run.ext_ref = result.receipt_id
+        if lifecycle_receipt is not None:
+            from app.modules.integration.http_lifecycle import retain_receipt
+            retain_receipt(run, lifecycle_receipt, result.receipt_id)
         if result.status == SubmitStatus.FAILED:
             run.fail_reason = result.reason or result.code or "外部明确返回失败"
+        if database_plan is not None and result.status == SubmitStatus.SUCCESS and database_plan.lifecycle_observation:
+            from app.modules.admin.repo import insert_audit
+
+            observation = database_plan.lifecycle_observation
+            field = database_plan.lifecycle["field"]
+            review = dict(run.review_snapshot or {})
+            review["sourceLifecycle"] = {"version": database_plan.lifecycle["version"], "field": field,
+                "from": observation["before"][field], "to": observation["after"][field],
+                "transition": observation["transition"]["id"], "historySource": "CDC"}
+            run.review_snapshot = review
+            try:
+                async with session.begin_nested():
+                    await insert_audit(session, actor=f"源数据库动作 {run.code}",
+                        action=f"源事务已执行生命周期v{database_plan.lifecycle['version']}迁移 {observation['transition']['id']}",
+                        target=f"{run.obj_kind}:{run.obj_id}", ip="")
+            except Exception:
+                review["sourceLifecycleAudit"] = {"state": "pending", "reason": "源写入已成功，审计须通过CDC或人工核验"}
+                run.review_snapshot = review
         task = await DatabaseReconcileScheduler(session).ensure(run)
-        if result.status == SubmitStatus.UNKNOWN:
-            run.unknown_reason = result.reason
-            return
+        outcome = (
+            ReconcileOutcome.succeeded
+            if result.status == SubmitStatus.SUCCESS
+            else ReconcileOutcome.not_executed
+        )
         try:
             async with session.begin_nested():
                 from app.modules.dynamic.catalog import get_list_catalog
@@ -442,15 +722,22 @@ async def dispatch_one(call_id, ontology_id: int):
                     DatabaseReconcileScheduler(session),
                     unavailable,
                 )
-                outcome = (
-                    ReconcileOutcome.succeeded
-                    if result.status == SubmitStatus.SUCCESS
-                    else ReconcileOutcome.not_executed
-                )
                 listener = DynamicReconciliationListener(session, await get_list_catalog(session), ports)
-                await listener.on_reconciled(code, ReconcileResult(outcome, result.receipt_id, {"source": "submit", "reason": result.reason, "code": result.code}))
-        except AppError as exc:
-            to_manual(task, f"CALLBACK_{exc.code}")
+                await listener.on_reconciled(code, ReconcileResult(outcome, result.receipt_id, {
+                    "source": "submit", "reason": result.reason, "code": result.code,
+                }))
+        except Exception as exc:
+            from app.modules.dynamic.service import retain_callback_failure
+            try:
+                await retain_callback_failure(
+                    session, code, ReconcileResult(outcome, result.receipt_id, {
+                        "source": "submit", "reason": result.reason, "code": result.code,
+                    }), exc,
+                )
+            except AppError as rejected:
+                to_manual(task, f"CALLBACK_{rejected.code}")
+            else:
+                resolved(task, outcome.value, "系统")
         else:
             resolved(task, outcome.value, "系统")
 
@@ -498,4 +785,4 @@ async def _dispatch_workspace(ontology_id: int):
             logger.exception("Action dispatch could not complete for call %s", call_id)
     from app.modules.integration.action_effects import dispatch_effects
 
-    return len(ids) + await dispatch_effects(ontology_id)
+    return len(ids) + await dispatch_unknown_notices(ontology_id) + await dispatch_effects(ontology_id)

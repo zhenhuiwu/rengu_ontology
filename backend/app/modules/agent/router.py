@@ -12,6 +12,7 @@ from app.db.dialects import get_adapter
 from app.modules.agent import service
 from app.modules.qa import service as qa_service
 from app.modules.qa.models import QaSession
+from app.modules.qa.schemas import AskIn as QaAskIn
 
 router = APIRouter(tags=["public-agent"])
 OntologyId = Annotated[int, Field(gt=0, strict=True)]
@@ -28,6 +29,7 @@ class AskIn(ApiModel):
     ontology_id: OntologyId
     question: str = Field(min_length=1, max_length=500)
     refs: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
+    expected_head: str | None = Field(default=None, min_length=1, max_length=100)
 
     @field_validator("question")
     @classmethod
@@ -88,15 +90,17 @@ async def create(body: CreateIn):
 
 
 @router.get("/sessions/{sid}")
-async def detail(sid: str, ontology_id: Annotated[int, Query(alias="ontologyId", gt=0)]):
+async def detail(sid: str, ontology_id: Annotated[int, Query(alias="ontologyId", gt=0)],
+                 settled: bool = False):
     async with service.public_db(ontology_id) as (session, _workspace, _release):
-        row = await service.own_session(session, ontology_id, sid, await service.owner(session))
-        return service.session_out(row)
+        row = await service.own_session(session, ontology_id, sid, await service.owner(session), settled=settled)
+        return await service.session_out(session, row, await service.actor(session, ontology_id))
 
 
 @router.post("/sessions/{sid}/ask")
 async def ask(sid: str, body: AskIn):
     async with service.public_db(body.ontology_id) as (session, _workspace, _release):
-        await get_adapter(session).xact_lock(session, f"qa.session.turn.{sid}")
+        await get_adapter(session).xact_lock(session, f"qa.session.ask.{sid}")
         row = await service.own_session(session, body.ontology_id, sid, await service.owner(session))
-        return await service.ask(session, body.ontology_id, row, body.question, body.refs)
+        request = QaAskIn.model_validate(body.model_dump(exclude={"ontology_id"}, exclude_unset=True))
+        return await service.ask(session, body.ontology_id, row, request)

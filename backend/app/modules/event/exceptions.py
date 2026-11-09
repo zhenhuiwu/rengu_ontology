@@ -98,7 +98,9 @@ class DispositionIn(ApiModel):
 async def visible_events(session, user):
     from app.common.sql_guard import ensure_governed_tables
 
+    session.info["composition_viewer"] = user
     await ensure_governed_tables(session)
+    from app.modules.data.object_composition import enforce_sources
     scopes = [and_(Event.is_test.is_(True), Event.created_by == user.id)]
     for mapping in governed_tables(user.ontology_id, session).values():
         if mapping.inherit:
@@ -106,6 +108,7 @@ async def visible_events(session, user):
         expr = await row_filter(user, mapping.object_type)
         if is_deny_all(expr):
             continue
+        await enforce_sources(session, user, [mapping.object_type])
         if expr is None and mapping.source_sql:
             # A complete object grant includes the inbox for missing mirror rows in this workspace.
             scopes.append(and_(Event.is_test.is_(False), Event.obj_kind == mapping.object_type))
@@ -176,6 +179,52 @@ def output(row, event):
     }
 
 
+async def project_outputs(session, user, items):
+    """Keep transport evidence while checking every disclosed rule receipt in one batch."""
+    from copy import deepcopy
+    from app.modules.dynamic.rule_notifications import visible_notification_hits
+    from app.modules.dynamic.rules_models import RuleHit
+    from app.modules.notifications.models import Notification
+
+    projected, references = deepcopy(items), []
+
+    def collect(value):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key in ("result", "previousResult") and isinstance(child, dict) and ("ruleId" in child or "hitId" in child):
+                    references.append((value, key, child))
+                else:
+                    collect(child)
+        elif isinstance(value, list):
+            for child in value:
+                collect(child)
+
+    collect(projected)
+    codes = {result.get("hitId") for _, _, result in references if isinstance(result.get("hitId"), str)}
+    notification_ids = {result["notificationId"] for _, _, result in references
+        if isinstance(result.get("notificationId"), str) and result["notificationId"].isascii()
+        and result["notificationId"].isdigit() and len(result["notificationId"]) <= 19
+        and 0 < int(result["notificationId"]) < 2**63}
+    visible_hits, visible_notifications = set(), set()
+    if codes and user.func.get("rules") in ("view", "manage"):
+        query = (await visible_notification_hits(session, user)).add_columns(Notification.id).outerjoin(
+            Notification, and_(Notification.source_kind == "rule", Notification.target_code == RuleHit.code,
+                               Notification.ontology_id == RuleHit.ontology_id))
+        rows = (await session.execute(query.where(or_(RuleHit.code.in_(codes), Notification.id.in_(
+            [int(value) for value in notification_ids]))))).all()
+        visible_hits = {code for code, _ in rows}
+        visible_notifications = {str(identity) for _, identity in rows if identity is not None}
+    for parent, key, result in references:
+        if not isinstance(result.get("hitId"), str) or result["hitId"] not in visible_hits or (
+            "notificationId" in result and (
+                not isinstance(result["notificationId"], str) or result["notificationId"] not in visible_notifications
+            )
+        ):
+            parent[key] = None
+            parent[f"{key}Hidden"] = True
+    return projected
+
+
 async def inbox(session, user, type_code, state, keyword, page, size, error=None):
     event_type = await session.scalar(select(EventType).where(EventType.code == type_code))
     if event_type is None:
@@ -207,7 +256,7 @@ async def inbox(session, user, type_code, state, keyword, page, size, error=None
         .limit(size)
     )
     return {
-        "items": [output(row, event) for row, event in rows],
+        "items": await project_outputs(session, user, [output(row, event) for row, event in rows]),
         "total": total, "page": page, "size": size, "errorFilter": error,
     }
 
@@ -235,7 +284,7 @@ async def detail(session, user, delivery_id, page, size):
             decisions.append(decision)
         except Conflict:
             pass
-    return {
+    result = {
         **output(row, event),
         "errorDetails": (latest_failure.detail or {}).get("errorDetails") if latest_failure else None,
         "canManage": user.func.get("event-types") == "manage",
@@ -262,6 +311,7 @@ async def detail(session, user, delivery_id, page, size):
             ],
         },
     }
+    return (await project_outputs(session, user, [result]))[0]
 
 
 def validate_decision(row, decision):
@@ -424,4 +474,4 @@ async def dispose(session, user, ctx, delivery_id, body):
     )
     await aggregate(session, event)
     await session.flush()
-    return output(row, event)
+    return (await project_outputs(session, user, [output(row, event)]))[0]

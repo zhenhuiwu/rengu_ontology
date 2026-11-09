@@ -138,7 +138,8 @@ async def test_bulk_commit_savepoints_and_same_task_session_isolation(engine):
             assert "store" in sql_guard.governed_tables(oid, second)
             binding = second.info["governed_binding"]
             second.info["governed_binding"] = (*binding[:3], binding[3] - 31)
-            assert sql_guard.governed_tables(oid, second) == {}
+            assert "store" in sql_guard.governed_tables(oid, second)
+            assert not sql_guard._bound_current(second, oid)
             await sql_guard.ensure_governed_tables(second)
             assert "store" in sql_guard.governed_tables(oid, second)
             with pytest.raises(ValueError):
@@ -257,11 +258,13 @@ async def test_commit_invalidates_reader_that_reloaded_during_uncommitted_delete
             await sql_guard.ensure_governed_tables(reader)
             assert "store" in sql_guard.governed_tables(oid, reader)
             await writer.execute(text("DELETE FROM object_type WHERE code = 'store'"))
-            assert sql_guard.governed_tables(oid, reader) == {}
+            assert "store" in sql_guard.governed_tables(oid, reader)
+            assert not sql_guard._bound_current(reader, oid)
             await sql_guard.ensure_governed_tables(reader)
             assert "store" in sql_guard.governed_tables(oid, reader)
             await writer.commit()
-            assert sql_guard.governed_tables(oid, reader) == {}
+            assert "store" in sql_guard.governed_tables(oid, reader)
+            assert not sql_guard._bound_current(reader, oid)
             await sql_guard.ensure_governed_tables(reader)
             assert sql_guard.governed_tables(oid, reader) == {}
     finally:

@@ -47,23 +47,18 @@ async def list_releases(
 
 @router.get("/current", response_model=CurrentVersionOut, summary="当前版本与下一个版本号")
 async def current_release(session: SessionDep, _: CurrentUserDep) -> CurrentVersionOut:
-    latest = await ReleaseRepo(session).latest()
-    formal = await ReleaseRepo(session).formal()
+    repo = ReleaseRepo(session)
+    latest = await repo.latest_metadata()
+    formal = await repo.latest_metadata(formal=True)
     cur = latest.ver if latest else None
     return CurrentVersionOut(
         current=cur,
-        next=_next_from(cur) if cur else next_ver(None, clock.now()),
+        next=next_ver(cur, clock.now()),
         release=ReleaseOut.model_validate(latest) if latest else None,
         lock_version=latest.id if latest else 0,
-        formal_current=formal[0].ver if formal else None,
-        formal_release=ReleaseOut.model_validate(formal[0]) if formal else None,
+        formal_current=formal.ver if formal else None,
+        formal_release=ReleaseOut.model_validate(formal) if formal else None,
     )
-
-
-def _next_from(ver: str) -> str:
-    """待发布版本号按当前版本同月 +1 显示（前端 NEXT_VERSION）；真正的号在发布时按当时月份确定。"""
-    head, n = ver.rsplit(".", 1)
-    return f"{head}.{int(n) + 1}"
 
 
 @router.get("/{ver}", response_model=ReleaseDetailOut, summary="单个版本详情")

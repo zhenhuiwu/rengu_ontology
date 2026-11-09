@@ -213,9 +213,36 @@ async def test_metric_query_plumbs_to_evaluator(qa, monkeypatch):
     monkeypatch.setattr(metric_trial, "evaluate_metric", fake_eval)
     out, d = payload(await call(qa, "metric_query", {"metric": "order_cnt", "days": 7, "period": "week"}))
     assert out["isError"] is False and d["id"] == "order_cnt"
-    assert seen == [("order_cnt", {"days": 7, "period": "week"})]
-    for bad in ({"metric": "x", "period": "year"}, {"metric": "x", "days": 94}, {"metric": ""}):
+    assert seen == [("order_cnt", {
+        "days": 7, "period": "week", "snapshot": False, "at": None,
+        "metric_version": None, "ver": None, "group_by": None, "filters": None,
+    })]
+    args = {
+        "metric": "order_cnt", "days": 14, "period": "day", "metricVersion": "v3",
+        "releaseVersion": "v8", "at": "2026-11-07T00:00:00+08:00", "groupBy": ["region"],
+        "filters": {"region": [None, 1, False, "华东"]},
+    }
+    out, _ = payload(await call(qa, "metric_query", args))
+    assert out["isError"] is False
+    code, options = seen[-1]
+    assert code == "order_cnt"
+    assert options["at"].isoformat() == args["at"]
+    assert {key: value for key, value in options.items() if key != "at"} == {
+        "days": 14, "period": "day", "snapshot": False, "metric_version": "v3", "ver": "v8",
+        "group_by": ["region"], "filters": args["filters"],
+    }
+    assert options["filters"]["region"][0] is None
+    assert type(options["filters"]["region"][1]) is int
+    assert type(options["filters"]["region"][2]) is bool
+    for bad in (
+        {"metric": "x", "period": "year"}, {"metric": "x", "days": 94}, {"metric": ""},
+        {"metric": "x", "metricVersion": "latest"}, {"metric": "x", "filter": {}},
+        {"metric": "x", "groupBy": ["region", "region"]},
+        {"metric": "x", "snapshot": True, "days": 7},
+        {"metric": "x", "at": "2026-11-07T00:00:00"},
+    ):
         assert (await call(qa, "metric_query", bad))["error"]["code"] == mcp_tools.INVALID_PARAMS
+    assert len(seen) == 2
 
 
 async def test_qa_ask_is_read_only(qa, session):
@@ -243,23 +270,31 @@ async def test_qa_ask_without_model_is_tool_error(qa):
 async def test_api_key_scopes_per_tool(qa, monkeypatch):
     from app.modules.static import metric_trial
 
+    seen = []
+
     async def fake_eval(_s, _u, code, **kw):
+        seen.append(code)
         return {"id": code, "rows": []}
 
     monkeypatch.setattr(metric_trial, "evaluate_metric", fake_eval)
     meta_only = await key(qa, "meta:read")
     names = {t["name"] for t in (await rpc(qa, "tools/list", headers=meta_only))["result"]["tools"]}
-    assert "metric_query" in names and not names & {"qa_ask", "object_query"}
+    assert not names & QA_TOOLS
     denied = await call(qa, "qa_ask", {"question": "门店数"}, headers=meta_only)
     assert denied["error"]["code"] == mcp_tools.FORBIDDEN and denied["error"]["data"] == {
         "required": "objects:read"
     }
-    out, _ = payload(await call(qa, "metric_query", {"metric": "order_cnt"}, headers=meta_only))
-    assert out["isError"] is False
+    denied = await call(qa, "metric_query", {"metric": "order_cnt"}, headers=meta_only)
+    assert denied["error"]["code"] == mcp_tools.FORBIDDEN and denied["error"]["data"] == {
+        "required": "objects:read"
+    }
+    assert seen == []
 
     both = await key(qa, "objects:read", "meta:read")
     names = {t["name"] for t in (await rpc(qa, "tools/list", headers=both))["result"]["tools"]}
     assert names >= QA_TOOLS
+    out, d = payload(await call(qa, "metric_query", {"metric": "order_cnt"}, headers=both))
+    assert out["isError"] is False and d["id"] == "order_cnt" and seen == ["order_cnt"]
     out, d = payload(await call(qa, "object_query", {"objectType": "store", "size": 1}, headers=both))
     assert out["isError"] is False and d["total"] >= 1  # 转发时带上同一把密钥
 

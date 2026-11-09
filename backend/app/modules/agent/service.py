@@ -17,7 +17,6 @@ from app.db.dialects import get_adapter
 from app.db.session import get_sessionmaker
 from app.modules.admin.models import AuthCredential, SysRoleMember, SysUser, UserStatus
 from app.modules.ontology.models import OntologyMember, OntologyWorkspace
-from app.modules.qa import repo
 from app.modules.qa import service as qa_service
 from app.modules.qa.llm import get_llm
 from app.modules.qa.router import _ask_once
@@ -146,10 +145,10 @@ async def actor(session, ontology_id):
     )
 
 
-async def own_session(session, ontology_id, sid, public_owner):
+async def own_session(session, ontology_id, sid, public_owner, *, settled=False):
     if not SESSION_CODE.fullmatch(sid):
         raise NotFound("公开会话不存在")
-    row = await repo.SessionRepo(session).detail(sid)
+    row = await qa_service.read_session(session, sid, settled=settled)
     if (
         row is None
         or row.ontology_id != ontology_id
@@ -160,8 +159,8 @@ async def own_session(session, ontology_id, sid, public_owner):
     return row
 
 
-def public_turn(turn):
-    source = qa_service.turn_out(turn)
+def public_turn(turn, source=None):
+    source = qa_service.turn_out(turn) if source is None else source
     result = {
         key: deepcopy(source[key])
         for key in ("id", "kind", "time", "question", "lead", "bold", "tail", "tag", "code", "text")
@@ -186,6 +185,8 @@ def public_turn(turn):
                 if key in answer
             }
             result["answer"]["canPin"] = False
+            if isinstance(answer.get("sourceLabel"), str):
+                result["answer"]["sourceLabel"] = answer["sourceLabel"]
             if isinstance(answer.get("basis"), dict):
                 result["answer"]["basis"] = {
                     key: deepcopy(answer["basis"][key])
@@ -199,67 +200,30 @@ def public_turn(turn):
     return result
 
 
-def session_out(row):
+async def session_out(session, row, user):
+    from app.modules.qa.retained import project_turn
+
     return {
         "id": row.code,
         "ontologyId": row.ontology_id,
         "title": row.title,
         "caliber": row.caliber,
-        "turns": [public_turn(turn) for turn in row.turns],
+        "turns": [public_turn(turn, await project_turn(session, user, turn)) for turn in row.turns],
     }
 
 
-def contextual_question(row, question):
-    """Bounded follow-up only; no fabricated history or cross-session references."""
-    turns = row.turns[-4:]
-    if not turns:
-        return question
-    previous = turns[-1]
-    root = ((previous.snapshot or {}).get("_publicContext") or {}).get("rootQuestion")
-    previous_question = root if isinstance(root, str) else previous.question
-    answer = (previous.snapshot or {}).get("answer") or {}
-    clarify = answer.get("clarify")
-    if isinstance(clarify, dict) and previous_question:
-        options = {
-            str(option.get("value")): str(option.get("label"))
-            for option in clarify.get("options", [])
-            if isinstance(option, dict)
-        }
-        choice = options.get(question, question)
-        return (
-            f"原问题：{previous_question[:500]}\n本次澄清（{str(clarify.get('term') or '')[:100]}）：{choice}"
-        )
-    if previous_question and re.match(
-        r"^(?:再|那么|那|其中|这些|它们|改为|换成|按|分别|对比|比较|继续|只看)", question
-    ):
-        return f"上一问题：{previous_question[:500]}\n当前问题：{question}"
-    return question
-
-
-async def ask(session, ontology_id, row, question, refs):
+async def ask(session, ontology_id, row, body: AskIn):
     from app.modules.admin.model_settings import load_model_runtime
     from app.modules.qa.chain import open_qa_conn
 
     user = await actor(session, ontology_id)
-    effective = contextual_question(row, question)
-    root = question
-    if effective != question and row.turns:
-        previous = row.turns[-1]
-        root = (
-            ((previous.snapshot or {}).get("_publicContext") or {}).get("rootQuestion")
-            or previous.question
-            or question
-        )
-    body = AskIn(question=question, refs=refs).model_copy(update={"question": effective})
     llm = get_llm(await load_model_runtime(session, "qa"))
     try:
         async with open_qa_conn(ontology_id) as connection:
             turn = await _ask_once(
                 session, connection, llm, user, ViewContext(), row.owner_id, row.code, body
             )
-        turn.question = question
         turn.created_by = MARKER
-        turn.snapshot = {**(turn.snapshot or {}), "_publicContext": {"rootQuestion": root[:500]}}
         await session.flush()
         return {"turnId": turn.code, "turn": public_turn(turn)}
     except AppError as error:

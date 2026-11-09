@@ -45,6 +45,7 @@ from app.modules.qa import catalog, chain, stream
 from app.modules.qa.schemas import TurnRuleRunIn
 from app.modules.qa import repo as r
 from app.modules.qa import service as svc
+from app.modules.qa import retained
 from app.modules.qa.eval import job as eval_job
 from app.modules.qa.llm import LLMClient, get_llm
 from app.modules.qa.models import (
@@ -182,16 +183,17 @@ async def list_sessions(
 @router.get(
     "/sessions/{sid}", dependencies=_WB, response_model=SessionDetailOut, summary="W3 会话详情（全部轮次）"
 )
-async def get_session(sid: str, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
-    pk, _ = await svc.effective_user(session, user, ctx)
-    s = await r.SessionRepo(session).detail(sid)
+async def get_session(sid: str, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep,
+                      settled: bool = False):
+    pk, _, viewer = await svc.effective_viewer(session, user, ctx)
+    s = await svc.read_session(session, sid, settled=settled)
     # [推断] 非拥有者打开分享会话需按打开人重算（第一批未实现），先按不存在处理
     if s is None or s.owner_id != pk:
         raise NotFound("会话不存在", details={"id": sid})
-    return await _detail_out(session, s)
+    return await _detail_out(session, s, viewer)
 
 
-async def _detail_out(session, s: QaSession) -> SessionDetailOut:
+async def _detail_out(session, s: QaSession, user) -> SessionDetailOut:
     """W3 详情；越权轮次带上是否已申请（W16 待审批）。"""
     ids = [t.id for t in s.turns if t.kind == TurnKind.denied]
     applied: set[int] = set()
@@ -201,7 +203,9 @@ async def _detail_out(session, s: QaSession) -> SessionDetailOut:
             QaPermissionRequest.status == PermRequestStatus.pending,
         )
         applied = {x for x in (await session.scalars(stmt)).all() if x is not None}
-    return svc.session_detail_out(s, applied)
+    output = svc.session_detail_out(s, applied)
+    output.turns = [await retained.project_turn(session, user, t, applied=t.id in applied) for t in s.turns]
+    return output
 
 
 async def _own_session(session, pk: int, sid: str) -> QaSession:
@@ -221,7 +225,7 @@ async def _caliber(session: AsyncSession, label: str | None, ver: str | None = N
 async def create_session(
     body: SessionCreateIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep
 ):
-    pk, _ = await svc.effective_user(session, user, ctx)
+    pk, _, viewer = await svc.effective_viewer(session, user, ctx)
     await get_adapter(session).xact_lock(session, "qa.session.code")
     codes = (await session.scalars(select(QaSession.code).where(QaSession.code.startswith("S")))).all()
     nums = [int(c[1:]) for c in codes if c[1:].isdigit()]
@@ -235,7 +239,7 @@ async def create_session(
     )
     session.add(s)
     await session.flush()
-    return await _detail_out(session, await _own_session(session, pk, s.code))
+    return await _detail_out(session, await _own_session(session, pk, s.code), viewer)
 
 
 @router.patch(
@@ -244,7 +248,7 @@ async def create_session(
 async def patch_session(
     sid: str, body: SessionPatchIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep
 ):
-    pk, _ = await svc.effective_user(session, user, ctx)
+    pk, _, viewer = await svc.effective_viewer(session, user, ctx)
     await get_adapter(session).xact_lock(session, f"qa.session.turn.{sid}")
     s = await _own_session(session, pk, sid)
     if body.title is not None and body.title.strip():
@@ -271,7 +275,7 @@ async def patch_session(
         s.last_at = now
     await session.flush()
     session.expire(s)
-    return await _detail_out(session, await _own_session(session, pk, sid))
+    return await _detail_out(session, await _own_session(session, pk, sid), viewer)
 
 
 @router.delete("/sessions/{sid}", dependencies=_WB, status_code=204, summary="W5 删除会话")
@@ -309,36 +313,98 @@ def _stream_url(code: str) -> str:
 
 async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskIn, on_status=None) -> QaTurn:
     """W6 / W7 共用：跑链路 → 落 qa_turn + qa_query_log + qa_turn_event（W7 续传 / 回放用）。"""
-    s = await r.SessionRepo(session).detail(sid)
+    s = await svc.read_session(session, sid, settled=True)
     if s is None or s.owner_id != pk:
         raise NotFound("会话不存在", details={"id": sid})
+    head_turn = s.turns[-1].code if s.turns else None
+    if "expected_head" in body.model_fields_set and body.expected_head != head_turn:
+        raise AppError("会话已有更新，请同步最新回答后再提问", code="QA_CONTEXT_CONFLICT", status_code=409)
     question = body.question.strip()
-    from app.modules.qa.page_execution import saved_plan
+    from app.common.sql_guard import ensure_governed_tables
+    from app.modules.qa import action_context, conversation_context, conversation_memory, federated_context, interface_intent, query_context
+    from app.modules.qa.page_execution import public_columns, saved_plan
     from app.modules.versioning.repo import ReleaseRepo
 
     release = await ReleaseRepo(session).latest()
+    context = query_context.session_context(user.ontology_id, pk, s.scope, s.caliber)
+    await ensure_governed_tables(session)
+    runtime = await query_context.runtime_fingerprint(session, user)
+    memory_context = conversation_memory.prepare(s, release, user.ontology_id, pk, runtime=runtime)
+    legacy_pending = query_context.pending_clarification(s, release, user.ontology_id, pk, runtime=runtime)
+    effective_question = question
+    previous_query = query_context.previous_query(s, release, user.ontology_id, pk, runtime=runtime)
+    session.info["qa_previous_metric"] = query_context.previous_metric(
+        s, release, user.ontology_id, pk, runtime=runtime)
+    from app.modules.qa.federated_catalog import build_catalog
+    session.info["qa_federated_catalog"] = await build_catalog(session, user)
+    pending = federated_context.pending_clarification(s, release, user.ontology_id, pk,
+        catalog_fingerprint=session.info["qa_federated_catalog"]["fingerprint"])
+    if pending is None and legacy_pending and legacy_pending.get("sourceKind") != "federated":
+        pending = legacy_pending
+    session.info.pop("qa_query_execution", None)
+    session.info.pop("qa_native_sql_semantics", None)
+    session.info["qa_previous_query_plan"] = federated_context.previous_plan(
+        s, release, user.ontology_id, pk, runtime=runtime,
+        catalog_fingerprint=session.info["qa_federated_catalog"]["fingerprint"])
+    session.info.pop("qa_interface_query", None)
+    session.info["qa_previous_interface_query"] = interface_intent.previous_query(
+        s, release, user.ontology_id, pk, runtime=runtime)
+    if previous_query:
+        try:
+            public_columns(previous_query["sql"], release, session)
+        except AppError:
+            previous_query = None
+    previous_action = action_context.previous_action(s, release, user.ontology_id, pk, runtime=runtime)
+    session.info.pop("qa_action_context", None)
+    for key in ("qa_memory_update", "qa_memory_trace", "qa_memory_recall"):
+        session.info.pop(key, None)
     # 决策评估记 AI 调用方：会话号 + 预计轮次号（[推断] 落库前按当前最大序号 +1 推算，并发提问时可能差一位）
     guess = (await session.scalar(select(func.max(QaTurn.seq)).where(QaTurn.session_id == s.id)) or 0) + 1
     caller = {"aiSessionId": s.code, "aiRoundId": f"{s.code}-T{guess:03d}", "agent": "qa"}
     try:
         lines = svc.caliber_lines(s.caliber, await svc.variant_index(session, ctx.ver)) if s.caliber else []
-        kind, snapshot, rows, elapsed, sql = await chain.answer(
-            session,
-            conn,
-            llm,
-            user,
-            question,
-            caliber_lines=lines,
-            session_scope=s.scope,
-            on_status=on_status,
-            caller=caller,
-        )
+        from app.common.source_read import capture as capture_sources, snapshot as read_source_snapshot
+
+        with capture_sources(session):
+            kind, snapshot, rows, elapsed, sql = await chain.answer(
+                session,
+                conn,
+                llm,
+                user,
+                effective_question,
+                caliber_lines=lines,
+                session_scope=s.scope,
+                on_status=on_status,
+                caller=caller,
+                previous_query=previous_query,
+                previous_action=previous_action,
+                conversation_history=conversation_context.history(s, release, user.ontology_id, pk, runtime=runtime,
+                    budget_chars=6000 if memory_context and (memory_context.get("notes") or memory_context.get("compaction")) else 12000),
+                memory_context=memory_context,
+                view_context=ctx,
+                pending_clarification=pending,
+            )
+            source_read = read_source_snapshot(session)
+        if source_read is not None:
+            snapshot["sourceRead"] = source_read
     except DBAPIError as e:  # 生成的 SQL 过了网关但执行出错（列不存在、超时等）：不落轮次，前端提示换个问法
         raise QaSqlFailed(details={"reason": type(e.orig).__name__ if e.orig else type(e).__name__}) from e
     await get_adapter(session).xact_lock(session, f"qa.session.turn.{sid}")
     latest = await ReleaseRepo(session).latest()
     if (release.id if release else None) != (latest.id if latest else None):
         raise AppError("本体发布版本已变化，请重新提问", code="VERSION_CONFLICT", status_code=409)
+    if (isinstance(session.info.get("qa_metric_execution"), dict)
+            and await query_context.runtime_fingerprint(session, user) != runtime):
+        raise AppError("指标读取期间权限或来源合同已变化，请重新提问", code="QA_CONTEXT_CHANGED", status_code=409)
+    interface_query = session.info.get("qa_interface_query")
+    if isinstance(interface_query, dict):
+        from app.modules.interfaces.service import get_interface
+        if await query_context.runtime_fingerprint(session, user) != runtime:
+            raise AppError("接口读取期间权限或来源合同已变化，请重新提问", code="QA_CONTEXT_CHANGED", status_code=409)
+        interface = await get_interface(session, interface_query["interfaceId"])
+        await session.refresh(interface)
+        if interface.lock_version != interface_query["interfaceVersion"]:
+            raise AppError("接口读取期间合同已变化，请重新提问", code="VERSION_CONFLICT", status_code=409)
     # 等锁期间会话可能被更新或删除，不能沿用调用 LLM 前的 lock_version。
     s = await session.scalar(
         select(QaSession)
@@ -347,8 +413,87 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
     )
     if s is None:
         raise NotFound("会话不存在", details={"id": sid})
+    if query_context.session_context(user.ontology_id, pk, s.scope, s.caliber) != context:
+        raise AppError("会话范围或口径已变化，请重新提问", code="VERSION_CONFLICT", status_code=409)
+    newest = await session.scalar(select(QaTurn.code).where(QaTurn.session_id == s.id)
+        .order_by(QaTurn.seq.desc()).limit(1))
+    if newest != head_turn:
+        raise AppError("会话在本次生成期间已有新回答，请基于最新回答重新提问", code="QA_CONTEXT_CONFLICT", status_code=409)
+    action_trace = session.info.pop("qa_action_context", None)
+    action_source = None
+    if action_trace and action_trace.get("sourceTurnId"):
+        source_id = action_trace["sourceTurnId"]
+        await get_adapter(session).xact_lock(session, f"qa.turn.action.{source_id}")
+        source = await session.scalar(select(QaTurn).where(
+            QaTurn.code == source_id, QaTurn.session_id == s.id,
+        ).execution_options(populate_existing=True))
+        card = ((source.snapshot or {}).get("answer") or {}).get("action") if source else None
+        if (not action_context.unexecuted(card)
+                or action_context.card_hash(card) != action_trace.get("sourceCardHash")):
+            raise AppError("原动作建议已变化或已暂存，请基于最新状态重新提问", code="QA_CONTEXT_CONFLICT", status_code=409)
+        action_source = source
     seq = (await session.scalar(select(func.max(QaTurn.seq)).where(QaTurn.session_id == s.id)) or 0) + 1
     now = clock.now()
+    context_trace = session.info.pop("qa_query_context", None)
+    time_provenance = dict(session.info.pop("qa_time_provenance", None) or {})
+    if not time_provenance.get("sourceTurnId"):
+        time_provenance["sourceTurnId"] = f"{s.code}-T{seq:03d}"
+    sem_plan = {"conversation": context, "runtime": runtime, "context": context_trace}
+    native_semantics = session.info.pop("qa_native_sql_semantics", None)
+    if kind in ("answer", "empty") and sql and isinstance(native_semantics, dict):
+        sem_plan["nativeSqlSemantics"] = native_semantics
+    metric_execution = session.info.pop("qa_metric_execution", None)
+    session.info.pop("qa_previous_metric", None)
+    if kind in ("answer", "empty") and isinstance(metric_execution, dict):
+        sem_plan["metricExecution"] = metric_execution
+    interface_query = session.info.pop("qa_interface_query", None)
+    session.info.pop("qa_previous_interface_query", None)
+    if isinstance(interface_query, dict):
+        sem_plan["interfaceQuery"] = interface_query
+    query_skills = session.info.pop("qa_query_skills", None)
+    if isinstance(query_skills, list):
+        sem_plan["querySkills"] = query_skills
+    if isinstance(session.info.get("qa_federated_catalog"), dict):
+        sem_plan["queryCatalogFingerprint"] = session.info["qa_federated_catalog"]["fingerprint"]
+    query_execution = session.info.pop("qa_query_execution", None)
+    session.info.pop("qa_previous_query_plan", None)
+    if isinstance(query_execution, dict) and query_execution.get("kind") == "federated-query-v1":
+        sem_plan["queryExecution"] = query_execution
+    for info_key, plan_key in (("qa_memory_update", "memory"), ("qa_memory_trace", "memoryTrace"),
+                               ("qa_memory_recall", "memoryRecall")):
+        value = session.info.pop(info_key, None)
+        if isinstance(value, dict):
+            sem_plan[plan_key] = value
+    reset_context = snapshot.pop("contextReset", None)
+    if type(reset_context) is bool:
+        sem_plan["contextReset"] = reset_context
+    if action_trace:
+        sem_plan["actionContext"] = action_trace
+    answer = snapshot.get("answer") or {}
+    if (action_source is not None and action_trace.get("decision") == "revised"
+            and answer.get("card") == "action" and isinstance(answer.get("action"), dict)):
+        original_answer = action_source.snapshot["answer"]
+        action_source.snapshot = {**action_source.snapshot, "answer": {**original_answer,
+            "action": {**original_answer["action"], "supersededBy": f"{s.code}-T{seq:03d}", "canStage": False}}}
+        answer["action"]["revisesTurnId"] = action_source.code
+    if answer.get("card") in ("table", "metric", "text", "definition"):
+        answer.setdefault("basis", {}).update(scope=s.scope, sessionCaliber=s.caliber)
+    if (answer.get("card") == "clarify" and (answer.get("clarify") or {}).get("context") not in ("action", "none")
+            and len(effective_question) <= 1000):
+        source = (context_trace or {}).get("source") or {}
+        sem_plan["pending"] = {"kind": "query-clarification-v1", "question": effective_question,
+            "scope": (answer.get("clarify") or {}).get("context") or "query",
+            "options": [option["label"] for option in (answer.get("clarify") or {}).get("options", [])],
+            "sourceTurnId": source.get("turnId")}
+        if (context_trace or {}).get("sourceKind") == "federated":
+            sem_plan["pending"]["sourceKind"] = "federated"
+        if (context_trace or {}).get("sourceKind") == "interface":
+            sem_plan["pending"]["sourceKind"] = "interface"
+    if sql:
+        sem_plan.update({"execution": saved_plan(sql, release, s.scope),
+            "constraints": query_context.saved_constraints(sql,
+                time_columns=chain.qa_source(user.ontology_id, session).time_cols,
+                time_provenance=time_provenance)})
     turn = QaTurn(
         code=f"{s.code}-T{seq:03d}",  # [推断] 轮次编号 = 会话号-T序号
         session_id=s.id,
@@ -358,7 +503,7 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
         refs=body.refs,
         snapshot=snapshot,
         sql_text=sql,
-        sem_plan={"execution": saved_plan(sql, release, s.scope)} if sql else None,
+        sem_plan=sem_plan,
         release_id=release.id if release else None,
         answered_ver=release.ver if release else None,
         asked_at=now,
@@ -492,15 +637,25 @@ async def turn_stream(
     ctx: ViewContextDep,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
 ):
-    pk, _ = await svc.effective_user(session, user, ctx)
+    pk, _, viewer = await svc.effective_viewer(session, user, ctx)
     turn = await session.scalar(select(QaTurn).where(QaTurn.code == tid))
     owner = await session.get(QaSession, turn.session_id) if turn is not None else None
     if turn is None or owner is None or owner.owner_id != pk:
         raise NotFound("轮次不存在", details={"id": tid})
+    await retained.authorize_history(session, viewer, turn)
     after = stream.last_event_id(last_event_id)
-    events = await stream.stored_events(session, turn, after)
+    projected = await retained.project_turn(session, viewer, turn)
+    if projected != svc.turn_out(turn):
+        from types import SimpleNamespace
+
+        safe_turn = SimpleNamespace(code=turn.code, kind=TurnKind(projected["kind"]),
+            snapshot=projected, answered_ver=turn.answered_ver, elapsed_ms=turn.elapsed_ms)
+        events = [(i, name, payload) for i, (name, payload) in enumerate(stream.turn_events(safe_turn, projected), start=1)
+                  if i > after]
+    else:
+        events = await stream.stored_events(session, turn, after)
     if not events and after == 0:  # 旧轮次没有事件：按快照现拆，不落库（GET 不写）
-        events = [(i, n, p) for i, (n, p) in enumerate(stream.turn_events(turn, svc.turn_out(turn)), start=1)]
+        events = [(i, n, p) for i, (n, p) in enumerate(stream.turn_events(turn, projected), start=1)]
     chunks = [stream.sse(name, payload, eid) for eid, name, payload in events]
 
     async def gen():
@@ -604,10 +759,14 @@ async def stage_turn_action(
     pk, _ = await svc.effective_user(session, user, ctx)
     await get_adapter(session).xact_lock(session, f"qa.turn.action.{tid}")
     t = await _own_turn(session, pk, tid)
+    await retained.authorize_turn(session, user, t)
     a = _answer(t)
     card = a.get("action") if a.get("card") == "action" else None
     if t.kind != TurnKind.answer or not isinstance(card, dict) or not isinstance(card.get("stage"), dict):
         raise TurnNotApplicable(details={"id": tid, "reason": "这一轮没有建议动作"})
+    if "supersededBy" in card:
+        raise AppError("该动作建议已由新建议替代，请确认最新建议", code="QA_ACTION_SUPERSEDED", status_code=409,
+            details={"turnId": card["supersededBy"]})
     if (card.get("intentTrace") or {}).get("decisionStatus") == "clarification_required":
         raise TurnNotApplicable(details={"id": tid, "reason": "动作目标或参数存在冲突，请澄清后重新生成建议"})
     st = card["stage"]
@@ -778,6 +937,7 @@ async def _rule_card(session, user, ctx, tid):
         check_func(user, page, "manage")
     pk, _ = await svc.effective_user(session, user, ctx)
     turn = await _own_turn(session, pk, tid)
+    await retained.authorize_turn(session, user, turn)
     answer = _answer(turn)
     card = answer.get("rule") if answer.get("card") == "rule" else None
     if not isinstance(card, dict) or card.get("cardVersion") != 1:
@@ -829,7 +989,8 @@ async def rule_events(tid: str, session: SessionDep, user: CurrentUserDep, ctx: 
             await event_payload(session, user, event)
         except AppError:
             continue
-        items.append({"id": event.code, "label": event.obj_label or event.object_id, "at": event.occurred_at.isoformat()})
+        items.append({"id": event.code, "label": event.obj_label or event.object_id,
+            "at": svc.fmt_min(event.occurred_at)})
     return {"items": items, "nextBefore": events[99].id if len(events) > 100 else None}
 
 
@@ -902,8 +1063,9 @@ async def recalc_turn(
     # [推断] 第一期只有示例主回答卡（card=main）有澄清条：同一份语义计划只换指标，
     # 数值按前端 QaAnswer 同一公式（含税 = 不含税 × (1+税率)）由前端换算；
     # 后台记成这一轮的变体并返回该轮 Answer
-    pk, _ = await svc.effective_user(session, user, ctx)
+    pk, _, viewer = await svc.effective_viewer(session, user, ctx)
     t = await _own_turn(session, pk, tid)
+    await retained.authorize_turn(session, viewer, t)
     if t.kind != TurnKind.answer or _answer(t).get("card") != "main":
         raise TurnNotApplicable(details={"id": tid, "reason": "只有带澄清条的回答能切换口径"})
     t.caliber_variant = body.caliber
@@ -918,6 +1080,7 @@ async def vote_turn(tid: str, body: VoteIn, session: SessionDep, user: CurrentUs
     t = await _own_turn(session, pk, tid)
     if t.kind != TurnKind.answer:
         raise TurnNotApplicable(details={"id": tid, "reason": "只有回答能赞踩"})
+    await retained.authorize_turn(session, user, t)
     old, new = t.vote or "", body.vote
     if old == "down" and new != "down":
         # [推断] 取消踩：撤掉这一轮还没被处理（待处理）的那条反馈；已处理的保留
@@ -956,10 +1119,31 @@ async def vote_turn(tid: str, body: VoteIn, session: SessionDep, user: CurrentUs
     return VoteOut(id=t.code, vote=t.vote)
 
 
+@router.get("/turns/{tid}/query-execution", dependencies=_WB, summary="查看本人的多来源查询条件与执行过程")
+async def query_execution(tid: str, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
+    from app.modules.qa.federated_catalog import build_catalog
+    from app.modules.qa.federated_context import explain_plan
+    from app.modules.versioning.repo import ReleaseRepo
+
+    pk, _, viewer = await svc.effective_viewer(session, user, ctx)
+    turn = await _own_turn(session, pk, tid)
+    await retained.authorize_turn(session, viewer, turn)
+    proof = (turn.sem_plan or {}).get("queryExecution")
+    if not isinstance(proof, dict) or proof.get("kind") != "federated-query-v1":
+        raise TurnNotApplicable("这一轮没有多来源查询过程")
+    catalog = await build_catalog(session, user)
+    release = await ReleaseRepo(session).latest()
+    if (release is None or turn.release_id != release.id
+            or proof.get("catalogFingerprint") != catalog["fingerprint"]):
+        raise AppError("来源、定义或权限已变化，请重新查询后查看当前执行过程", code="QA_CONTEXT_CHANGED", status_code=409)
+    return {"turnId": tid, **explain_plan(proof, catalog), "skills": (turn.sem_plan or {}).get("querySkills", [])}
+
+
 @router.get("/turns/{tid}/result", dependencies=_WB, response_model=TurnResultOut, summary="W10 结果表翻页")
 async def turn_result(tid: str, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep, p: P10):
-    pk, _ = await svc.effective_user(session, user, ctx)
+    pk, _, viewer = await svc.effective_viewer(session, user, ctx)
     t = await _own_turn(session, pk, tid)
+    await retained.authorize_history(session, viewer, t)
     res = svc.turn_result(t)
     if res is None:
         raise TurnNoResult(details={"id": tid})
@@ -981,8 +1165,9 @@ async def export_turn(
 ):
     if ctx.preview_as:
         raise ExportForbidden(details={"reason": "预览中不能导出"})  # [推断] 第 12 节 #2
-    pk, _ = await svc.effective_user(session, user, ctx)
+    pk, _, viewer = await svc.effective_viewer(session, user, ctx)
     t = await _own_turn(session, pk, tid)
+    await retained.authorize_turn(session, viewer, t, operation="export")
     res = svc.turn_result(t)
     if res is None:
         raise TurnNoResult(details={"id": tid})
@@ -1198,7 +1383,7 @@ async def tuning_summary(session: SessionDep, user: CurrentUserDep, ctx: ViewCon
     latest = max((value for value in latest_values if value is not None), default=None)
     return TuningSummaryOut(
         version=version or "",
-        data_as_of=latest.astimezone(clock.local_now().tzinfo).strftime("%Y-%m-%d %H:%M") if latest else "",
+        data_as_of=svc.fmt_min(latest) or "",
         recert_count=await r.CertRepo(session).count_status(CertStatus.recert),
         open_feedback=await r.FeedbackRepo(session).count_open(),
         uncert_freq=await r.FreqRepo(session).count_uncert(),
@@ -1445,7 +1630,8 @@ async def list_feedbacks(
     repo = r.FeedbackRepo(session)
     rows, total = await repo.list_page(repo.list_query(_kw(kw), status, fix_kind), p)
     codes = await repo.user_codes([f.user_id for f in rows if f.user_id])
-    return Page.of(await svc.feedback_details(session, list(rows), codes, metrics), total, p)
+    _, _, viewer = await svc.effective_viewer(session, user, ctx)
+    return Page.of(await svc.feedback_details(session, list(rows), codes, metrics, user=viewer), total, p)
 
 
 @tuning.get(
@@ -1459,7 +1645,8 @@ async def get_feedback(fid: str, session: SessionDep, user: CurrentUserDep, ctx:
     repo = r.FeedbackRepo(session)
     f = await repo.get_by_code_or_404(fid)
     codes = await repo.user_codes([f.user_id] if f.user_id else [])
-    return await svc.feedback_detail(session, f, codes.get(f.user_id), metrics)
+    _, _, viewer = await svc.effective_viewer(session, user, ctx)
+    return await svc.feedback_detail(session, f, codes.get(f.user_id), metrics, user=viewer)
 
 
 @tuning.get("/freq", response_model=Page[FreqOut], response_model_exclude_none=True, summary="T18 高频问题")
@@ -1590,6 +1777,7 @@ async def start_run(
             "caliber": source.caliber,
         },
     )
+    await eval_job.prepare_run(session, user, run, group)
     session.add(run)
     await session.flush()
     run.queue_job_id = await runner(session, run.code, group, llm, user)
@@ -1608,9 +1796,9 @@ async def _fb(session, fid: str) -> QaFeedback:
     return await r.FeedbackRepo(session).get_by_code_or_404(fid)
 
 
-async def _fb_out(session, f: QaFeedback) -> FeedbackDetailOut:
+async def _fb_out(session, f: QaFeedback, user) -> FeedbackDetailOut:
     codes = await r.FeedbackRepo(session).user_codes([f.user_id] if f.user_id else [])
-    return await svc.feedback_detail(session, f, codes.get(f.user_id))
+    return await svc.feedback_detail(session, f, codes.get(f.user_id), user=user)
 
 
 def _need_open(f: QaFeedback, *allowed: FbStatus) -> None:
@@ -1709,7 +1897,7 @@ async def feedback_to_synonym(
         target=f.code,
         detail={"cr": syn.cr_code, "affected": affected},
     )
-    return FbSynonymOut(cr_id=syn.cr_code, affected=affected, feedback=await _fb_out(session, f))
+    return FbSynonymOut(cr_id=syn.cr_code, affected=affected, feedback=await _fb_out(session, f, user))
 
 
 class CertNoPlan(AppError):
@@ -1758,7 +1946,7 @@ async def feedback_to_cert(fid: str, session: SessionDep, user: CurrentUserDep, 
     await audit(
         session, user, action="qa.feedback.to_cert", target=f.code, detail={"cert": c.code, "mode": mode}
     )
-    return FbCertOut(cert_id=c.code, mode=mode, feedback=await _fb_out(session, f))
+    return FbCertOut(cert_id=c.code, mode=mode, feedback=await _fb_out(session, f, user))
 
 
 @tuning.post(
@@ -1775,7 +1963,7 @@ async def feedback_ignore(fid: str, session: SessionDep, user: CurrentUserDep, c
     f.status, f.handler = FbStatus.ignored, u.name
     await session.flush()
     await audit(session, user, action="qa.feedback.ignore", target=f.code)
-    return await _fb_out(session, f)
+    return await _fb_out(session, f, user)
 
 
 @tuning.post(
@@ -1802,7 +1990,7 @@ async def feedback_reopen(fid: str, session: SessionDep, user: CurrentUserDep):
     f.status, f.handler, f.resolved_by, f.cr_code, f.cert_id = FbStatus.open, None, None, None, None
     await session.flush()
     await audit(session, user, action="qa.feedback.reopen", target=f.code)
-    return await _fb_out(session, f)
+    return await _fb_out(session, f, user)
 
 
 router.include_router(tuning)
@@ -1821,6 +2009,14 @@ router.include_router(_objects_router)
 from app.modules.qa.explore_api import explore as _explore_router  # noqa: E402
 
 router.include_router(_explore_router)
+
+from app.modules.qa.interface_query import router as _interface_query_router  # noqa: E402
+
+router.include_router(_interface_query_router)
+
+from app.modules.qa.metric_query import router as _metric_query_router  # noqa: E402
+
+router.include_router(_metric_query_router)
 
 # M1 问数 MCP（只读工具，API 密钥按工具 scope 鉴权，见 mcp_tools.py）
 from app.modules.qa.mcp_tools import mcp as _mcp_router  # noqa: E402

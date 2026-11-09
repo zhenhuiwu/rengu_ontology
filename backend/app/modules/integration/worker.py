@@ -1,9 +1,17 @@
 """Dedicated durable reconciliation worker: python -m app.modules.integration.worker."""
 
+# ruff: noqa: E402
+
 import argparse
 import asyncio
 import logging
 import sys
+from pathlib import Path
+
+if __name__ == "__main__":
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
 
 import procrastinate
 from sqlalchemy import or_, select
@@ -20,11 +28,54 @@ from app.modules.dynamic.models import ActionRun, ActionStatus
 from app.modules.dynamic.ports import Ports, UnconfiguredAdapters
 from app.modules.dynamic.service import DynamicReconciliationListener
 from app.modules.integration.emitter import DatabaseEventEmitter
-from app.modules.integration.models import ReconcileState, ReconcileTask
+from app.modules.integration.models import CallKind, ReconcileState, ReconcileTask, WritebackCall
 from app.modules.integration.reconcile import DatabaseReconcileScheduler, discover, process
 
 QUEUE = "reconcile"
 logger = logging.getLogger(__name__)
+
+
+async def run_selected(ontology_id: int, rule_code: str, system_code: str, after_run: str) -> None:
+    """Consume only new queued writes for an explicitly selected rule and system."""
+    from app.common.ontology import WorkspaceInactive
+    from app.modules.integration.execution import QUEUED, dispatch_one
+
+    sessions = scoped_sessions(ontology_id)
+    try:
+        async with sessions() as session:
+            baseline = await session.scalar(select(ActionRun.id).where(ActionRun.code == after_run))
+            if baseline is None:
+                raise ValueError("指定工作空间内不存在起始动作，未消费任何记录")
+        while True:
+            async with sessions() as session:
+                ids = list(await session.scalars(
+                    select(WritebackCall.id)
+                    .join(ActionRun, ActionRun.id == WritebackCall.action_run_id)
+                    .where(
+                        ActionRun.id > baseline,
+                        ActionRun.deleted_at.is_(None),
+                        ActionRun.is_seed.is_(False),
+                        ActionRun.rule_code == rule_code,
+                        ActionRun.sys_code == system_code,
+                        ActionRun.status == ActionStatus.unknown,
+                        WritebackCall.kind == CallKind.write,
+                        WritebackCall.msg == QUEUED,
+                    )
+                    .order_by(WritebackCall.id)
+                    .limit(100)
+                ))
+            for call_id in ids:
+                try:
+                    await dispatch_one(call_id, ontology_id)
+                except WorkspaceInactive:
+                    return
+                except Exception:
+                    logger.error("Selected action dispatch interrupted: call %s", call_id)
+            await asyncio.sleep(2)
+    except WorkspaceInactive:
+        return
+    finally:
+        await dispose_engine()
 
 
 async def sweep(timestamp: int = 0) -> int:
@@ -80,6 +131,9 @@ def build_app() -> procrastinate.App:
 
     dispatch = worker.task(name="action.dispatch", queue=QUEUE, lock="action.dispatch")(dispatch_queued)
     worker.periodic(cron="* * * * *", periodic_id="action.dispatch")(dispatch)
+    from app.modules.automation.worker import sweep as resume_automations
+    flows = worker.task(name="automation.resume", queue=QUEUE, lock="automation.resume")(resume_automations)
+    worker.periodic(cron="* * * * *", periodic_id="automation.resume")(flows)
     return worker
 
 
@@ -95,6 +149,8 @@ async def main(install_schema: bool = False) -> None:
                 )
                 if not row["installed"]:
                     await app.schema_manager.apply_schema_async()
+                from app.jobs.operations_setup import prepare_queue_operations
+                await prepare_queue_operations(app.connector)
                 return
             await app.run_worker_async(queues=[QUEUE], concurrency=1, shutdown_graceful_timeout=5)
     finally:
@@ -102,9 +158,22 @@ async def main(install_schema: bool = False) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="仅消费定时对账队列；不重试外部写入")
+    from app.core.logging import setup_logging
+
+    setup_logging(get_settings().log_level)
+    parser = argparse.ArgumentParser(description="派发尚未发送的动作并处理只读对账；不重发结果未知的写入")
     parser.add_argument("--install-schema", action="store_true")
+    parser.add_argument("--ontology", type=int)
+    parser.add_argument("--rule")
+    parser.add_argument("--system")
+    parser.add_argument("--after-run")
     arguments = parser.parse_args()
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-    asyncio.run(main(arguments.install_schema))
+    selected = (arguments.ontology, arguments.rule, arguments.system, arguments.after_run)
+    if any(value is not None for value in selected):
+        if arguments.install_schema or not arguments.ontology or arguments.ontology < 1 or not all(selected):
+            parser.error("限定派发需同时提供 --ontology、--rule、--system 和 --after-run")
+        asyncio.run(run_selected(*selected))
+    else:
+        asyncio.run(main(arguments.install_schema))

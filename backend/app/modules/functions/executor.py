@@ -9,7 +9,7 @@ from app.modules.functions.remote_schema import signature as remote_signature
 
 
 def definition_signature(snapshot):
-    if snapshot.get("runtimeMode", "local") == "remote_http":
+    if snapshot.get("runtimeMode", "local") in ("remote_http", "remote_job"):
         return remote_signature(snapshot["remote"])
     return runtime.signature(snapshot["code"], snapshot["name"])
 
@@ -17,7 +17,7 @@ def definition_signature(snapshot):
 async def authorize(session, user, code):
     from app.modules.governance.policy import enforce
     from app.modules.static.lineage import identity
-    await enforce(session, user, [identity("function", code)], "invoke")
+    await enforce(session, user, [identity("function", code)], "invoke", unmasked=True)
 
 
 class InvocationBudget:
@@ -48,7 +48,61 @@ class InvocationBudget:
                            code="FUNCTION_RULE_LIMIT", status_code=422) from None
 
 
-async def invoke_snapshot(snapshot, inputs, *, ontology_id, code, version, strict_local=False):
+async def invoke_snapshot(snapshot, inputs, *, ontology_id, code, version, strict_local=False,
+                          session=None, user=None, origin=None):
+    if snapshot.get("runtimeMode") == "remote_job":
+        raise AppError("异步函数须提交持久任务并查询原任务结果", code="FUNCTION_ASYNC_REQUIRED", status_code=409)
+    from app.modules.functions import invocations
+    if session is None:
+        from app.modules.governance.query_guard import request_session
+        context = request_session.get()
+        session = context["session"] if context and context["active"] else None
+    user = user or (session.info.get("governance_user") if session is not None else None)
+    if session is not None:
+        session.info.pop("last_function_invocation", None)
+    origin = origin or (session.info.get("function_origin") if session is not None else None)
+    batch = session.info.get("function_batch") if session is not None else None
+    mode = snapshot.get("runtimeMode", "local")
+    if session is not None and user is not None:
+        await authorize(session, user, code)
+    if batch:
+        receipt = await batch.begin(ontology_id=ontology_id, code=code, version=version,
+                                    mode=mode, inputs=inputs, origin=origin)
+        invocation_id = receipt["id"]
+    else:
+        invocation_id = await invocations.begin(session, user, ontology_id=ontology_id, code=code,
+                                                version=version, mode=mode, inputs=inputs, origin=origin)
+    started = time.perf_counter()
+    try:
+        if mode == "remote_http":
+            from app.core.errors import Forbidden
+            from app.modules.governance.policy import enforce
+            from app.modules.static.lineage import identity
+
+            if session is None or user is None:
+                raise Forbidden("远端函数外发缺少当前本体授权身份", code="GOVERNANCE_DENIED")
+            await enforce(session, user, [identity("function", code)], "external", unmasked=True)
+        result = await _invoke_snapshot(snapshot, inputs, ontology_id=ontology_id, code=code,
+                                        version=version, strict_local=strict_local)
+    except BaseException as error:
+        elapsed = max(0, round((time.perf_counter() - started) * 1000))
+        if batch:
+            batch.complete(receipt, elapsed_ms=elapsed, error=error)
+        else:
+            status = "unknown" if isinstance(error, asyncio.CancelledError) or invocations.safe_error(error) in {
+                "FUNCTION_REMOTE_TIMEOUT", "FUNCTION_REMOTE_UNAVAILABLE"} else "failed"
+            await asyncio.shield(invocations.finish(ontology_id, invocation_id, status=status,
+                                                    elapsed_ms=elapsed, error=error))
+        raise
+    elapsed = max(0, round((time.perf_counter() - started) * 1000))
+    if batch:
+        batch.complete(receipt, elapsed_ms=elapsed, result=result)
+    else:
+        await invocations.finish(ontology_id, invocation_id, status="succeeded", elapsed_ms=elapsed, result=result)
+    return result
+
+
+async def _invoke_snapshot(snapshot, inputs, *, ontology_id, code, version, strict_local=False):
     runtime.json_value(inputs)
     mode = snapshot.get("runtimeMode", "local")
     if mode == "remote_http":

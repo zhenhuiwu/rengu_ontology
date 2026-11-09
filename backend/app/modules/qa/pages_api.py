@@ -24,7 +24,7 @@ from app.common.ontology import require_ontology_id
 from app.common.pagination import PageParams
 from app.core import clock
 from app.core.errors import AppError, DuplicateKey, EmptyInput, Forbidden, NotFound, VersionConflict
-from app.core.schema import ApiModel, _tz
+from app.core.schema import ApiModel, _tz, display_time
 from app.db.dialects import get_adapter
 from app.db.session import SessionDep
 from app.modules.admin.models import SysRole, SysRoleMember, SysUser, UserStatus
@@ -439,6 +439,7 @@ async def delete_page(pid: str, session: SessionDep, user: CurrentUserDep, ctx: 
 )
 async def refresh_page(pid: str, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
     from app.modules.qa.page_schedule import _card_values, emit_refresh_subscription
+    from app.modules.notifications.service import dispatch_page_subscription
 
     _, p = await _load(session, user, ctx, pid, "edit")
     actor = await execution.current_viewer(session, user)
@@ -454,7 +455,8 @@ async def refresh_page(pid: str, session: SessionDep, user: CurrentUserDep, ctx:
         p.status, p.status_note = _status_of(p.cards) if not failures else (PageStatus.refresh_failed, f"{len(failures)} 张卡片未刷新：{failures[0][1]}")
         p.last_refresh, p.data_as_of = at, min(row[3] for row in successes)
         ok = not failures
-    await emit_refresh_subscription(session, p, actor, at, before=before, ok=ok)
+    delivery = await emit_refresh_subscription(session, p, actor, at, before=before, ok=ok)
+    dispatched = await dispatch_page_subscription(session, pid, defer_paused=True) if delivery is not None else None
     await session.flush()
     await audit(
         session,
@@ -463,7 +465,20 @@ async def refresh_page(pid: str, session: SessionDep, user: CurrentUserDep, ctx:
         target=pid,
         detail={"status": p.status.value, "cards": len(p.cards)},
     )
-    return await _out(session, pid, actor, ctx)
+    result = await _out(session, pid, actor, ctx)
+    result.subscription_dispatch = dispatched
+    return result
+
+
+@pages.post("/pages/{pid}/subscription:dispatch", summary="重试本页站内订阅通知")
+async def dispatch_subscription(pid: str, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
+    from app.modules.notifications.service import dispatch_page_subscription
+
+    await _load(session, user, ctx, pid, "owner")
+    result = await dispatch_page_subscription(session, pid)
+    await audit(session, user, action="qa.page.subscription.dispatch", target=pid,
+                detail={key: result[key] for key in ("processed", "delivered", "deferred")})
+    return result
 
 
 # ---------------------------------------------------------------- P7 固定到页面
@@ -831,7 +846,8 @@ async def save_as_template(
 
 @pages.get("/pages/{pid}/export")
 async def export_page(pid: str, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
-    from app.common.sql_guard import _real_tables, assert_single_select, governed_tables
+    from app.common.sql_guard import _real_tables, assert_single_select, governed_tables, normalize_read_identifiers
+    from app.modules.governance.query_guard import check_sql
     from app.modules.qa.object_source import can_export_object
 
     pk, account, viewer = await svc.effective_viewer(session, user, ctx)
@@ -851,9 +867,9 @@ async def export_page(pid: str, session: SessionDep, user: CurrentUserDep, ctx: 
     release = await execution.ReleaseRepo(session).latest()
     for card in p.cards:
         plan = await execution.validate_plan(card, release, session)
-        from app.common.sql_guard import normalize_read_identifiers
         tree = assert_single_select(plan["sql"])
         normalize_read_identifiers(tree, governed)
+        await check_sql(session, viewer, tree, governed, output_operation="export")
         for table in _real_tables(tree):
             binding = governed.get(table.name)
             if binding is None or not await can_export_object(session, viewer, binding.object_type):
@@ -876,7 +892,8 @@ async def export_page(pid: str, session: SessionDep, user: CurrentUserDep, ctx: 
         )
         writer.writerow([csv_cell(column["title"]) for column in card.get("columns", [])])
         for row in card.get("items", []):
-            writer.writerow([csv_cell(str(row.get(column["key"], ""))) for column in card.get("columns", [])])
+            writer.writerow([csv_cell(str(display_time(row.get(column["key"], ""), column.get("dataType"))))
+                for column in card.get("columns", [])])
         writer.writerow([])
     return Response(
         "\ufeff" + output.getvalue(),

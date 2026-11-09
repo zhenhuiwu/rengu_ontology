@@ -6,6 +6,7 @@ from sqlalchemy.orm import load_only, raiseload, selectinload
 from app.common.auth import check_func
 from app.common.pagination import Page
 from app.core.errors import AppError, NotFound
+from app.core.schema import display_time, display_time_fields
 from app.db.dialects import get_adapter
 from app.db.types import JsonType
 from app.modules.static import shapes
@@ -49,6 +50,10 @@ async def object_detail(svc, code):
     source = (await labels(svc.session, [data.get('source')])).get(data.get('source'), {})
     out.update({key: value for key, value in source.items() if key == 'db'})
     out['brief'].update({key: value for key, value in source.items() if key == 'sourceName'})
+    out["relationCount"] = sum(
+        1 for link in (await snapshot(svc, "links")).values()
+        if link.get("status") == "已发布" and code in (link.get("from"), link.get("to"))
+    )
     return out
 
 
@@ -340,7 +345,8 @@ async def knowledge_list(svc, q, kind, status, p, focus):
     rows, total, actual = await svc.repo.page(
         stmt, p, focus_id=focus, key=Knowledge.code, order=(Knowledge.seq, Knowledge.id)
     )
-    items = [shapes.knowledge(row, with_runtime=False) for row in rows]
+    items = [{**shapes.knowledge(row, with_runtime=False), "updatedAt": display_time(row.content_updated_at)}
+        for row in rows]
     return Page.of([{**data, "shownStatus": svc._shown(data)} for data in items], total, actual).model_dump()
 
 
@@ -725,7 +731,7 @@ async def single_term(svc, code):
     row = await svc.session.scalar(select(Knowledge).where(Knowledge.code == code))
     if row is None:
         raise NotFound("业务知识不存在")
-    return shapes.knowledge(row)
+    return {**shapes.knowledge(row), "updatedAt": display_time(row.content_updated_at)}
 
 
 async def knowledge_refs(svc, code, p):
@@ -836,6 +842,8 @@ async def json_field_page(svc, model, field, code, p, *, missing_ok=False):
     items, total, actual = await svc.repo.page(select(rows.c.value).order_by(rows.c.ordinality), p)
     if any(not isinstance(item, dict) for item in items):
         raise AppError("已存JSON列表包含非对象记录", code="DATA_INVALID", status_code=422)
+    if field.key == "history":
+        items = [display_time_fields(item, ("at", "time")) for item in items]
     return Page.of(items, total, actual).model_dump()
 
 

@@ -163,7 +163,7 @@ async def test_optional_driver_missing_fails_without_connecting(monkeypatch):
         result = await connector.test_real(kind, {})
         assert not result.ok and "驱动未安装" in result.message
         with pytest.raises(RuntimeError, match="驱动未安装"):
-            await connector.inspect_tables(kind, {}, "public", ["orders"])
+            await connector.inspect_tables(kind, {"database": "public"} if kind == "MySQL" else {}, "public", ["orders"])
 
 
 async def test_legacy_mock_flag_does_not_change_real_result(client, ds, real):

@@ -15,6 +15,7 @@ from app.modules.admin.models import SysUser, UserStatus
 from app.modules.agent import service
 from app.modules.agent.router import CreateIn, create, router
 from app.modules.qa.models import TurnKind, TurnStatus
+from app.modules.qa.schemas import AskIn
 from app.modules.static.models import Metric
 
 
@@ -49,7 +50,7 @@ async def main():
     row = Namespace(code=sid, ontology_id=16, owner_id=7, created_by=service.MARKER)
     public_owner = Namespace(id=7)
     detail = AsyncMock(return_value=row)
-    with patch.object(service.repo, "SessionRepo", return_value=Namespace(detail=detail)):
+    with patch.object(service.qa_service.r, "SessionRepo", return_value=Namespace(detail=detail)):
         assert await service.own_session(None, 16, sid, public_owner) is row
         for field, wrong in (("ontology_id", 1), ("owner_id", 1), ("created_by", "admin")):
             previous = getattr(row, field)
@@ -148,14 +149,34 @@ async def main():
     turn.snapshot = {"answer": {"card": "action", "action": {"name": "测试建议", "stage": {"admin": True}}}}
     output = service.public_turn(turn)
     assert output["answer"]["action"]["canStage"] is False and "不支持执行" in output["answer"]["text"]
+    turn.snapshot = {"answer": {"card": "text", "text": "你好", "sourceLabel": "本会话与模型知识"}}
+    assert service.public_turn(turn)["answer"]["sourceLabel"] == "本会话与模型知识"
     turn.snapshot = {
         "_publicContext": {"rootQuestion": "设备数"},
         "answer": {"clarify": {"term": "状态", "options": [{"value": "o1", "label": "正常"}]}},
     }
-    assert "设备数" in service.contextual_question(
-        Namespace(turns=[turn]), "o1"
-    ) and "正常" in service.contextual_question(Namespace(turns=[turn]), "o1")
-    assert service.contextual_question(Namespace(turns=[]), "新问题") == "新问题"
+    @asynccontextmanager
+    async def qa_connection(ontology_id):
+        assert ontology_id == 16
+        yield None
+
+    ask_once = AsyncMock(return_value=turn)
+    with (
+        patch.object(service, "actor", AsyncMock(return_value=actor)),
+        patch.object(service, "get_llm", return_value=Namespace()),
+        patch.object(service, "_ask_once", ask_once),
+        patch("app.modules.admin.model_settings.load_model_runtime", AsyncMock(return_value=None)),
+        patch("app.modules.qa.chain.open_qa_conn", qa_connection),
+    ):
+        await service.ask(Namespace(flush=AsyncMock()), 16,
+                          Namespace(owner_id=7, code=sid, turns=[turn]), AskIn(question="只要前1个"))
+        assert "expected_head" not in ask_once.await_args.args[-1].model_fields_set
+        await service.ask(Namespace(flush=AsyncMock()), 16,
+                          Namespace(owner_id=7, code=sid, turns=[turn]),
+                          AskIn(question="只要前1个", expected_head=None))
+        assert "expected_head" in ask_once.await_args.args[-1].model_fields_set
+        assert ask_once.await_args.args[-1].expected_head is None
+    assert ask_once.await_args.args[-1].question == "只要前1个", "The root question cannot be reintroduced"
     assert {(route.path, next(iter(route.methods))) for route in router.routes} == {
         ("/config", "GET"),
         ("/sessions", "POST"),

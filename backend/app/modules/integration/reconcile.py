@@ -38,6 +38,52 @@ async def lock_run(session, code: str) -> ActionRun:
     return run
 
 
+async def success_evidence(session, run, receipt_id: str | None = None) -> bool:
+    """A human label never substitutes for this run's durable successful external receipt."""
+    receipt = (receipt_id or run.ext_ref or "").strip()
+    if not receipt:
+        return False
+    from app.modules.integration.http_lifecycle import RECEIPT_FIELD, retained_contract, validate_receipt
+    try:
+        http_contract = retained_contract(run)
+        if http_contract is not None:
+            if http_contract.get("receiptId") != receipt:
+                return False
+            validate_receipt(http_contract, {RECEIPT_FIELD: http_contract.get("receipt")}, "SUCCESS")
+    except (ValueError, TypeError):
+        return False
+    system = await session.scalar(select(ExtSystem).where(ExtSystem.code == run.sys_code))
+    if system is None:
+        return False
+    calls = list(await session.scalars(select(WritebackCall).where(
+        WritebackCall.action_run_id == run.id,
+        WritebackCall.sys_id == system.id,
+        WritebackCall.idem_key == run.idem_key,
+        WritebackCall.attempt > 0,
+        WritebackCall.result == CallResult.succeeded,
+        WritebackCall.kind.in_((CallKind.write, CallKind.query)),
+    )))
+    if system.endpoint.startswith("database://"):
+        # prepare(query_only=True) reads platform configuration only; never calls the source DB.
+        # Reuse its exact grant path and deterministic receipt identity instead of treating SQL as HTTP.
+        from app.modules.integration.source_database import prepare
+        try:
+            plan = await prepare(session, system, run, query_only=True)
+        except AppError:
+            return False
+        return receipt == plan.receipt_id and any(
+            call.path == plan.path and (
+                (call.kind == CallKind.write and call.method == "SQL")
+                or (call.kind == CallKind.query and call.method == "SELECT" and call.msg == "查到·成功")
+            ) for call in calls
+        )
+    return any(
+        (call.kind == CallKind.write and call.http_status is not None and 200 <= call.http_status < 300)
+        or (call.kind == CallKind.query and call.msg == "查到·成功")
+        for call in calls
+    )
+
+
 class DatabaseReconcileScheduler:
     def __init__(self, session):
         self.session = session
@@ -141,6 +187,12 @@ async def process(session, code: str, listener, adapter_factory=get_adapter) -> 
     if not system.idempotent:
         to_manual(task, "IDEMPOTENCY_QUERY_UNSUPPORTED")
         return task
+    from app.modules.integration.http_lifecycle import retained_contract, validate_receipt
+    try:
+        http_contract = retained_contract(run)
+    except (ValueError, TypeError):
+        to_manual(task, "LIFECYCLE_HTTP_CONTRACT_INVALID")
+        return task
     try:
         if system.endpoint.startswith('database://'):
             from app.modules.integration.source_database import query_adapter
@@ -148,14 +200,24 @@ async def process(session, code: str, listener, adapter_factory=get_adapter) -> 
         else:
             adapter = adapter_factory(system)
     except AppError as exc:
-        to_manual(task, f'{exc.code}: {exc.message}' if system.endpoint.startswith('database://') else exc.code)
+        to_manual(
+            task, f'{exc.code}: {exc.message}' if system.endpoint.startswith('database://') else exc.code,
+        )
         return task
     started = time.perf_counter()
-    result, error = None, None
+    result, error, lifecycle_receipt = None, None, None
     try:
         result = await adapter.query_by_key(task.idem_key)
+        if http_contract is not None and result.ext_status.outcome is not None:
+            if not (result.ext_ref and result.ext_ref.strip()):
+                raise ValueError("HTTP lifecycle query needs a receipt identifier")
+            lifecycle_receipt = validate_receipt(http_contract, result.raw,
+                "SUCCESS" if result.ext_status.outcome == ReconcileOutcome.succeeded else "NOT_EXECUTED")
     except AppError as exc:
         error = f'{exc.code}: {exc.message}' if system.endpoint.startswith('database://') else exc.code
+        result = None
+    except (ValueError, TypeError):
+        error, result = "LIFECYCLE_HTTP_RECEIPT_INVALID", None
     task.tries += 1  # Only a real query attempt consumes one of the three tries.
     task.last_ext_status = result.ext_status.value if result else None
     task.last_error = error
@@ -180,14 +242,26 @@ async def process(session, code: str, listener, adapter_factory=get_adapter) -> 
         )
     )
     if result and result.ext_status.outcome is not None:
+        if lifecycle_receipt is not None:
+            from app.modules.integration.http_lifecycle import retain_receipt
+            retain_receipt(run, lifecycle_receipt, result.ext_ref)
         try:
             async with session.begin_nested():
                 await listener.on_reconciled(
                     run.code, ReconcileResult(result.ext_status.outcome, result.ext_ref,
                         result.raw if system.endpoint.startswith('database://') else {})
                 )
-        except AppError as exc:
-            to_manual(task, f"CALLBACK_{exc.code}")
+        except Exception as exc:
+            from app.modules.dynamic.service import retain_callback_failure
+            try:
+                await retain_callback_failure(session, code, ReconcileResult(
+                    result.ext_status.outcome, result.ext_ref,
+                    result.raw if system.endpoint.startswith('database://') else {},
+                ), exc)
+            except AppError as rejected:
+                to_manual(task, f"CALLBACK_{rejected.code}")
+            else:
+                resolved(task, result.ext_status.outcome.value, "系统")
         else:
             resolved(task, result.ext_status.outcome.value, "系统")
     elif task.tries >= MAX_TRIES:

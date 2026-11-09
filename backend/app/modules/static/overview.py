@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from app.common.auth import CurrentUser
 from app.common.pagination import PageParams
 from app.core import clock
-from app.core.schema import _fmt_dt
+from app.core.schema import _fmt_dt_seconds as _fmt_dt
 from app.modules.action.service import ActionTypeService
 from app.modules.data.quality import checks_query, definitions, latest_runs_query
 from app.modules.dynamic.models import ActionRun, ActionStatus

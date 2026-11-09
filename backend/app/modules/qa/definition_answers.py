@@ -3,13 +3,66 @@
 import json
 import re
 
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.common.context import ViewContext
 from app.modules.action.checker import definition
 from app.modules.qa.capability_context import capabilities
+from app.modules.dynamic.rules_schemas import RuleDefinitionMetadata
 from app.modules.static.models import Metric
 from app.modules.static.service import StaticService
+from app.modules.versioning.models import OntologyRelease
+
+
+def _rule_text(item, raw):
+    if item.get("rowAccess") == "none" or item.get("status") not in ("已发布", "变更中"):
+        return ""
+    prefix = (f"规则「{item['name']}」（{item['id']}，v{item['version']}）："
+              f"{item.get('desc') or '未填写用途说明'}。定义不证明已触发、命中或执行。")
+    try:
+        value = RuleDefinitionMetadata.model_validate(raw)
+    except (ValidationError, TypeError):
+        return prefix + "当前已发布的详细配置无法确认。"
+    if (value.id != item["id"] or value.version != item["version"] or value.obj_kind != item.get("object")
+            or value.status not in ("已发布", "变更中")):
+        return prefix + "当前已发布的详细配置与能力目录不一致，不能沿用。"
+    trigger = value.trigger
+    enabled = ("是" if trigger.enabled else "否") if "enabled" in trigger.model_fields_set else "未声明"
+    trigger_parts = [f"方式={trigger.kind}", f"启用={enabled}"]
+    fields = (("事件类型", trigger.event_id), ("事件过滤", trigger.filter)) if trigger.kind == "事件" else (
+        (("计划", trigger.cron), ("时区", trigger.timezone)) if trigger.kind == "定时" else ())
+    for label, detail in (*fields, ("说明", trigger.text)):
+        if detail:
+            trigger_parts.append(f"{label}={detail}")
+    operators = {"=": "等于", "==": "等于", "!=": "不等于", "≠": "不等于", "<>": "不等于",
+                 ">": "大于", "<": "小于", ">=": "大于或等于", "≥": "大于或等于",
+                 "<=": "小于或等于", "≤": "小于或等于", "∈": "属于", "∉": "不属于"}
+    conditions = []
+    for condition in value.conds:
+        subject = condition.field or condition.metric or condition.expression or "未命名条件"
+        text = f"{subject} {operators.get(condition.op, condition.op)} {condition.value}"
+        details = []
+        if condition.metric_ver is not None:
+            details.append(f"指标版本v{condition.metric_ver}")
+        if condition.period:
+            details.append({"day": "按日", "week": "按周"}.get(condition.period, condition.period))
+        if condition.transform:
+            details.append({"value": "当前值", "prev": "上期值", "wow": "周环比"}.get(condition.transform, condition.transform))
+        if condition.expression and condition.expression != subject:
+            details.append(f"取值表达式：{condition.expression}")
+        conditions.append(text + (f"（{'，'.join(details)}）" if details else ""))
+    auto = value.auto_stage
+    text = (
+        prefix + f"触发配置：{'；'.join(trigger_parts)}。"
+        f"条件逻辑：{value.logic}；条件：{'；'.join(conditions) if conditions else '未配置独立条件'}。"
+        f"判定表达式：{value.expr or '未配置'}。输出：{value.output}；级别：{value.level}。"
+        f"自动动作：{'启用' if auto.enabled else '未启用，不会自动运行'}；"
+        f"执行方式：{'自动' if auto.execution_mode == 'auto' else '人工确认'}；"
+        f"动作类型：{auto.action_type_id or value.action_type_id or '未配置'}。"
+        f"去重：{value.dedupe or '未配置'}；冷却：{value.cooldown or '未配置'}。"
+    )
+    return text
 
 
 async def evidence(session, user, request=None):
@@ -19,6 +72,11 @@ async def evidence(session, user, request=None):
             catalog = await capabilities(session, user, request, readable_only=True)
     except Exception:
         catalog = {}
+    session.info["qa_rule_run_catalog"] = [
+        {"id": item["id"], "name": item.get("name") or "", "version": item["version"]}
+        for item in catalog.get("rules", [])
+        if isinstance(item.get("id"), str) and item.get("version") is not None and item.get("rowAccess") != "none"
+    ]
     result = {}
 
     def add(kind, item, text):
@@ -33,6 +91,21 @@ async def evidence(session, user, request=None):
             obj,
             f"对象类型「{obj['name']}」：{obj.get('description') or '未填写说明'}；可见属性：{props}。",
         )
+    for prop in catalog.get("sharedProperties", []):
+        add("sharedProperties", prop,
+            f"共享属性「{prop['name']}」（{prop['id']}）：类型={prop['type']}；单位={prop.get('unit') or '无'}；"
+            f"{prop.get('description') or '未填写说明'}。共享属性是语义合同，具体字段必须按接口显式映射。")
+    for interface in catalog.get("interfaces", []):
+        members = [member for member in interface.get("implementations", [])
+                   if member.get("objectType") in objects and member.get("rowAccess") != "none"]
+        props = "、".join(f"{prop['name']}（{prop['id']}，{'必需映射' if prop.get('required') else '可选映射'}）"
+                         for prop in interface.get("properties", [])) or "尚无共享属性"
+        mappings = "；".join(f"{member.get('name') or member['objectType']}："
+                              + json.dumps(member.get("mapping", {}), ensure_ascii=False) for member in members)
+        add("interfaces", interface,
+            f"对象接口「{interface['name']}」（{interface['id']}）：{interface.get('description') or '未填写说明'}。"
+            f"共享属性：{props}。授权实现的显式映射：{mappings or '无可见实现'}。"
+            "接口不是物理表或对象关系；必需映射不保证数据值非空。公共规则须单独配置并经现有规则通道执行，接口读取不触发规则。")
     for action in catalog.get("actions", []):
         if action.get("rowAccess") == "none":
             continue
@@ -78,16 +151,36 @@ async def evidence(session, user, request=None):
                     dim,
                     f"{dim.get('kind') or '维度'}「{dim['name']}」：{dim.get('desc') or '未填写说明'}；来源属性：{dim.get('attr') or '未配置'}。",
                 )
-    for kind, name_key, label in (
-        ("functions", "title", "函数"),
-        ("rules", "name", "规则"),
-        ("events", "name", "事件类型"),
-    ):
-        for item in catalog.get(kind, []):
-            if item.get("rowAccess") == "none":
-                continue
-            desc = item.get("description") or item.get("desc") or "未填写说明"
-            add(kind, item, f"{label}「{item.get(name_key) or item.get('name')}」（{item['id']}）：{desc}。")
+    visible_rules = [item for item in catalog.get("rules", [])
+                     if item.get("rowAccess") != "none" and item.get("status") in ("已发布", "变更中")
+                     and isinstance(item.get("id"), str) and type(item.get("version")) is int and item["version"] > 0]
+    published_rules = {}
+    if visible_rules:
+        try:
+            async with session.begin_nested():
+                value = await session.scalar(select(OntologyRelease.snapshot["rules"])
+                    .where(OntologyRelease.ontology_id == user.ontology_id)
+                    .order_by(OntologyRelease.id.desc()).limit(1))
+            if isinstance(value, dict):
+                published_rules = value
+        except Exception:
+            pass  # Never substitute drafts or unscoped current definitions for a missing published snapshot.
+    for item in visible_rules:
+        add("rules", item, _rule_text(item, published_rules.get(item["id"])))
+    for item in catalog.get("functions", []):
+        if item.get("rowAccess") == "none":
+            continue
+        inputs = "、".join(f"{field['name']}（{field['type']}）" for field in item.get("inputs", [])) or "未声明"
+        outputs = "、".join(f"{field['name']}（{field['type']}）" for field in item.get("outputs", [])) or "未声明"
+        add("functions", item,
+            f"函数「{item.get('title') or item.get('name')}」（{item['id']}）："
+            f"{item.get('description') or '未填写说明'}。版本：{item.get('version') or '未声明'}；"
+            f"运行模式：{item.get('runtimeMode') or '未声明'}；输入：{inputs}；输出：{outputs}。")
+    for item in catalog.get("events", []):
+        if item.get("rowAccess") == "none":
+            continue
+        desc = item.get("description") or item.get("desc") or "未填写说明"
+        add("events", item, f"事件类型「{item.get('name')}」（{item['id']}）：{desc}。")
     if user.func.get("glossary", "none") in ("view", "manage"):
         for term in await service._terms():
             if term.get("status") == "已发布":
@@ -158,6 +251,7 @@ def snapshot(ids, items):
     return {
         "answer": {
             "card": "table",
+            "definition": {"ids": chosen},
             "text": text,
             "canPin": False,
             "table": {

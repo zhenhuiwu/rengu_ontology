@@ -122,6 +122,7 @@ def test_action_snapshot_is_suggest_only():
     act = snap["answer"]["action"]
     assert snap["answer"]["card"] == "action" and act["mode"] == "suggest"
     assert act["dryRun"]["passed"] is False and "超限" in snap["answer"]["text"]
+    assert act["canStage"] is False
     assert act["stage"] == {
         "typeId": "ACT01",
         "objKind": "store",
@@ -346,6 +347,27 @@ async def test_stage_turn_action_suggest_policy_409(qa, monkeypatch):
     tid = await _action_turn(qa, monkeypatch, "suggest")
     r = await qa.post(f"/api/qa/v1/turns/{tid}/action:stage")
     assert r.status_code == 409 and r.json()["code"] == "ACTION_POLICY_SUGGEST_ONLY"
+
+
+async def test_superseded_action_cannot_stage_even_if_client_shows_it_enabled(qa, monkeypatch, session):
+    """Unexecuted regression: an old browser must not stage a replaced parameter suggestion."""
+    from app.modules.dynamic.service import ActionService
+
+    tid = await _action_turn(qa, monkeypatch, "confirm")
+    turn = await session.scalar(select(QaTurn).where(QaTurn.code == tid))
+    answer = turn.snapshot["answer"]
+    turn.snapshot = {**turn.snapshot, "answer": {**answer, "action": {
+        **answer["action"], "supersededBy": "S0001-T999", "canStage": True,
+    }}}
+    await session.flush()
+
+    async def forbidden_stage(*_args, **_kwargs):
+        raise AssertionError("a superseded suggestion must never reach action staging")
+
+    monkeypatch.setattr(ActionService, "stage", forbidden_stage)
+    response = await qa.post(f"/api/qa/v1/turns/{tid}/action:stage")
+    assert response.status_code == 409 and response.json()["code"] == "QA_ACTION_SUPERSEDED"
+    assert turn.snapshot["answer"]["action"]["params"] == answer["action"]["params"]
 
 
 async def test_stage_turn_action_needs_action_card(qa):

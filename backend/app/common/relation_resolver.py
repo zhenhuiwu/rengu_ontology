@@ -85,13 +85,14 @@ def path_predicate(condition, columns, links, attrs):
     return compile_hop(0, None)
 
 
-def path_rows(mapping, field):
+def path_rows(mapping, field, *, include_sources=False):
     """An explicit, scoped join for selectable role values; never parse user SQL."""
     from app.common.object_identity import row_source
 
     hops, terminal = resolve_path(mapping.links, field)
     source = row_source(mapping)
     root = source
+    sources = [(getattr(mapping, "object_type", None), source)]
     clauses = []
     for index, link in enumerate(hops):
         target = link.target.alias(f"scope_h{index}")
@@ -109,8 +110,10 @@ def path_rows(mapping, field):
                 ]
             )
         source = target
+        sources.append((link.target_object, target))
     column = ClauseAdapter(source).traverse(terminal)
-    return select(column).select_from(root).where(*clauses).distinct(), column
+    statement = select(column).select_from(root).where(*clauses).distinct()
+    return (statement, column, sources) if include_sources else (statement, column)
 
 
 async def attach_relations(session, ontology_id):
@@ -126,7 +129,7 @@ async def attach_relations(session, ontology_id):
         await session.scalars(
             select(ObjectType).where(
                 ObjectType.ontology_id == ontology_id, ObjectType.status == ObjectStatus.published
-            )
+            ).execution_options(populate_existing=True)
         )
     )
     specs = {g.object_type: g for g in governed.values() if not g.inherit}
@@ -151,6 +154,7 @@ async def attach_relations(session, ontology_id):
         select(LinkType)
         .options(raiseload("*"))
         .where(LinkType.ontology_id == ontology_id, LinkType.status == DefStatus.published)
+        .execution_options(populate_existing=True)
     ):
         frm, to = relation.from_code, relation.to_code
         if relation.via or frm not in rows or to not in rows:

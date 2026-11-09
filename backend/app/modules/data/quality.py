@@ -15,6 +15,7 @@ from app.core import clock
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
 from app.core.schema import _fmt_dt
+from app.core.schema import _fmt_dt_seconds as _display_dt
 from app.modules.biz.governance import ORDER_COLUMNS, ORDER_LINKS, PRODUCT_COLUMNS, STORE_COLUMNS
 from app.modules.biz.models import BizOrder, OrderLine, Product, Store
 from app.modules.data.quality_models import QualityCheck, QualityRun, QualityScheduleCursor
@@ -163,12 +164,12 @@ def run_out(run: QualityRun) -> dict:
     return {
         "id": str(run.id),
         "jobId": run.job_id,
-        "time": _fmt_dt(run.time),
+        "time": _display_dt(run.time),
         "result": run.result,
         "actual": run.actual,
         "ms": run.ms,
-        "dataCutoff": _fmt_dt(run.data_cutoff),
-        "sourceTime": _fmt_dt(run.source_time) if run.source_time else None,
+        "dataCutoff": _display_dt(run.data_cutoff),
+        "sourceTime": _display_dt(run.source_time) if run.source_time else None,
         "definition": run.definition,
         "trigger": (run.definition or {}).get("trigger", "manual"),
         "scheduledAt": (run.definition or {}).get("scheduledAt"),
@@ -407,15 +408,15 @@ async def list_checks(session, owner, page: PageParams, type_key=None, kind=None
                 else "—",
                 "actual": run.actual if run else "尚未运行",
                 "result": run.result if run else "未运行",
-                "lastRun": _fmt_dt(run.time) if run else "",
-                "failSince": _fmt_dt(since) if since else None,
+                "lastRun": _display_dt(run.time) if run else "",
+                "failSince": _display_dt(since) if since else None,
                 "history": [],
                 "retired": bool(published and published.get("retired")),
                 "hasPublished": published is not None,
                 "note": "",
                 "pending": drafts.get(code),
                 "scheduleStatus": schedule_status,
-                "nextRun": _fmt_dt(cursor.next_at) if cursor and cursor.next_at else None,
+                "nextRun": _display_dt(cursor.next_at) if cursor and cursor.next_at else None,
                 "scheduleError": cursor.last_error if cursor else None,
             }
         )
@@ -443,13 +444,13 @@ async def list_checks(session, owner, page: PageParams, type_key=None, kind=None
         "total": total,
         "page": p.page,
         "size": p.size,
-        "dataCutoff": _fmt_dt(cutoff) if cutoff else "",
+        "dataCutoff": _display_dt(cutoff) if cutoff else "",
         "summary": {
             "total": counts[0],
             "passed": counts[1],
             "failed": counts[2],
             "unrun": counts[3],
-            "lastRun": _fmt_dt(last_time) if last_time else "",
+            "lastRun": _display_dt(last_time) if last_time else "",
         },
     }
 
@@ -481,11 +482,16 @@ async def evaluate(session: AsyncSession, user: CurrentUser, code: str, kind: st
             raise AppError("格式规则无效", code="QUALITY_NOT_CONFIGURED", status_code=422)
         now = clock.now()
         cutoff = (now - timedelta(hours=limit)).isoformat()
-        aggregate = f"count(*) - count({column})" if kind == "空值率" else f"count({column}) - count(distinct {column})" if kind == "唯一性" else f"max({column})" if kind == "新鲜度" else f"count(*) FILTER (WHERE {column} < CAST('{cutoff}' AS TIMESTAMPTZ)), count(*) - count({column})" if kind == "记录时效" else f"count(*) FILTER (WHERE {column} IS NOT NULL AND ({formats[format_rule]}))"
+        aggregate = f"count({column})" if kind == "空值率" else f"count({column}), count(distinct {column})" if kind == "唯一性" else f"max({column})" if kind == "新鲜度" else f"count(*) FILTER (WHERE {column} < CAST('{cutoff}' AS TIMESTAMPTZ)), count(*) - count({column})" if kind == "记录时效" else f"count(*) FILTER (WHERE {column} IS NOT NULL AND ({formats[format_rule]}))"
         async with get_qa_readonly_engine().connect() as conn, conn.begin():
             await scope_readonly_conn(conn, require_ontology_id(session))
             row = (await run_guarded(conn, f"SELECT count(*) AS total, {aggregate} AS bad FROM {table}", user, session=session)).one()
         total, bad = row[:2]
+        # 原生来源只需支持基础聚合，同一次读取的计数在本地组合。
+        if kind == "空值率":
+            bad = total - bad
+        elif kind == "唯一性":
+            bad -= row[2]
         if not total:
             return "无数据", "当前可见范围没有记录，未判定通过或失败", None
         if kind == "新鲜度":

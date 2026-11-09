@@ -22,7 +22,14 @@ class Settings(BaseSettings):
     # 元数据库（本系统自己的库）。PostgreSQL 先行；达梦/金仓以后通过 app/db/dialects 适配。
     database_url: str = "postgresql+asyncpg://rengu:rengu@127.0.0.1:5440/rengu"
     db_echo: bool = False
-    db_pool_size: int = 10
+    db_pool_size: int = Field(10, ge=1, le=500)
+    db_max_overflow: int = Field(0, ge=0, le=500)
+    db_pool_timeout_s: float = Field(5, gt=0, le=60)
+    qa_db_pool_size: int = Field(5, ge=1, le=500)
+    qa_db_max_overflow: int = Field(0, ge=0, le=500)
+    qa_db_pool_timeout_s: float = Field(5, gt=0, le=60)
+    ready_timeout_s: float = Field(3, gt=0, le=30)
+    function_jobs_enabled: bool = True
     # 兼容现有模型环境变量，也可从本项目被忽略的 .env 读取。
     llm_api_key: SecretStr | None = Field(None, validation_alias="DASHSCOPE_API_KEY")
     qa_llm_provider: Literal["openai", "ollama"] = Field("openai", validation_alias="QA_LLM_PROVIDER")

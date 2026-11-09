@@ -225,7 +225,7 @@ async def apply_rule(svc: RuleSvc, session: SessionDep, user: CurrentUserDep, ru
     version = await PublishService(session).publish(
         user, None, lock_version=body.release_lock_version, draft_code=body.cr, save_mode=True
     )
-    return {**saved, "ver": version}
+    return {**saved, "ver": version, "message": "规则已保存并生效"}
 
 
 @router.get("/rules/{rule_id}/hits", dependencies=RULES_READ, response_model=DictPage)
@@ -254,6 +254,7 @@ async def rule_hit(
     catalog = await get_catalog(session, user)
     timeline: list[dict[str, Any]]
     alert_detail = linked = None
+    notification = None
     if alert is not None:
         ad = await AlertService(session, user, catalog, ports).detail(alert)
         alert_detail = ad.model_dump(by_alias=True, mode="json")
@@ -273,16 +274,21 @@ async def rule_hit(
             acts = ActionService(session, user, catalog, ports)
             linked = (await acts.to_out([run]))[0].model_dump(by_alias=True, mode="json")
     else:
-        second = (
-            f"去重键相同，冷却期（{r.cooldown}）内不再通知"
-            if out["result"] == "已去重"
-            else f"已通知负责人 {r.owner}"
-        )
+        from app.modules.dynamic.rule_notifications import rule_notification_receipt
+
+        notification = await rule_notification_receipt(session, _hit, user=user)
+        if out["result"] == "已去重":
+            second = f"去重键相同，冷却期（{r.cooldown}）内未重复投递"
+        elif notification:
+            second = f"站内通知已送达 {notification['recipientUserId']} · {notification['notificationId']}"
+        else:
+            second = "未保存可核验的站内通知回执" if out["result"] == "已通知" else "关联告警已删除或当前不可见"
         timeline = [
-            {"time": out["at"], "text": f"规则 {r.code} v{r.version} 命中", "desc": "系统", "status": "done"},
-            {"time": out["at"], "text": second, "desc": "系统", "status": "done"},
+            {"time": out["at"], "text": f"规则 {r.code} v{_hit.rule_version} 命中", "desc": "系统", "status": "done"},
+            {"time": notification["deliveredAt"] if notification else out["at"], "text": second, "desc": "系统",
+             "status": "done" if notification or out["result"] == "已去重" else "warn"},
         ]
-    return {**out, "alert": alert_detail, "linkedAction": linked, "timeline": timeline}
+    return {**out, "alert": alert_detail, "linkedAction": linked, "timeline": timeline, "notification": notification}
 
 
 @router.post("/rules/{rule_id}:replay", dependencies=RULES_MANAGE)
@@ -319,6 +325,8 @@ async def restore_rule_version(svc: RuleSvc, session: SessionDep, user: CurrentU
 
     await get_adapter(session).xact_lock(session, PUBLISH_LOCK)
     rule = await svc.get(rule_id)
+    from app.modules.dynamic.rule_editor import assert_unmanaged_rule
+    assert_unmanaged_rule(rule)
     if (await svc._drafts({rule.id})).get(rule.id):
         raise AppError("规则有未完成的编辑，请先处理", code="RULE_DRAFT_EXISTS", status_code=409)
     saved = await svc.version_snapshot(rule_id, version)

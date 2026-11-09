@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Annotated
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.orm import undefer
 from app.common.auth import CurrentUserDep, check_func
 from app.common.sql_guard import _GOVERNED, _invalidate_bound, load_governed_tables
@@ -12,6 +12,7 @@ from app.db.session import SessionDep
 from app.modules.data.governed_binding import inspect_table, invalid, validate_binding, validate_supplementary
 from app.modules.data.models import Datasource, DsType, ExternalReadBinding, GovernedBinding
 from app.modules.static.models import ObjectType
+from app.modules.data.object_composition import composition, source_specs, validate_composition, mirror_candidates
 
 router = APIRouter(tags=["governed-bindings"])
 
@@ -46,6 +47,17 @@ class ExternalBindingIn(BaseModel):
     declared_unique_key: str | None = Field(default=None, alias="declaredUniqueKey", max_length=128)
 
 
+def external_source_config(source):
+    from app.modules.data.secrets import decrypt_password
+    from app.modules.data.service import _require_real
+    cfg = {'host': source.host, 'port': source.port, 'database': source.database,
+           'user': source.username, 'password': decrypt_password(source.password_enc), 'ssl': source.ssl}
+    _require_real(source.type, cfg)
+    if source.type.value != 'Elasticsearch' and not cfg['password']:
+        raise invalid('源连接密码不可用')
+    return cfg
+
+
 async def external_binding_context(session, user, code):
     from app.modules.static.models import ObjectStatus
     from app.modules.qa.object_source import physical_identifier, primary_property
@@ -54,12 +66,16 @@ async def external_binding_context(session, user, code):
     if not obj or obj.status != ObjectStatus.published or not obj.source_table or "." not in obj.source_table:
         raise invalid("对象须已发布并配置明确的外部 schema 和表")
     schema, table = obj.source_table.split(".", 1)
-    if not physical_identifier(schema) or not physical_identifier(table):
-        raise invalid("外部 schema 或表名无效")
     sources = list(await session.scalars(select(Datasource).where((Datasource.code == obj.datasource_name) | (Datasource.name == obj.datasource_name))))
-    if len(sources) != 1 or sources[0].type not in (DsType.dm8, DsType.mysql):
-        raise invalid("对象必须绑定唯一的达梦或 MySQL 数据源")
+    if len(sources) != 1 or sources[0].type.value not in ('达梦 DM8', 'MySQL', 'Elasticsearch'):
+        raise invalid("对象必须绑定唯一的达梦、MySQL 或 Elasticsearch 数据源")
     source = sources[0]
+    if source.type.value == 'Elasticsearch':
+        from app.modules.data.elasticsearch_source import SCHEMA, valid_index
+        if schema != SCHEMA or not valid_index(table):
+            raise invalid('Elasticsearch 绑定必须指定一个有效的精确索引')
+    elif not physical_identifier(schema) or not physical_identifier(table):
+        raise invalid("外部 schema 或表名无效")
     if source.type == DsType.dm8 and source.ssl:
         raise invalid("达梦 TLS 身份校验尚不可用，无法启用此只读绑定")
     from app.modules.data.ontology_import import inspect_source
@@ -70,6 +86,8 @@ async def external_binding_context(session, user, code):
     primary = primary_property(obj)
     if primary is None or primary.source_column not in allowed:
         raise invalid("主键须映射到可公开读取的源字段")
+    if source.type.value == 'Elasticsearch' and primary.source_column != '_id':
+        raise invalid('Elasticsearch 对象必须以文档 _id 作为唯一主键')
     return obj, source, schema, table, allowed, primary.source_column
 
 
@@ -78,10 +96,10 @@ async def external_detail(code: str, session: SessionDep, user: CurrentUserDep):
     obj, source, schema, table, allowed, primary = await external_binding_context(session, user, code)
     row = await session.scalar(select(ExternalReadBinding).where(ExternalReadBinding.object_code == code))
     from app.modules.data import connector
-    from app.modules.data.external_cdc import cfg_for
-    reflected = await connector.inspect_tables(source.type.value, cfg_for(source), schema, [table])
+    reflected = await connector.inspect_tables(source.type.value, external_source_config(source), schema, [table])
     return {"version": row.lock_version if row else 0, "datasourceId": source.code, "schema": schema, "table": table, "availableColumns": sorted(allowed), "requiredColumn": primary, "readColumns": row.read_columns if row else [],
-            "sourceKind": reflected[0].kind, "declaredUniqueKey": row.declared_unique_key if row else None}
+            "datasourceType": source.type.value, "readMode": 'native' if source.type.value == 'Elasticsearch' else 'mirror',
+            "sourceKind": 'index' if source.type.value == 'Elasticsearch' else reflected[0].kind, "declaredUniqueKey": row.declared_unique_key if row else None}
 
 
 @router.put("/external-read-bindings/{code}")
@@ -99,8 +117,7 @@ async def external_save(code: str, body: ExternalBindingIn, session: SessionDep,
     if len(set(body.read_columns)) != len(body.read_columns) or not set(body.read_columns) <= allowed or primary not in body.read_columns:
         raise invalid("读取字段须来自公开对象映射且包含主键")
     from app.modules.data import connector
-    from app.modules.data.external_cdc import cfg_for
-    cfg = cfg_for(source)
+    cfg = external_source_config(source)
     reflected = await connector.inspect_tables(source.type.value, cfg, schema, [table])
     if reflected[0].kind == "view":
         if body.declared_unique_key != primary:
@@ -183,7 +200,11 @@ async def detail(code: str, session: SessionDep, user: CurrentUserDep):
         if column in table.c and not p.is_sensitive and p.visibility != 'hidden' and not p.transform:
             columns.append({"column": column, "name": p.display_name, "api": p.api_name,
                             "writable": bool(column in update_columns and {'lock_version', 'updated_at'} <= update_columns and not p.is_pk and p.api_name != obj.pk_property and column not in {'id', 'code', 'ontology_id', 'lock_version', 'updated_at', 'created_by'})})
+    mirrors = await mirror_candidates(session, user.ontology_id)
     return {"objectId": code, "table": f"public.{name}", "columns": columns,
+            "properties": [{"api": p.api_name, "name": p.display_name, "column": p.backing_column or p.source_column, "type": p.data_type}
+                           for p in obj.properties if not p.is_pk and p.api_name != obj.pk_property and not p.is_sensitive and p.visibility != "hidden" and not p.transform],
+            "mirrorSources": [{"objectType": g.object_type, "table": g.name, "name": g.table.comment or g.object_type} for g in mirrors.values() if g.object_type != code],
             "readColumns": row.read_columns if row and row.table_name == name else [],
             "writeColumns": row.write_columns if row and row.table_name == name else [], "bound": bool(row and row.table_name == name),
             "supplementary": row.supplementary if row and available else None,
@@ -191,14 +212,24 @@ async def detail(code: str, session: SessionDep, user: CurrentUserDep):
 
 
 @router.get("/governed-bindings/{code}/supplementary-columns")
-async def supplementary_columns(code: str, table: str, session: SessionDep, user: CurrentUserDep):
+async def supplementary_columns(code: str, table: str, session: SessionDep, user: CurrentUserDep, objectType: str | None = None):
     authorize(user)
-    obj, _ = await object_for(session, user, code)
-    source, _ = await inspect_table(session, table)
-    return {"table": source.name, "columns": [{"name": c.name, "type": str(c.type)} for c in source.c],
+    obj = await session.scalar(select(ObjectType).where(ObjectType.ontology_id == user.ontology_id, ObjectType.code == code))
+    if obj is None:
+        raise NotFound("对象不存在")
+    mirror = (await mirror_candidates(session, user.ontology_id)).get(objectType) if objectType else None
+    if objectType and (mirror is None or mirror.name != table or objectType == code):
+        raise invalid("镜像对象尚不可读取或来源已经变化")
+    if mirror:
+        source = mirror.table
+    else:
+        source, _ = await inspect_table(session, table)
+    return {"table": source.name, "columns": [{"name": c.name, "type": str(c.type)} for c in source.c if not mirror or c.name in mirror.projection],
             "properties": [{"api": p.api_name, "name": p.display_name, "column": p.backing_column or p.source_column}
                            for p in obj.properties if not p.is_sensitive and p.visibility != "hidden" and not p.transform
-                           and (p.backing_column or p.source_column) in source.c]}
+                           and (p.backing_column or p.source_column) in source.c],
+            "sourceColumns": [{"name": c.name, "type": str(c.type)} for c in source.c if c.name in mirror.projection] if mirror else [{"name": c.name, "type": str(c.type)} for c in source.c if c.name not in {"id", "ontology_id"}],
+            "objectType": objectType}
 
 
 @router.put("/governed-bindings/{code}")
@@ -215,7 +246,7 @@ async def save(code: str, body: BindingIn, session: SessionDep, user: CurrentUse
         raise invalid("此表或对象已由系统内置绑定，请先由管理员调整内置配置")
     if available:
         others = list(await session.scalars(select(GovernedBinding).where(GovernedBinding.ontology_id == user.ontology_id, GovernedBinding.object_code != code).options(undefer(GovernedBinding.supplementary))))
-        if any((r.supplementary or {}).get("table") == name for r in others):
+        if any(s.get("table") == name and not s.get("objectType") for r in others for s in source_specs(r.supplementary)):
             raise invalid("主表已被其他对象用作补充表")
     else:
         others = []
@@ -224,11 +255,20 @@ async def save(code: str, body: BindingIn, session: SessionDep, user: CurrentUse
     if ("supplementary" in body.model_fields_set or (row and available and row.supplementary)) and body.binding_version != await binding_version(session, user.ontology_id, code):
         raise invalid("绑定已变化，请刷新后重试")
     supplementary = body.supplementary if "supplementary" in body.model_fields_set else row.supplementary if row and available else None
-    if supplementary:
+    if composition(supplementary):
+        loaded = await validate_composition(session, obj, main, body.read_columns, body.write_columns, supplementary)
+        for source, extra in zip(supplementary["sources"], loaded):
+            if source.get("objectType"):
+                continue
+            if extra.name in _GOVERNED or any(r.table_name == extra.name or any(s.get("table") == extra.name and not s.get("objectType") for s in source_specs(r.supplementary)) for r in others):
+                raise invalid("补充表已被其他对象绑定；请选择其受控镜像或独立归一表")
+        from app.modules.data.object_composition import compose_binding
+        compose_binding(obj, main, body.read_columns, supplementary, loaded)
+    elif supplementary:
         extra = await validate_supplementary(session, obj, main, body.read_columns, supplementary)
         if extra.name in _GOVERNED:
             raise invalid("补充表已由系统内置绑定")
-        if any(r.table_name == extra.name or (r.supplementary or {}).get("table") in (name, extra.name) for r in others):
+        if any(r.table_name == extra.name or any(s.get("table") in (name, extra.name) for s in source_specs(r.supplementary)) for r in others):
             raise invalid("主表或补充表已被其他对象绑定")
     if row is None:
         row = GovernedBinding(object_code=code, table_name=name, read_columns=[], write_columns=[])
@@ -251,3 +291,80 @@ async def remove(code: str, session: SessionDep, user: CurrentUserDep):
     _invalidate_bound(session, user.ontology_id)
     await load_governed_tables(session)
     return {"bound": False}
+
+
+class CompositionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    composition_version: int = Field(alias="compositionVersion", ge=1)
+    supplementary: dict | None
+
+
+@router.get("/external-read-bindings/{code}/composition")
+async def external_composition_detail(code: str, session: SessionDep, user: CurrentUserDep):
+    authorize(user)
+    from app.modules.data.object_composition import external_composition, external_composition_available, source_write_columns
+    available = await external_composition_available(session)
+    mirrors = await mirror_candidates(session, user.ontology_id)
+    main = mirrors.get(code)
+    if main is None:
+        raise invalid("主对象尚无有效的受控镜像，请先核对原生绑定并完成同步")
+    obj = await session.scalar(select(ObjectType).where(ObjectType.ontology_id == user.ontology_id, ObjectType.code == code))
+    row = await session.scalar(select(ExternalReadBinding).where(ExternalReadBinding.ontology_id == user.ontology_id, ExternalReadBinding.object_code == code))
+    spec, version = await external_composition(session, code)
+    writes = await source_write_columns(session, obj)
+    return {
+        "objectId": code, "table": f"{row.datasource_code} · {row.schema_name}.{row.table_name}",
+        "columns": [{"column": p.source_column, "api": p.api_name, "name": p.display_name, "writable": False}
+                    for p in obj.properties if p.source_column in main.projection],
+        "properties": [{"api": p.api_name, "name": p.display_name, "column": p.source_column or p.api_name, "type": p.data_type}
+                       for p in obj.properties if not p.is_pk and p.api_name != obj.pk_property and not p.is_sensitive
+                       and p.visibility != "hidden" and not p.transform and p.source_column not in writes],
+        "readColumns": sorted(main.projection), "writeColumns": [], "bound": True,
+        "supplementary": spec, "compositionVersion": version, "supplementaryAvailable": available,
+        "mirrorSources": [{"objectType": g.object_type, "table": g.name, "name": g.table.comment or g.object_type}
+                          for g in mirrors.values() if g.object_type != code],
+    }
+
+
+@router.put("/external-read-bindings/{code}/composition")
+async def external_composition_save(code: str, body: CompositionIn, session: SessionDep, user: CurrentUserDep, request: Request):
+    authorize(user)
+    from app.core.errors import VersionConflict
+    from app.modules.admin.repo import insert_audit
+    from app.modules.data.object_composition import (
+        compose_binding, external_composition_available, source_write_columns,
+    )
+    if not await external_composition_available(session):
+        raise invalid("镜像主对象组合需要先应用0056增量迁移")
+    # Same locks as native changes, same order. Composition changes never mutate native generation.
+    await get_adapter(session).xact_lock(session, f"governed.binding.{user.ontology_id}")
+    await get_adapter(session).xact_lock(session, f"external.mirror.{user.ontology_id}.{code}")
+    await get_adapter(session).xact_lock(session, f"external.read.binding.{user.ontology_id}.{code}")
+    obj = await session.scalar(select(ObjectType).where(ObjectType.ontology_id == user.ontology_id, ObjectType.code == code))
+    row = await session.scalar(select(ExternalReadBinding).where(
+        ExternalReadBinding.ontology_id == user.ontology_id, ExternalReadBinding.object_code == code,
+    ).options(undefer(ExternalReadBinding.composition_version)).with_for_update())
+    if row is None or row.composition_version != body.composition_version:
+        raise VersionConflict()
+    spec = body.supplementary
+    if spec is not None:
+        if not composition(spec):
+            raise invalid("镜像主对象须使用版本2补充来源配置")
+        main = (await mirror_candidates(session, user.ontology_id)).get(code)
+        if main is None:
+            raise invalid("主对象受控镜像当前不可用")
+        tables = await validate_composition(session, obj, main, list(main.projection), await source_write_columns(session, obj), spec)
+        compose_binding(obj, main, list(main.projection), spec, tables)
+    table = ExternalReadBinding.__table__
+    result = await session.execute(update(table).where(
+        table.c.ontology_id == user.ontology_id, table.c.object_code == code,
+        table.c.composition_version == body.composition_version,
+    ).values(supplementary=spec, composition_version=table.c.composition_version + 1, updated_at=table.c.updated_at))
+    if result.rowcount != 1:
+        raise VersionConflict()
+    session.expire(row, ["supplementary", "composition_version"])
+    await insert_audit(session, actor=f"{user.name}（{user.id}）", action="配置外部对象补充来源", target=code,
+                       ip=request.client.host if request.client else "", created_by=user.id)
+    _invalidate_bound(session, user.ontology_id)
+    await load_governed_tables(session)
+    return {"bound": True, "compositionVersion": body.composition_version + 1}

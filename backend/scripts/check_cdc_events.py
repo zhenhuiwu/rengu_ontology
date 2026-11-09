@@ -79,6 +79,22 @@ async def main():
     else:
         raise AssertionError("decimal precision was silently lost")
     assert body.object_id == "2" and body.payload == {"score": 90, "operation": "update"}
+    dm_capture = {'schemaVersion': 2, 'readColumns': ['id', 'score']}
+    assert cdc.has_row_images(dm_capture) and not cdc.has_row_images({'schemaVersion': 1})
+    assert 'sourcePosition.generation' in cdc.source_paths(['id'], dm_capture)
+    assert 'sourcePosition.file' not in cdc.source_paths(['id'], dm_capture)
+    assert 'sourcePosition.file' in cdc.source_paths(['id'], {'mode': 'binlog'})
+    cdc.validate_mapping(mapping, definition, 'Device', ['id', 'score'], dm_capture)
+    dm_event = {**event, 'eventKey': 'dm:' + 'a' * 32 + ':3', 'source': 'dm-trigger',
+                'position': {'generation': 'a' * 32, 'eventId': 3, 'schemaVersion': 2}}
+    assert cdc.envelope(mapping, dm_event, ontology_id=8, object_code='Device', primary='id').source == 'dm-trigger'
+    assert body.source == 'mysql-binlog'
+    try:
+        cdc.validate_mapping(mapping, definition, 'Device', ['id', 'score'], {})
+    except AppError as error:
+        assert error.code == 'CDC_EVENT_MAPPING_INVALID'
+    else:
+        raise AssertionError('legacy dirty-key capture advertised row facts')
     assert (
         len(body.event_id) == 64
         and body.event_id

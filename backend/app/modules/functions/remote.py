@@ -4,7 +4,10 @@ import asyncio
 import hashlib
 import ipaddress
 import json
+import math
+import re
 import socket
+from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -32,6 +35,9 @@ class Target(ApiModel):
     label: str = Field(min_length=1, max_length=128)
     revision: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,64}$")
     url: str
+    mode: Literal["remote_http", "remote_job"] = "remote_http"
+    resource_labels: list[str] = Field(default_factory=list, max_length=16)
+    job_timeout_s: int = Field(default=3600, ge=1, le=604800)
     networks: list[str] = Field(min_length=1, max_length=32)
     token: SecretStr | None = None
     timeout_s: int = Field(default=10, ge=1, le=60)
@@ -60,16 +66,21 @@ class Target(ApiModel):
             raise ValueError("Invalid token")
         validate_schema(self.input_schema, inputs=True)
         validate_schema(self.output_schema)
+        if any(not re.fullmatch(r"[A-Za-z0-9_. -]{1,64}", label) for label in self.resource_labels):
+            raise ValueError("Invalid resource label")
         return self
 
     def public(self):
-        return {"key": self.key, "label": self.label, "revision": self.revision,
+        return {"key": self.key, "label": self.label, "revision": self.revision, "mode": self.mode,
+                "resourceLabels": self.resource_labels, "jobTimeoutS": self.job_timeout_s,
                 "timeoutS": self.timeout_s,
                 "inputSchema": self.input_schema, "outputSchema": self.output_schema}
 
     def binding_digest(self):
         value = {"url": self.url, "networks": sorted(self.networks), "timeout": self.timeout_s,
                  "input": self.input_schema, "output": self.output_schema}
+        if self.mode == "remote_job":
+            value.update(mode=self.mode, resources=self.resource_labels, jobTimeout=self.job_timeout_s)
         return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
@@ -135,6 +146,8 @@ def unique_object(pairs):
 
 async def invoke(ontology_id, code, version, remote, inputs, timeout_s):
     target = resolve(ontology_id, remote)
+    if target.mode != "remote_http":
+        raise unavailable("同步函数不能调用异步计算目标")
     validate_value(inputs, target.input_schema, "input")
     limit = min(timeout_s, target.timeout_s)
     try:
@@ -181,3 +194,82 @@ async def invoke(ontology_id, code, version, remote, inputs, timeout_s):
     except (ValueError, UnicodeError, RecursionError):
         raise AppError("远程计算响应不符合固定版本合同", code="FUNCTION_REMOTE_INVALID_RESPONSE",
                        status_code=502) from None
+
+
+def job_response(value, request_id, revision, output_schema, *, query=False):
+    """Validate the entire control envelope before accepting any task evidence."""
+    try:
+        json_value(value)
+        required = {"v", "requestId", "revision", "status", "jobId"}
+        if (not isinstance(value, dict) or not required <= value.keys()
+            or set(value) - required - {"progress", "output", "errorCode"}
+            or type(value["v"]) is not int or value["v"] != 1
+            or value["requestId"] != request_id or value["revision"] != revision):
+            raise ValueError
+        state = value["status"]
+        if state not in {"queued", "running", "succeeded", "failed", "cancelled", "not_found"}:
+            raise ValueError
+        if state == "not_found":
+            if not query or value["jobId"] is not None:
+                raise ValueError
+        elif not isinstance(value["jobId"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value["jobId"]):
+            raise ValueError
+        progress = value.get("progress")
+        if "progress" in value and (type(progress) not in (int, float) or not math.isfinite(progress)
+                                     or not 0 <= progress <= 100):
+            raise ValueError
+        if ("output" in value) != (state == "succeeded") or ("errorCode" in value) != (state == "failed"):
+            raise ValueError
+        if state == "succeeded":
+            validate_value(value["output"], output_schema, "output")
+        if state == "failed" and (not isinstance(value["errorCode"], str)
+                                  or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", value["errorCode"])):
+            raise ValueError
+        return value
+    except (AppError, ValueError, TypeError, KeyError, RecursionError):
+        raise AppError("远程任务响应不符合固定版本合同", code="FUNCTION_JOB_INVALID_RESPONSE",
+                       status_code=502) from None
+
+
+async def job_request(target, *, ontology_id, request_id, revision, timeout_s, operation,
+                      payload=None, remote_job_id=None):
+    """Every operation stays on the deployment-authorized collection and pinned address."""
+    limit = min(timeout_s, target.timeout_s)
+    try:
+        async with asyncio.timeout(limit), SLOTS:
+            url, host, server_name = await pinned(target)
+            method, params = "POST", None
+            if operation == "query":
+                method, params = "GET", {"requestId": request_id}
+            elif operation == "cancel":
+                if not isinstance(remote_job_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", remote_job_id):
+                    raise ValueError
+                url = f"{url.rstrip('/')}/{remote_job_id}/cancel"
+            elif operation != "submit":
+                raise ValueError
+            headers = {"Accept": "application/json", "Host": host, "Idempotency-Key": request_id,
+                       "X-Ontology-Id": str(ontology_id), "X-Request-ID": get_request_id() or "-"}
+            if target.token:
+                headers["Authorization"] = f"Bearer {target.token.get_secret_value()}"
+            async with httpx.AsyncClient(timeout=limit, follow_redirects=False, trust_env=False,
+                                         verify=tls_verify()) as client:
+                async with client.stream(method, url, params=params, json=payload, headers=headers,
+                                         extensions={"sni_hostname": server_name}) as response:
+                    if not 200 <= response.status_code < 300:
+                        raise AppError("远程任务控制请求未返回成功状态", code="FUNCTION_JOB_HTTP_ERROR",
+                                       status_code=502)
+                    if response.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                        raise ValueError
+                    data = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        data.extend(chunk)
+                        if len(data) > MAX_BYTES:
+                            raise ValueError
+            return job_response(json.loads(data, object_pairs_hook=unique_object), request_id,
+                                revision, target.output_schema, query=operation == "query")
+    except (TimeoutError, httpx.TimeoutException):
+        raise AppError("远程任务控制请求超时，后续仅核对原任务", code="FUNCTION_JOB_TIMEOUT", status_code=504) from None
+    except (httpx.HTTPError, OSError):
+        raise AppError("远程任务连接中断，后续仅核对原任务", code="FUNCTION_JOB_UNAVAILABLE", status_code=503) from None
+    except (ValueError, UnicodeError, RecursionError):
+        raise AppError("远程任务响应不符合固定版本合同", code="FUNCTION_JOB_INVALID_RESPONSE", status_code=502) from None

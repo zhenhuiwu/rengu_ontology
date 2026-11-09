@@ -3,7 +3,11 @@
 from app.common import outbox as _outbox  # noqa: F401
 from app.db.base import Base
 from app.modules.action import models as _action  # noqa: F401
+from app.modules.auto_ontology import models as _build_plan  # noqa: F401
+from app.modules.delivery import models as _delivery  # noqa: F401
+from app.modules.automation import models as _automation  # noqa: F401
 from app.modules.admin import models as _admin  # noqa: F401
+from app.modules.admin import operations_models as _operations  # noqa: F401
 from app.modules.biz import models as _biz  # noqa: F401
 from app.modules.data import models as _data  # noqa: F401
 from app.modules.data import quality_models as _quality  # noqa: F401
@@ -13,10 +17,12 @@ from app.modules.event import models as _event  # noqa: F401
 from app.modules.functions import models as _functions  # noqa: F401
 from app.modules.governance import models as _governance  # noqa: F401
 from app.modules.integration import models as _integration  # noqa: F401
+from app.modules.interfaces import models as _interfaces  # noqa: F401
 from app.modules.notifications import models as _notifications  # noqa: F401
 from app.modules.ontology import models as _ontology  # noqa: F401
 from app.modules.qa import models as _qa  # noqa: F401
 from app.modules.static import models as _static  # noqa: F401
+from app.modules.static import metric_execution_models as _metric_inputs  # noqa: F401
 from app.modules.versioning import models as _versioning  # noqa: F401
 
 __all__ = ["Base"]

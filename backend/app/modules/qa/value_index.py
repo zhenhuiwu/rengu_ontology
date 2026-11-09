@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import re
+import json
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
@@ -155,6 +156,7 @@ class ValueIndex:
     dims: dict[str, str] = field(default_factory=dict)  # 维度 api → 名称
     level_names: set[str] = field(default_factory=set)
     meta: dict[str, DimMeta] = field(default_factory=dict)  # 维度 api → 层级 / 物理绑定
+    object_terms: set[str] = field(default_factory=set)  # 已发布对象名称 / API / 同义词
 
     def col(self, table: str, column: str) -> Col | None:
         return next((c for c in self.cols if c.table == table and c.column == column), None)
@@ -405,6 +407,13 @@ def build(
         c.path = len(vs) >= 2 and sum(SEP in v for v in vs) >= PATH_RATIO * len(vs)
     idx = ValueIndex(cols=cols, sem=sem, dims=dims, level_names=levels, meta=dim_meta(semantic_rows or []))
     idx.concepts = concepts | {norm(x) for x in extra_concepts if x}
+    idx.object_terms = {
+        norm(word)
+        for row in semantic_rows or []
+        if row.get("kind") == "object"
+        for word in [row.get("name"), row.get("api"), *(row.get("synonyms") or [])]
+        if isinstance(word, str) and word.strip()
+    }
     idx.bind()
     return idx
 
@@ -418,16 +427,14 @@ def prompt_lines(res: Resolution) -> list[str]:
     for h in res.hits:
         by_phrase.setdefault(h.phrase, []).append(h)
     for p, hs in by_phrase.items():
-        conds = list(dict.fromkeys(h.sql() for h in hs))
-        if len(conds) == 1:
-            how = "层级路径列，按这一段过滤" if hs[0].seg else "精确值，用 =，不要 LIKE"
-            out.append(f"- “{p}” → {conds[0]}（{how}）")
-        else:
-            out.append(f"- “{p}” → 可能是 {' 或 '.join(conds[:5])}（按题意选一个；选不出就反问）")
+        candidates = list({(h.col.key, h.value, h.seg): {"fieldId": h.col.key, "value": h.value, "segment": h.seg}
+                           for h in hs}.values())
+        out.append(json.dumps({"phrase": p, "candidates": candidates[:5],
+            "usage": "仅定位字段/取值候选，不代表筛选或相等；按用户原问题理解否定、背景和真正要求，不能自动加入条件"}, ensure_ascii=False))
     for m in res.missing:
         out.append(
             f"- “{m.phrase}”：是本体「{m.sem.dim_name}」的{m.sem.level or ''}取值，"
-            f"但库里 {m.col.key} 没有这个值 → 拒答 OUT_OF_SCOPE，不要换成别的值"
+            f"但当前可见样本中 {m.col.key} 没有这个值；这是候选定位信息，不是权限结论，不要换成别的值"
         )
     return out
 
@@ -445,9 +452,9 @@ def hierarchy_lines(idx: ValueIndex, levels_cfg: dict[str, int], self_refs: list
         n = default_seg(c, levels_cfg)
         names = f"（层级 {' > '.join(c.levels)}）" if c.levels else ""
         out.append(
-            f"- {c.key} 是层级路径列，值形如“上层{SEP}下层”{names}：题目没指明层级时按第 {n} 级"
-            f" split_part({c.column}, '{SEP}', {n}) 汇总（SELECT 和 GROUP BY 都用它）；"
-            f"点名某一级的取值时按“取值匹配”里那一段过滤"
+            f"- {c.key} 是层级路径列，值形如“上层{SEP}下层”{names}：若用户要求层级汇总而未指明层级，已配置默认第 {n} 级"
+            f" split_part({c.column}, '{SEP}', {n})（SELECT 和 GROUP BY 使用一致表达）；"
+            f"层级/取值仅提供定位依据，是否筛选及正向或否定须根据原问题判断，原因背景不能自动变成条件"
         )
-    out += [f"- {r}：表内自关联层级，题目没指明层级时只看顶层（上级为空的行）" for r in self_refs]
+    out += [f"- {r}：表内自关联层级；用户要求默认层级时可用已配置顶层（上级为空），不能仅因提到对象就自动限制层级" for r in self_refs]
     return out

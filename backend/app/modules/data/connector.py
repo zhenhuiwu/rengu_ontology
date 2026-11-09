@@ -103,7 +103,7 @@ def permitted(kind: str, cfg: dict[str, Any]) -> bool:
 
 
 def supports(kind: str) -> bool:
-    return kind in DRIVERS
+    return kind in DRIVERS or kind == "Elasticsearch"
 
 
 @dataclass
@@ -162,6 +162,8 @@ class SourceStageError(RuntimeError):
 
 async def _read(kind: str, cfg: dict[str, Any], operation, *, stage: str = "读取数据"):
     """达梦官方驱动为同步 DBAPI，在线程中连接和内省；其余使用异步驱动。"""
+    if kind == "Elasticsearch":
+        raise RuntimeError("Elasticsearch 仅支持受控原生 REST 查询，不能执行 SQL 回调")
     if kind == "达梦 DM8" and cfg.get("ssl"):
         raise RuntimeError("达梦 TLS 服务器身份校验尚不可用；请勿将普通连接作为 TLS 使用")
     if real_connect_enabled():
@@ -261,14 +263,18 @@ async def test_real(kind: str, cfg: dict[str, Any]) -> ConnectionTestResult:
     t0 = time.perf_counter()
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT_S):
-            await _read(
-                kind,
-                cfg,
-                lambda conn: conn.execute(
-                    text("select 1 from dual" if kind == "达梦 DM8" else "select 1")
-                ).scalar(),
-                stage="连接探测",
-            )
+            if kind == "Elasticsearch":
+                from app.modules.data.elasticsearch_source import test
+                await test(cfg)
+            else:
+                await _read(
+                    kind,
+                    cfg,
+                    lambda conn: conn.execute(
+                        text("select 1 from dual" if kind == "达梦 DM8" else "select 1")
+                    ).scalar(),
+                    stage="连接探测",
+                )
         return ConnectionTestResult(True, int((time.perf_counter() - t0) * 1000), "连接成功")
     except TimeoutError:
         return ConnectionTestResult(False, CONNECT_TIMEOUT_S * 1000, f"连接超时（{CONNECT_TIMEOUT_S} 秒）")
@@ -321,20 +327,30 @@ def _list(conn: Connection, schemas: list[str] | None = None, *, names_only: boo
 
 async def list_tables(kind: str, cfg: dict[str, Any], schemas: list[str] | None = None) -> list[TableInfo]:
     """连上源库列出全部用户表。连不上抛原异常（调用方转成页面提示）。"""
+    if kind == "Elasticsearch":
+        from app.modules.data.elasticsearch_source import list_tables as es_tables
+        async with asyncio.timeout(CONNECT_TIMEOUT_S * 3):
+            return await es_tables(cfg, schemas)
     if kind == "达梦 DM8" and not schemas:
         raise ValueError("请先选择需要刷新的 schema")
     require_configured_schema(kind, cfg, schemas or [])
+    if kind == "MySQL" and not schemas:
+        schemas = [str(cfg["database"]).strip()]
     async with asyncio.timeout(CONNECT_TIMEOUT_S * 3):
         return await _read(kind, cfg, lambda conn: _list(conn, schemas, names_only=kind == "达梦 DM8"), stage="读取元数据")
 
 
 async def list_schemas(kind: str, cfg: dict[str, Any]) -> list[str]:
+    if kind == "Elasticsearch":
+        from app.modules.data.elasticsearch_source import list_schemas as es_schemas
+        return await es_schemas(cfg)
+    require_configured_schema(kind, cfg, [])
     async with asyncio.timeout(CONNECT_TIMEOUT_S * 3):
         names = await _read(kind, cfg, lambda conn: inspect(conn).get_schema_names(), stage="读取元数据")
     if len(names) > MAX_TABLES:
         raise ValueError("可见 schema 数量超过上限")
     names = sorted(name for name in names if name.lower() not in SYSTEM_SCHEMAS and not name.lower().startswith("pg_"))
-    expected = str(cfg.get("database") or "").strip() if kind == "达梦 DM8" else ""
+    expected = str(cfg.get("database") or "").strip() if kind in ("达梦 DM8", "MySQL") else ""
     if expected:
         if expected not in names:
             raise ValueError("配置的 schema 不存在或当前账号无权查看；名称区分大小写")
@@ -343,7 +359,14 @@ async def list_schemas(kind: str, cfg: dict[str, Any]) -> list[str]:
 
 
 def require_configured_schema(kind: str, cfg: dict[str, Any], schemas: list[str]) -> None:
-    expected = str(cfg.get("database") or "").strip() if kind == "达梦 DM8" else ""
+    if kind == "Elasticsearch" and any(schema != "elasticsearch" for schema in schemas):
+        raise ValueError("Elasticsearch schema 必须为 elasticsearch")
+    expected = str(cfg.get("database") or "").strip() if kind in ("达梦 DM8", "MySQL") else ""
+    if kind == "MySQL":
+        if not expected:
+            raise ValueError("MySQL 数据源需要填写数据库")
+        if expected.lower() in SYSTEM_SCHEMAS | {"mysql", "performance_schema"} or expected.lower().startswith("pg_"):
+            raise ValueError("MySQL 数据源不能使用系统数据库")
     if expected and any(schema != expected for schema in schemas):
         raise ValueError("所选 schema 与数据源限定范围不一致；名称区分大小写")
 
@@ -352,6 +375,9 @@ async def inspect_tables(kind: str, cfg: dict[str, Any], schema: str, tables: li
     """连接已保存数据源，读取选中表的列/主外键；不执行数据查询或写入。"""
     require_configured_schema(kind, cfg, [schema])
     async with asyncio.timeout(CONNECT_TIMEOUT_S * 3):
+        if kind == "Elasticsearch":
+            from app.modules.data.elasticsearch_source import inspect_tables as es_inspect
+            return await es_inspect(cfg, schema, tables)
         return await _read(kind, cfg, lambda conn: inspect_connection_tables(conn, schema, tables), stage="读取元数据")
 
 

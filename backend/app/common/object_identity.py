@@ -6,9 +6,18 @@ from app.core.errors import AppError
 from app.modules.static.models import ObjectStatus, ObjectType, Property
 
 
+def property_binding(prop, governed):
+    if prop is None:
+        return None
+    derived = (governed.source_metadata or {}).get("fields", {}).get(prop.api_name)
+    if derived and (governed.source_metadata or {}).get("kind") == "composition":
+        return derived["outputColumn"]
+    return prop.source_column if governed.storage_kind in ("mirror", "elasticsearch") else prop.backing_column or prop.source_column
+
+
 def property_column(prop, governed):
     declared = {"id", "code"} | {getattr(column, "name", None) for column in governed.columns.values()}
-    binding = (prop.source_column if governed.source_sql else prop.backing_column or prop.source_column) if prop is not None else None
+    binding = property_binding(prop, governed)
     if (
         prop is None
         or prop.is_sensitive
@@ -88,7 +97,8 @@ def identity_rows(governed, *, unique_only=True):
         .scalar_subquery()
     )
     primary = Property.__table__.alias("identity_primary")
-    binding = primary.c.source_column if governed.source_sql else func.coalesce(func.nullif(primary.c.backing_column, ""), primary.c.source_column)
+    mirrored = governed.storage_kind in ("mirror", "elasticsearch")
+    binding = primary.c.source_column if mirrored else func.coalesce(func.nullif(primary.c.backing_column, ""), primary.c.source_column)
     value = case(*[(binding == column.name, cast(column, String)) for column in columns])
     canonical = (
         select(value.label("identity"), row_id.label("row_id"))

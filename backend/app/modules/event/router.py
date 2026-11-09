@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Body, Depends, Path, Query, Response
+from fastapi import APIRouter, Body, Depends, Path, Query, Request, Response
 
 from app.common.auth import CurrentUserDep, require_func
 from app.common.context import ViewContextDep
@@ -26,6 +26,13 @@ from app.modules.event.simulation import SimulateIn, SimulateOut, simulate
 
 router = APIRouter(tags=["event"], dependencies=[Depends(require_func("event-types", "view"))])
 EventPathId = Annotated[str, Path(pattern=r"^[^\x00]+$")]
+
+
+@router.post("/event-types/{type_id}:settle-inert", summary="核对无订阅且从未投递的历史待投递事件，不发送或重放")
+async def settle_inert(type_id: EventPathId, session: SessionDep, user: CurrentUserDep, request: Request) -> dict:
+    from app.modules.event.service import settle_inert_events
+
+    return await settle_inert_events(session, user, type_id, request.client.host if request.client else "")
 
 
 @router.get("/event-types/{type_id}/delivery-exceptions", summary="按真实对象权限筛选的投递异常")
@@ -97,7 +104,7 @@ async def event_deliveries(
     from sqlalchemy import func, select
 
     from app.core.errors import NotFound
-    from app.modules.event.exceptions import authorize, output
+    from app.modules.event.exceptions import authorize, output, project_outputs
     from app.modules.event.models import Event, EventDelivery
 
     event = await session.scalar(select(Event).where(Event.code == event_id))
@@ -115,7 +122,7 @@ async def event_deliveries(
         "total": total,
         "page": page,
         "size": size,
-        "items": [output(row, event) for row in rows],
+        "items": await project_outputs(session, user, [output(row, event) for row in rows]),
     }
 
 

@@ -6,14 +6,16 @@ import logging
 import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 from fastapi import BackgroundTasks
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import column, func, or_, select, table, text, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import DBAPIError
 
 from app.common.auth import CurrentUserDep, resolve_user
-from app.common.ontology import require_ontology_id, set_ontology_scope
+from app.common.ontology import require_ontology_id, require_workers_enabled, set_ontology_scope
 from app.db.dialects import get_adapter
 from app.db.session import SessionDep, get_engine, get_sessionmaker
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -156,16 +158,105 @@ def mirror_metadata(state):
     cursor = state.cursor_value or {}
     full = bool(state.complete and state.status == 'succeeded' and cursor.get('deletionsAligned'))
     cdc = cursor.get('cdc') or {}
-    return {'objectType': state.object_code, 'mode': 'cdc' if cdc else 'mirror', 'status': state.status,
+    return {'objectType': state.object_code, 'mode': getattr(state, 'read_mode', None) or ('cdc' if cdc else 'mirror'),
+            'status': state.status,
+            'mirrorRunId': state.active_run_id,
+            'dataVersion': state.lock_version, 'bindingSignature': state.binding_signature,
+            'scanId': cursor.get('scanId'),
+            'baselinePending': bool(cursor.get('binlogCatchupPending') or cursor.get('viewValidationPending')),
             'mirrorCompleteness': 'full' if full else 'partial', 'deletionsAligned': full,
             'dataUpdatedAt': cursor.get('dataUpdatedAt'), 'dataCheckedAt': cursor.get('dataCheckedAt'),
             'dataPublishedAt': cursor.get('dataPublishedAt'), **({'cdc': cdc} if cdc else {})}
 
 
+async def load_read_snapshot(connection, oid):
+    try:
+        rows = (await connection.execute(text(
+            "SELECT ontology_id, object_code, lock_version, binding_signature, active_run_id, status, complete, "
+            "scan_id, previous_binding_signature, restart_required, binlog_catchup_pending, view_validation_pending, "
+            "deletions_aligned, data_updated_at, data_checked_at, data_published_at, read_mode, cdc_metadata "
+            "FROM public.external_mirror_read_snapshot WHERE ontology_id = :oid"
+        ), {'oid': oid})).mappings().all()
+    except DBAPIError as exc:
+        if getattr(exc.orig, 'sqlstate', None) in ('42P01', '42501', '42703'):
+            raise AppError('平台读取快照尚未就绪，请管理员应用 data_0061_source_read_evidence 并核对只读授权',
+                           code='READ_SNAPSHOT_UNAVAILABLE', status_code=503) from None
+        raise
+    return {
+        row['object_code']: SimpleNamespace(
+            ontology_id=row['ontology_id'], object_code=row['object_code'], lock_version=row['lock_version'],
+            binding_signature=row['binding_signature'], active_run_id=row['active_run_id'],
+            status=row['status'], complete=row['complete'], read_mode=row['read_mode'], cursor_value={
+                'scanId': int(row['scan_id']) if row['scan_id'] is not None else None,
+                'previousBindingSignature': row['previous_binding_signature'],
+                'restartRequired': row['restart_required'], 'binlogCatchupPending': row['binlog_catchup_pending'],
+                'viewValidationPending': row['view_validation_pending'], 'deletionsAligned': row['deletions_aligned'],
+                'dataUpdatedAt': row['data_updated_at'], 'dataCheckedAt': row['data_checked_at'],
+                'dataPublishedAt': row['data_published_at'],
+                'cdc': row['cdc_metadata'] or {},
+            },
+        ) for row in rows
+    }
+
+
+def mirror_sources(sources):
+    """Composition containers retain the original mirror identities in their children."""
+    for source in sources:
+        if source.get('kind') != 'composition' and 'mirrorCompleteness' in source:
+            yield source
+        yield from mirror_sources(source.get('dataSources') or [])
+
+
+def read_consistency(sources):
+    pending = list(sources)
+    independent = False
+    historical = False
+    while pending:
+        source = pending.pop()
+        historical |= source.get('readMode') == 'history'
+        independent |= source.get('readMode') in ('native', 'external') or source.get('sourceType') == 'Elasticsearch'
+        pending.extend(source.get('dataSources') or [])
+    return {'mode': 'platform_published_history' if historical else 'independent_source_snapshots' if independent else 'shared_local_snapshot',
+            'localIsolation': 'repeatable_read', 'crossSourceSnapshot': False}
+
+
+async def validate_read_snapshot(session, sources):
+    oid, states = session.info['local_mirror_snapshot']
+    if oid != require_ontology_id(session):
+        raise AppError('读取快照与当前本体不一致', code='ONTOLOGY_SCOPE_CONFLICT', status_code=409)
+    keys = ('bindingSignature', 'mirrorRunId', 'scanId', 'dataVersion', 'status',
+            'mirrorCompleteness', 'deletionsAligned', 'baselinePending')
+    for expected in mirror_sources(sources):
+        state = states.get(expected.get('objectType'))
+        actual = mirror_metadata(state) if state is not None else {}
+        if (type(expected.get('dataVersion')) is not int or expected['dataVersion'] < 1
+                or any(expected.get(key) != actual.get(key) for key in keys)):
+            raise AppError('读取快照在开始查询前已变化，请刷新后重试',
+                           code='READ_SNAPSHOT_CHANGED', status_code=409)
+
+
 def source_metadata_fields(sources):
-    return ({'dataSources': sources,
-             'mirrorCompleteness': 'partial' if any(s['mirrorCompleteness'] == 'partial' for s in sources) else 'full'}
-            if sources else {})
+    if not sources:
+        return {}
+    mirrors = [s for s in sources if 'mirrorCompleteness' in s]
+    return {'dataSources': [display_source_metadata(source) for source in sources], 'consistency': read_consistency(sources),
+            **({'mirrorCompleteness': 'partial' if any(s['mirrorCompleteness'] == 'partial' for s in mirrors)
+                                      else 'full'} if mirrors else {})}
+
+
+def display_source_metadata(source):
+    from app.core.schema import display_time_fields
+
+    result = display_time_fields(source, (
+        'readAt', 'queriedAt', 'dataUpdatedAt', 'dataCheckedAt', 'dataPublishedAt',
+        'heartbeatAt', 'lastObservedAt', 'lastAppliedAt', 'lastSourceEventAt',
+        'sourcePositionObservedAt', 'occurredAt',
+    ))
+    if isinstance(result.get('dataSources'), list):
+        result['dataSources'] = [display_source_metadata(child) for child in result['dataSources']]
+    if isinstance(result.get('cdc'), dict):
+        result['cdc'] = display_source_metadata(result['cdc'])
+    return result
 
 
 async def run_batch(oid, code, user, scheduled=False, run_id=None):
@@ -332,6 +423,11 @@ async def _run_batch(oid, code, user, scheduled, run_id, cdc_lease=None):
             if cdc_lease:
                 from app.modules.data.external_cdc import assert_lease
                 await assert_lease(session, code, cdc_lease)
+            if state.complete:
+                from app.modules.data.mirror_history import capture
+                await capture(session, state)
+            if cdc_lease:
+                await assert_lease(session, code, cdc_lease)
             await session.commit()
             return more
     except Exception as exc:
@@ -388,11 +484,14 @@ async def mirror_status(code: str, session: SessionDep, user: CurrentUserDep):
 async def queue_mirror(code: str, body: MirrorIn, background: BackgroundTasks, session: SessionDep, user: CurrentUserDep):
     oid = require_ontology_id(session)
     authorize(user)
+    await require_workers_enabled(session)
     await require_scan_schema(session)
     await get_adapter(session).xact_lock(session, f'external.mirror.{oid}.{code}')
     from app.modules.data.external_cdc import require_paused
     cdc_sub = await require_paused(session, code)
     obj, source, schema, name, allowed, primary = await external_binding_context(session, user, code)
+    if source.type.value == 'Elasticsearch':
+        raise AppError('Elasticsearch 默认使用原生只读查询，不支持此镜像同步入口', code='MIRROR_SOURCE_UNSUPPORTED', status_code=422)
     binding = await session.scalar(select(ExternalReadBinding).where(ExternalReadBinding.object_code == code))
     if not binding or primary not in binding.read_columns or not set(binding.read_columns) <= allowed or (binding.schema_name, binding.table_name, binding.datasource_code) != (schema, name, source.code):
         raise AppError('请先保存与对象一致的只读绑定', code='MIRROR_BINDING_REQUIRED', status_code=409)
@@ -526,6 +625,51 @@ def _internal_column(name, taken):
     return candidate
 
 
+def mirror_properties(obj, binding):
+    selected = set(binding.read_columns or [])
+    return [p for p in obj.properties if p.source_column in selected and _IDENT.fullmatch(p.source_column or '')
+            and p.data_type in _CASTS and not p.is_sensitive and p.visibility != 'hidden' and not p.transform]
+
+
+def mirror_read_issue(obj, binding, source, state):
+    """One metadata contract for SQL registration, object reads and source diagnostics."""
+    from app.modules.qa.object_source import primary_property
+
+    if not obj or obj.status != ObjectStatus.published:
+        return AppError('对象尚未发布或已删除', code='MIRROR_OBJECT_UNAVAILABLE', status_code=409)
+    if not binding:
+        return AppError('尚未保存读取授权', code='MIRROR_BINDING_REQUIRED', status_code=409)
+    if (not source or binding.datasource_code != source.code
+            or obj.datasource_name not in (source.code, source.name)
+            or obj.source_table != f'{binding.schema_name}.{binding.table_name}'):
+        return AppError('对象来源与读取授权不一致，请核对数据连接及源表映射', code='MIRROR_STALE', status_code=409)
+    try:
+        connector.require_configured_schema(source.type.value, {'database': source.database}, [binding.schema_name])
+    except ValueError:
+        return AppError('读取授权不在连接限定的数据库或 Schema 内', code='MIRROR_STALE', status_code=409)
+    if not isinstance(binding.read_columns, list) or not binding.read_columns or any(not isinstance(c, str) for c in binding.read_columns):
+        return AppError('读取授权字段无效，请重新配置', code='MIRROR_BINDING_REQUIRED', status_code=409)
+    props = mirror_properties(obj, binding)
+    primary = primary_property(obj)
+    types = {}
+    for prop in props:
+        cast = _CASTS[prop.data_type]
+        if prop.source_column in types and types[prop.source_column] != cast:
+            return AppError('同一源字段存在不一致的属性类型映射', code='MIRROR_MAPPING_CONFLICT', status_code=409)
+        types[prop.source_column] = cast
+    if primary is None or primary not in props:
+        return AppError('主键没有公开且类型受支持的读取映射', code='MIRROR_PRIMARY_UNAVAILABLE', status_code=409)
+    if not state:
+        return AppError('尚未建立镜像，请开始同步', code='MIRROR_NOT_STARTED', status_code=409)
+    if (state.cursor_value or {}).get('restartRequired') or not signature_matches(state.binding_signature, binding, source, obj):
+        return AppError('源身份、字段或结构已经变化，请核对后重新同步', code='MIRROR_STALE', status_code=409)
+    if (state.cursor_value or {}).get('binlogCatchupPending') or (state.cursor_value or {}).get('viewValidationPending'):
+        return AppError('基线尚未完成验证和增量追赶，暂不提供查询', code='MIRROR_BASELINE_PENDING', status_code=409)
+    if state.status not in ('queued', 'running', 'succeeded', 'failed', 'cancelled'):
+        return AppError('镜像没有可读取的已提交结果', code='MIRROR_INCOMPLETE', status_code=409)
+    return None
+
+
 async def governed_mirrors(session, oid, taken_names, taken_objects):
     """已同步的外部只读镜像，作为当前本体问数可查询的表。未完成同步的只记录原因。"""
     from sqlalchemy import BigInteger, Boolean, Column, Date, DateTime, MetaData, Numeric, String, Table
@@ -533,17 +677,20 @@ async def governed_mirrors(session, oid, taken_names, taken_objects):
     from app.common.sql_guard import GovernedTable
     from app.modules.qa.object_source import primary_property
 
-    states = list(await session.scalars(select(ExternalMirrorState)))
+    states = list(await session.scalars(select(ExternalMirrorState).execution_options(populate_existing=True)))
+    snapshot = session.info.get('local_mirror_snapshot')
+    if snapshot is not None and snapshot[0] == oid:
+        states = list(snapshot[1].values())
     if not await scan_schema_ready(session):
         return {}, [state.object_code for state in states if state.object_code not in taken_objects]
     from collections import Counter
     proposed = Counter(_logical_name(state.object_code, ()) for state in states if state.object_code not in taken_objects)
     seen = {state.object_code for state in states}
     gaps = []
-    for binding in await session.scalars(select(ExternalReadBinding)):
+    for binding in await session.scalars(select(ExternalReadBinding).execution_options(populate_existing=True)):
         if binding.object_code not in seen and binding.object_code not in taken_objects:
             gaps.append(binding.object_code)
-    metadata = {
+    metadata_by_object = {
         obj.code: (obj, binding, source)
         for obj, binding, source in await session.execute(
             select(ObjectType, ExternalReadBinding, Datasource)
@@ -552,7 +699,7 @@ async def governed_mirrors(session, oid, taken_names, taken_objects):
             .outerjoin(Datasource, (Datasource.code == ExternalReadBinding.datasource_code)
                        & (Datasource.ontology_id == oid))
             .where(ObjectType.ontology_id == oid, ObjectType.code.in_(seen))
-            .options(selectinload(ObjectType.properties))
+            .options(selectinload(ObjectType.properties)).execution_options(populate_existing=True)
         )
     } if states else {}
     result = {}
@@ -562,24 +709,14 @@ async def governed_mirrors(session, oid, taken_names, taken_objects):
             return DateTime(timezone=True)
         return {"integer": BigInteger, "int": BigInteger, "decimal": Numeric, "boolean": Boolean, "date": Date, "string": String, "enum": String}[kind]()
     for state in states:
-        obj, binding, source = metadata.get(state.object_code, (None, None, None))
+        obj, binding, source = metadata_by_object.get(state.object_code, (None, None, None))
         label = obj.display_name if obj else state.object_code
         if obj is None or obj.code in taken_objects:
             continue
-        if obj.status != ObjectStatus.published:
+        if mirror_read_issue(obj, binding, source, state):
             gaps.append(label)
             continue
-        ready = state.status in ('queued', 'running', 'succeeded', 'failed', 'cancelled') and not (state.cursor_value or {}).get('restartRequired')
-        if (not ready or not binding or not source or
-            obj.datasource_name not in (source.code, source.name) or
-            obj.source_table != f"{binding.schema_name}.{binding.table_name}"):
-            gaps.append(label)
-            continue
-        if not signature_matches(state.binding_signature, binding, source, obj):
-            gaps.append(label)
-            continue
-        props = [p for p in obj.properties if p.source_column in set(binding.read_columns) and _IDENT.fullmatch(p.source_column or "")
-                 and p.data_type in _CASTS and not p.is_sensitive and p.visibility != "hidden" and not p.transform]
+        props = mirror_properties(obj, binding)
         primary = primary_property(obj)
         logical = _logical_name(obj.code, names)
         if primary not in props or logical is None or proposed[logical] != 1:
@@ -602,10 +739,11 @@ async def governed_mirrors(session, oid, taken_names, taken_objects):
         # The old registry used this fallback only when the original code could not be a SQL identifier.
         legacy = "ext_" + re.sub(r"[^A-Za-z0-9_]", "_", obj.code)[:50]
         aliases = (obj.code, legacy) if not _IDENT.fullmatch(obj.code) and _IDENT.fullmatch(legacy) else (obj.code,)
+        source_metadata = {**mirror_metadata(state), 'bindingVersion': binding.lock_version}
         result[logical] = GovernedTable(
             table, obj.code, fields, field_of_prop={prop.display_name: prop.source_column for prop in props if prop.display_name},
             ontology_id=oid, projection=frozenset(fields), aliases=aliases,
-            row_identity=row_identity, scope_column=scope_column, source_metadata=mirror_metadata(state), source_sql=(
+            row_identity=row_identity, scope_column=scope_column, storage_kind="mirror", source_metadata=source_metadata, source_sql=(
                 f"SELECT id AS {_sql_ident(row_identity)}, ontology_id AS {_sql_ident(scope_column)}, " + ", ".join(projected)
                 + " FROM public.external_mirror_row WHERE object_code = " + _sql_text(obj.code)
                 + " AND binding_signature IN (" + ', '.join(_sql_text(value) for value in mirror_binding_signatures(state)) + ")"
@@ -622,24 +760,18 @@ async def mirror_source(session, obj):
 
     oid = require_ontology_id(session)
     state = await session.scalar(select(ExternalMirrorState).where(ExternalMirrorState.object_code == obj.code))
-    if not state:
+    snapshot = session.info.get('local_mirror_snapshot')
+    if snapshot is not None and snapshot[0] == oid:
+        state = snapshot[1].get(obj.code)
+    binding = await session.scalar(select(ExternalReadBinding).where(ExternalReadBinding.object_code == obj.code))
+    if not state and not binding:
         return None
     await require_scan_schema(session)
-    if state.status not in ('queued', 'running', 'succeeded', 'failed', 'cancelled'):
-        raise AppError('镜像没有可读取的已提交结果', code='MIRROR_INCOMPLETE', status_code=409)
-    if (state.cursor_value or {}).get('restartRequired'):
-        raise AppError('源结构或绑定已变化，请重新确认后重新同步', code='MIRROR_STALE', status_code=409)
-    binding = await session.scalar(select(ExternalReadBinding).where(ExternalReadBinding.object_code == obj.code))
-    if not binding:
-        raise AppError('镜像绑定已撤销，请重新配置', code='MIRROR_STALE', status_code=409)
-    source = await session.scalar(select(Datasource).where(Datasource.code == binding.datasource_code))
-    if (not source or obj.datasource_name not in (source.code, source.name) or
-        obj.source_table != f"{binding.schema_name}.{binding.table_name}"):
-        raise AppError('对象来源与原读取授权不一致，请重新配置授权后同步', code='MIRROR_STALE', status_code=409)
-    if not signature_matches(state.binding_signature, binding, source, obj):
-        raise AppError('镜像绑定或对象定义已变化，请重新同步', code='MIRROR_STALE', status_code=409)
-    props = [p for p in obj.properties if p.source_column in binding.read_columns and not p.is_sensitive
-             and p.visibility != 'hidden' and not p.transform and p.data_type in TYPES]
+    source = await session.scalar(select(Datasource).where(Datasource.code == binding.datasource_code)) if binding else None
+    issue = mirror_read_issue(obj, binding, source, state)
+    if issue:
+        raise issue
+    props = mirror_properties(obj, binding)
     primary = primary_property(obj)
     if not primary or primary not in props or not get_settings().qa_readonly_database_url:
         raise AppError('镜像主键或平台只读连接不可用', code='MIRROR_UNAVAILABLE', status_code=503)
@@ -649,8 +781,9 @@ async def mirror_source(session, obj):
     view = select(*projection).where(row.c.ontology_id == oid, row.c.object_code == obj.code,
                                     row.c.binding_signature.in_(mirror_binding_signatures(state)), current_rows(state)).subquery('external_mirror')
     columns = {p.api_name: p.source_column for p in props}
-    result = ObjectSource(view, columns, primary.source_column, get_settings().qa_readonly_database_url, source.code, oid)
-    result.mirror_metadata = mirror_metadata(state)
+    result = ObjectSource(view, columns, primary.source_column, get_settings().qa_readonly_database_url, source.code, oid,
+                          storage_kind='mirror')
+    result.mirror_metadata = {**mirror_metadata(state), 'bindingVersion': binding.lock_version}
     result.mirror_completeness = result.mirror_metadata['mirrorCompleteness']
     return result
 

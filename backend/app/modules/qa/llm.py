@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -91,17 +92,26 @@ def observe_answer(func):
 
 
 async def timed_generate_sql(llm, messages: list[dict[str, str]]) -> str:
+    return await _timed_generate(llm.generate_sql, messages)
+
+
+async def timed_generate_json(llm, messages: list[dict[str, str]]) -> str:
+    generate = getattr(llm, "generate_json", None)
+    return await _timed_generate(generate if callable(generate) else llm.generate_sql, messages)
+
+
+async def _timed_generate(generate, messages: list[dict[str, str]]) -> str:
     """One logical model call; duration includes the client's existing transport retries."""
     timing = _timing.get()
     if timing is None:
-        return await llm.generate_sql(messages)
+        return await generate(messages)
     started = time.monotonic()
     if timing.prepare_ms is None:
         timing.prepare_ms = (started - timing.started) * 1000
     timing.model_count += 1
     response_chars, outcome = 0, "ok"
     try:
-        reply = await llm.generate_sql(messages)
+        reply = await generate(messages)
         response_chars = len(reply)
         return reply
     except BaseException as error:
@@ -137,6 +147,33 @@ class LLMClient(Protocol):
     async def generate_sql(self, prompt: list[dict[str, str]]) -> str: ...
 
 
+def _json_mode_unsupported(error: APIStatusError) -> bool:
+    """Only an explicit provider rejection permits dropping response_format; never log its body."""
+    if error.status_code not in (400, 422):
+        return False
+    body = error.body
+    if isinstance(body, dict):
+        for detail in body.get("detail", []) if isinstance(body.get("detail"), list) else []:
+            if (isinstance(detail, dict) and detail.get("type") == "extra_forbidden"
+                    and isinstance(detail.get("loc"), (list, tuple)) and "response_format" in detail["loc"]):
+                return True
+        payload = body.get("error", body)
+    else:
+        payload = {}
+    error_text = payload if isinstance(payload, str) else None
+    payload = payload if isinstance(payload, dict) else {}
+    param = str(payload.get("param") or error.param or "").lower()
+    code = str(payload.get("code") or error.code or "").lower()
+    message = payload.get("message") or error_text or (body if isinstance(body, str) else error.message)
+    message = message.lower() if isinstance(message, str) else ""
+    named = param in ("response_format", "response_format.type") or any(
+        name in message for name in ("response_format", "json_object", "json mode", "json_mode"))
+    rejected = code in ("unsupported_parameter", "unknown_parameter", "unsupported_value", "unknown_field") or bool(re.search(
+        r"not supported|does not support|doesn't support|unsupported|"
+        r"(?:unknown|unrecognized|unexpected) (?:request |keyword )?(?:parameter|field|argument)|extra inputs are not permitted", message))
+    return named and rejected
+
+
 class DashScopeLLM:
     """AsyncOpenAI(base_url=DashScope).chat.completions.create，返回首条回复原文（SQL 由调用方抽取）。"""
 
@@ -145,6 +182,7 @@ class DashScopeLLM:
         self._no_auth = not api_key
         self.base_url = base_url.rstrip("/")
         self.timeout_s = timeout_s
+        self._json_supported = True
         self._client = AsyncOpenAI(
             api_key=api_key or "unused", base_url=self.base_url, timeout=timeout_s, max_retries=1
         )
@@ -153,13 +191,33 @@ class DashScopeLLM:
         return f"DashScopeLLM(model={self.model!r})"
 
     async def generate_sql(self, prompt: list[dict[str, str]]) -> str:
+        return await self._generate(prompt)
+
+    async def generate_json(self, prompt: list[dict[str, str]]) -> str:
+        messages = [dict(message) for message in prompt]
+        constraint = "只返回合法 JSON 对象。"
+        system = next((message for message in messages if message.get("role") == "system"), None)
+        if system is None:
+            messages.insert(0, {"role": "system", "content": constraint})
+        elif constraint not in system.get("content", ""):
+            system["content"] = system.get("content", "") + "\n" + constraint
+        return await self._generate(messages, json_mode=self._json_supported)
+
+    async def _generate(self, prompt: list[dict[str, str]], *, json_mode: bool = False) -> str:
+        options = {"response_format": {"type": "json_object"}} if json_mode else {}
         try:
-            response = await self._client.chat.completions.create(
-                model=self.model,
-                messages=prompt,
-                temperature=0,
-                **({"extra_headers": {"Authorization": omit}} if self._no_auth else {}),
-            )
+            try:
+                response = await self._client.chat.completions.create(
+                    model=self.model, messages=prompt, temperature=0, **options,
+                    **({"extra_headers": {"Authorization": omit}} if self._no_auth else {}))
+            except APIStatusError as error:
+                if not json_mode or not _json_mode_unsupported(error):
+                    raise
+                self._json_supported = False
+                _timing_log.info("qa_json_mode fallback=unsupported_parameter status=%s", error.status_code)
+                response = await self._client.chat.completions.create(
+                    model=self.model, messages=prompt, temperature=0,
+                    **({"extra_headers": {"Authorization": omit}} if self._no_auth else {}))
         except APIStatusError as error:
             raise QaLlmFailed(f"大模型返回 {error.status_code}") from None
         except APIConnectionError as error:

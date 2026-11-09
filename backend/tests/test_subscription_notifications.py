@@ -85,6 +85,102 @@ async def test_source_backed_idempotent_and_no_cached_digest(session, subscripti
         assert "999999" not in str(result) and "SECRET" not in str(result)
 
 
+async def test_delivered_page_head_allows_later_update_without_duplicate_delivery(session, subscription):
+    _, _, first, _, _ = subscription
+    assert await service.dispatch_workspace(session) == 1
+    following = await emit(session, "qa.page.subscription", dict(first.payload),
+                           event_id="fix:page:following-update")
+
+    assert await service.dispatch_workspace(session) == 1
+    assert await service.dispatch_workspace(session) == 0
+    assert first.dispatched_at is not None and following.dispatched_at is not None
+    assert first.attempts == following.attempts == 1
+    rows = list(await session.scalars(select(Notification)))
+    assert len(rows) == 4
+    assert sum(row.source_outbox_id == first.id for row in rows) == 2
+    assert sum(row.source_outbox_id == following.id for row in rows) == 2
+
+
+async def test_deferred_failed_page_head_blocks_newer_update_until_retry_succeeds(session, subscription):
+    _, _, first, _, _ = subscription
+    first.payload = {**first.payload, "channel": "email"}
+    assert await service.dispatch_workspace(session) == 1
+    assert first.dispatched_at is None and first.attempts == 1
+    assert first.last_error == "NOTIFICATION_CHANNEL_UNAVAILABLE"
+    assert first.available_at > clock.now()
+    following = await emit(session, "qa.page.subscription", {**first.payload, "channel": "inbox"},
+                           event_id="fix:page:waiting-update")
+
+    assert await service.dispatch_workspace(session) == 0
+    assert first.attempts == 1 and following.attempts == 0
+    assert following.dispatched_at is None
+    assert await session.scalar(select(func.count()).select_from(Notification)) == 0
+
+    first.payload = {**first.payload, "channel": "inbox"}
+    first.available_at = clock.now()
+    await session.flush()
+    assert await service.dispatch_workspace(session) == 1
+    assert first.dispatched_at is not None and first.attempts == 2
+    assert following.dispatched_at is None and following.attempts == 0
+    assert await session.scalar(select(func.count()).select_from(Notification)) == 2
+    assert await service.dispatch_workspace(session) == 1
+    assert await service.dispatch_workspace(session) == 0
+    assert following.dispatched_at is not None and following.attempts == 1
+    assert await session.scalar(select(func.count()).select_from(Notification)) == 4
+
+
+async def test_page_dispatch_returns_real_delivery_and_leaves_other_page_pending(session, subscription):
+    page, _, first, _, _ = subscription
+    other = await emit(session, "qa.page.subscription", {**first.payload, "pageId": "OTHER-PAGE"},
+                       event_id="fix:other-page:pending")
+    result = await service.dispatch_page_subscription(session, page.code)
+    assert result["processed"] == result["delivered"] == 1 and result["deferred"] == 0
+    assert result["head"]["state"] == "delivered" and result["head"]["notificationCount"] == 2
+    assert result["head"]["eventId"] == first.event_id
+    assert other.dispatched_at is None and other.attempts == 0
+    assert await service.dispatch_page_subscription(session, page.code) == {
+        "pageId": page.code, "processed": 0, "delivered": 0, "deferred": 0, "head": None}
+    assert await session.scalar(select(func.count()).select_from(Notification)) == 2
+
+
+async def test_page_dispatch_reports_failed_deferred_head_without_skipping_it(session, subscription):
+    page, _, first, _, _ = subscription
+    first.payload = {**first.payload, "channel": "email"}
+    result = await service.dispatch_page_subscription(session, page.code)
+    assert result["processed"] == result["deferred"] == 1 and result["delivered"] == 0
+    assert result["head"]["state"] == "deferred"
+    assert result["head"]["errorCode"] == "NOTIFICATION_CHANNEL_UNAVAILABLE"
+    assert result["head"]["notificationCount"] == 0
+    following = await emit(session, "qa.page.subscription", {**first.payload, "channel": "inbox"},
+                           event_id="fix:page:deferred-following")
+    retry = await service.dispatch_page_subscription(session, page.code)
+    assert retry["processed"] == retry["delivered"] == 0 and retry["deferred"] == 1
+    assert retry["head"]["eventId"] == first.event_id and retry["head"]["attempts"] == 1
+    assert following.dispatched_at is None and following.attempts == 0
+
+
+async def test_paused_page_refresh_defers_original_head_and_explicit_retry_is_rejected(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.common import ontology
+    from app.core.errors import AppError
+
+    head = SimpleNamespace(id=99, event_id="fix:page:paused", attempts=0, available_at=clock.now(),
+                           dispatched_at=None, last_error=None)
+    session = SimpleNamespace(info={"ontology_id": 1}, scalar=AsyncMock(side_effect=[head, 0]))
+    check = AsyncMock(side_effect=AppError("已暂停", code="WORKSPACE_PAUSED", status_code=409))
+    dispatch = AsyncMock()
+    monkeypatch.setattr(ontology, "require_workers_enabled", check)
+    monkeypatch.setattr(service, "dispatch_workspace", dispatch)
+    result = await service.dispatch_page_subscription(session, "P-paused", defer_paused=True)
+    assert result["processed"] == result["delivered"] == 0 and result["deferred"] == 1
+    assert result["head"]["state"] == "paused" and head.dispatched_at is None and head.attempts == 0
+    with pytest.raises(AppError) as error:
+        await service.dispatch_page_subscription(session, "P-paused")
+    assert error.value.code == "WORKSPACE_PAUSED"
+    dispatch.assert_not_awaited()
+
+
 async def test_revocation_before_and_after_delivery_hides_count_and_markers(session, subscription):
     page, _, _, _, viewer = subscription
     await service.dispatch_workspace(session)

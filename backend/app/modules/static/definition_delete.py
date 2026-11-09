@@ -315,6 +315,9 @@ async def remove(session, user, spec, code, body):
     await get_adapter(session).xact_lock(session, f"static.cr.target.{spec.kind}:{code}")
     latest = await ReleaseRepo(session).latest()
     row = await load(session, spec, code, lock=True)
+    if spec.kind == "rule":
+        from app.modules.dynamic.rule_editor import assert_unmanaged_rule
+        assert_unmanaged_rule(row)
     if body.lock_version != (latest.id if latest else 0) or body.target_version != row.lock_version:
         raise VersionConflict("工作版或定义已变化，请刷新后重试")
     refs = await references(session, row, spec)

@@ -8,8 +8,8 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 import sqlglot
-from pydantic import Field, model_validator
-from sqlalchemy import Date, DateTime, Integer, Numeric, String, case, cast, distinct, func, literal, or_, select
+from pydantic import ConfigDict, Field, model_validator
+from sqlalchemy import Date, DateTime, Integer, Numeric, String, case, cast, column, distinct, func, literal, or_, select, values
 from sqlalchemy.dialects import postgresql
 from sqlglot import exp
 
@@ -20,16 +20,16 @@ from app.common.sql_guard import governed_tables, run_guarded
 from app.core import clock
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
-from app.core.schema import ApiModel, _fmt_dt
+from app.core.schema import ApiModel, display_time
 from app.modules.static.models import ChangeRequest, CrItem, CRStatus, CrTarget, Metric, ObjectType
 from app.modules.static.permissions import check_cr
 from app.modules.static.schemas import ItemIn
 from app.modules.static.trials import invalid, valid_context
 from app.modules.static.metric_program import bounded
-from app.modules.versioning.repo import ReleaseRepo
 
 
 class MetricTrialIn(ApiModel):
+    model_config = ConfigDict(extra="forbid")
     cr_id: str | None = Field(None, min_length=1, max_length=64)
     range: Literal["30d"] = "30d"
     days: int | None = Field(None, strict=True, ge=1, le=93)
@@ -48,35 +48,15 @@ def unavailable(note: str, **details) -> AppError:
 
 
 async def metric_definition(session, code: str, user: CurrentUser, ver=None, cr_id=None) -> dict:
-    if ver:
-        release = await ReleaseRepo(session).by_ver_or_404(ver)
-        metric = deepcopy(((release.snapshot or {}).get("metrics") or {}).get(code))
-    else:
-        row = await session.scalar(select(Metric).where(Metric.code == code))
-        metric = (
-            {
-                "id": code,
-                "name": row.display_name,
-                "version": row.version,
-                "formula": row.formula,
-                "status": row.status.value,
-                "def": deepcopy(row.def_rows or []),
-            }
-            if row
-            else None
-        )
     if not cr_id:
-        if metric is None:
-            raise NotFound("指标不存在于所选版本")
-        if metric.get("status") != "已发布":
-            raise unavailable(
-                f"指标当前为{metric.get('status') or '未发布'}，请在已保存的变更单草稿中试算",
-                reason="METRIC_NOT_PUBLISHED",
-                reference=code,
-            )
-        return metric
+        from app.modules.static.metric_execution_contract import resolve_metric_revision
+
+        return await resolve_metric_revision(session, user, code, release_ver=ver)
     if ver:
         raise unavailable("历史版本不能叠加当前变更单")
+    row = await session.scalar(select(Metric).where(Metric.code == code))
+    metric = ({"id": code, "name": row.display_name, "version": row.version, "formula": row.formula,
+               "status": row.status.value, "def": deepcopy(row.def_rows or [])} if row else None)
     cr = await session.scalar(select(ChangeRequest).where(ChangeRequest.code == cr_id))
     if cr is None:
         raise NotFound("变更单不存在")
@@ -114,18 +94,19 @@ async def metric_definition(session, code: str, user: CurrentUser, ver=None, cr_
             metric["def"] = with_exec(
                 metric.get("def"),
                 item.item_key,
-                value if item.item_key == "defaultRange" or isinstance(value, str) else None,
+                value if item.item_key in {"defaultRange", "relationPlan"} or isinstance(value, str) else None,
             )
     return metric
 
 
-async def execution_bindings(session, objects, metric):
+async def execution_bindings(session, objects, metric, *, historical=True):
     """Resolve explicit deployment bindings only; no connection is opened during compilation."""
     from app.modules.qa.explore_api import _bind
     from app.modules.qa.object_source import configured_bindings
 
     ontology_id = require_ontology_id(session)
-    codes = {row["objectType"] for row in configured_bindings(ontology_id)}
+    as_of = session.info.get("metric_read_as_of") if historical else None
+    codes = {obj.code for obj in objects} if as_of is not None else {row["objectType"] for row in configured_bindings(ontology_id)}
     if not codes:
         return {}
     metadata = {r.get("k"): r.get("v") for r in metric.get("def", []) if isinstance(r, dict)}
@@ -141,7 +122,7 @@ async def execution_bindings(session, objects, metric):
     result = {}
     for obj in objects:
         if obj.code in codes and any(name in names for name in (obj.code, obj.api_name, obj.display_name)):
-            result[obj.code] = (await _bind(session, obj.code))[1] if obj.status.value == "已发布" else None
+            result[obj.code] = (await _bind(session, obj.code, as_of=as_of))[1] if obj.status.value == "已发布" else None
     return result
 
 
@@ -160,7 +141,8 @@ def metric_column(prop, gov):
     binding = getattr(gov, "binding", None)
     if binding is not None:
         return binding.cols.get(prop.api_name) if prop.api_name in binding.out else None
-    column = prop.source_column if gov.source_sql else prop.backing_column or prop.source_column
+    from app.common.object_identity import property_binding
+    column = property_binding(prop, gov)
     projection = getattr(gov, "projection", None)
     return gov.table.c[column] if column and not prop.transform and column in gov.table.c and (projection is None or column in projection) else None
 
@@ -310,7 +292,8 @@ class BoundFormula:
 
                 if binding is not None:
                     return func.count(binding.id_col)
-                return func.count(primary_column(self.object, gov) if gov.source_sql else gov.table.c.id)
+                return func.count(primary_column(self.object, gov)
+                    if gov.source_sql or getattr(gov, "storage_kind", None) == "elasticsearch" else gov.table.c.id)
             arg = node.this
             dedup = isinstance(arg, exp.Distinct)
             if dedup:
@@ -393,21 +376,31 @@ class BoundFormula:
             return self.predicate(node.this) | self.predicate(node.expression)
         if isinstance(node, exp.Not):
             return ~self.predicate(node.this)
-        if not isinstance(node, (exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE)):
-            raise unavailable("默认过滤尚不能确定执行含义；支持显式属性与标量比较")
+        if not isinstance(node, (exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE, exp.In)):
+            raise unavailable("默认过滤尚不能确定执行含义；支持显式属性与标量比较或有界IN列表")
         col = self.column(node.this)
-        value = node.expression
-        if isinstance(value, (exp.Literal, exp.Boolean)):
-            raw = value.this
-        elif isinstance(value, exp.Column) and not value.table:
-            raw = value.name
-        else:
-            raise unavailable("过滤值必须是明确的标量")
+        listed = isinstance(node, exp.In)
+        values = node.expressions if listed else [node.expression]
+        if listed and (set(node.args) - {"this", "expressions"} or not 1 <= len(values) <= 100):
+            raise unavailable("IN过滤必须为1至100项显式标量列表，不能使用子查询或动态表达式")
         from app.modules.static.explorer import scalar_filter
 
-        if raw in ("是", "否") and col.type.python_type is bool:
-            raw = raw == "是"
-        converted = scalar_filter(col, raw, "formula")
+        converted = []
+        for value in values:
+            if isinstance(value, (exp.Literal, exp.Boolean)):
+                raw = value.this
+            elif isinstance(value, exp.Neg) and isinstance(value.this, exp.Literal) and not value.this.is_string:
+                raw = "-" + value.this.this
+            elif not listed and isinstance(value, exp.Column) and not value.table:
+                raw = value.name
+            else:
+                raise unavailable("过滤值必须是明确的标量")
+            if raw in ("是", "否") and col.type.python_type is bool:
+                raw = raw == "是"
+            converted.append(scalar_filter(col, raw, "formula"))
+        if listed:
+            return col.in_(converted)
+        converted = converted[0]
         if isinstance(node, exp.EQ):
             return col == converted
         if isinstance(node, exp.NEQ):
@@ -545,6 +538,57 @@ def definition_issues(metric, objects, ontology_id, bindings=None, session=None)
     return issues
 
 
+def native_calculation(tree, bound):
+    """Keep each ES aggregate in one source read, then reuse the relation result formula."""
+    if getattr(bound.governed, "storage_kind", None) != "elasticsearch":
+        return None
+    root = tree.expressions[0].copy()
+    while isinstance(root, exp.Paren):
+        root = root.this
+    aggregates = list(root.find_all(exp.AggFunc))
+    for aggregate in aggregates:
+        argument = aggregate.this
+        if isinstance(argument, exp.Distinct) and isinstance(aggregate, exp.Count) and len(argument.expressions) == 1:
+            argument = argument.expressions[0]
+        if not isinstance(argument, exp.Column) and not (
+                isinstance(aggregate, exp.Count) and isinstance(argument, (exp.Literal, exp.Boolean))):
+            raise unavailable("ES指标聚合入参须为明确属性或COUNT常量；行内计算请使用已声明关系聚合口径",
+                              reason="ES_METRIC_AGGREGATE_UNSUPPORTED")
+    if isinstance(root, exp.AggFunc):
+        return None
+    measures = {}
+    for index, aggregate in enumerate(aggregates):
+        name = f"__metric_aggregate_{index}"
+        measures[name] = bound.expression(aggregate)
+        aggregate.replace(exp.column(name))
+    from app.modules.static.metric_relation import ResultFormula
+
+    resolver = ResultFormula({name: literal(0, type_=Numeric()) for name in measures})
+    resolver.numeric(resolver.expression(root))
+    return {"measures": measures, "formula": root}
+
+
+async def combine_native_calculation(session, rows, calculation):
+    if calculation is None or not rows:
+        return rows
+    from app.modules.static.metric_program import number
+    from app.modules.static.metric_relation import ResultFormula
+
+    names = list(calculation["measures"])
+    retained = values(column("__row", Integer), *(column(name, Numeric()) for name in names)).data([
+        (index, *(number(row[name]) for name in names)) for index, row in enumerate(rows)
+    ]).cte()
+    resolver = ResultFormula({name: retained.c[name] for name in names})
+    expression = resolver.numeric(resolver.expression(calculation["formula"]))
+    statement = select(retained.c.__row, expression.label("value"))
+    # Match fixed-input materialization without a bind parameter for every group and measure.
+    sql = str(statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    result = (await (await session.connection()).exec_driver_sql(sql)).mappings().all()
+    combined = {row["__row"]: row["value"] for row in result}
+    return [{**{key: value for key, value in row.items() if key not in names}, "value": combined[index]}
+            for index, row in enumerate(rows)]
+
+
 def compile_metric(metric, objects, ontology_id, bindings=None, session=None):
     issues = definition_issues(metric, objects, ontology_id, bindings, session)
     if issues:
@@ -554,6 +598,7 @@ def compile_metric(metric, objects, ontology_id, bindings=None, session=None):
     expression = bound.expression(tree.expressions[0])
     if not bound.aggregates or bound.object is None:
         raise unavailable("公式未绑定可聚合的真实业务对象")
+    bound.native_calculation = native_calculation(tree, bound)
     metadata = {r.get("k"): r.get("v") for r in metric.get("def", []) if isinstance(r, dict)}
     time_field = metadata.get("时间字段")
     if not time_field and len(bound.count_times) == 1:
@@ -583,22 +628,33 @@ def compile_metric(metric, objects, ontology_id, bindings=None, session=None):
     return bound, expression, temporal, time_field, conds
 
 
-async def metric_readiness(session, user: CurrentUser, code: str, *, ver=None, cr_id=None):
+async def metric_readiness(session, user: CurrentUser, code: str, *, ver=None, cr_id=None, metric_version=None):
     check_func(user, "metrics", "view")
     try:
-        metric = await metric_definition(session, code, user, ver, cr_id)
-        if ver:
-            raise unavailable("该历史快照未保存完整执行映射，不能借用当前映射试算")
+        from app.modules.static.metric_execution_contract import resolve_metric_revision
+        from app.modules.static.metric_relation import parse_relation_plan, relation_details
+
+        if metric_version is not None:
+            if cr_id:
+                raise unavailable("固定口径版本不能叠加当前草稿")
+            metric = await resolve_metric_revision(session, user, code, metric_version, release_ver=ver)
+        else:
+            metric = await metric_definition(session, code, user, ver, cr_id)
+        if parse_relation_plan(metric) is not None:
+            details = await relation_details(session, user, metric)
+            return {"id": code, "ready": True, "relation": True, **details, "issues": []}
         from app.modules.static import metric_program
         if metric_program.is_program(parse_formula(metric.get("formula"))):
             details = await program_details(session, user, metric)
             return {"id": code, "ready": True, "hasTimeField": details["hasTimeField"],
-                    "program": True, "dependencies": details["dependencies"], "issues": []}
+                    "program": True, "dependencies": details["dependencies"],
+                    "dimensions": details.get("dimensions", []), "issues": []}
         objects = list(await session.scalars(select(ObjectType)))
         from app.common.sql_guard import ensure_governed_tables
 
+        session.info["composition_viewer"] = user
         await ensure_governed_tables(session)
-        _, _, temporal, _, _ = compile_metric(
+        bound, _, temporal, _, _ = compile_metric(
             metric,
             objects,
             require_ontology_id(session),
@@ -606,7 +662,9 @@ async def metric_readiness(session, user: CurrentUser, code: str, *, ver=None, c
             session=session,
         )
     except AppError as error:
-        if error.code not in ("METRIC_TRIAL_UNAVAILABLE", "OBJECT_DATA_UNAVAILABLE", "METRIC_PROGRAM_INVALID"):
+        if not error.code.startswith(("METRIC_", "OBJECT_DATA_")) and error.code not in {
+            "GOVERNANCE_DENIED", "FORBIDDEN", "NO_PERMISSION",
+        }:
             raise
         return {
             "id": code,
@@ -614,7 +672,10 @@ async def metric_readiness(session, user: CurrentUser, code: str, *, ver=None, c
             "issues": (error.details or {}).get("issues")
             or [{"reason": (error.details or {}).get("reason", error.code), "message": error.message}],
         }
-    return {"id": code, "ready": True, "hasTimeField": temporal is not None, "issues": []}
+    return {"id": code, "ready": True, "hasTimeField": temporal is not None, "issues": [],
+            **({"inputCapture": {"ready": False, "reason": "RELATION_ES_REQUIRES_PARENT",
+                "message": "普通ES根来源不能捕获全量原始行；固定输入仍须沿真实关系取得有界父键"}}
+               if getattr(bound.governed, "storage_kind", None) == "elasticsearch" else {})}
 
 
 async def program_details(session, user, metric, trail=(), _state=None):
@@ -622,13 +683,16 @@ async def program_details(session, user, metric, trail=(), _state=None):
     from app.modules.static import metric_program
     from app.modules.governance.policy import enforce
     from app.modules.static.lineage import identity
+    from app.modules.static.metric_execution_contract import resolve_metric_revision
+    from app.modules.static.metric_relation import parse_relation_plan, relation_details
     code = metric["id"]
+    revision = (code, metric.get("version"))
     await enforce(session, user, [identity("metric", code)], "read")
-    if code in trail or len(trail) >= metric_program.MAX_DEPTH:
+    if revision in trail or len(trail) >= metric_program.MAX_DEPTH:
         raise metric_program.invalid("指标依赖存在循环或超过8层")
     state = _state if _state is not None else {"calls": 0, "cache": {}}
-    if code in state["cache"]:
-        return state["cache"][code]
+    if revision in state["cache"]:
+        return state["cache"][revision]
     state["calls"] += 1
     if state["calls"] > metric_program.MAX_CALLS:
         raise metric_program.invalid("指标依赖超过32项，请拆分公式")
@@ -639,33 +703,38 @@ async def program_details(session, user, metric, trail=(), _state=None):
     refs = metric_program.references(tree)
     objects = list(await session.scalars(select(ObjectType)))
     from app.common.sql_guard import ensure_governed_tables
+    session.info["composition_viewer"] = user
     await ensure_governed_tables(session)
-    temporal, dependencies = True, []
+    temporal, dependencies, dimension_sets = True, [], []
     for reference, version in refs:
-        rows = list(await session.scalars(select(Metric).where(
-            Metric.ontology_id == require_ontology_id(session),
-            (Metric.code == reference) | (Metric.api_name == reference),
-        )))
-        if len(rows) != 1 or rows[0].version != version or rows[0].status.value != "已发布":
-            raise metric_program.invalid(f"引用指标「{reference}」没有唯一匹配的已发布版本「{version}」")
-        child = await metric_definition(session, rows[0].code, user)
-        dependencies.append({"id": rows[0].code, "api": rows[0].api_name, "version": version})
+        child = await resolve_metric_revision(session, user, reference, version,
+                                              parent_contract=metric.get("executionContract"))
+        dependencies.append({"id": child["id"], "api": child.get("api"), "version": version,
+                             "contractDigest": (child.get("executionContract") or {}).get("digest")})
         child_tree = parse_formula(child["formula"])
-        if metric_program.is_program(child_tree):
-            info = await program_details(session, user, child, (*trail, code), state)
+        if parse_relation_plan(child) is not None:
+            info = await relation_details(session, user, child)
             temporal = temporal and info["hasTimeField"]
+            dimension_sets.append(info.get("dimensions", []))
+        elif metric_program.is_program(child_tree):
+            info = await program_details(session, user, child, (*trail, revision), state)
+            temporal = temporal and info["hasTimeField"]
+            dimension_sets.append(info.get("dimensions", []))
         else:
             _, _, time_col, _, _ = compile_metric(
                 child, objects, require_ontology_id(session),
                 await execution_bindings(session, objects, child), session=session,
             )
             temporal = temporal and time_col is not None
+            dimension_sets.append([])
     if not temporal and any(metric_program.function_name(n) in {
         "PREV", "WOW", "DELTA", "PCT_CHANGE", "MOVING_AVG", "MOVING_SUM", "RUNNING_SUM"
     } for n in tree.walk()):
         raise metric_program.invalid("窗口指标的全部引用必须有明确时间字段")
-    result = {"hasTimeField": temporal, "dependencies": dependencies}
-    state["cache"][code] = result
+    dimensions = [item for item in dimension_sets[0]
+                  if all(item in candidates for candidates in dimension_sets[1:])] if dimension_sets else []
+    result = {"hasTimeField": temporal, "dependencies": dependencies, "dimensions": dimensions}
+    state["cache"][revision] = result
     return result
 
 
@@ -737,6 +806,10 @@ async def evaluate_metric(
     snapshot=False,
     _history=False,
     _visible_start=None,
+    metric_version=None,
+    group_by=None,
+    filters=None,
+    _definition=None,
 ) -> dict:
     """Public evaluator: exact saved definition + governed live rows, inclusive local calendar days."""
     check_func(user, "metrics", "view")
@@ -754,43 +827,76 @@ async def evaluate_metric(
         raise unavailable("单对象指标复核须指定真实对象类型和唯一业务编号")
     if object_identity is not None and snapshot:
         raise unavailable("单对象指标复核须使用明确时间桶，不能退回整体快照")
-    metric = await metric_definition(session, code, user, ver, cr_id)
-    if ver:
-        raise unavailable("该历史快照未保存完整执行映射，不能借用当前映射试算")
+    from app.modules.static.metric_execution_contract import resolve_metric_revision
+    from app.modules.static.metric_relation import evaluate_relation_metric, parse_relation_plan
+
+    if metric_version is not None and cr_id:
+        raise unavailable("固定口径版本不能叠加当前草稿")
+    metric = _definition or (await resolve_metric_revision(session, user, code, metric_version, release_ver=ver)
+                            if metric_version is not None else await metric_definition(session, code, user, ver, cr_id))
+    as_of = session.info.get("metric_read_as_of")
+    execution_meta = {"definitionVersion": metric.get("version"), "dataMode": "history" if as_of else "current",
+                      **({"asOf": as_of.isoformat()} if as_of else {}),
+                      "executionContractDigest": (metric.get("executionContract") or {}).get("digest")}
+    if parse_relation_plan(metric) is not None:
+        result = await evaluate_relation_metric(
+            session, user, metric, days=days, period=period, at=at, timezone=timezone, snapshot=snapshot,
+            object_kind=object_kind, object_identity=object_identity, _history=_history,
+            _visible_start=_visible_start, group_by=group_by, filters=filters,
+        )
+        return {**result, "crId": cr_id, **execution_meta}
     program_tree = parse_formula(metric.get("formula"))
     if metric_program.is_program(program_tree):
-        await program_details(session, user, metric)
+        details = await program_details(session, user, metric)
+        if group_by is None:
+            group_by = [dimension["id"] for dimension in details.get("dimensions", [])]
+        requested_dimensions = set(group_by or ()) | set(filters or {})
+        if requested_dimensions - {dimension["id"] for dimension in details.get("dimensions", [])}:
+            raise metric_program.invalid("组合指标的分组和筛选必须由每个引用指标提供同一维度合同")
         if snapshot and at is not None:
             raise unavailable("当前快照不能计算历史状态")
         window = metric_window(days, at=at, timezone=timezone, max_days=max_days)
 
         async def load(reference, version, padding):
-            rows = list(await session.scalars(select(Metric).where(
-                Metric.ontology_id == require_ontology_id(session),
-                (Metric.code == reference) | (Metric.api_name == reference)
-            )))
-            if len(rows) != 1 or rows[0].status.value != "已发布" or rows[0].version != version:
-                raise metric_program.invalid(f"引用指标「{reference}」没有唯一匹配的已发布版本「{version}」")
+            child = await resolve_metric_revision(session, user, reference, version,
+                                                  parent_contract=metric.get("executionContract"))
             history_days = days + padding
             if not snapshot and period in {"week", "month"}:
                 lower = window[0] - timedelta(days=padding)
                 first = lower - timedelta(days=lower.weekday()) if period == "week" else lower.replace(day=1)
                 history_days += (lower - first).days
             return await evaluate_metric(
-                session, user, rows[0].code, days=history_days, period=period, at=at,
+                session, user, child["id"], days=history_days, period=period, at=at,
                 timezone=timezone, object_kind=object_kind, object_identity=object_identity,
                 snapshot=snapshot, _history=True, _visible_start=_visible_start or window[2],
+                metric_version=version, group_by=group_by, filters=filters, _definition=child,
             )
 
-        result = await metric_program.evaluate(
-            program_tree, load, period=period, snapshot=snapshot, start=window[0], end=window[1]
-        )
+        from app.modules.qa.readonly import shared_local_reads
+        async with shared_local_reads(session):
+            result = await metric_program.evaluate(
+                program_tree, load, period=period, snapshot=snapshot, start=window[0], end=window[1]
+            )
         return {"id": code, "version": metric.get("version") or "草稿", "formula": metric["formula"],
-                "scope": "当前快照 · 固定版本指标组合" if snapshot else f"{window[0]} 至 {window[1]} · 固定版本指标组合",
-                "crId": cr_id, **result}
+                "scope": ("历史平台快照 · " if as_of else "当前快照 · ") + "固定版本指标组合" if snapshot else f"{window[0]} 至 {window[1]} · {'历史平台快照 · ' if as_of else ''}固定版本指标组合",
+                "crId": cr_id, **result, **execution_meta, "dependencies": details["dependencies"],
+                "dimensions": details.get("dimensions", [])}
+    if session.info.get("metric_input_capture") is not None or session.info.get("metric_input_replay") is not None:
+        from app.modules.static.metric_inputs import single_object_relation
+
+        relation_metric = await single_object_relation(session, metric, user)
+        result = await evaluate_relation_metric(
+            session, user, relation_metric, days=days, period=period, at=at, timezone=timezone, snapshot=snapshot,
+            object_kind=object_kind, object_identity=object_identity, _history=_history,
+            _visible_start=_visible_start, group_by=group_by, filters=filters,
+        )
+        return {**result, "formula": metric["formula"], "crId": cr_id, **execution_meta}
+    if group_by or filters:
+        raise unavailable("此普通公式未声明关系分组合同，请使用关系聚合指标配置维度")
     objects = list(await session.scalars(select(ObjectType)))
     from app.common.sql_guard import ensure_governed_tables
 
+    session.info["composition_viewer"] = user
     await ensure_governed_tables(session)
     bound, expression, temporal, time_field, conds = compile_metric(
         metric,
@@ -807,21 +913,31 @@ async def evaluate_metric(
     source_binding = getattr(bound.governed, 'binding', None)
     source_info = getattr(bound.governed, 'source_metadata', None) or getattr(getattr(source_binding, 'source', None), 'mirror_metadata', None)
     source_metadata = source_metadata_fields([dict(source_info)] if source_info else [])
+    calculation = getattr(bound, "native_calculation", None)
+    projection = ([measure.label(name) for name, measure in calculation["measures"].items()]
+                  if calculation is not None else [expression.label("value")])
     if snapshot:
-        stmt = select(expression.label("value")).select_from(bound.governed.table).where(*conds)
+        stmt = select(*projection).select_from(bound.governed.table).where(*conds)
         binding = getattr(bound.governed, "binding", None)
         if binding is not None:
             from app.common.row_filter import apply_row_filter
             stmt = await apply_row_filter(stmt, user, bound.object.code, {col.name: col for col in binding.cols.values()})
             async with binding.read(session) as reader:
                 value = (await reader.execute(stmt)).scalar_one()
+            source_metadata = source_metadata_fields(session.info.get('last_guarded_sources', []))
         else:
             sql = str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
-            value = (await run_guarded(await session.connection(), sql, user, session=session)).scalar_one()
+            result = await run_guarded(await session.connection(), sql, user, session=session)
             source_metadata = source_metadata_fields(session.info.get('last_guarded_sources', []))
+            if calculation is None:
+                value = result.scalar_one()
+            else:
+                rows = await combine_native_calculation(session, result.mappings().all(), calculation)
+                value = rows[0]["value"]
         return {"id": code, "version": metric.get("version") or "草稿", "formula": metric["formula"],
-                "rows": [{"date": "当前", "value": str(value) if value is not None else None}],
-                "dataCutoff": None, "scope": "当前快照 · 当前用户可见数据", "crId": cr_id, **source_metadata}
+                "rows": [{"date": display_time(as_of, "timestamp") if as_of else "当前", "value": str(value) if value is not None else None}],
+                "dataCutoff": None, "scope": "历史平台快照 · 当前用户可见数据" if as_of else "当前快照 · 当前用户可见数据", "crId": cr_id,
+                **source_metadata, **execution_meta}
     cutoff_at = at or clock.now()
     start, end, lo, hi = metric_window(days, at=cutoff_at, timezone=timezone, max_days=max_days)
     tz = lo.tzinfo
@@ -852,7 +968,7 @@ async def evaluate_metric(
     stmt = (
         select(
             (literal(start) if period == "none" else day).label("date"),
-            expression.label("value"),
+            *projection,
             func.max(temporal).label("cutoff"),
             *grouping,
         )
@@ -867,16 +983,18 @@ async def evaluate_metric(
         stmt = await apply_row_filter(stmt, user, bound.object.code, {col.name: col for col in binding.cols.values()})
         async with binding.read(session) as reader:
             rows = (await reader.execute(stmt)).mappings().all()
+        source_metadata = source_metadata_fields(session.info.get('last_guarded_sources', []))
     else:
         sql = str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
         # Shared SQL guard supplies inherited row scopes, including order_line -> order -> store.
         rows = (await run_guarded(await session.connection(), sql, user, session=session)).mappings().all()
         source_metadata = source_metadata_fields(session.info.get('last_guarded_sources', []))
+    rows = await combine_native_calculation(session, rows, calculation)
     values = [
         {
             "date": str(row["date"]),
             "value": str(row["value"]) if row["value"] is not None else None,
-            **({"objectCode": row["code"]} if grouping else {}),
+            **({"objectCode": str(row["code"])} if grouping else {}),
         }
         for row in rows
     ]
@@ -886,10 +1004,11 @@ async def evaluate_metric(
         "version": metric.get("version") or "草稿",
         "formula": metric["formula"],
         "rows": values,
-        "dataCutoff": _fmt_dt(cutoff) if isinstance(cutoff, datetime) else str(cutoff) if cutoff else None,
-        "scope": f"{start} 至 {end} · 时间字段 {time_field} · 当前用户可见数据",
+        "dataCutoff": display_time(cutoff, "timestamp") if cutoff is not None else None,
+        "scope": f"{start} 至 {end} · 时间字段 {time_field} · {'历史平台快照 · ' if as_of else ''}当前用户可见数据",
         "crId": cr_id,
         **source_metadata,
+        **execution_meta,
     }
 
 

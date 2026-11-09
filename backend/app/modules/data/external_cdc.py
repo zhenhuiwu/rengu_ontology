@@ -43,6 +43,8 @@ def now():
 def source_adapter(source):
     if source.type.value == 'MySQL':
         return mysql_cdc_source
+    if source.type.value != '达梦 DM8':
+        raise AppError('该数据源不支持 CDC；Elasticsearch 使用原生只读查询', code='CDC_SOURCE_UNSUPPORTED', status_code=422)
     return dm_cdc_source
 
 
@@ -84,6 +86,8 @@ async def context(session, user, code, sub=None):
     oid = session.info['ontology_id']
     await get_adapter(session).xact_lock(session, f'external.read.binding.{oid}.{code}')
     obj, source, schema, name, allowed, primary = await external_binding_context(session, user, code)
+    if source.type.value == 'Elasticsearch':
+        raise AppError('Elasticsearch 不提供此 CDC 采集协议，请使用原生只读查询', code='CDC_SOURCE_UNSUPPORTED', status_code=422)
     # Consumers of different objects share one datasource; FOR SHARE lets them
     # read the pinned credentials concurrently while datasource edits still wait.
     await session.scalar(select(Datasource.id).where(Datasource.id == source.id).with_for_update(read=True))
@@ -181,13 +185,23 @@ async def assert_lease(session, code, owner):
 
 
 def metadata(sub):
+    from app.common.source_read import source_metadata
+
+    cursor = sub.cursor_value or {}
+    proof = source_metadata({'cdc': {
+        'generation': sub.capture.get('generation'), 'schemaVersion': sub.capture.get('schemaVersion'),
+        'binlogCursor': cursor.get('binlogCursor'), 'observedSourcePosition': cursor.get('observedSourcePosition'),
+        'sourcePositionObservedAt': cursor.get('sourcePositionObservedAt'),
+        # DM event identities are observations, never a commit-order high watermark.
+        'lastObservedEventId': cursor.get('lastObservedEventId'), 'appliedCount': sub.applied_count,
+    }}).get('cdc', {})
     return {'mode': 'cdc', 'captureMode': sub.capture.get('mode', 'trigger'), 'phase': sub.phase, 'enabled': sub.enabled,
             'heartbeatAt': sub.heartbeat_at.isoformat() if sub.heartbeat_at else None,
             'lastObservedAt': sub.last_observed_at.isoformat() if sub.last_observed_at else None,
             'lastAppliedAt': sub.last_applied_at.isoformat() if sub.last_applied_at else None,
             'lastSourceEventAt': sub.last_source_event_at.isoformat() if sub.last_source_event_at else None,
             'pendingCount': sub.pending_count, 'pendingAckCount': len(sub.pending_ack or []),
-            'error': sub.error, 'restartRequired': sub.restart_required}
+            'error': sub.error, 'restartRequired': sub.restart_required, **proof}
 
 
 async def publish_metadata(session, sub, state=None):
@@ -350,6 +364,16 @@ async def _consume(oid, code, owner):
             rows = {key_json(row[primary]): row for row in changes['rows']}
             if not rows.keys() <= keys:
                 raise AppError('源变更批包含非订阅主键，已拒绝发布', code='CDC_CAPTURE_INVALID', status_code=409)
+            if sub.capture.get('schemaVersion', 1) == dm_cdc_source.CAPTURE_SCHEMA_VERSION:
+                from app.modules.data import cdc_events
+                from app.modules.static.repo import StaticRepo
+
+                obj = await StaticRepo(session).object_type(code, refresh=True)
+                event_mapping = await cdc_events.prepare(session, user, sub)
+                for event in events:
+                    await _retain_row_fact(session, sub, obj, event, event_mapping, by='DM CDC')
+            # Current rows converge the paginated baseline. Historical images are facts only,
+            # so replaying an older journal row cannot roll the current mirror backwards.
             values = []
             for key, row in rows.items():
                 payload = {col: scalar(row[col]) for col in columns}
@@ -385,6 +409,9 @@ async def _consume(oid, code, owner):
         state.cursor_value = {**(state.cursor_value or {}), 'dataCheckedAt': now().isoformat()}
         await publish_metadata(session, sub, state)
         # Source calls can outlive their lease. A stale owner cannot publish data or ACK.
+        if events:
+            from app.modules.data.mirror_history import capture
+            await capture(session, state, keys=keys)
         if not _lease_valid(sub, owner):
             raise AppError('CDC消费者租约已失效，本批未发布', code='CDC_LEASE_LOST', status_code=409)
         await session.commit()
@@ -401,9 +428,28 @@ def _mysql_value(oid, sub, row, scan_id):
                 binding_signature=sub.binding_signature, payload=payload, is_current=False, last_seen_scan=scan_id)
 
 
+async def _retain_row_fact(session, sub, obj, event, event_mapping, *, by):
+    from app.modules.data import cdc_events
+    from app.modules.data.models import ExternalCdcChange
+    from app.modules.dynamic.lifecycle_runtime import retain_observed_change
+
+    before, after = event['before'], event['after']
+    typed_before, typed_after = cdc_events.typed_images(event, sub.capture['readColumns'])
+    if before is not None and after is not None:
+        await retain_observed_change(session, obj, str(after[sub.capture['primaryKey']]),
+            {p.api_name: typed_before[p.source_column] for p in obj.properties if p.source_column in typed_before},
+            {p.api_name: typed_after[p.source_column] for p in obj.properties if p.source_column in typed_after},
+            event_id=event['eventKey'], by=by, at=_source_time(event['at']))
+    record = dict(ontology_id=sub.ontology_id, object_code=sub.object_code, event_key=event['eventKey'],
+                  source_position=event['position'], operation=event['op'], before_image=before,
+                  after_image=after, captured_at=_source_time(event['at']))
+    await session.execute(insert(ExternalCdcChange).values(**record).on_conflict_do_nothing(
+        index_elements=['ontology_id', 'object_code', 'event_key']))
+    await cdc_events.emit(session, sub, event_mapping, event)
+
+
 async def _consume_mysql(session, sub, source, binding, cfg, owner, user):
     """One lease, complete committed transactions, cursor and mirror atomically published in PG."""
-    from app.modules.data.models import ExternalCdcChange
     from app.modules.data import cdc_events
     event_mapping = await cdc_events.prepare(session, user, sub)
     oid, code = sub.ontology_id, sub.object_code
@@ -442,14 +488,11 @@ async def _consume_mysql(session, sub, source, binding, cfg, owner, user):
     changes = await mysql_cdc_source.read_changes(cfg, sub.capture, cursor)
     await assert_lease(session, code, owner)
     scan_id = state.cursor_value['scanId']
+    from app.modules.static.repo import StaticRepo
+    obj = await StaticRepo(session).object_type(code, refresh=True)
     for event in changes['events']:
         before, after = event['before'], event['after']
-        record = dict(ontology_id=oid, object_code=code, event_key=event['eventKey'], source_position=event['position'],
-                      operation=event['op'], before_image=before, after_image=after,
-                      captured_at=_source_time(event['at']))
-        await session.execute(insert(ExternalCdcChange).values(**record).on_conflict_do_nothing(
-            index_elements=['ontology_id', 'object_code', 'event_key']))
-        await cdc_events.emit(session, sub, event_mapping, event)
+        await _retain_row_fact(session, sub, obj, event, event_mapping, by='MySQL CDC')
         if before is not None and (after is None or before[sub.capture['primaryKey']] != after[sub.capture['primaryKey']]):
             await session.execute(update(ExternalMirrorRow).where(ExternalMirrorRow.object_code == code,
                 ExternalMirrorRow.source_key == key_json(before[sub.capture['primaryKey']])).values(is_current=False, last_seen_scan=None))
@@ -461,7 +504,11 @@ async def _consume_mysql(session, sub, source, binding, cfg, owner, user):
                 set_={'payload': statement.excluded.payload, 'binding_signature': statement.excluded.binding_signature,
                       'is_current': statement.excluded.is_current, 'last_seen_scan': scan_id}))
         sub.last_source_event_at = _source_time(event['at'])
-    sub.cursor_value = {**sub.cursor_value, 'binlogCursor': changes['position']}
+    head = changes.get('head') or {}
+    observed_head = {key: head[key] for key in ('file', 'position') if key in head}
+    sub.cursor_value = {**sub.cursor_value, 'binlogCursor': changes['position'],
+                        'observedSourcePosition': observed_head if len(observed_head) == 2 else None,
+                        'sourcePositionObservedAt': changes.get('headObservedAt')}
     target = sub.cursor_value['catchupTarget']
     published = not state.complete and mysql_cdc_source.position_reached(changes['position'], target)
     if published:
@@ -488,6 +535,11 @@ async def _consume_mysql(session, sub, source, binding, cfg, owner, user):
     if published:
         state.cursor_value = {**state.cursor_value, 'dataPublishedAt': now().isoformat()}
     await publish_metadata(session, sub, state)
+    if changes['events'] or published:
+        from app.modules.data.mirror_history import capture
+        changed_keys = {key_json(row[sub.capture['primaryKey']]) for event in changes['events']
+                        for row in (event['before'], event['after']) if row is not None}
+        await capture(session, state, keys=None if published else changed_keys)
     if not _lease_valid(sub, owner):
         raise AppError('CDC消费者租约失效，本批未发布', code='CDC_LEASE_LOST', status_code=409)
     await session.commit()
@@ -585,7 +637,7 @@ async def loop():
             semaphore = asyncio.Semaphore(4)
             async def bounded(oid, code):
                 async with semaphore:
-                    await tick(oid, code)
+                    return await tick(oid, code)
             results = await asyncio.gather(*(bounded(oid, code) for oid, code in jobs), return_exceptions=True)
             _last_error = 'CDC工作空间消费失败' if any(isinstance(r, BaseException) for r in results) else None
             _last_heartbeat = now()
@@ -595,4 +647,4 @@ async def loop():
         except Exception:
             _last_error = 'CDC调度暂时失败'
             worked = False
-        await asyncio.sleep(0.1 if worked else 0.4)
+        await asyncio.sleep(0.1 if worked else 0.4 if jobs else 2.0)

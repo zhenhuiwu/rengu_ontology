@@ -26,7 +26,7 @@ from app.common.auth import CurrentUser
 from app.common.pagination import Page, PageParams
 from app.core import clock
 from app.core.errors import AppError, Forbidden, NotFound
-from app.core.schema import _fmt_dt
+from app.core.schema import _fmt_dt_seconds as _fmt_dt
 from app.db.dialects import get_adapter
 from app.db.types import JsonType
 from app.modules.static.cr_analysis import visible_analysis

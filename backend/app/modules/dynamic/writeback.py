@@ -64,9 +64,13 @@ async def promote_rule(
     r = await session.scalar(select(Rule).where(Rule.code == rule_code))
     if r is None:
         return False
+    from app.modules.dynamic.rule_editor import assert_unmanaged_rule
+    assert_unmanaged_rule(r)
     d = await session.scalar(select(RuleDraft).where(RuleDraft.rule_id == r.id, RuleDraft.cr_code == cr_code))
     if d is None:
         return False
+    from app.modules.dynamic.rule_editor import reject_interface_origin
+    reject_interface_origin(d.patch.get("trigger"))
     at, who = at or _now(), await _who(session, by)
     for k, col in _RULE_FIELDS.items():
         if k in d.patch:
@@ -82,7 +86,7 @@ async def promote_rule(
     if "status" in d.patch:
         from app.core.enums import from_api
         r.status = from_api(RuleStatus, d.patch["status"])
-    if "trigger" in d.patch or "expr" in d.patch or "objKind" in d.patch:
+    if any(key in d.patch for key in ("trigger", "expr", "objKind", "output", "autoStage")):
         from app.common.auth import resolve_user
         from app.modules.dynamic.rule_editor import validate_definition
         from app.modules.dynamic.sections import rule_def
@@ -175,6 +179,9 @@ def apply_edits(
         for field in ("guard", "effect"):
             if t.get(field) is None:
                 t[field] = ""
+            from app.modules.dynamic.lifecycle_contract import contract
+
+            contract(t[field], field, legacy=True)
     keys = {s["key"] for s in states}
     if len(keys) != len(states) or len({t["id"] for t in trs}) != len(trs):
         raise _bad("状态或迁移编号重复")

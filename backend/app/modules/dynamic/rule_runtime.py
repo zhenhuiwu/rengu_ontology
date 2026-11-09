@@ -9,7 +9,7 @@ import os
 import re
 import tokenize
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 
@@ -21,11 +21,12 @@ from app.common.sql_guard import governed_tables
 from app.core.clock import now
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.schema import _fmt_dt_seconds
+from app.core.schema import _fmt_dt_seconds, display_time
 from app.modules.action.condition_expr import Unavailable, evaluate
 from app.modules.event.models import Event, EventType
 from app.modules.event.payload_schema import field_paths, payload_value
 from app.modules.static.models import ObjectStatus, ObjectType
+from app.modules.functions.invocations import batch_invocations
 
 
 def anchor_error(message):
@@ -78,6 +79,23 @@ def read_anchor(token, scope, current):
 
 def unavailable(message):
     return AppError(message, code="RULE_EVALUATION_UNAVAILABLE", status_code=422)
+
+
+def date_number(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            value = date.fromisoformat(value) if len(value) == 10 else datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            raise Unavailable("来源日期格式不合法") from None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            raise Unavailable("日期时间缺少时区，不能进行跨来源日期比较")
+        return value.timestamp()
+    if isinstance(value, date):
+        return value.toordinal()
+    raise Unavailable("日期规则只能读取日期或日期时间属性")
 
 
 def parse_expression(text):
@@ -167,7 +185,7 @@ class Expression(ast.NodeTransformer):
                                         for spec in self.function_specs.values())
         self.function_budget = InvocationBudget(remote_calls=self.has_remote_functions)
         self.relation_specs, self.relation_calls = relations or {}, {}
-        self.columns, self.references, self.times = {}, {}, {}
+        self.columns, self.references, self.times, self.dates = {}, {}, {}, {}
         self.labels, self.column_labels = {}, {}
         self.source = ast.unparse(self.visit(tree))
         # Validate even an empty dataset; unavailable syntax must never become a successful zero.
@@ -190,7 +208,7 @@ class Expression(ast.NodeTransformer):
         if len(props) != 1:
             raise unavailable(f"属性「{node.attr}」未唯一绑定")
         prop = props[0]
-        column = prop.source_column if self.gov.source_sql else prop.backing_column or prop.source_column
+        column = prop.source_column if self.gov.source_sql or getattr(self.gov, "storage_kind", None) == "elasticsearch" else prop.backing_column or prop.source_column
         if (
             prop.is_sensitive
             or prop.visibility == "hidden"
@@ -205,6 +223,18 @@ class Expression(ast.NodeTransformer):
         return column
 
     def visit_Call(self, node):
+        if isinstance(node.func, ast.Name) and node.func.id == "date_value":
+            if len(node.args) != 1 or node.keywords:
+                raise unavailable("date_value 需要一个明确日期属性")
+            column = self.column(node.args[0])
+            from app.modules.interfaces.service import canonical_type
+            prop = next((p for p in self.obj.properties if p.api_name == node.args[0].attr), None)
+            if prop is None or canonical_type(prop.data_type) not in ("date", "datetime"):
+                raise unavailable("date_value 仅支持已声明的日期属性")
+            key = ("日期", f"值{len(self.dates)}")
+            self.dates[key] = column
+            self.references[key], self.labels[key] = None, self.column_labels[column]
+            return ast.Attribute(ast.Name(key[0], ast.Load()), key[1], ast.Load())
         if isinstance(node.func, ast.Name) and node.func.id == "related":
             spec = self.relation_specs.get(ast.dump(node))
             if spec is None:
@@ -289,6 +319,10 @@ class Expression(ast.NodeTransformer):
         for key, column in self.references.items():
             if key in self.function_calls or key in self.relation_calls:
                 continue
+            if key in self.dates:
+                column = self.dates[key]
+                refs[key] = date_number(row.get(f"__object__.{column}" if self.event_fields is not None else column))
+                continue
             if key in self.times:
                 column, seconds = self.times[key]
                 value = row.get(column)
@@ -319,13 +353,21 @@ class Expression(ast.NodeTransformer):
             values = {name: (refs[value] if kind == "reference" else value) for name, (kind, value) in zip(names, inputs, strict=True)}
             try:
                 async def calculate(snap=snapshot, args=values):
+                    from app.common.source_read import snapshot as read_source_snapshot
+                    fn_session = snap.get("_session")
+                    origin = dict(fn_session.info.get("function_origin") or {}) if fn_session is not None else {}
+                    if fn_session is not None and any(kind == "reference" for kind, _ in inputs):
+                        source_read = read_source_snapshot(fn_session)
+                        if source_read:
+                            origin["sourceRead"] = source_read
                     return await invoke_snapshot(snap, args, ontology_id=snap["_ontologyId"],
-                                                 code=snap["_functionCode"], version=snap["_functionVersion"])
+                                                 code=snap["_functionCode"], version=snap["_functionVersion"],
+                                                 session=fn_session, user=snap.get("_user"), origin=origin or None)
                 from app.modules.functions.output_paths import project
                 output = await self.function_budget.run(calculate)
                 refs[key] = project(output, snapshot, snapshot.get("_outputPath", []))
             except AppError as exc:
-                if exc.code == "FUNCTION_RULE_LIMIT":
+                if exc.code in {"FUNCTION_RULE_LIMIT", "FUNCTION_INVOCATION_LOG_UNAVAILABLE"}:
                     raise
                 raise Unavailable(f"固定函数执行失败：{exc.message}") from None
         matched = evaluate(self.source, refs)
@@ -339,15 +381,60 @@ class Expression(ast.NodeTransformer):
                 else str(value)[:120]
             )
 
-        values = " · ".join(f"{self.labels[key]}：{display(value)}" for key, value in refs.items())
+        displayed = dict(refs)
+        for key, column in self.dates.items():
+            raw = row.get(f"__object__.{column}" if self.event_fields is not None else column)
+            displayed[key] = display_time(raw, "timestamp")
+        values = " · ".join(f"{self.labels[key]}：{display(value)}" for key, value in displayed.items())
         return matched, values
 
 
+async def native_rule_rows(session, user, obj, governed, columns, *, identity=None, title=None, identities=None):
+    """Read bounded rule inputs through the governed native adapter and its field/row policy."""
+    from sqlalchemy.dialects import postgresql
+    from app.common.object_identity import primary_column
+    from app.common.sql_guard import run_guarded
+
+    primary = primary_column(obj, governed)
+    if primary.name != "_id" or governed.row_identity != "_id":
+        raise unavailable("Elasticsearch 规则需要明确的公开_id主键映射")
+    if identity is not None and (not isinstance(identity, str) or not identity or len(identity) > 64 or "\x00" in identity):
+        raise unavailable("规则目标须为真实对象编号")
+    names = set(columns)
+    if title:
+        names.add(title)
+    if names & {"__identity", "__row_id", "_identity_unique"}:
+        raise unavailable("规则输入属性与内部结果字段冲突，请调整对象映射")
+    selected = [governed.table.c[name] for name in sorted(names)]
+    statement = select(*selected, primary.label("__row_id"), primary.label("__identity"))
+    if identity is not None:
+        statement = statement.where(primary == identity)
+    if identities is not None:
+        statement = statement.where(primary.in_(identities))
+    statement = statement.limit(2 if identity is not None else 10001)
+    dialect = postgresql.dialect()
+    dialect._backslash_escapes = False
+    sql = str(statement.compile(dialect=dialect, compile_kwargs={"literal_binds": True}))
+    rows = [dict(row) for row in (await run_guarded(None, sql, user, session=session)).mappings().all()]
+    if identity is not None and len(rows) != 1:
+        raise unavailable("规则目标不存在、不唯一或超出当前用户授权范围")
+    for row in rows:
+        code = row.get("__identity")
+        if not isinstance(code, str) or not code or len(code) > 64 or "\x00" in code:
+            raise unavailable("Elasticsearch 对象编号必须是非空、无NUL且不超过64字的文本，当前编号无法保存为规则命中身份")
+        row["_identity_unique"] = True  # An index document's _id is its unique native identity.
+    return rows
+
+
+@batch_invocations
 async def evaluate_target(session, user, definition, identity, *, event=None, snapshot=None, at=None):
     """Read one authorized business identity; never create hits, alerts or actions."""
     from app.modules.governance.policy import enforce
     from app.modules.static.lineage import identity as resource_identity
     await enforce(session, user, [resource_identity("rule", definition.get("id"))], "execute", unmasked=True)
+    from app.modules.delivery.collections import contains
+    if not await contains(session, user, (definition.get("trigger") or {}).get("collection"), definition["objKind"], identity):
+        return False
     if event is not None:
         from app.modules.governance.dynamic_guard import event_payload
         await event_payload(session, user, event)
@@ -360,26 +447,45 @@ async def evaluate_target(session, user, definition, identity, *, event=None, sn
     if len(matches) != 1:
         raise unavailable("规则目标没有唯一的受控对象映射")
     gov = matches[0]
-    row = dict(await existing_row(session, user, obj, gov, identity, lock=False))
+    native = getattr(gov, "storage_kind", None) == "elasticsearch"
+    row = None if native else dict(await existing_row(session, user, obj, gov, identity, lock=False))
     tree, at = parse_expression(definition.get("expr", "")), at or now()
     if event is None:
         from app.modules.dynamic.metric_rules import bind_metrics
         expression = await bind_metrics(session, user, tree, obj, gov, at, (definition.get("trigger") or {}).get("timezone", get_settings().display_tz), object_identity=identity, source_row=row)
+        if native:
+            row = (await native_rule_rows(session, user, obj, gov, expression.columns, identity=identity))[0]
         row["__identity"] = identity
         return (await expression.run(row, at))[0]
-    from app.modules.dynamic.event_rule_runtime import EventExpression
-    from app.modules.dynamic.rule_functions import bind_rule_functions
-    from app.modules.dynamic.rule_relations import bind_rule_relations
+    from app.modules.dynamic.event_rule_runtime import bind_event_expression
     from app.modules.event.schemas import FieldOut
     fields = [FieldOut.model_validate(field) for field in event.definition_snapshot.get("payload", [])]
-    functions = await bind_rule_functions(session, user, tree)
-    relations = await bind_rule_relations(session, user, tree, obj, gov, source_row=row)
-    expression = EventExpression(tree, field_paths(fields), snapshot or {}, event.definition_snapshot, obj, gov, functions, relations)
+    expression = await bind_event_expression(
+        session, user, tree, field_paths(fields), snapshot or {}, event.definition_snapshot, obj, gov,
+        event.occurred_at, (definition.get("trigger") or {}).get("timezone", get_settings().display_tz),
+        object_identity=identity, source_row=row,
+    )
+    if native:
+        row = (await native_rule_rows(session, user, obj, gov, expression.columns, identity=identity))[0]
     inputs = {**event.payload, **{f"__object__.{column}": row[column] for column in expression.columns}}
-    return (await expression.run(inputs, at))[0]
+    return (await expression.run(inputs, event.occurred_at))[0]
 
 
+@batch_invocations
 async def run_rule(session, user, base, definition, body, *, internal=False):
+    from app.common.source_read import capture, snapshot
+
+    with capture(session):
+        result = await _run_rule(session, user, base, definition, body, internal=internal)
+        source_read = snapshot(session)
+    if source_read:
+        result["sourceRead"] = source_read
+        for match in result.get("_matches", []):
+            match["sourceRead"] = source_read
+    return result
+
+
+async def _run_rule(session, user, base, definition, body, *, internal=False):
     from app.modules.governance.policy import enforce
     from app.modules.static.lineage import identity as resource_identity
     await enforce(session, user, [resource_identity("rule", definition.get("id"))], "execute", unmasked=True)
@@ -410,8 +516,14 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
     scope = anchor_scope(user, definition, body)
     at, expected_digest = read_anchor(body.anchor, scope, now())
     trigger = definition.get("trigger") or {}
+    collection_ids = None
+    if trigger.get("collection") is not None:
+        from app.modules.delivery.collections import identities
+        _, collection_ids = await identities(session, user, trigger["collection"], obj.code)
     tree = selected_expression(base, definition)
     event_filter = None
+    expression = None
+    event_budget = None
     if body.mode == "snapshot":
         if trigger.get("kind") != "定时":
             raise unavailable("事件规则需要原始事件载荷，请选择历史事件回放")
@@ -420,12 +532,6 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
         expression = await bind_metrics(
             session, user, tree, obj, gov, at, trigger.get("timezone", get_settings().display_tz)
         )
-        columns = {name: table.c[column.name] for name, column in expression.columns.items()}
-        columns.update({"__row_id": row_id.label("__row_id"), "__identity": identity.label("__identity")})
-        unique_codes = select(identity).group_by(identity).having(func.count() == 1)
-        if gov.projection is not None:
-            unique_codes = unique_codes.where(table.c[gov.scope_column] == user.ontology_id)
-        columns["_identity_unique"] = identity.in_(unique_codes).label("_identity_unique")
         title = next(
             (
                 column.name
@@ -437,15 +543,29 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
             ),
             None,
         )
-        if title:
-            columns[title] = table.c[title]
-        statement = await apply_row_filter(
-            select(*columns.values()).order_by(row_id), user, obj.code, scope_columns, gov.links
-        )
-        if gov.projection is not None:
-            statement = statement.where(table.c[gov.scope_column] == user.ontology_id)
-        rows = (await session.execute(statement.limit(10001))).mappings().all()
-        rows = [dict(row) for row in rows]
+        if getattr(gov, "storage_kind", None) == "elasticsearch":
+            rows = await native_rule_rows(session, user, obj, gov, expression.columns, title=title, identities=collection_ids)
+        else:
+            columns = {name: table.c[column.name] for name, column in expression.columns.items()}
+            columns.update({"__row_id": row_id.label("__row_id"), "__identity": identity.label("__identity")})
+            unique_codes = select(identity).group_by(identity).having(func.count() == 1)
+            if gov.projection is not None:
+                unique_codes = unique_codes.where(table.c[gov.scope_column] == user.ontology_id)
+            columns["_identity_unique"] = identity.in_(unique_codes).label("_identity_unique")
+            if title:
+                columns[title] = table.c[title]
+            statement = await apply_row_filter(
+                select(*columns.values()).order_by(row_id), user, obj.code, scope_columns, gov.links
+            )
+            if gov.projection is not None:
+                statement = statement.where(table.c[gov.scope_column] == user.ontology_id)
+            if collection_ids is not None:
+                statement = statement.where(identity.in_(collection_ids))
+            rows = (await session.execute(statement.limit(10001))).mappings().all()
+            from app.common.source_read import record
+            record(session, [{"sourceType": gov.storage_kind, **(getattr(gov, "source_metadata", None) or {}),
+                              "objectType": obj.code, "mode": "current-object", "readAt": _fmt_dt_seconds(now())}])
+            rows = [dict(row) for row in rows]
         for row in rows:
             for column, values, _label in expression.bindings.values():
                 row[column] = values.get(row["__identity"])
@@ -466,20 +586,10 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
         fields = field_paths(event_type.payload)
         from app.modules.governance.dynamic_guard import event_fields
         await event_fields(session, user, event_type.code, event_type.payload)
-        from app.modules.dynamic.event_rule_runtime import EventExpression
+        from app.modules.dynamic.event_rule_runtime import bind_event_expression
         from app.modules.versioning.repo import ReleaseRepo
 
         release = await ReleaseRepo(session).latest()
-        from app.modules.dynamic.rule_functions import bind_rule_functions
-        functions = await bind_rule_functions(session, user, tree)
-        from app.modules.dynamic.rule_relations import bind_rule_relations
-        relations = await bind_rule_relations(session, user, tree, None, None)
-        expression = EventExpression(
-            tree,
-            fields,
-            release.snapshot if release else {},
-            {"objKind": obj.code, "objectApi": obj.api_name, "payload": event_type.payload}, functions=functions, relations=relations,
-        )
         filter_text = trigger.get("filter")
         event_filter = None
         if filter_text and filter_text != "全部":
@@ -496,36 +606,48 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
 
             event_filter = Expression(BindFields().visit(filter_tree), obj, gov, fields, event_payload_fields=event_type.payload)
         from app.common.object_identity import identity_rows, row_identity_column, row_source, source_columns
-        source = row_source(gov)
-        references = identity_rows(gov).subquery()
-        authorized_ids = await apply_row_filter(
-            select(row_identity_column(gov, source)), user, obj.code, source_columns(gov, source), gov.links
-        )
-        if gov.projection is not None and gov.scope_column in source.c:
-            authorized_ids = authorized_ids.where(source.c[gov.scope_column] == user.ontology_id)
-        visible = select(references.c.identity).where(references.c.row_id.in_(authorized_ids))
+        visible = None
+        if getattr(gov, "storage_kind", None) == "elasticsearch":
+            from app.common.auth import row_filter
+            from app.modules.governance.policy import plain_reference
+            if await row_filter(user, obj.code) is not None or not await plain_reference(session, user, obj.code):
+                raise unavailable("Elasticsearch 历史事件回放需要对象全部行和明文引用权限，受限行范围暂不可回放")
+        else:
+            source = row_source(gov)
+            references = identity_rows(gov).subquery()
+            authorized_ids = await apply_row_filter(
+                select(row_identity_column(gov, source)), user, obj.code, source_columns(gov, source), gov.links
+            )
+            if gov.projection is not None and gov.scope_column in source.c:
+                authorized_ids = authorized_ids.where(source.c[gov.scope_column] == user.ontology_id)
+            visible = select(references.c.identity).where(references.c.row_id.in_(authorized_ids))
         statement = (
             select(Event)
             .where(
                 Event.event_type_id == event_type.id,
                 Event.obj_kind == obj.code,
-                Event.object_id.in_(visible),
                 Event.occurred_at >= at - timedelta(days=7 if body.range == "7d" else 30),
                 Event.occurred_at <= at,
                 Event.is_test.is_(False),
             )
             .order_by(Event.occurred_at, Event.id)
         )
+        if visible is not None:
+            statement = statement.where(Event.object_id.in_(visible))
+        if collection_ids is not None:
+            statement = statement.where(Event.object_id.in_(collection_ids))
         from app.modules.governance.dynamic_guard import scope as governance_scope
         statement = await governance_scope(session, user, statement, Event)
         rows = list(await session.scalars(statement.limit(10001)))
+        events = {event.id: event for event in rows}
         candidates = [
             (event.id, event.object_id, event.obj_label or event.object_id, event.occurred_at, event.payload)
             for event in rows
         ]
         note = (
-            "以所选规则重算保留的真实事件载荷；未保留载荷和缺失字段明确列为无法求值，"
-            "不还原当时对象状态或冷却去重。"
+            "以所选规则重算保留的真实事件事实；指标按每条事件发生时间和规则时区选择已完成时间桶，"
+            "指标、对象属性和关联读取使用当前授权来源，不是事件发生时的历史源快照。"
+            "未保留载荷、定义或缺失字段列为无法求值，不模拟历史冷却去重。"
         )
     if len(candidates) > 10000:
         raise unavailable("可见样本超过单次 10000 条上限，请缩小时间或对象权限范围；本次未返回部分结果")
@@ -539,10 +661,19 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
             default=str,
         ).encode()
     ).hexdigest()
-    if expected_digest and not hmac.compare_digest(expected_digest, digest):
+    if body.mode == "snapshot" and expected_digest and not hmac.compare_digest(expected_digest, digest):
         raise anchor_error("试跑的数据已发生变化，请重新开始试跑；未返回混合分页结果")
-    payload = f"{int(at.timestamp())}.{digest}"
-    anchor = None if internal else f"{payload}.{sign_anchor(payload, scope)}"
+    if body.mode == "events" and candidates:
+        from app.modules.dynamic.rule_functions import bind_rule_functions
+        from app.modules.functions.executor import InvocationBudget
+        functions = await bind_rule_functions(session, user, tree)
+        remote = any(spec[0].get("runtimeMode") == "remote_http" for spec in functions.values())
+        event_budget = InvocationBudget(remote_calls=remote or bool(event_filter and event_filter.has_remote_functions))
+        call_count = sum(isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "rule_fn"
+                         for node in ast.walk(tree))
+        event_budget.require_capacity(len(candidates) * (call_count + (len(event_filter.function_calls) if event_filter else 0)))
+        if event_filter is not None:
+            event_filter.function_budget = event_budget
     matched = unknown = evaluated = filtered = 0
     samples = []
     matches = []
@@ -551,7 +682,7 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
             candidate_expression.function_budget.require_capacity(
                 len(candidates) * len(candidate_expression.function_calls)
             )
-    if event_filter is not None and (expression.has_remote_functions or event_filter.has_remote_functions):
+    if expression is not None and event_filter is not None and (expression.has_remote_functions or event_filter.has_remote_functions):
         budget = (expression.function_budget if expression.has_remote_functions
                   else event_filter.function_budget)
         budget.require_capacity(
@@ -566,9 +697,32 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
                 raise Unavailable("原始载荷不是可读取的字段对象")
             if body.mode == "snapshot" and not row.get("_identity_unique"):
                 raise Unavailable("业务编号对应多个对象记录，无法唯一定位")
-            if body.mode == "events" and event_filter and not (await event_filter.run(row, sample_at))[0]:
-                filtered += 1
-                continue
+            if body.mode == "events":
+                from app.modules.integration.action_edits import existing_row
+                from app.modules.governance.dynamic_guard import event_payload
+                event = events[identity]
+                event_definition = event.definition_snapshot
+                if not isinstance(event_definition, dict) or not isinstance(event_definition.get("payload"), list):
+                    raise Unavailable("未保留原始事件定义，不能借用当前事件载荷合同")
+                if event_definition.get("objKind") != obj.code or event_definition.get("id") != event_type.code:
+                    raise Unavailable("原始事件定义没有一致的规则对象身份")
+                await event_payload(session, user, event)
+                if event_filter and not (await event_filter.run(row, sample_at))[0]:
+                    filtered += 1
+                    continue
+                expression = await bind_event_expression(
+                    session, user, tree, fields, release.snapshot if release else {}, event_definition, obj, gov,
+                    sample_at, trigger.get("timezone", get_settings().display_tz), object_identity=code,
+                )
+                expression.function_budget = event_budget
+                if expression.columns:
+                    source_row = ((await native_rule_rows(session, user, obj, gov, expression.columns, identity=code))[0]
+                                  if getattr(gov, "storage_kind", None) == "elasticsearch"
+                                  else await existing_row(session, user, obj, gov, code, lock=False))
+                    row = {**row, **{f"__object__.{column}": source_row[column] for column in expression.columns}}
+                from app.common.source_read import record
+                record(session, [{"objectType": obj.code, "mode": "event-payload", "eventId": event.code,
+                                  "occurredAt": _fmt_dt_seconds(sample_at), "readAt": _fmt_dt_seconds(now())}])
             hit, values = await expression.run(row, sample_at)
             evaluated += 1
             matched += int(hit)
@@ -577,7 +731,7 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
             matches.append({"objId": code, "objLabel": label, "value": values})
             diff = "条件满足（未执行动作）"
         except (Unavailable, AppError) as exc:
-            if isinstance(exc, AppError) and exc.code == "FUNCTION_RULE_LIMIT":
+            if isinstance(exc, AppError) and exc.code in {"FUNCTION_RULE_LIMIT", "FUNCTION_INVOCATION_LOG_UNAVAILABLE"}:
                 raise
             unknown += 1
             values, diff = "—", f"无法求值：{exc}"
@@ -594,6 +748,13 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
             }
         )
     start = (body.page - 1) * body.size
+    if body.mode == "events":
+        digest = hashlib.sha256(json.dumps([digest, evaluated, unknown, filtered, samples],
+                                          sort_keys=True, default=str).encode()).hexdigest()
+        if expected_digest and not hmac.compare_digest(expected_digest, digest):
+            raise anchor_error("试跑的事件或当前来源计算结果已变化，请重新开始试跑；未返回混合分页结果")
+    payload = f"{int(at.timestamp())}.{digest}"
+    anchor = None if internal else f"{payload}.{sign_anchor(payload, scope)}"
     return {
         "mode": body.mode,
         "anchor": anchor,
@@ -610,6 +771,7 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
         "deduped": None,
         "dedupeReason": "缺少可靠历史基线，未模拟去重",
         "notice": note,
+        **({"metricDataMode": "current", "metricAnchor": "event.occurred_at"} if body.mode == "events" else {}),
         "samples": samples[start : start + body.size],
         "total": len(samples),
         "page": body.page,

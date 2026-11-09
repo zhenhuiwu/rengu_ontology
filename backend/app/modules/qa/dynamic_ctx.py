@@ -27,7 +27,7 @@ MULTI_SCAN = 10  # 多对象：最多取这么多个对象的摘要
 MULTI_TOP = 3  # 多对象：回答里列有告警的前几个
 DECISION_LIMIT = 5
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_\-]{2,63}")
-_EXPLICIT_ID = re.compile(r"(?<![A-Za-z0-9_])(?:编号|标识|ID)\s*[:：#]?\s*[\"'“]?([A-Za-z0-9][A-Za-z0-9_\-]{0,63})(?![A-Za-z0-9_\-])", re.I)
+_EXPLICIT_ID = re.compile(r"(?<![A-Za-z0-9_])(?:编号|标识|ID)\s*(?:为|是)?\s*[:：#=]?\s*[\"'“]?([A-Za-z0-9][A-Za-z0-9_\-]{0,63})(?![A-Za-z0-9_\-])", re.I)
 
 
 def identity_tokens(question):
@@ -98,7 +98,7 @@ def _gov(session: AsyncSession) -> dict[str, Any]:
     return {
         g.table.name: g
         for g in governed_tables(oid, session).values()
-        if not getattr(g, "inherit", False)
+        if not getattr(g, "inherit", False) and getattr(g, 'storage_kind', 'local') != 'elasticsearch'
     }
 
 
@@ -123,7 +123,98 @@ async def _identity_access(session, user, bound, *, filter_keys):
                   "filter", unmasked=True)
 
 
-async def _codes_in(session: AsyncSession, values: list[str], user: Any) -> dict[tuple[str, str], str]:
+def action_target_source(question, target):
+    """Literal provenance only; AI chooses meaning, and the card still requires review."""
+    if (not isinstance(question, str) or not isinstance(target, dict)
+            or set(target) != {"by", "value", "quote"} or target["by"] not in ("id", "name")
+            or any(not isinstance(target[k], str) or not target[k] or "\x00" in target[k]
+                   for k in ("value", "quote"))):
+        return False
+    value, quote = target["value"], target["quote"]
+    if (value != value.strip() or len(value) > (64 if target["by"] == "id" else 200)
+            or len(quote) > 500 or quote not in question):
+        return False
+    # Reject a bare value and punctuation-only context without guessing identity cue words.
+    def identifier(char):
+        return char.isascii() and (char.isalnum() or char in "_-")
+
+    offset = question.find(quote)
+    while offset >= 0:
+        start = quote.find(value)
+        while start >= 0:
+            end = start + len(value)
+            absolute = offset + start
+            left = absolute > 0 and identifier(value[0]) and identifier(question[absolute - 1])
+            right = absolute + len(value) < len(question) and identifier(value[-1]) and identifier(question[absolute + len(value)])
+            context = quote[:start] + quote[end:]
+            if not left and not right and sum(c.isalpha() for c in context) >= 2:
+                return True
+            start = quote.find(value, start + 1)
+        offset = question.find(quote, offset + 1)
+    return False
+
+
+async def resolve_action_target(session, user, question, proposal, catalog):
+    """Resolve one AI-selected target through the same governed, scoped object reader."""
+    from copy import deepcopy
+    from app.common.ontology import require_ontology_id
+    from app.core.errors import AppError
+    from app.modules.qa.explore_api import _bind
+    from app.modules.qa.object_source import check_object_read
+
+    problem = "请明确当前动作的单一目标及原句依据；目标须可读取且唯一。未暂存或执行。"
+    if (not isinstance(proposal, dict) or not isinstance(catalog, list)
+            or "objId" in proposal or "objLabel" in proposal
+            or not action_target_source(question, proposal.get("target"))):
+        return None, problem
+    actions = [a for a in catalog if isinstance(a, dict) and a.get("id") == proposal.get("type")]
+    if (len(actions) != 1 or not isinstance(proposal.get("typeVersion"), str)
+            or not proposal["typeVersion"] or actions[0].get("version") != proposal["typeVersion"]
+            or not isinstance(proposal.get("objKind"), str) or not proposal["objKind"]
+            or actions[0].get("targetKind") != proposal["objKind"]):
+        return None, "动作版本或目标类型与当前能力目录不一致，请重新确认。未暂存或执行。"
+    target = proposal["target"]
+    try:
+        if require_ontology_id(session) != getattr(user, "ontology_id", None):
+            return None, problem
+        check_object_read(user)
+        async with session.begin_nested():
+            _, bound = await _bind(session, proposal["objKind"], allow_dm=True)
+            if bound is None or bound.code != proposal["objKind"]:
+                return None, problem
+            if getattr(bound.source, 'is_elasticsearch', False):
+                return None, 'Elasticsearch 原生对象目前只支持读取与统计，尚不支持安全解析动作写回目标。未暂存或执行。'
+            primary = [key for key in bound.out if bound.cols[key].compare(bound.id_col)]
+            names = [key for key in ("name", bound.title) if key and key in bound.out and key not in primary]
+            keys = primary if target["by"] == "id" else names[:1]
+            if not keys:
+                return None, problem
+            await _identity_access(session, user, bound, filter_keys=keys)
+            visible = (await bound.stmt(user)).subquery()
+            identity = visible.c["__id"] if target["by"] == "id" else visible.c[keys[0]]
+            value = bound.id_value(target["value"]) if target["by"] == "id" else target["value"]
+            stmt = sa.select(visible.c["__id"], _label_col(visible, bound.out, bound.title), identity).where(identity == value).limit(2)
+            async with bound.read(session) as reader:
+                rows = (await reader.execute(stmt)).all()
+            if len(rows) != 1 or rows[0][0] is None:
+                return None, problem
+            # Never silently normalize a numeric substring, case-folded name or padded identity.
+            if target["by"] == "id" and str(rows[0][0]) != target["value"]:
+                return None, problem
+            if target["by"] == "name" and rows[0][2] != target["value"]:
+                return None, problem
+            resolved = deepcopy(proposal)
+            resolved.update(objId=str(rows[0][0]), objLabel=str(rows[0][1] or rows[0][0]))
+            return resolved, None
+    except AppError:
+        return None, problem
+    except Exception:
+        return None, "当前无法安全读取动作目标，请稍后重新确认。未暂存或执行。"
+
+
+async def _codes_in(
+    session: AsyncSession, values: list[str], user: Any, *, type_labels: dict[str, str] | None = None,
+) -> dict[tuple[str, str], str]:
     """Resolve visible primary identities and public legacy codes through object-search bindings."""
     found: dict[tuple[str, str], str] = {}
     if not values:
@@ -134,9 +225,11 @@ async def _codes_in(session: AsyncSession, values: list[str], user: Any) -> dict
     from app.modules.qa.explore_api import _bind
 
     for g in _gov(session).values():
-        _, bound = await _bind(session, g.object_type)
+        definition, bound = await _bind(session, g.object_type)
         if bound is None:
             continue
+        if type_labels is not None:
+            type_labels[g.object_type] = getattr(definition, "display_name", "")
         await _identity_access(session, user, bound, filter_keys=[k for k in bound.out
                               if bound.cols[k].compare(bound.id_col) or k == "code"])
         title = (session.info.get("title_columns") or {}).get(g.object_type)
@@ -156,8 +249,10 @@ async def _codes_in(session: AsyncSession, values: list[str], user: Any) -> dict
     return found
 
 
-def _as_list(found: dict[tuple[str, str], str]) -> list[dict[str, str]]:
-    return [{"kind": k, "id": c, "label": label} for (k, c), label in list(found.items())[:MULTI_SCAN]]
+def _as_list(found: dict[tuple[str, str], str], type_labels=None) -> list[dict[str, str]]:
+    return [{"kind": k, "id": c, "label": label,
+             **({"typeLabel": type_labels[k]} if type_labels and type_labels.get(k) else {})}
+            for (k, c), label in list(found.items())[:MULTI_SCAN]]
 
 
 async def _named_objects(
@@ -170,7 +265,8 @@ async def _named_objects(
 
     q = re.sub(r"\s", "", question)
     tokens = identity_tokens(question)[:10]
-    found = await _codes_in(session, tokens, user)
+    type_labels: dict[str, str] = {}
+    found = await _codes_in(session, tokens, user, type_labels=type_labels)
     from app.common.sql_guard import ensure_governed_tables
 
     await ensure_governed_tables(session)
@@ -186,9 +282,10 @@ async def _named_objects(
         hits = [v for v in hits if not any(v != w and v in w for w in hits)]
         if not hits:
             continue
-        _, bound = await _bind(session, g.object_type)
+        definition, bound = await _bind(session, g.object_type)
         if bound is None:
             continue
+        type_labels[g.object_type] = getattr(definition, "display_name", "")
         await _identity_access(session, user, bound, filter_keys=[k for k in ("name", bound.title, "code")
                               if k and k in bound.out])
         title = (session.info.get("title_columns") or {}).get(g.object_type)
@@ -202,7 +299,7 @@ async def _named_objects(
                 found[(g.object_type, str(rows[0][0]))] = hit
         if len(found) >= MULTI_SCAN:
             break
-    return _as_list(found)
+    return _as_list(found, type_labels)
 
 
 async def result_objects(session: AsyncSession, rows: list[Any], user: Any) -> list[dict[str, str]]:
@@ -447,10 +544,57 @@ async def evaluate(
     return out if out.get("recommendations") else None
 
 
+def _positive_action_targets(question, proposal, objects):
+    clauses = [re.sub(r"\s+", "", clause)
+               for clause in re.split(r"[，,；;。！？!?\n]", question) if clause.strip()]
+    if not any("保持不变" in clause and _EXPLICIT_ID.search(clause) for clause in clauses):
+        return None, None
+    positive, excluded = set(), set()
+    conflict = "动作目标存在歧义或相互矛盾，请分别明确唯一执行目标和保持不变的对象"
+    for clause in clauses:
+        mentions = list(_EXPLICIT_ID.finditer(clause))
+        if not mentions:
+            header = r"(?:请)?准备[“\"']?" + re.escape(proposal.get("name") or "") + r"[”\"']?动作"
+            if re.fullmatch(header, clause) or re.fullmatch(
+                r"(?:请)?(?:只|仅)?(?:先)?(?:生成|展示|显示|准备)(?:确认卡|动作卡)|"
+                r"(?:请)?(?:先)?(?:不|不要|勿)(?:自动)?(?:执行|提交)", clause,
+            ):
+                continue
+            return None, conflict
+        if len(mentions) != 1:
+            return None, conflict
+        mention = mentions[0]
+        identity = mention.group(1)
+        before, after = clause[:mention.start()], clause[mention.end():]
+        unchanged = re.fullmatch(r'''[”"']?(?:的(?P<entity>[\w-]+))?保持不变''', after)
+        if unchanged and not before:
+            entity = unchanged.group("entity")
+            labels = [o.get("typeLabel", "") for o in objects if o["id"] == identity]
+            if entity and not any(len(entity) >= 2 and label.endswith(entity) for label in labels):
+                return None, conflict
+            excluded.add(identity)
+        elif re.search(r"(?:只|仅)(?:对|为|针对)$", before) and not re.search(
+            r"保持不变|禁止|(?:不|不要|不得|别|勿)(?:执行|操作|更新|修改|调整|设置|设为)", clause,
+        ):
+            positive.add(identity)
+        else:
+            return None, conflict
+    # shortcut: 仅支持独立的整对象保持不变句；字段、代词或复合否定须人工明确。
+    if len(positive) != 1 or not excluded or positive & excluded:
+        return None, conflict
+    if (any(o["id"] not in positive | excluded for o in objects)
+            or not any(o["id"] in positive for o in objects)):
+        return None, conflict
+    return positive, None
+
+
 def requested_action(question: str, proposal: dict[str, Any], objects: list[dict[str, str]]) -> tuple[dict[str, Any], str | None]:
     """A visible, unambiguous mention wins over a model-selected target; otherwise ask."""
     requested = {**proposal, "params": dict(proposal.get("params") or {})}
-    matches = objects
+    positive, conflict = _positive_action_targets(question, proposal, objects)
+    if conflict:
+        return requested, conflict
+    matches = [o for o in objects if o["id"] in positive] if positive is not None else objects
     if len(matches) > 1 and proposal.get("objKind"):
         # Generic mentions of other kinds (e.g. the equipment model 驱逐舰) are not
         # candidate targets for an action bound to one object kind.

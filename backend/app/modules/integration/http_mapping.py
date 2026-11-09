@@ -12,8 +12,12 @@ def invalid():
 def validate_mapping(value, params):
     if value is None:
         return
-    if not isinstance(value, dict) or set(value) != {"request", "response"}:
+    if not isinstance(value, dict) or not {"request", "response"} <= set(value) or set(value) - {"request", "response", "lifecycle"}:
         raise invalid()
+    has_lifecycle = "lifecycle" in value
+    if has_lifecycle:
+        from app.modules.integration.http_lifecycle import validate_config
+        validate_config(value["lifecycle"], params)
     request, response = value["request"], value["response"]
     if not isinstance(request, list) or not 1 <= len(request) <= 32 or not isinstance(response, dict) or set(response) != {"status", "receiptId", "reason", "code", "success", "failed", "unknown"}:
         raise invalid()
@@ -22,7 +26,7 @@ def validate_mapping(value, params):
         if not isinstance(row, dict) or set(row) not in ({"target", "source"}, {"target", "value"}):
             raise invalid()
         target = row["target"]
-        if not isinstance(target, str) or not KEY.fullmatch(target) or target in seen:
+        if not isinstance(target, str) or not KEY.fullmatch(target) or target in seen or (has_lifecycle and target == "renguLifecycle"):
             raise invalid()
         if "source" in row:
             source = row["source"]

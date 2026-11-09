@@ -36,6 +36,7 @@ DS_DEFAULT_PORT: dict[str, int] = {
     DsType.dm8.value: 5236,
     DsType.kingbase.value: 54321,
     DsType.mysql.value: 3306,
+    DsType.elasticsearch.value: 9200,
     DsType.erp.value: 443,
 }
 DM_COMPAT = ["Oracle", "MySQL", "PostgreSQL", "SQL Server", "不兼容"]
@@ -51,7 +52,7 @@ META = DsMeta(
 
 
 class PasswordRequired(AppError):
-    status_code, code, message = 422, "DS_PASSWORD_REQUIRED", "改了主机、端口或用户名，请重新填写密码"
+    status_code, code, message = 422, "DS_PASSWORD_REQUIRED", "改了类型、主机、端口或用户名，请重新填写密码"
 
 
 class RealConnectUnavailable(AppError):
@@ -183,7 +184,7 @@ class DatasourceService:
             sync_cron=body.cron,
             sync_cron_text=body.cron,  # 前端新建时 cronText = cron
             sync_window="全天",
-            sync_cursor_field="updated_at",
+            sync_cursor_field="-" if body.type == DsType.elasticsearch else "updated_at",
             sync_next_run=next_run,
             mirror_schedule_actor=actor if next_run else None,
             table_count=0,
@@ -243,8 +244,8 @@ class DatasourceService:
             values.update(sync_next_run=next_run, mirror_schedule_actor=actor if next_run else None)
         else:
             values.update(mirror_schedule_actor=None)
-        moved = (ds.host, ds.username) != (values["host"], values["username"]) or (
-            body.port is not None and body.port != ds.port
+        moved = (ds.type, ds.host, ds.port, ds.username) != (
+            values["type"], values["host"], values["port"], values["username"]
         )
         if body.password:  # 留空 = 不修改
             values["password_enc"] = encrypt_password(body.password)
@@ -384,7 +385,7 @@ class DatasourceService:
         ds = await self.get(code)
         if ds.type == DsType.mysql and ds.database.strip():
             return [ds.database.strip()]
-        if ds.type != DsType.dm8:
+        if ds.type not in (DsType.dm8, DsType.elasticsearch):
             raise AppError("当前仅达梦或 MySQL 数据源支持选择 schema", code="VALIDATION_FAILED", status_code=422)
         config = {"host": ds.host, "port": ds.port, "database": ds.database, "user": ds.username,
                   "ssl": ds.ssl, "password": decrypt_password(ds.password_enc)}

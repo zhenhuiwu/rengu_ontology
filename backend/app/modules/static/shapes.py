@@ -184,7 +184,7 @@ def quality(q: LinkQuality) -> Obj:
             "orphans": q.orphans,
             "nulls": q.nulls,
             "dup": q.dup,
-            "checkedAt": fmt_dt(q.checked_at),
+            "checkedAt": fmt_dt(q.checked_at, seconds=True),
         },
         note=q.note,
         orphanSamples=q.orphan_samples,

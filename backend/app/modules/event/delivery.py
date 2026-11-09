@@ -116,7 +116,10 @@ async def authorize_object(session, user, event: Event, level: str = "manage") -
         raise AppError("订阅身份无对象行权限", code="EVENT_OBJECT_FORBIDDEN", status_code=403)
     from app.common.sql_guard import ensure_governed_tables
 
+    session.info["composition_viewer"] = user
     await ensure_governed_tables(session)
+    from app.modules.data.object_composition import enforce_sources
+    await enforce_sources(session, user, [event.obj_kind])
     mapping = next(
         (
             g
@@ -324,7 +327,21 @@ async def discover(session, event_code: str | None = None) -> None:
     await session.flush()
 
 
+async def locked_event(session, event_id: int) -> Event:
+    # A worker may have read this identity before waiting for another subscriber.
+    # Refresh only Event, never the pending delivery result in this transaction.
+    with session.no_autoflush:
+        return await session.scalar(
+            select(Event)
+            .where(Event.id == event_id)
+            .with_for_update(of=Event)
+            .execution_options(populate_existing=True)
+        )
+
+
 async def aggregate(session, event: Event) -> None:
+    # Serialize the shared summary and replace any pre-lock optimistic version.
+    event = await locked_event(session, event.id)
     deliveries = list(await session.scalars(select(EventDelivery).where(EventDelivery.event_id == event.id)))
     event.subscriber_count = sum(d.state == "delivered" for d in deliveries)
     states = {d.state for d in deliveries}
@@ -395,6 +412,7 @@ async def prepare(session, delivery_id: int) -> bool:
         or (delivery.next_at is not None and delivery.next_at > execution_now())
     ):
         return False
+    event = await locked_event(session, delivery.event_id)
     before = (delivery.state, delivery.error, delivery.result)
     previous = {"previousError": before[1], "previousResult": safe_result(before[2])}
     delivery.result = None
@@ -539,7 +557,7 @@ async def execute(session, delivery_id: int) -> None:
     )
     if delivery is None or delivery.state != "processing":
         return
-    event = await session.scalar(select(Event).where(Event.id == delivery.event_id).with_for_update(of=Event))
+    event = await locked_event(session, delivery.event_id)
     error_details = None
     try:
         route = await resolved_route(session, event, delivery)
@@ -586,9 +604,12 @@ async def execute(session, delivery_id: int) -> None:
                     "alertId",
                     "status",
                     "evaluationMode", "evaluatedAt",
+                    "metricAt", "metricDataMode",
+                    "notificationId", "recipientUserId", "notificationStatus",
                     "actionStatus",
                     "actionReason",
                     "actionId",
+                    "automationRunId", "automationStatus",
                 )
                 if key in result
             }

@@ -187,7 +187,7 @@ async def refresh_analysis(session, cr, targets, items, user):
             for item in items
             if item.target_kind == "metric"
             and item.section == "def"
-            and item.item_key in ("formula", "version", "timeField", "defaultFilter")
+            and item.item_key in ("formula", "version", "timeField", "defaultFilter", "relationPlan")
         )
     )
     if not metric_codes:
@@ -200,12 +200,18 @@ async def refresh_analysis(session, cr, targets, items, user):
     else:
         code = metric_codes[0]
         try:
-            after = await evaluate_metric(session, user, code, cr_id=cr.code, days=90, period="month")
+            from app.modules.static.metric_trial import metric_readiness
+
+            readiness = await metric_readiness(session, user, code, cr_id=cr.code)
+            if not readiness.get("ready") or not readiness.get("hasTimeField"):
+                raise AppError("该口径无法进行近90日按月对比，可在指标查询中选择已声明的数据范围",
+                               code="METRIC_TRIAL_UNAVAILABLE", status_code=422)
+            after = await evaluate_metric(session, user, code, cr_id=cr.code, days=90, period="month", group_by=[])
             target = next(t for t in targets if t.target_kind == "metric" and t.target_id == code)
             before = (
                 {"rows": []}
                 if target.is_new
-                else await evaluate_metric(session, user, code, days=90, period="month")
+                else await evaluate_metric(session, user, code, days=90, period="month", group_by=[])
             )
             old = {row["date"][:7]: row["value"] for row in before["rows"]}
             new = {row["date"][:7]: row["value"] for row in after["rows"]}
@@ -252,7 +258,7 @@ async def refresh_analysis(session, cr, targets, items, user):
             if not rows:
                 data["trialUnavailable"] = "已按真实口径查询，所选范围没有可见数据；没有补造月份或零值"
         except AppError as error:
-            if error.code not in (
+            if not error.code.startswith("METRIC_") and error.code not in (
                 "METRIC_TRIAL_UNAVAILABLE",
                 "OBJECT_DATA_UNAVAILABLE",
                 "VALIDATION_FAILED",

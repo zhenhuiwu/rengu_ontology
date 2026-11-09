@@ -29,6 +29,8 @@ async def bind_rule_functions(session, user, tree):
         if not found or not isinstance(found[1].snapshot, dict):
             raise unavailable("固定函数版本未发布或没有真实快照")
         snap = found[1].snapshot
+        if snap.get("runtimeMode") == "remote_job":
+            raise unavailable("异步函数不能用于逐行规则条件，请使用自动化函数步骤")
         if not isinstance(snap.get("code"), str) or not isinstance(snap.get("name"), str) or type(snap.get("timeoutS")) is not int:
             raise unavailable("固定函数版本快照不完整")
         args, _ = definition_signature(snap)
@@ -45,6 +47,7 @@ async def bind_rule_functions(session, user, tree):
         schema = selected_schema(snap, path)
         comparison(selection, parents.get(selection), schema)
         result[ast.dump(selection)] = ({**snap, "_functionCode": code, "_functionVersion": version,
-                                       "_outputPath": path, "_ontologyId": require_ontology_id(session)},
+                                       "_outputPath": path, "_ontologyId": require_ontology_id(session),
+                                       "_session": session, "_user": user},
                                       [p["name"] for p in args])
     return result

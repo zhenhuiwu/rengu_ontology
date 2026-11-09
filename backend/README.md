@@ -49,17 +49,27 @@ make check     # 提交前必跑：ruff 检查 + 格式检查 + alembic check + 
 
 本次镜像升级需要应用`data_0048_mirror_scan_visibility`及缺失前置迁移；已有部署请先按[镜像数据库增量升级操作单](../docs/26-10-31-mirror-database-migration.md)备份并保持事件worker停止。不要重置库、seed或用开发机dump覆盖部署数据；完整问题对应见[统一部署连调说明](../docs/26-10-31-deployment-integration-fixes.md)。
 
+治理与运行来源升级使用 `data_0061_source_read_evidence`，父版本为 `functions_0060_jobs`，当前开发实例已应用。其他部署按既有备份和增量迁移入口升级，保留现有业务数据、绑定、镜像及 CDC 状态。0061 追加可空 `RuleHit.source_read` 并扩展只读来源视图，旧运行指纹和来源证明保持原值，缺失证据不回填。升级后按原配置和部署入口重启 API 加载新代码。详见[治理与运行来源部署说明](../docs/26-11-07-governance-source-read.md)。
+
 在已安装依赖的Python环境中，从任意目录执行 `python /实际项目路径/backend/run_dev.py`，默认仅启动API；`--api-only` 可明确这一选择。脚本固定子进程工作目录到 `backend`，存在 `.env` 时按绝对路径读取，进程环境变量优先；不会自动安装依赖、迁移、seed或安装队列schema。Ctrl+C或任一子进程退出会停止同组子进程。
 
-确需联合管理事件worker时，显式指定 `--with-worker --ontology <工作空间ID> --event-type <事件类型编码> --subscriber <订阅名称> --after-id <上线前只读取得的事件主键高水位>`。该模式仅处理高水位后的指定单订阅事件，不扫描全部积压、不支持多订阅事件；不要把 `0` 当作未经核对的默认高水位。API单独运行不会自动启动事件投递worker；API自己的已启用镜像定时同步仍按现有生命周期运行。
+确需联合管理事件worker时，`run_dev.py` 显式指定 `--with-worker --ontology <工作空间ID> --event-type <事件类型编码> --subscriber <订阅名称> --after-id <上线前已核对的事件主键高水位>`。也可独立运行 `python -m app.modules.event.worker --ontology <工作空间ID> --event-type <事件类型编码> --subscriber <订阅名称> --after-event <页面上已存在的平台事件编码>`；worker 在该工作空间解析真实事件主键并固定下界，编码不存在则拒绝启动，`--after-event` 与兼容的 `--after-id` 互斥。限定模式仅处理下界后事件的指定订阅；事件可以含其他订阅，但不会执行其他订阅，指定订阅在事件快照中必须唯一。不扫描全部积压，不把 `0` 当未经核对的默认下界。API单独运行不会自动启动事件投递worker；API自己的已启用镜像定时同步仍按现有生命周期运行。
 
 生产环境将API和事件worker作为独立服务部署：在 `backend` 执行 `uv run python -m app.modules.event.worker`，保持worker单实例，由队列任务锁和投递行锁协调；不要让每个API进程再启动worker。此通用worker会处理已有符合条件的积压，启用前先按[事件保留数据升级与处置](../docs/26-10-31-event-integration-fix.md)预览和人工处置。首次缺少Procrastinate队列schema时，仅执行一次 `uv run python -m app.modules.event.worker --install-schema`；该命令只安装队列schema，不做业务迁移、不消费任务。worker的CLI入口在应用导入前读取绝对路径 `backend/.env`，已有进程环境变量不会被覆盖。模块入口从其他目录启动时仍需先把backend加入Python模块搜索路径，推荐在backend目录启动。
 
 演示用 `RENGU_FIXED_NOW` 会冻结业务时间，不应作为生产默认配置；compose已移除硬编码演示时钟，数据库配置不变。事件的预检等待、发送重试、处理超时和新投递记录创建时间使用真实UTC，不受业务时钟冻结影响；事件 `occurredAt` 等业务含义保持原样。用户已有 `.env` 不会自动改写。
 
+### 运维监控与规则、页面 worker 隔离
+
+本轮增量迁移为 `ops_0062_observability`，当前开发实例已应用。已有部署在备份和正常停止旧 API、旧周期 worker 后执行 `uv run alembic upgrade head`，随后执行 `uv run python -m app.jobs.operations_setup --prepare`。首次安装队列结构使用 `uv run python -m app.jobs.operations_setup --install-schema`。早期已应用0062的环境也须运行 `--prepare`，以补齐后来增加的精确队列授权和终态事件索引。准备入口只处理运维基础设施，锁等待2秒、语句期限15秒，生产大表应先在运维窗口事务外并发预建同名索引。
+
+规则服务使用 `uv run python -m app.modules.dynamic.worker`，只登记、消费 `rules`。QA 页面服务使用 `uv run python -m app.modules.qa.page_worker`，只登记、消费 `qa_pages`。先正常停止旧混合进程，再分别启动两个新服务。两者固定单并发、队列池1至4条，原生 LISTEN 另占1条连接。原任务、锁和周期标识保留，页面定时刷新依赖新页面服务。
+
+每进程主库池默认10条、overflow为0、等待5秒，QA只读池默认5条、overflow为0、等待5秒，部署预算按全部进程与独立队列、锁连接累计。后台设置的“运行与监控”提供20秒进程心跳、65秒存活判断、分钟样本和7天历史，需要真实设置权限、显式本体和成员资格。函数成功空闲轮询退避到5秒，API提交后的直接派发沿用既有入口。完整升级步骤、资源预算、统计口径、超时及恢复边界见[运行监控与 worker 隔离](../docs/26-11-07-operations-isolation.md)。
+
 ### 周期任务恢复与订阅公平选择
 
-升级本轮调度代码前，先正常停止全部旧版周期 worker，再部署并使用原命令重启；不要让没有归属锁的旧版进程与新版混跑。无需新增业务迁移或改写 Procrastinate schema。事件、规则/页面、质量、对账、QA评测及 `app.jobs.worker` 的既有入口统一使用已锁定 Procrastinate 3.10 的公共 worker middleware 和生命周期接口。
+升级调度代码前先正常停止全部旧版周期 worker，按上节完成增量迁移和队列运维准备，再分别启动对应服务。事件、规则、页面、质量、对账、QA评测及 `app.jobs.worker` 统一使用已锁定 Procrastinate 3.10 的公共 worker middleware 和生命周期接口。
 
 worker 启动时及每30秒只检查当前入口已登记、所属消费队列内的已知周期任务外壳。原生心跳超过120秒失联（worker记录已丢失时还要求 started 记录超过120秒）、任务仍为 doing、参数仅含周期 timestamp，并且不能检测到该任务仍持有归属 advisory 锁，才调用官方 finish 函数标为 failed。保留任务和事件历史；日志 `Retired orphan periodic shell` 给出 queue/task/job，不打印参数或连接。有效心跳、仍持归属锁、未知任务、非周期任务及带具体业务参数的任务均不处理。不会重放中断的函数体，不重发结果不明的外部写入；下一正常周期仍由各业务既有 claim、权限、幂等和人工核查门禁判断如何处理。
 
@@ -170,7 +180,11 @@ auto-ontology（问数引擎）**作为独立服务部署在我们的网关后�
 - 具体字段以 `qa-api.md` 为准，由问数调研员维护。
 - 插件边界：qa 模块内部定义 `AutoOntologyClient` 接口，测试时可替换成 mock，不依赖 auto-ontology 服务在线。
 
-定时对账使用既有 `action.reconcile` / `reconcile` 队列，每15分钟检查持久任务。部署先运行 `uv run python -m app.modules.integration.worker --install-schema`，再启动 `uv run python -m app.modules.integration.worker`（仅消费对账）。默认不连接外部系统；获得授权后在ignored `.env`配置 `RENGU_INTEGRATION_REAL_CONNECT` 与 `RENGU_INTEGRATION_ADAPTERS`，详细路径/响应/失败行为见 [持久对账交接](docs/backend/handoff/reconciliation.md)。
+动作派发和定时对账使用既有 `reconcile` 队列：`action.dispatch` 每分钟派发尚未发送的写入，`action.reconcile` 每15分钟只读查询未知结果。部署先运行 `uv run python -m app.modules.integration.worker --install-schema`，再启动 `uv run python -m app.modules.integration.worker`。默认不连接外部系统；获得授权后在ignored `.env`配置 `RENGU_INTEGRATION_REAL_CONNECT` 与 `RENGU_INTEGRATION_ADAPTERS`。直接模块入口会先读取绝对路径 `backend/.env`；配置或执行代码更新后必须正常重启对应worker，API重启不会更新旧worker内存。详细路径/响应/失败行为见 [持久对账交接](docs/backend/handoff/reconciliation.md)。
+
+首次联调可使用限定派发：`uv run python -m app.modules.integration.worker --ontology <本体ID> --rule <规则编码> --system <外部系统编码> --after-run <页面已核对的动作编号>`。四项必须同时填写；起始动作必须属于该本体，程序只消费其后、属于指定规则和系统且尚未发送的非示例动作。此模式不扫描其他本体、不消费旧积压、不派发附加副作用、不自动查询或重发未知结果。它是长期运行的限定worker，不需要逐条手工执行动作；正式全局worker仍用原无参数命令，启用前须核对已有积压与外部写入授权。Windows后台启动使用 `Start-Process -WindowStyle Hidden`。
+
+受控本机联调接收器 `scripts.local_office_receiver` 支持显式 `--http --no-auth`、`--post-delay-seconds`，仅监听127.0.0.1并验证指定合成作用域，默认认证与HTTPS不变。延迟模式先保存幂等回执再延迟响应，用于从前端复现真实超时及原回执查询；不连接业务数据库。具体配置、真实运行结果和收尾状态见[未知结果及事件复验](../docs/26-11-06-unknown-and-event-recovery.md)，不要启动全局消费者代替该限定流程。
 
 ### 达梦镜像定时同步
 
@@ -179,3 +193,11 @@ API 进程启动时同时启动镜像调度协程，无需另启 quality worker�
 ### 工作空间永久删除
 
 所有者确认后，工作空间不可恢复，相关后台任务不再派发；该空间的数据源加密密码、同步计划和平台镜像行会清理。系统保留不可操作的工作空间占位、必要审计及历史记录，源数据库原始表和已发送的外部请求不受影响。旧版已停用空间不会因升级自动清理。默认工作空间不可删除。
+
+### 镜像读取快照与逐变更捕获
+
+本地多来源查询新增 `data_0059_mirror_read_snapshot`，为专用只读账号建立受限状态投影。已有部署增量升级即可保留对象、指标和镜像。HTTP 生命周期接收端合同与达梦 v1→v2 捕获升级须分别配置，源端安装为显式操作。[部署和使用说明](../docs/26-11-07-source-lifecycle-consistency.md)
+
+### 持久化函数任务
+
+增量应用 `functions_0060_jobs`，保留既有函数、流程数据与原`RENGU_DS_SECRET_KEY`。`remote_job`把长计算交给独立服务，平台持久保存原任务身份、固定合同、加密输入结果、进度及取消意图。正常API启动默认运行专用函数任务循环，并接续已关联任务的流程。独立部署函数worker时设置`RENGU_FUNCTION_JOBS_ENABLED=false`并运行`python -m app.modules.functions.worker`，可用`--ontology`限定本体。部署目标合并进持久`RENGU_FUNCTION_TARGETS`，历史任务依赖的旧修订继续保留。[部署与使用](../docs/26-11-07-function-jobs.md)

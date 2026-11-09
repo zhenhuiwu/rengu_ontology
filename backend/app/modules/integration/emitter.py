@@ -1,6 +1,7 @@
 """Retain dynamic action events in the real event outbox; no subscriber delivery claim."""
 
 import hashlib
+from datetime import datetime
 
 from sqlalchemy import select
 
@@ -21,10 +22,46 @@ class DatabaseEventEmitter:
     async def emit(self, event_id: str, event_type: str, payload: dict[str, object]) -> None:
         if event_type not in (EVENT_ACTION_EXECUTED, EVENT_ACTION_OUTCOME_UNKNOWN):
             raise AppError("未配置该内部事件的载荷映射", code="EVENT_DELIVERY_UNAVAILABLE", status_code=503)
-        run = await self.session.scalar(select(ActionRun).where(ActionRun.code == payload.get("actionRunId")))
+        run = await self.session.scalar(select(ActionRun).where(
+            ActionRun.code == payload.get("actionRunId")
+        ).with_for_update())
         if run is None:
             raise NotFound("事件来源动作不存在")
-        from app.modules.integration.action_edits import business_edits, execution_definition
+        review = dict(run.review_snapshot) if isinstance(run.review_snapshot, dict) else {}
+        local_effects = review.get("localEffects")
+        if event_type == EVENT_ACTION_EXECUTED and isinstance(local_effects, dict) and local_effects.get("state") == "applied":
+            return
+        call = await self.session.scalar(select(WritebackCall).where(
+            WritebackCall.action_run_id == run.id, WritebackCall.kind == CallKind.write))
+        occurred_at = clock.now()
+        if event_type == EVENT_ACTION_OUTCOME_UNKNOWN:
+            from app.modules.integration.execution import CLAIMED, QUEUED, unknown_event_contract
+
+            fact = review.get("unknownEvent") or {}
+            if (call is None or call.attempt < 1 or call.result != CallResult.unknown
+                    or call.msg in (QUEUED, CLAIMED) or call.idem_key != run.idem_key
+                    or fact.get("eventId") != event_id or fact.get("callId") != call.code
+                    or fact.get("typeVersion") != run.type_version
+                    or fact.get("elapsedMs") != call.elapsed_ms):
+                raise AppError("标准未知事件缺少真实外部提交证据", code="ACTION_UNKNOWN_EVIDENCE_REQUIRED", status_code=409)
+            try:
+                occurred_at = datetime.fromisoformat(fact["occurredAt"])
+                if occurred_at.tzinfo is None:
+                    raise ValueError
+            except (KeyError, TypeError, ValueError):
+                raise AppError("原未知结果时间不可用，不能用补发时间代替", code="ACTION_UNKNOWN_EVIDENCE_REQUIRED", status_code=409) from None
+            expected = fact.get("eventContract")
+            if not isinstance(expected, dict):
+                raise AppError("原标准未知事件合同未保留，不能借当前定义补发",
+                               code="ACTION_UNKNOWN_EVENT_CONTRACT_UNAVAILABLE", status_code=409)
+            if expected != await unknown_event_contract(self.session):
+                raise AppError("标准未知事件或其订阅合同已变化，需人工核查，未套用新定义",
+                               code="ACTION_UNKNOWN_EVENT_CONTRACT_CHANGED", status_code=409)
+        from app.modules.integration.action_edits import (
+            business_edits,
+            execution_definition,
+            recheck_local_effects,
+        )
 
         definition = await execution_definition(self.session, run)
         values = {"runId": run.code, "actionType": definition["api"]}
@@ -37,23 +74,18 @@ class DatabaseEventEmitter:
             )
         else:
             system = await self.session.scalar(select(ExtSystem).where(ExtSystem.code == run.sys_code))
-            if system is None or run.elapsed_ms is None:
+            if system is None or call.elapsed_ms is None:
                 raise AppError(
                     "动作结果未知事件缺少实际系统或等待时长",
                     code="EVENT_CONTEXT_UNAVAILABLE",
                     status_code=503,
                 )
-            values.update(system=system.code, idemKey=run.idem_key, waitedMs=run.elapsed_ms)
+            values.update(system=system.code, idemKey=run.idem_key, waitedMs=call.elapsed_ms)
         identity = event_id if run.ontology_id == 1 else f"{run.ontology_id}:{event_id}"
         code = f"dynamic:{hashlib.sha256(identity.encode()).hexdigest()[:56]}"
         previous = await self.session.scalar(select(Event).where(Event.code == code))
         from app.modules.machine.principal import resolve_actor
 
-        call = await self.session.scalar(
-            select(WritebackCall).where(
-                WritebackCall.action_run_id == run.id, WritebackCall.kind == CallKind.write
-            )
-        )
         actor = call.actor if call else (run.approver or run.confirmer or run.created_by)
         user = await resolve_actor(self.session, actor or "")
         if (
@@ -62,39 +94,23 @@ class DatabaseEventEmitter:
             and (definition["writeback"]["edits"] or definition["writeback"]["effects"])
         ):
             if run.sys_code:
-                evidence = (
-                    call is not None
-                    and call.attempt > 0
-                    and call.idem_key == run.idem_key
-                    and call.result == CallResult.succeeded
-                    and call.http_status is not None
-                    and 200 <= call.http_status < 300
-                )
-                if not evidence and call is not None and call.attempt > 0:
-                    evidence = await self.session.scalar(
-                        select(WritebackCall.id)
-                        .where(
-                            WritebackCall.action_run_id == run.id,
-                            WritebackCall.kind == CallKind.query,
-                            WritebackCall.idem_key == run.idem_key,
-                            WritebackCall.result == CallResult.succeeded,
-                            WritebackCall.msg == "查到·成功",
-                        )
-                        .limit(1)
-                    )
-                if not evidence:
+                from app.modules.integration.reconcile import success_evidence
+                if not await success_evidence(self.session, run):
                     raise AppError(
                         "缺少真实外部成功证据，人工标注不能触发业务属性修改",
                         code="ACTION_EDITS_EVIDENCE_REQUIRED",
                         status_code=409,
                     )
-            await business_edits(self.session, user, run, definition, apply=True)
+            if definition["writeback"]["edits"]:
+                await business_edits(self.session, user, run, definition, apply=True)
+            else:
+                await recheck_local_effects(self.session, user, run, definition)
         await receive(
             self.session,
             IngressIn(
                 event_id=code,
                 event_type=event_type,
-                occurred_at=previous.occurred_at if previous else clock.now(),
+                occurred_at=previous.occurred_at if previous else occurred_at,
                 source="dynamic",
                 object_type="ActionRun",
                 object_id=run.code,
@@ -106,6 +122,10 @@ class DatabaseEventEmitter:
             from app.modules.integration.action_effects import retain_effects
 
             await retain_effects(self.session, user, run, definition, event_type)
+        if event_type == EVENT_ACTION_EXECUTED:
+            run.review_snapshot = {**review, "localEffects": {
+                "state": "applied", "appliedAt": clock.now().isoformat(), "eventId": event_id,
+            }}
         if event_type == EVENT_ACTION_OUTCOME_UNKNOWN:
             from app.modules.integration.reconcile import DatabaseReconcileScheduler, lock_run
 

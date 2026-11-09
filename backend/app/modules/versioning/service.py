@@ -87,13 +87,31 @@ class VersioningService:
         for binding in bindings:
             extra = binding.supplementary if has_extra else None
             live = governed.get(binding.table_name)
-            if not live or live.object_type != binding.object_code or (extra and binding.object_code not in session.info.get("supplementary_bindings", {})):
+            if not live or live.object_type != binding.object_code or (extra and binding.object_code not in session.info.get("supplementary_bindings", {}) and binding.object_code not in session.info.get("object_compositions", {})):
                 issues.append({"section": "objectBindings", "id": binding.object_code, "message": "受控绑定当前无法验证"})
                 continue
             snapshot["objectBindings"][binding.object_code] = {
                 "table": binding.table_name, "readColumns": list(binding.read_columns),
                 "writeColumns": list(binding.write_columns), "supplementary": extra,
             }
+        from app.modules.data.models import ExternalReadBinding
+        from app.modules.data.object_composition import external_composition_available
+        if await external_composition_available(session):
+            native_bindings = list(await session.scalars(select(ExternalReadBinding).where(
+                ExternalReadBinding.ontology_id == oid,
+            ).options(undefer(ExternalReadBinding.supplementary), undefer(ExternalReadBinding.composition_version))))
+            for binding in native_bindings:
+                live = next((g for g in governed.values() if g.object_type == binding.object_code and g.storage_kind in ("mirror", "elasticsearch")), None)
+                if not live:
+                    issues.append({"section": "objectBindings", "id": binding.object_code, "message": "原生读取或镜像来源当前无法验证"})
+                    continue
+                snapshot["objectBindings"][binding.object_code] = {
+                    "table": live.name, "mainKind": live.storage_kind, "readColumns": list(binding.read_columns),
+                    "writeColumns": [], "supplementary": binding.supplementary,
+                    "compositionVersion": binding.composition_version, "nativeVersion": binding.lock_version,
+                    "mainSource": {"datasource": binding.datasource_code, "schema": binding.schema_name,
+                                   "table": binding.table_name, "declaredUniqueKey": binding.declared_unique_key},
+                }
         from app.common.auth import check_func
         from app.common.ontology import require_ontology_id
         from app.modules.functions.models import FnVersion, Function
@@ -241,6 +259,11 @@ class VersioningService:
                 issues.append({"section": "eventTypes", "id": code, "message": getattr(error, "message", str(error))})
         if issues:
             raise AppError("正式发布校验未通过", code="FORMAL_RELEASE_BLOCKED", status_code=409, details={"issues": issues})
+        from app.modules.qa.eval.quality import check_release_quality
+
+        quality = await check_release_quality(session, snapshot=snapshot)
+        if quality.get("enabled") and not quality.get("passed"):
+            raise AppError("评测质量门槛未通过", code="FORMAL_RELEASE_QUALITY_BLOCKED", status_code=409, details=quality)
         release = await self._append(session, latest.ver if latest else None, snapshot, [],
             {"changeOrders": 0, "snapshot": "complete"}, published_by=user.id, note=note,
             now=None, latest=latest, scope="formal")

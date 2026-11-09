@@ -1,19 +1,27 @@
-"""Dedicated workspace-16 synthetic receipt service; no database or business writes.
+"""Scoped synthetic receipt service; no database or business writes. Defaults preserve workspace 16.
 
 Prepare: python -m scripts.local_office_receiver --prepare
 Serve: python -m scripts.local_office_receiver --directory <private temporary directory>
 Explicit rejection: add --outcome FAILED (default SUCCESS)
+Scoped office fixture: add --ontology-id 8 --action-type submit_fixture_ticket --object-id 2 --marker office-ui-20261105
+Persist then delay POST response: add --post-delay-seconds 10 (GET remains available)
+Isolated no-auth HTTP fixture: add --http --no-auth (always binds loopback and the explicit synthetic scope)
 Check: python -m scripts.local_office_receiver --self-check
 """
 import argparse
+import contextlib
 import hashlib
 import hmac
 import json
 import os
+import math
+import re
 import secrets
+import ssl
 import tempfile
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -25,27 +33,43 @@ MARKER = "office-check-20261101"
 
 
 class Receiver:
-    def __init__(self, directory, outcome="SUCCESS"):
+    def __init__(self, directory, outcome="SUCCESS", *, ontology_id=16, action_type="recordExternalInspection", object_kind="OfficeDevice", object_id="16002", marker=MARKER, no_auth=False, extra_object_ids=()):
         if outcome not in ("SUCCESS", "FAILED"):
             raise ValueError("Outcome must be SUCCESS or FAILED")
+        if (type(ontology_id) is not int or ontology_id < 1
+            or any(not isinstance(value, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", value) for value in (action_type, object_kind))
+            or any(not isinstance(value, str) or not 1 <= len(value) <= 128 or any(ord(c) < 32 for c in value) for value in (object_id, marker))):
+            raise ValueError("Explicit synthetic scope/action/object/marker invalid")
+        self.ontology_id, self.action_type = ontology_id, action_type
+        self.object_kind, self.object_id, self.marker = object_kind, object_id, marker
+        if (not isinstance(extra_object_ids, (list, tuple)) or len(extra_object_ids) > 99
+                or any(not isinstance(value, str) or not 1 <= len(value) <= 128 or any(ord(c) < 32 for c in value) for value in extra_object_ids)):
+            raise ValueError("Explicit extra synthetic object IDs invalid")
+        self.object_ids = {object_id, *extra_object_ids}
+        self.lock = threading.Lock()
         self.outcome = outcome
         self.directory = directory
-        self.secret = resolve_secret((directory / "signing-secret.txt").read_text("utf-8"))
-        self.token = (directory / "bearer-token.txt").read_text("utf-8")
+        self.no_auth, self.query_count = no_auth, 0
+        self.secret = None if no_auth else resolve_secret((directory / "signing-secret.txt").read_text("utf-8"))
+        self.token = None if no_auth else (directory / "bearer-token.txt").read_text("utf-8")
         self.ledger = directory / "office-receipts.json"
         self.receipts = json.loads(self.ledger.read_text("utf-8")) if self.ledger.exists() else {}
         if not isinstance(self.receipts, dict):
             raise ValueError("Invalid existing receipt ledger")
 
     def authorized(self, headers):
-        return headers.get("X-Ontology-Id") == "16" and hmac.compare_digest(headers.get("Authorization", ""), "Bearer " + self.token)
+        return headers.get("X-Ontology-Id") == str(self.ontology_id) and (self.no_auth or hmac.compare_digest(headers.get("Authorization", ""), "Bearer " + self.token))
 
     def accept(self, body, headers):
+        with self.lock:
+            return self._accept(body, headers)
+
+    def _accept(self, body, headers):
         if not self.authorized(headers):
             return 401, {"error": "UNAUTHORIZED"}
         stamp = headers.get(TIMESTAMP_HEADER, "")
         try:
-            valid = abs(time.time() - int(stamp)) <= 300 and hmac.compare_digest(signature(self.secret, stamp, body), headers.get(SIGNATURE_HEADER, ""))
+            valid = self.no_auth or abs(time.time() - int(stamp)) <= 300 and hmac.compare_digest(signature(self.secret, stamp, body), headers.get(SIGNATURE_HEADER, ""))
         except ValueError:
             valid = False
         if not valid:
@@ -54,14 +78,19 @@ class Receiver:
             value = json.loads(body)
         except (ValueError, UnicodeError):
             return 400, {"error": "INVALID_JSON"}
+        if isinstance(value, dict) and set(value) == {"ontologyId", "actionRunId", "actionType", "typeVersion", "idemKey", "objKind", "objId", "params"}:
+            if (not isinstance(value["typeVersion"], str) or not 1 <= len(value["typeVersion"]) <= 16
+                    or not isinstance(value["params"], dict) or set(value["params"]) != {"score", "code"}):
+                return 422, {"error": "UNEXPECTED_SYNTHETIC_ACTION"}
+            value = {**{k: v for k, v in value.items() if k not in ("typeVersion", "params")}, **value["params"]}
         key = headers.get("Idempotency-Key", "")
         if (
             not isinstance(value, dict) or set(value) != {"ontologyId", "actionRunId", "actionType", "idemKey", "objKind", "objId", "score", "code"}
-            or type(value["ontologyId"]) is not int or value["ontologyId"] != 16
-            or value["actionType"] != "recordExternalInspection" or value["objKind"] != "OfficeDevice" or value["objId"] != "16002"
-            or value["code"] != MARKER or type(value["score"]) is not int or not 0 <= value["score"] <= 100
+            or type(value["ontologyId"]) is not int or value["ontologyId"] != self.ontology_id
+            or value["actionType"] != self.action_type or value["objKind"] != self.object_kind or not isinstance(value["objId"], str) or value["objId"] not in self.object_ids
+            or value["code"] != self.marker or type(value["score"]) is not int or not 0 <= value["score"] <= 100
             or not isinstance(value["actionRunId"], str) or not value["actionRunId"].startswith("ACT-")
-            or not key.startswith("ont-16-act-") or len(key) > 128 or value["idemKey"] != key
+            or not key.startswith(f"ont-{self.ontology_id}-") or len(key) > 128 or value["idemKey"] != key
         ):
             return 422, {"error": "UNEXPECTED_SYNTHETIC_ACTION"}
         digest = hashlib.sha256(body).hexdigest()
@@ -73,6 +102,7 @@ class Receiver:
             "payload": value, "receivedAt": int(time.time()), "status": self.outcome,
             "reason": "本轮合成接收器明确拒绝办公巡检，未执行业务写入" if self.outcome == "FAILED" else None,
             "resultCode": "OFFICE_SYNTHETIC_REJECTED" if self.outcome == "FAILED" else None,
+            "writeCount": 1 if self.outcome == "SUCCESS" else 0,
         }
         receipt = {**receipt, "postCount": receipt.get("postCount", 0) + 1}
         updated = {**self.receipts, key: receipt}
@@ -91,23 +121,48 @@ class Receiver:
     def query(self, key, headers):
         if not self.authorized(headers):
             return 401, {"error": "UNAUTHORIZED"}
-        receipt = self.receipts.get(key)
+        with self.lock:
+            self.query_count += 1
+            receipt = self.receipts.get(key)
+        if not self.in_scope(key, receipt):
+            receipt = None
         status = "查无" if not receipt else "查到·未执行" if receipt.get("status") == "FAILED" else "查到·成功"
         return 200, {"extStatus": status, "extRef": receipt["receiptId"] if receipt else None}
 
+    def in_scope(self, key, receipt):
+        payload = (receipt or {}).get("payload", {})
+        return (key.startswith(f"ont-{self.ontology_id}-")
+                and payload.get("ontologyId") == self.ontology_id and payload.get("actionType") == self.action_type
+                and payload.get("objKind") == self.object_kind and isinstance(payload.get("objId"), str) and payload["objId"] in self.object_ids
+                and payload.get("code") == self.marker)
 
-def serve(directory, outcome="SUCCESS"):
+    def public_receipts(self, headers):
+        if not self.authorized(headers):
+            return 401, {"error": "UNAUTHORIZED"}
+        with self.lock:
+            items = [{"idemKey": key, "marker": self.marker, "runId": row["payload"]["actionRunId"],
+                      "receiptId": row["receiptId"], "outcome": row.get("status", "SUCCESS"),
+                      "postCount": row.get("postCount"), "writeCount": row.get("writeCount") if row.get("status", "SUCCESS") == "SUCCESS" else 0}
+                     for key, row in self.receipts.items() if self.in_scope(key, row)]
+        return 200, {"synthetic": True, "ontologyId": self.ontology_id, "items": items}
+
+
+def serve(directory, outcome="SUCCESS", *, port=PORT, post_delay_seconds=0, http=False, **scope):
+    if (type(port) is not int or not 1 <= port <= 65535
+        or not math.isfinite(post_delay_seconds) or not 0 <= post_delay_seconds <= 120):
+        raise ValueError("Port or POST delay invalid")
     private_directory(directory)
-    receiver = Receiver(directory, outcome)
+    receiver = Receiver(directory, outcome, **scope)
 
     class Handler(BaseHTTPRequestHandler):
         def respond(self, status, value):
             body = encode_body(value)
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError, ssl.SSLError):
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
         def do_POST(self):
             self.connection.settimeout(5)
@@ -118,15 +173,25 @@ def serve(directory, outcome="SUCCESS"):
                 if self.headers.get("Transfer-Encoding") or not 0 < size <= MAX_BODY:
                     return self.respond(413, {"error": "INVALID_BODY_LENGTH"})
                 body = self.rfile.read(size)
-                return self.respond(*(receiver.accept(body, self.headers) if len(body) == size else (400, {"error": "INCOMPLETE_BODY"})))
+                status, result = receiver.accept(body, self.headers) if len(body) == size else (400, {"error": "INCOMPLETE_BODY"})
             except (OSError, ValueError):
-                self.respond(503, {"error": "RECEIPT_NOT_PERSISTED"})
+                return self.respond(503, {"error": "RECEIPT_NOT_PERSISTED"})
+            if status == 200 and post_delay_seconds:
+                time.sleep(post_delay_seconds)
+            self.respond(status, result)
 
         def do_GET(self):
             self.connection.settimeout(5)
             url = urlsplit(self.path)
             if url.path == "/office/health" and not url.query:
-                return self.respond(200, {"status": "ready", "ontologyId": 16})
+                with receiver.lock:
+                    rows = [row for key, row in receiver.receipts.items() if receiver.in_scope(key, row)]
+                    counts = {"receipts": len(rows), "posts": sum(row.get("postCount", 0) for row in rows),
+                              "writes": sum(row.get("writeCount", 0) for row in rows if row.get("status", "SUCCESS") == "SUCCESS"),
+                              "queries": receiver.query_count, "queryCounterScope": "current process"}
+                return self.respond(200, {"status": "ready", "ontologyId": receiver.ontology_id, "synthetic": True, "postDelaySeconds": post_delay_seconds, **counts})
+            if url.path == "/office/receipts" and not url.query:
+                return self.respond(*receiver.public_receipts(self.headers))
             args = parse_qs(url.query)
             if url.path != "/office/status" or set(args) != {"idemKey"} or len(args["idemKey"]) != 1:
                 return self.respond(404, {"error": "NOT_FOUND"})
@@ -135,9 +200,10 @@ def serve(directory, outcome="SUCCESS"):
         def log_message(self, *_args):
             pass
 
-    with HTTPServer((HOST, PORT), Handler) as server:
-        server.socket = tls_context(directory).wrap_socket(server.socket, server_side=True)
-        print(json.dumps({"listening": f"https://{HOST}:{PORT}", "ontologyId": 16, "outcome": outcome}), flush=True)
+    with ThreadingHTTPServer((HOST, port), Handler) as server:
+        if not http:
+            server.socket = tls_context(directory).wrap_socket(server.socket, server_side=True)
+        print(json.dumps({"listening": f"{'http' if http else 'https'}://{HOST}:{port}", "ontologyId": receiver.ontology_id, "actionType": receiver.action_type, "objectKind": receiver.object_kind, "objectId": receiver.object_id, "outcome": outcome, "synthetic": True, "postDelaySeconds": post_delay_seconds}), flush=True)
         server.serve_forever()
 
 
@@ -180,6 +246,47 @@ def self_check():
         headers = {"X-Ontology-Id": "16", "Authorization": "Bearer local-check-token"}
         assert reopened.query(key, headers)[1] == {"extStatus": "查到·未执行", "extRef": failed[1]["receiptId"]}
         assert reopened.query(original_key, headers)[1]["extStatus"] == "查到·成功"
+        receiver = Receiver(directory, ontology_id=8, action_type="submit_fixture_ticket", object_id="2", marker="office-ui-20261105")
+        headers = {"X-Ontology-Id": "8", "Authorization": "Bearer local-check-token"}
+        assert receiver.query(original_key, headers)[1] == {"extStatus": "查无", "extRef": None}
+        key = "ont-8-act-local-ticket"
+        payload = {**payload, "ontologyId": 8, "actionType": "submit_fixture_ticket", "objId": "2", "code": "office-ui-20261105", "idemKey": key}
+        def send_fixture(value):
+            body = encode_body(value)
+            stamp = str(int(time.time()))
+            return receiver.accept(body, {**headers, "Idempotency-Key": key, TIMESTAMP_HEADER: stamp, SIGNATURE_HEADER: signature(receiver.secret, stamp, body)})
+        assert send_fixture({**payload, "objId": "3"})[0] == 422
+        saved = send_fixture(payload)
+        assert saved[0] == 200 and send_fixture(payload) == saved
+        assert send_fixture({**payload, "score": 91})[0] == 409
+        assert receiver.public_receipts({})[0] == 401
+        items = receiver.public_receipts(headers)[1]["items"]
+        assert len(items) == 1 and items[0]["writeCount"] == 1 and items[0]["postCount"] == 2
+        assert not {"payload", "bodyHash", "token", "secret"}.intersection(items[0])
+        assert receiver.query(key, headers)[1] == {"extStatus": "查到·成功", "extRef": saved[1]["receiptId"]}
+        key = "ont-8-manual-8-U010001-local-ticket"
+        payload = {**payload, "idemKey": key}
+        manual = send_fixture(payload)
+        assert manual[0] == 200 and send_fixture(payload) == manual
+        assert receiver.query(key, headers)[1]["extRef"] == manual[1]["receiptId"]
+        key = "ont-80-manual-cross-scope"
+        assert send_fixture({**payload, "idemKey": key})[0] == 422
+        unsigned = Receiver(directory, no_auth=True)
+        key = "ont-16-unsigned-fixture"
+        envelope = {"ontologyId": 16, "actionRunId": "ACT-LOCAL-UNSIGNED", "actionType": "recordExternalInspection",
+                    "typeVersion": "v1", "idemKey": key, "objKind": "OfficeDevice", "objId": "16002",
+                    "params": {"score": 40, "code": MARKER}}
+        headers = {"X-Ontology-Id": "16", "Idempotency-Key": key}
+        assert unsigned.accept(encode_body(envelope), headers)[0] == 200
+        assert unsigned.accept(encode_body(envelope), {})[0] == 401
+        assert unsigned.accept(encode_body({**envelope, "params": {"score": 40, "code": MARKER, "other": True}}), headers)[0] == 422
+        multiple = Receiver(directory, no_auth=True, extra_object_ids=["16003"])
+        key = "ont-16-extra-fixture"
+        extra = {**envelope, "objId": "16003", "idemKey": key}
+        headers = {"X-Ontology-Id": "16", "Idempotency-Key": key}
+        assert multiple.accept(encode_body(extra), headers)[0] == 200
+        assert multiple.accept(encode_body({**extra, "objId": "16004"}), headers)[0] == 422
+        assert multiple.query(key, headers)[1]["extStatus"] == "查到·成功"
     print("Office receipt checks passed; no sockets or business writes.")
 
 
@@ -190,13 +297,25 @@ if __name__ == "__main__":
     mode.add_argument("--directory", type=Path)
     mode.add_argument("--self-check", action="store_true")
     parser.add_argument("--outcome", choices=("SUCCESS", "FAILED"), default="SUCCESS")
+    parser.add_argument("--ontology-id", type=int, default=16)
+    parser.add_argument("--action-type", default="recordExternalInspection")
+    parser.add_argument("--object-kind", default="OfficeDevice")
+    parser.add_argument("--object-id", default="16002")
+    parser.add_argument("--extra-object-id", action="append", default=[])
+    parser.add_argument("--marker", default=MARKER)
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--post-delay-seconds", type=float, default=0)
+    parser.add_argument("--http", action="store_true")
+    parser.add_argument("--no-auth", action="store_true")
     args = parser.parse_args()
     if args.self_check:
         self_check()
     elif args.prepare:
         directory = Path(tempfile.mkdtemp(prefix="rengu-webhook-office-"))
-        prepare(directory, ca_common_name=f"Rengu office workspace16 {secrets.token_hex(8)} CA")
+        prepare(directory, ca_common_name=f"Rengu office fixture {secrets.token_hex(8)} CA")
         (directory / "bearer-token.txt").write_text(secrets.token_hex(32), "utf-8")
-        print(json.dumps({"directory": str(directory), "caFile": str(directory / "ca.pem"), "origin": f"https://{HOST}:{PORT}"}))
+        print(json.dumps({"directory": str(directory), "caFile": str(directory / "ca.pem"), "origin": f"https://{HOST}:{args.port}"}))
     else:
-        serve(args.directory, args.outcome)
+        serve(args.directory, args.outcome, port=args.port, post_delay_seconds=args.post_delay_seconds, http=args.http, no_auth=args.no_auth,
+              ontology_id=args.ontology_id, action_type=args.action_type, object_kind=args.object_kind,
+              object_id=args.object_id, marker=args.marker, extra_object_ids=args.extra_object_id)

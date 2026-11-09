@@ -7,13 +7,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.common.auth import CurrentUserDep
-from app.common.ontology import require_ontology_id
+from app.common.ontology import require_ontology_id, require_workers_enabled
 from app.core.errors import AppError, VersionConflict
 from app.db.dialects import get_adapter
 from app.db.session import SessionDep
 from app.modules.data import external_cdc as cdc
 from app.modules.data.cdc_events import EventMapping
-from app.modules.data.external_mirror import signature
+from app.modules.data.external_mirror import signature_matches
 from app.modules.data.governed_router import authorize, router
 from app.modules.data.models import Datasource, DsSyncMode, DsType, ExternalReadBinding
 from app.modules.static.models import ObjectType
@@ -23,6 +23,10 @@ class VersionIn(BaseModel):
     model_config = ConfigDict(extra='forbid', populate_by_name=True)
     version: int = Field(ge=1)
     server_id: int | None = Field(default=None, alias='serverId', ge=1, le=4294967295)
+
+
+class PlanIn(VersionIn):
+    preview_only: bool = Field(default=False, alias='previewOnly', strict=True)
 
 
 class InstallIn(VersionIn):
@@ -46,8 +50,8 @@ async def cdc_event_options(code: str, session: SessionDep, user: CurrentUserDep
     authorize(user)
     check_func(user, 'event-types', 'manage')
     sub = await cdc.subscription(session, code)
-    if not sub or sub.capture.get('mode') != 'binlog':
-        raise AppError('请先预览并确认MySQL binlog订阅配置', code='CDC_PLAN_REQUIRED', status_code=409)
+    if not sub or not cdc_events.has_row_images(sub.capture):
+        raise AppError('请先预览完整行镜像CDC计划；旧版达梦捕获须显式升级', code='CDC_PLAN_REQUIRED', status_code=409)
     await cdc.context(session, user, code, sub)
     return await cdc_events.options(session, sub)
 
@@ -62,8 +66,8 @@ async def cdc_event_save(code: str, body: EventMappingIn, session: SessionDep,
     check_func(user, 'event-types', 'manage')
     await _lock(session, code)
     sub = await cdc.require_paused(session, code)
-    if not sub or sub.capture.get('mode') != 'binlog':
-        raise AppError('请先确认MySQL binlog订阅配置', code='CDC_PLAN_REQUIRED', status_code=409)
+    if not sub or not cdc_events.has_row_images(sub.capture):
+        raise AppError('请先确认完整行镜像CDC计划；旧版达梦捕获须显式升级', code='CDC_PLAN_REQUIRED', status_code=409)
     await _version_context(session, user, code, body.version, sub)
     if (sub.cursor_value or {}).get('eventMappingVersion', 0) != body.mapping_version:
         raise VersionConflict()
@@ -72,7 +76,7 @@ async def cdc_event_save(code: str, body: EventMappingIn, session: SessionDep,
         mapping = body.mapping
         event_type = await session.scalar(select(EventType).where(
             EventType.code == mapping.event_type_id).with_for_update(read=True))
-        cdc_events.validate_mapping(mapping, event_type, code, sub.capture['readColumns'])
+        cdc_events.validate_mapping(mapping, event_type, code, sub.capture['readColumns'], sub.capture)
         value = mapping.model_dump(by_alias=True)
     sub.cursor_value = {**(sub.cursor_value or {}), 'eventMapping': value,
                         'eventMappingVersion': body.mapping_version + 1}
@@ -114,18 +118,43 @@ async def status_value(session, code):
     binding = await session.scalar(select(ExternalReadBinding).where(ExternalReadBinding.object_code == code))
     sub = await cdc.subscription(session, code) if ready else None
     source = await session.scalar(select(Datasource).where(Datasource.code == binding.datasource_code)) if binding else None
+    obj = await session.scalar(select(ObjectType).where(ObjectType.code == code)) if sub and binding else None
+    return subscription_status(binding, source, sub, obj, ready)
+
+
+def subscription_status(binding, source, sub, obj, ready=True):
+    """The same saved-state interpretation serves individual and paginated diagnostics."""
     supported, support_code, support_error = _source_support(source)
     mismatch = bool(sub and (not binding or binding.lock_version != sub.binding_version))
     if sub and binding:
-        obj = await session.scalar(select(ObjectType).where(ObjectType.code == code))
-        mismatch = mismatch or not obj or not source or signature(binding, source, obj) != sub.binding_signature
+        mismatch = mismatch or not obj or not source or not signature_matches(sub.binding_signature, binding, source, obj)
     restart = bool(mismatch or (sub and sub.restart_required))
     age = max(0, (cdc.now() - sub.oldest_pending_at).total_seconds()) if sub and sub.oldest_pending_at else None
     heartbeat = bool(sub and sub.heartbeat_at and sub.heartbeat_at > cdc.now() - timedelta(seconds=30))
+    from app.modules.data.cdc_events import has_row_images
+    row_images = bool(sub and has_row_images(sub.capture))
+    cursor = (sub.cursor_value or {}) if sub else {}
+    head, position = cursor.get('observedSourcePosition'), cursor.get('binlogCursor')
+    observation = {'state': 'unknown',
+                   'basis': 'binlog_position' if supported and source.type == DsType.mysql else 'pending_queue' if supported else 'unavailable',
+                   'observedAt': cursor.get('sourcePositionObservedAt') if source and source.type == DsType.mysql else sub.last_observed_at if sub else None}
+    if supported and not restart and sub:
+        if source.type == DsType.mysql and head and position and observation['observedAt']:
+            try:
+                caught_up = cdc.mysql_cdc_source.position_reached(position, head)
+                observation['state'] = 'caught_up' if caught_up else 'behind'
+            except (AppError, KeyError, TypeError, ValueError):
+                pass
+        elif source.type == DsType.dm8 and sub.pending_count is not None and sub.last_observed_at:
+            observation['state'] = 'caught_up' if sub.pending_count == 0 else 'behind'
     return {'phase': 'failed' if restart else sub.phase if sub else 'not_installed',
         'enabled': bool(supported and sub and sub.enabled), 'installed': bool(supported and sub and sub.installed),
         'captureMode': ('binlog' if source.type == DsType.mysql else 'trigger') if supported else 'unavailable', 'supported': supported,
         'serverId': sub.capture.get('serverId') if sub else None,
+        'captureSchemaVersion': sub.capture.get('schemaVersion', 1) if sub and source and source.type == DsType.dm8 else None,
+        'rowImagesAvailable': row_images,
+        'historyCapability': 'row_images' if row_images else 'current_state_only',
+        'captureUpgradeRequired': bool(sub and source and source.type == DsType.dm8 and not row_images),
         'migrationRequired': not ready, 'version': binding.lock_version if binding else None,
         'subscriptionVersion': sub.binding_version if sub else None,
         'heartbeatAt': sub.heartbeat_at if sub else None, 'leaseUntil': sub.lease_until if sub else None,
@@ -136,6 +165,7 @@ async def status_value(session, code):
         'lastObservedAt': sub.last_observed_at if sub else None, 'lastAppliedAt': sub.last_applied_at if sub else None,
         'lastCommitAt': ((sub.cursor_value or {}).get('binlogCursor') or {}).get('committedAt') if sub else None,
         'sourceCommitPosition': (sub.cursor_value or {}).get('binlogCursor') if sub else None, 'sourcePendingAgeSeconds': age,
+        'observedSourcePosition': head, 'positionObservation': observation,
         'error': (support_error if not supported else
                   'CDC存储需要升级 data_0049_external_cdc' if not ready else
                   'CDC绑定版本或源身份已变化，请重新计划并建立基线' if mismatch else sub.error if sub else None),
@@ -171,18 +201,25 @@ async def cdc_probe(code: str, session: SessionDep, user: CurrentUserDep):
     return {'supported': bool(details.get('binlogSupported') if mysql else details.get('triggerSupported')),
             'captureMode': 'binlog' if mysql else 'trigger',
             'nativeLogAvailable': bool(details.get('nativeLogConfigured')), 'requiresSourceWrite': not mysql,
-            'message': 'MySQL ROW/FULL binlog与复制权限探测成功；需配置独有server-id建立订阅，不安装触发器' if mysql else '事务触发器能力可用；安装权限尚未验证，须先预览并明确安装选表捕获', 'details': details}
+            'message': 'MySQL ROW/FULL binlog与复制权限探测成功；需配置独有server-id建立订阅，不安装触发器' if mysql else '可预览原生类型完整行镜像捕获；安装权限尚未验证，须明确安装选表触发器', 'details': details}
 
 
 @router.post('/external-read-bindings/{code}/cdc/plan')
-async def cdc_plan(code: str, body: VersionIn, session: SessionDep, user: CurrentUserDep, request: Request):
+async def cdc_plan(code: str, body: PlanIn, session: SessionDep, user: CurrentUserDep, request: Request):
     authorize(user)
     await cdc.require_schema(session)
-    await _lock(session, code)
-    sub = await cdc.require_paused(session, code)
+    if body.preview_only:
+        sub = await cdc.subscription(session, code)
+    else:
+        await _lock(session, code)
+        sub = await cdc.require_paused(session, code)
     _, source, binding, cfg, capture = await _version_context(session, user, code, body.version)
-    same = bool(sub and not sub.restart_required and sub.binding_signature == capture['bindingSignature']
-                and sub.capture.get('structureSignature') == capture['structureSignature'])
+    if source.type == DsType.dm8:
+        capture['schemaVersion'] = cdc.dm_cdc_source.CAPTURE_SCHEMA_VERSION
+    same = bool(not body.preview_only and sub and not sub.restart_required and sub.binding_signature == capture['bindingSignature']
+                and sub.capture.get('structureSignature') == capture['structureSignature']
+                and sub.capture.get('schemaVersion', 1) == capture.get('schemaVersion', 1)
+                and (source.type != DsType.dm8 or sub.capture.get('readColumns') == capture['readColumns']))
     capture['generation'] = sub.capture['generation'] if same else uuid.uuid4().hex
     if source.type == DsType.mysql:
         await get_adapter(session).xact_lock(session, f'mysql.cdc.server-id.{require_ontology_id(session)}.{source.code}')
@@ -194,6 +231,12 @@ async def cdc_plan(code: str, body: VersionIn, session: SessionDep, user: Curren
             if other.capture.get('serverId') == capture['serverId']:
                 raise AppError('复制server-id已被另一对象订阅占用', code='CDC_SERVER_ID_CONFLICT', status_code=409)
     plan = await cdc.source_adapter(source).plan(source.type.value, cfg, capture)
+    if same and source.type == DsType.dm8 and sub.capture.get('imageColumnTypes') != plan['capture'].get('imageColumnTypes'):
+        same = False
+        capture['generation'] = uuid.uuid4().hex
+        plan = await cdc.source_adapter(source).plan(source.type.value, cfg, capture)
+    if body.preview_only:
+        return {**plan, 'previewOnly': True, 'requiresPause': bool(sub and sub.enabled)}
     if not sub:
         from app.modules.data.models import ExternalCdcSubscription
         sub = ExternalCdcSubscription(object_code=code, datasource_code=source.code,
@@ -253,6 +296,7 @@ async def cdc_install(code: str, body: InstallIn, session: SessionDep, user: Cur
 
 async def _enable(code, body, session, user, request, resume=False):
     authorize(user)
+    await require_workers_enabled(session)
     await cdc.require_schema(session)
     await _lock(session, code)
     sub = await cdc.subscription(session, code, lock=True)
@@ -320,6 +364,7 @@ async def cdc_pause(code: str, session: SessionDep, user: CurrentUserDep, reques
 async def cdc_consume_once(code: str, body: VersionIn, session: SessionDep, user: CurrentUserDep):
     """Advance only this authorized subscription; never scan or start a global worker."""
     authorize(user)
+    await require_workers_enabled(session)
     sub = await cdc.subscription(session, code)
     if not sub or not sub.enabled or not sub.installed:
         raise AppError('请先确认并启用当前对象CDC订阅', code='CDC_INSTALL_REQUIRED', status_code=409)

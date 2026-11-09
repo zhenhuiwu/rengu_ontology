@@ -88,6 +88,80 @@ def test_clarify_rules():
     assert guards.bare_metric_clarify("删除所有表", vi.Resolution(), ["里程"], opts) is None
 
 
+def test_unknown_value_keeps_object_locatives_out_of_value_candidates():
+    col = vi.Col("vehicle", "status", "Status", values=["ready", "standby"])
+    idx = vi.build([col], [{
+        "kind": "object", "name": "巡检车辆", "api": "InspectionVehicle", "synonyms": ["巡检车"],
+    }])
+    labels = {"status": [col]}
+    assert idx.object_terms == {"巡检车辆", "inspectionvehicle", "巡检车"}
+    for object_word in ("巡检车辆", "InspectionVehicle", "巡检车"):
+        for locative in ("中", "里", "内"):
+            for predicate in ("为 ready", "不为 standby"):
+                q = (
+                    f"列出{object_word}{locative} Status {predicate} 且里程不低于20的车辆，"
+                    "只显示编号，不限制时间。"
+                )
+                assert guards.unknown_value_clarify(q, idx, idx.resolve(q), labels) is None
+    for value in ("火星", "华中"):
+        q = f"列出巡检车辆中{value}Status的数量，同时排除Status为standby的记录"
+        clarify = guards.unknown_value_clarify(q, idx, idx.resolve(q), labels)
+        assert clarify and clarify["term"] == value + "status"
+        assert clarify["options"] == ["ready", "standby"]
+    for kind in ("metric", "property", "dimension"):
+        non_object = vi.build([col], [{"kind": kind, "api": "inspection", "name": "检修"}])
+        assert non_object.object_terms == set()
+        q = "列出检修中Status的数量"
+        assert guards.unknown_value_clarify(q, non_object, non_object.resolve(q), labels)
+    old_index = vi.ValueIndex(cols=[col], concepts={"巡检车辆"})
+    q = "列出巡检车辆中Status的数量"
+    assert guards.unknown_value_clarify(q, old_index, old_index.resolve(q), labels)
+
+
+def test_explicit_property_value_precedes_query_verbs_and_requires_an_exact_value():
+    col = vi.Col("vehicle", "status", "Status", values=["ready", "standby"])
+    idx = vi.build([col], [{"kind": "object", "name": "巡检车辆"}])
+    labels = {"status": [col]}
+    for value in ("火星", "readyish", "'火星的车辆'"):
+        for operator in ("为", "不为", "!=", "是否为", "是不是", "是否等于", "是否不为"):
+            q = f"列出 Status {operator}{value}的巡检车辆，不限制时间。"
+            clarify = guards.unknown_value_clarify(q, idx, idx.resolve(q), labels)
+            assert clarify and clarify["term"] == value.strip("'")
+            assert clarify["options"] == ["ready", "standby"]
+    for q in (
+        "列出 Status 为ready的巡检车辆，不限制时间。",
+        "显示 Status 不为standby且得分不低于5的巡检车辆。",
+        "统计Status为空的巡检车辆。",
+        "列出巡检车辆中 Status 为ready且得分不低于20的车辆。",
+        "列出巡检车辆的编号和名称，并判断每台车辆的Status是否为ready，不限制时间。",
+        "判断Status是不是ready，不限制时间。",
+        "判断Status是否等于ready，不限制时间。",
+        "判断Status是否不为standby，不限制时间。",
+    ):
+        assert guards.unknown_value_clarify(q, idx, idx.resolve(q), labels) is None
+    q = "列出巡检车辆中火星Status的数量，同时排除Status为standby的记录"
+    assert guards.unknown_value_clarify(q, idx, idx.resolve(q), labels)["term"] == "火星status"
+    q = "出厂Status的数量"
+    assert guards.unknown_value_clarify(q, idx, idx.resolve(q), labels)["term"] == "出厂status"
+
+
+def test_projection_aliases_and_removed_filters_are_not_unknown_enum_values():
+    col = vi.Col("device", "status", "Status", values=["ready", "standby"])
+    idx = vi.build([col], [{"kind": "object", "name": "设备", "api": "Device"}])
+    labels = {"status": [col], "状态": [col]}
+    for question in (
+        "列出设备，显示编号id、名称name、状态status和评分score，按编号升序，不限制时间，不过滤状态。",
+        "只显示状态status和编号id。",
+        "返回名称name、状态status。",
+        "查询设备，不限制状态。",
+        "查询设备，不再筛选状态。",
+        "取消对状态的限制。",
+    ):
+        assert guards.unknown_value_clarify(question, idx, idx.resolve(question), labels) is None
+    for question in ("显示Status为火星的设备", "显示火星Status的数量"):
+        assert guards.unknown_value_clarify(question, idx, idx.resolve(question), labels) is not None
+
+
 def _t(sql):
     return sqlglot.parse_one(sql, read="postgres")
 

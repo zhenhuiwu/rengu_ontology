@@ -147,6 +147,7 @@ class RuleHit(CodeMixin, AppendOnlyTableMixin, Base):
     dedupe_key: Mapped[str | None] = mapped_column(String(200))
     result: Mapped[HitResult] = mapped_column(enum_column(HitResult, 16), nullable=False)
     alert_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("alert.id"), index=True)
+    source_read: Mapped[dict | None] = mapped_column(JsonType, comment="同次实际读取来源证据；历史缺失保留为空")
 
 
 class RuleScheduleCursor(IdMixin, MutableTableMixin, Base):

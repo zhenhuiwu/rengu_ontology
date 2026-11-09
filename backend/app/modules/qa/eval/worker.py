@@ -7,9 +7,13 @@
 import argparse
 import asyncio
 import sys
+from pathlib import Path
 
 import procrastinate
+from dotenv import load_dotenv
 from sqlalchemy import or_, select
+
+load_dotenv(Path(__file__).resolve().parents[4] / ".env", override=False)
 
 from app.core.config import get_settings
 from app.db import models as _models  # noqa: F401  独立进程也必须完整登记ORM关联模型。
@@ -18,17 +22,25 @@ from app.jobs.scope import scoped_sessions, workspace_ids
 from app.jobs.recovery import ReliableApp
 from app.modules.qa import eval_gen
 from app.modules.qa.eval import daily, job
-from app.modules.qa.eval.queue import LOCK, QUEUE, TASK
+from app.modules.qa.eval.queue import LOCK, QUEUE, TASK, isolate_selected, restore_selected
 from app.modules.qa.models import QaEvalRun, RunStatus
 
 
-def build_app(*, enable_daily: bool = False) -> procrastinate.App:
+def build_app(*, enable_daily: bool = False, selection: tuple[int, str, int] | None = None) -> procrastinate.App:
     url = get_settings().database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
     worker = ReliableApp(connector=procrastinate.PsycopgConnector(conninfo=url))
-    worker.task(name=TASK, queue=QUEUE, lock=LOCK)(run)
-    eval_gen.register(worker, QUEUE)  # 每日按本体自动出评测题（同队列，独立锁）
-    if enable_daily:
-        daily.register(worker, QUEUE)
+    if selection is None:
+        worker.task(name=TASK, queue=QUEUE, lock=LOCK)(run)
+        eval_gen.register(worker, QUEUE)  # 每日按本体自动出评测题（同队列，独立锁）
+        if enable_daily:
+            daily.register(worker, QUEUE)
+    else:
+        async def selected_task(context, run_code: str, ontology_id: int):
+            from app.core.errors import AppError
+            if (ontology_id, run_code, context.job.id) != selection:
+                raise AppError("领取任务与选定合同不符", code="QA_EVAL_SELECTION_INVALID", status_code=409)
+            await run(run_code, ontology_id)
+        worker.task(name=TASK, queue=QUEUE, lock=LOCK, pass_context=True)(selected_task)
     return worker
 
 
@@ -77,7 +89,50 @@ END $$;
 app = build_app()  # 默认只登记手动评测与自动出题；每日模型评测须显式启用。
 
 
+async def run_selected(ontology_id: int, run_code: str, queue_job_id: int) -> None:
+    """Official one-job consumption, with a deterministic private queue and no periodic registry."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from app.common.ontology import set_ontology_scope
+    from app.core.errors import AppError
+    from app.db.dialects import get_adapter
+    from app.db.session import get_engine
+    from app.modules.versioning.sections import load_sections
+
+    load_sections()
+    worker = build_app(selection=(ontology_id, run_code, queue_job_id))
+    try:
+        async with get_engine().connect() as connection:
+            session = AsyncSession(bind=connection, expire_on_commit=False)
+            session.info["workspace_worker"] = True
+            await set_ontology_scope(session, ontology_id)
+            await session.rollback()
+            async with session, get_adapter(session).session_lock(connection, f"qa.eval.selected.{ontology_id}.{queue_job_id}"):
+                private_queue = await isolate_selected(session, run_code, queue_job_id)
+                await session.commit()
+                try:
+                    async with worker.open_async(), job.worker_lifespan():
+                        await worker.run_worker_async(queues=[private_queue], concurrency=1, wait=False,
+                                                      shutdown_graceful_timeout=5)
+                finally:
+                    await session.rollback()
+                    state = await restore_selected(session, run_code, queue_job_id)
+                    await session.commit()
+                if state not in ("succeeded", "failed"):
+                    raise AppError("选定任务未被执行，已恢复原队列", code="QA_EVAL_SELECTION_UNSETTLED", status_code=409)
+                result = await session.scalar(select(QaEvalRun).where(QaEvalRun.code == run_code))
+                run_status = result.status
+                print(f"Selected evaluation {run_code}: queue job {queue_job_id} {state}, run {run_status.value}")
+                await session.rollback()
+                if state != "succeeded" or run_status != RunStatus.done:
+                    raise AppError("选定评测未正常完成，请核对原运行", code="QA_EVAL_SELECTION_FAILED", status_code=409)
+    finally:
+        await dispose_engine()
+
+
 async def main(install_schema: bool = False, *, enable_daily: bool = False) -> None:
+    from app.modules.versioning.sections import load_sections
+
+    load_sections()
     worker = build_app(enable_daily=True) if enable_daily else app
     if install_schema:
         async with worker.open_async():
@@ -87,6 +142,8 @@ async def main(install_schema: bool = False, *, enable_daily: bool = False) -> N
             if not row["installed"]:
                 await worker.schema_manager.apply_schema_async()
             await worker.connector.execute_query_async(query=GRANT_RUNTIME)
+            from app.jobs.operations_setup import prepare_queue_operations
+            await prepare_queue_operations(worker.connector)
         return
     recovery_started = False
     try:
@@ -121,7 +178,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="仅消费QA评测队列；不启动其他模块空任务")
     parser.add_argument("--install-schema", action="store_true", help="仅初始化Procrastinate schema后退出")
     parser.add_argument("--enable-daily", action="store_true", help="显式启用每日自动模型评测（默认关闭）")
+    parser.add_argument("--ontology-id", type=int, help="选定运行所属本体，须与另两项同时指定")
+    parser.add_argument("--run-code", help="只执行这个原始待运行评测")
+    parser.add_argument("--queue-job-id", type=int, help="原始持久队列任务号")
     arguments = parser.parse_args()
+    selected = (arguments.ontology_id, arguments.run_code, arguments.queue_job_id)
+    if any(value is not None for value in selected) and (not all(selected) or arguments.enable_daily or arguments.install_schema):
+        parser.error("选定模式须同时提供 --ontology-id/--run-code/--queue-job-id，且不能混合全局选项")
     if sys.platform == "win32":  # psycopg async不支持ProactorEventLoop。
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-    asyncio.run(main(install_schema=arguments.install_schema, enable_daily=arguments.enable_daily))
+    if all(selected):
+        asyncio.run(run_selected(arguments.ontology_id, arguments.run_code, arguments.queue_job_id))
+    else:
+        asyncio.run(main(install_schema=arguments.install_schema, enable_daily=arguments.enable_daily))

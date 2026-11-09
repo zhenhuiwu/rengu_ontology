@@ -207,7 +207,7 @@ async def pending_definition_drafts(
     session: AsyncSession, kind: str, section: str, *, codes: list[str] | None = None, new_only: bool = False
 ) -> dict[str, dict]:
     """公开读取未发布定义草稿；删除目标/变更单后立即消失，不维护第二份pending状态。"""
-    from app.core.schema import _fmt_dt
+    from app.core.schema import _fmt_dt_seconds as _fmt_dt
     from app.modules.static.models import ChangeRequest, CrItem, CRStatus, CrTarget
 
     if codes == []:

@@ -15,6 +15,7 @@ from app.common.ontology import require_ontology_id
 from app.common.sql_guard import assert_single_select, governed_tables, normalize_read_identifiers, row_filters_for, run_guarded
 from app.core.config import get_settings
 from app.core.errors import AppError, Forbidden
+from app.core.schema import temporal_columns
 from app.db.session import QaReadonlyNotConfigured, get_qa_readonly_engine
 from app.modules.qa.chain import ROW_LIMIT, _cell, wrap_limit
 from app.modules.static.explorer import snapshot_flags
@@ -29,11 +30,19 @@ def unavailable(message):
 
 
 async def fingerprint(session, user):
+    from app.modules.governance.policy import load_definition, policy_graph, policy_roles
+
+    definition = await load_definition(session)
+    bindings = governed_tables(require_ontology_id(session), session)
     value = {
         "user": user.id,
         "ontology": user.ontology_id,
-        "filters": await row_filters_for(user, session),
+        "filters": await row_filters_for(user, session) if bindings else {"noBusinessBindings": True},
         "func": user.func,
+        "purpose": session.info.get("data_purpose"),
+        "roles": sorted(await policy_roles(session, user)) if definition["resources"] else [],
+        "governance": definition,
+        "metadataWatermark": (await policy_graph(session))["metadataWatermark"],
     }
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()
@@ -133,6 +142,41 @@ async def turn_plan(session, turn, release):
     return await validate_plan(card, release, session)
 
 
+async def validate_composition_versions(sql, snapshots, session):
+    """Config edits invalidate replay even while the current formal release ID is unchanged."""
+    from app.common.sql_guard import _real_tables
+    from app.modules.data.models import ExternalReadBinding
+    from app.modules.data.object_composition import external_composition
+
+    bindings = governed_tables(require_ontology_id(session), session)
+    tree = assert_single_select(sql)
+    normalize_read_identifiers(tree, bindings)
+    for name in {table.name for table in _real_tables(tree)}:
+        binding = bindings.get(name)
+        if binding is None or binding.inherit:
+            continue
+        code = binding.object_type
+        records = [(snapshot.get("objectBindings") or {}).get(code) or {} for snapshot in snapshots]
+        current = session.info.get("object_compositions", {}).get(code)
+        if current is None and not any((record.get("supplementary") or {}).get("version") == 2 for record in records):
+            continue
+        if any(record.get("supplementary") != current for record in records):
+            raise unavailable("多来源关联、基数、聚合或冲突策略已变化，请重新确认回答")
+        if binding.storage_kind == "mirror":
+            _, version = await external_composition(session, code)
+            external = await session.scalar(select(ExternalReadBinding).where(
+                ExternalReadBinding.ontology_id == require_ontology_id(session), ExternalReadBinding.object_code == code,
+            ))
+            if external is None:
+                raise unavailable("原生读取授权已不可用")
+            native_source = {"datasource": external.datasource_code, "schema": external.schema_name,
+                             "table": external.table_name, "declaredUniqueKey": external.declared_unique_key}
+            if any(record.get("mainKind") != "mirror" or record.get("mainSource") != native_source
+                   or record.get("nativeVersion") != external.lock_version
+                   or record.get("compositionVersion") != version for record in records):
+                raise unavailable("原生主来源授权或补充来源配置版本已变化，请重新确认回答")
+
+
 async def validate_plan(card, release, session):
     if getattr(card.viz, "value", card.viz) != "表格":
         raise unavailable("卡片未保存明确的图形映射，不能推断展示结果")
@@ -146,6 +190,7 @@ async def validate_plan(card, release, session):
         raise unavailable("卡片口径待更新，请先确认已发布口径")
     public_columns(plan["sql"], original, session)
     public_columns(plan["sql"], release, session)
+    await validate_composition_versions(plan["sql"], (original.snapshot or {}, release.snapshot or {}), session)
     from app.modules.qa.models import QaTurn
     turn_id = getattr(card, "source_turn_id", None)
     turn = await session.scalar(select(QaTurn).where(QaTurn.id == turn_id)) if turn_id else None
@@ -192,7 +237,7 @@ async def validate_plan(card, release, session):
             if any(old_obj.get(k) != new_obj.get(k) for k in ("api", "source", "table", "pk", "status")):
                 raise unavailable("查询引用的对象来源或主键已变化")
             if not binding.inherit:
-                if binding.source_sql:
+                if binding.storage_kind in ("mirror", "elasticsearch"):
                     from app.modules.data.models import ExternalReadBinding
                     external = await session.scalar(select(ExternalReadBinding).where(ExternalReadBinding.object_code == code))
                     if external is None or old_obj.get("table") != f"{external.schema_name}.{external.table_name}":
@@ -212,9 +257,23 @@ async def validate_plan(card, release, session):
                     if new_binding.get("table") != parent.name:
                         raise unavailable("当前主表与发布绑定不一致")
                     if binding is parent:
-                        if not columns <= set(new_binding.get("readColumns") or []):
+                        def approved(record):
+                            result = set((record or {}).get("readColumns") or [])
+                            spec = (record or {}).get("supplementary") or {}
+                            if spec.get("version") == 2:
+                                for source in spec.get("sources", []):
+                                    for api in source.get("fields", {}):
+                                        prop = ((new.get("properties") or {}).get(code) or {}).get(api) or {}
+                                        flags = snapshot_flags(code, {**prop, "api": api}, 0, release.ontology_id)
+                                        result.update(value for value in (flags.get("backing_column"), prop.get("source"), ((binding.source_metadata or {}).get("fields", {}).get(api) or {}).get("outputColumn")) if value)
+                            return result
+                        if (binding.source_metadata or {}).get("kind") == "composition":
+                            current_spec = session.info.get("object_compositions", {}).get(code)
+                            if (old_binding or {}).get("supplementary") != current_spec or new_binding.get("supplementary") != current_spec:
+                                raise unavailable("多来源组合的关联、基数、聚合或冲突策略已变化，请重新确认回答")
+                        if not columns <= approved(new_binding):
                             raise unavailable("当前版本未授权查询引用的字段")
-                        if old_binding is not None and (old_binding.get("table") != parent.name or not columns <= set(old_binding.get("readColumns") or [])):
+                        if old_binding is not None and (old_binding.get("table") != parent.name or not columns <= approved(old_binding)):
                             raise unavailable("原版本未授权查询引用的字段")
                     else:
                         current_spec = (session.info.get("supplementary_bindings", {}).get(code) or ({}, None))[0]
@@ -238,7 +297,7 @@ async def validate_plan(card, release, session):
                     matches = []
                     for n, (api, prop) in enumerate(props.items()):
                         flags = snapshot_flags(code, {**prop, "api": api}, n, release.ontology_id)
-                        if (flags.get("backing_column") or prop.get("source")) == column:
+                        if (prop.get("source") if binding.storage_kind in ("mirror", "elasticsearch") else flags.get("backing_column") or prop.get("source")) == column or ((binding.source_metadata or {}).get("fields", {}).get(api) or {}).get("outputColumn") == column:
                             matches.append((api, prop, flags))
                     if len(matches) != 1:
                         return None
@@ -281,7 +340,7 @@ def public_columns(sql, release, session):
         ):
             prop = {**raw, "api": api}
             flags = snapshot_flags(binding.object_type, prop, n, release.ontology_id)
-            column = flags.get("backing_column") or prop.get("source")
+            column = ((binding.source_metadata or {}).get("fields", {}).get(api) or {}).get("outputColumn") or (prop.get("source") if binding.storage_kind in ("mirror", "elasticsearch") else flags.get("backing_column") or prop.get("source"))
             if (
                 isinstance(column, str)
                 and not prop.get("sensitive")
@@ -290,6 +349,8 @@ def public_columns(sql, release, session):
                 and (binding.projection is None or column in binding.projection)
             ):
                 allowed[name].add(column)
+                if (binding.source_metadata or {}).get("kind") == "composition" and prop.get("source") in binding.projection:
+                    allowed[name].add(prop["source"])
     for scope in traverse_scope(tree):
         sources = {}
         join_only = set()
@@ -340,10 +401,13 @@ def public_columns(sql, release, session):
 
 def result_cache(result):
     names = list(result.keys())
-    values = [[_cell(value) for value in row] for row in result.fetchall()]
+    raw_rows = result.fetchall()
+    column_types = temporal_columns(raw_rows)
+    values = [[_cell(value) for value in row] for row in raw_rows]
     truncated = len(values) > ROW_LIMIT
     values = values[:ROW_LIMIT]
-    columns = [{"key": f"c{i}", "title": str(name)} for i, name in enumerate(names)]
+    columns = [{"key": f"c{i}", "title": str(name),
+        **({"dataType": column_types[i]} if i in column_types else {})} for i, name in enumerate(names)]
     items = [{f"c{i}": value for i, value in enumerate(row)} for row in values]
     preview = [
         [
@@ -404,6 +468,7 @@ async def current_viewer(session, user):
 
 
 async def projected_cards(session, user, page, ctx, *, temporary=False):
+    from app.modules.governance.query_guard import check_sql
     from app.modules.qa.service import card_out, denied_card
 
     viewer = await current_viewer(session, user)
@@ -415,12 +480,16 @@ async def projected_cards(session, user, page, ctx, *, temporary=False):
         current = await fingerprint(session, viewer)
     except AppError:
         current = None
+    governed = governed_tables(require_ontology_id(session), session)
     for card in page.cards:
         frame = denied_card(card_out(card))
         try:
             if ctx.ver:
                 raise unavailable("历史模式不能用当前数据重算页面")
             plan = await validate_plan(card, release, session)
+            tree = assert_single_select(plan["sql"])
+            normalize_read_identifiers(tree, governed)
+            await check_sql(session, viewer, tree, governed)
             if current is None:
                 raise unavailable("当前身份没有可执行的数据范围")
             if card.perm_fingerprint == current and execution(card).get("releaseId") == release.id:

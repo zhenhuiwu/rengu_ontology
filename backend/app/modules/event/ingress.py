@@ -121,7 +121,7 @@ async def receive(session, body: IngressIn, request=None) -> dict:
     if previous is not None:
         if previous.envelope_hash != digest or previous.is_test:
             raise bad("eventId已存在且信封内容不一致", "EVENT_ID_CONFLICT", 409)
-        return {"eventId": previous.code, "deduped": previous.outcome == EventOutcome.deduped}
+        return {"eventId": previous.code, "deduped": True}
     matches = list(
         await session.scalars(
             select(EventType.id).where(
@@ -183,6 +183,8 @@ async def receive(session, body: IngressIn, request=None) -> dict:
             )
         else:
             state.last_accepted_at = now
+    definition = event_def(event_type)
+    inert = definition.get("subscribers") == []
     session.add(
         Event(
             code=body.event_id,
@@ -191,8 +193,8 @@ async def receive(session, body: IngressIn, request=None) -> dict:
             obj_kind=event_type.obj_kind,
             object_id=body.object_id,
             obj_label=body.object_id,
-            summary="入站事件已去重" if duplicate else "已接收，等待订阅投递",
-            outcome=EventOutcome.deduped if duplicate else EventOutcome.pending,
+            summary="入站事件已去重" if duplicate else "无订阅方，无需投递" if inert else "已接收，等待订阅投递",
+            outcome=EventOutcome.deduped if duplicate else EventOutcome.delivered if inert else EventOutcome.pending,
             subscriber_count=0,
             dedup_key=key,
             latency_ms=None,
@@ -203,7 +205,7 @@ async def receive(session, body: IngressIn, request=None) -> dict:
             trace_id=body.trace_id,
             envelope_hash=digest,
             ingested_at=now,
-            definition_snapshot=event_def(event_type),
+            definition_snapshot=definition,
             release_id=release.id if release else None,
             is_test=False,
             created_by=created_by,

@@ -10,7 +10,8 @@ weekly（列表 / 详情 / 订阅方的近 7 天次数）是运行统计，不�
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, literal, select, union_all
+from sqlalchemy import cast, exists, func, literal, select, union_all
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload
 
@@ -21,6 +22,7 @@ from app.core.errors import AppError, NotFound
 from app.modules.action.service import ALL, defs_for_view, find
 from app.modules.event.models import (
     Event,
+    EventDelivery,
     EventEnvelopeField,
     EventOutcome,
     EventPayloadField,
@@ -29,6 +31,35 @@ from app.modules.event.models import (
 )
 from app.modules.event.repo import EventRepo, EventTypeRepo
 from app.modules.event.sections import SECTION, event_def, field_dict
+
+
+async def settle_inert_events(session, user, type_id, ip):
+    from app.common.auth import check_func
+    from app.core.errors import Forbidden
+    from app.modules.admin.repo import insert_audit
+
+    check_func(user, "event-types", "manage")
+    if user.ontology_role != "owner" or user.api_key_prefix or user.is_service_account:
+        raise Forbidden("只有本体所有者可以核对无订阅事件")
+    parent = await session.scalar(select(EventType.id).where(
+        EventType.code == type_id, EventType.retired_release_id.is_(None)))
+    if parent is None:
+        raise NotFound("事件类型不存在")
+    eligible = select(Event).where(
+        Event.event_type_id == parent, Event.outcome == EventOutcome.pending,
+        Event.is_seed.is_(False), Event.is_test.is_(False),
+        cast(Event.definition_snapshot["subscribers"], JSONB) == cast([], JSONB),
+        ~exists(select(EventDelivery.id).where(EventDelivery.event_id == Event.id)),
+    )
+    rows = list(await session.scalars(eligible.options(raiseload("*")).order_by(Event.id).limit(200)
+                                     .with_for_update(of=Event, skip_locked=True)))
+    for row in rows:
+        row.outcome, row.summary = EventOutcome.delivered, "无订阅方，无需投递"
+    if rows:
+        await insert_audit(session, actor=f"{user.name}（{user.id}）", action="核对无订阅事件",
+                           target=f"{type_id} · {len(rows)}条", ip=ip, created_by=user.id)
+    await session.flush()
+    return {"settled": len(rows), "hasMore": bool(await session.scalar(select(exists(eligible))))}
 
 
 class EventTypeService:
@@ -178,18 +209,23 @@ class EventTypeService:
 
     async def versions(self, ctx: ViewContext, type_id: str) -> list[dict[str, Any]]:
         """和详情一样按视图判断可见：已下线（或 ?ver= 那一版里没有）的类型 404。"""
-        await self.one(ctx, type_id)
+        definition = await self.one(ctx, type_id)
         et: EventType = await self.repo.get_by_code_or_404(type_id)
+        versions = list(await self.repo.versions(et.id))
+        active = definition.get("version") if ctx.ver else et.version
+        if ctx.ver:
+            cutoff = next((i for i, row in enumerate(versions) if row.ver == active), None)
+            versions = versions[cutoff:] if cutoff is not None else []
         return [
             {
                 "ver": v.ver,
                 "release": v.release_ver,
-                "status": "生效中" if v.ver == et.version else "已替代",
+                "status": "生效中" if v.ver == active else "已替代",
                 "by": v.by_name,
                 "at": v.at,
                 "change": v.change_note,
             }
-            for v in await self.repo.versions(et.id)
+            for v in versions
         ]
 
 

@@ -57,19 +57,30 @@ async def options(session):
 
 
 async def values(session, user, code, path, *, selected=None, kw=""):
+    from app.common.object_identity import source_columns
+    from app.modules.governance.query_guard import property_resources
+
     mapping = await source_mapping(session, code)
     hops, _ = resolve_path(mapping.links, path)
     if not hops[-1].target_object:
         raise AppError("路径没有已发布目标对象", code="BAD_ROW_FILTER", status_code=422)
-    await enforce(
-        session,
-        user,
-        [identity("property", hops[-1].target_object, path.split(".")[-1])],
-        "filter",
-        unmasked=True,
-    )
-    statement, column = path_rows(mapping, path)
-    statement = await apply_row_filter(statement, user, code, mapping.columns, mapping.links)
+    statement, column, sources = path_rows(mapping, path, include_sources=True)
+    properties = await property_resources(session)
+    resources = {identity("property", hops[-1].target_object, path.split(".")[-1])}
+    for index, link in enumerate(hops):
+        keys = [(sources[index][0], link.local.name), (sources[index + 1][0], link.target_key.name)]
+        for object_code, field in keys:
+            mapped = properties.get((object_code, field))
+            if not mapped:
+                raise AppError("路径关联键没有公开属性依据", code="BAD_ROW_FILTER", status_code=422)
+            resources.update(mapped)
+    resources.update(identity("object", object_code) for object_code, _ in sources)
+    await enforce(session, user, resources, "filter", unmasked=True)
+    for object_code, source in sources:
+        target = mapping if object_code == code else await source_mapping(session, object_code)
+        statement = await apply_row_filter(
+            statement, user, object_code, source_columns(target, source), target.links
+        )
     statement = statement.where(column.is_not(None))
     if selected is not None:
         statement = statement.where(column.in_(selected))

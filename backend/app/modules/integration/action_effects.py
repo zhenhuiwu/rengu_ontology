@@ -168,6 +168,7 @@ async def retain_effects(session, user, run, definition, event_type):
                     event_type=effect["target"],
                     occurred_at=previous.occurred_at if previous else clock.now(),
                     source="action.effect",
+                    trace_id=previous.trace_id if previous else run.code,
                     object_type=data["objectType"],
                     object_id=data["objectId"],
                     payload=data["payload"],

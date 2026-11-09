@@ -55,7 +55,7 @@ def typed(value, annotation):
         raise AppError("函数输入或结果不符合绑定版本的类型", code="FUNCTION_TYPE_INVALID", status_code=422)
 
 
-async def invoke_version(session, user, code: str, version: str, inputs: dict, *, strict_local=True):
+async def version_snapshot(session, user, code: str, version: str):
     check_func(user, "functions", "view")
     await authorize(session, user, code)
     if not isinstance(code, str) or not isinstance(version, str) or not version or version == "current":
@@ -80,5 +80,13 @@ async def invoke_version(session, user, code: str, version: str, inputs: dict, *
         or not 1 <= snapshot["timeoutS"] <= 120
     ):
         raise AppError("函数版本执行配置无效", code="FUNCTION_VERSION_UNAVAILABLE", status_code=409)
+    return snapshot
+
+
+async def invoke_version(session, user, code: str, version: str, inputs: dict, *, strict_local=True):
+    session.info.pop("last_function_invocation", None)
+    snapshot = await version_snapshot(session, user, code, version)
+    if snapshot.get("runtimeMode") == "remote_job":
+        raise AppError("异步函数需要通过持久任务提交", code="FUNCTION_ASYNC_REQUIRED", status_code=422)
     return await invoke_snapshot(snapshot, inputs, ontology_id=require_ontology_id(session), code=code,
-                                 version=version, strict_local=strict_local)
+                                 version=version, strict_local=strict_local, session=session, user=user)

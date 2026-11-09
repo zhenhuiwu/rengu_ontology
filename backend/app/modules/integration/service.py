@@ -35,10 +35,10 @@ CODE_LOCK = "integration.ext_system.code"
 
 
 def is_writeback_target(s: ExtSystem) -> bool:
-    """前端 writebackSystems()：生产环境且未停用。"""
+    """Database targets still require an explicit independent write grant in either environment."""
     if getattr(s, "local_only", False):
         return local_demo_matches(s)
-    return s.env == PROD and s.status != ExtSystemStatus.disabled
+    return s.env in (PROD, "测试") and s.status != ExtSystemStatus.disabled
 
 
 async def validate_database_endpoint(session, endpoint):
@@ -59,7 +59,7 @@ class ExtSystemService:
     def search_query(self, *, writeback: bool, kw: str | None):
         stmt = select(ExtSystem)
         if writeback:
-            permitted = and_(ExtSystem.local_only.is_(False), ExtSystem.env == PROD)
+            permitted = and_(ExtSystem.local_only.is_(False), ExtSystem.env.in_((PROD, "测试")))
             for target in local_demo_selections() if local_demo_config() else []:
                 if local_demo_ready(target):
                     permitted = or_(
@@ -166,6 +166,15 @@ class ExtSystemService:
             raise AppError(
                 "本机演示系统不能修改环境、类型或地址", code="LOCAL_DEMO_IMMUTABLE", status_code=409
             )
+        target = None if body.endpoint.startswith('database://') else local_demo_selection(obj.ontology_id, obj.code)
+        if not obj.local_only and target:
+            candidate = ExtSystem(code=obj.code, ontology_id=obj.ontology_id, local_only=True, **values)
+            if not local_demo_matches(candidate):
+                raise AppError(
+                    "指定本机演示系统的环境、地址或适配器配置不匹配",
+                    code="LOCAL_DEMO_INVALID", status_code=422,
+                )
+            values["local_only"] = True
         for field, column in (("auth", "auth_type"), ("auth_detail", "auth_detail")):
             if field not in body.model_fields_set:
                 values.pop(column)
