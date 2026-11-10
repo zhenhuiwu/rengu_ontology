@@ -123,14 +123,16 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
         <a-input-search v-model:value="kw" placeholder="搜索函数" allow-clear />
         <a-select v-model:value="statusF" class="fn-sel" :options="['全部', '已发布', '草稿', '已停用'].map((v) => ({ value: v, label: v }))" />
       </div>
-      <div class="fn-items side-list-items">
-        <div v-for="f in listPaged.items" :key="f.id" class="fn-item side-list-item" :class="{ on: f.id === fn.id, active: f.id === fn.id }" @click="select(f.id)">
-          <div class="fn-l1 side-list-row" :title="`${f.name} · ${f.title} · ${f.usedBy.length ? f.usedBy.length + ' 处使用' : '未使用'}`">
-            <span class="t-14 num fn-ellip side-list-name">{{ f.name }}</span>
-            <a-badge :status="statusBadge(f.status)" :text="f.status" class="fn-badge" />
-          </div>
-        </div>
-      </div>
+      <ul class="fn-items side-list-items">
+        <li v-for="f in listPaged.items" :key="f.id" class="side-list-li">
+          <button type="button" class="fn-item side-list-item" :class="{ on: f.id === fn.id, active: f.id === fn.id }" @click="select(f.id)">
+            <span class="fn-l1 side-list-row" :title="`${f.name} · ${f.title} · ${f.usedBy.length ? f.usedBy.length + ' 处使用' : '未使用'}`">
+              <span class="t-14 num fn-ellip side-list-name">{{ f.name }}</span>
+              <a-badge :status="statusBadge(f.status)" :text="f.status" class="fn-badge" />
+            </span>
+          </button>
+        </li>
+      </ul>
       <div class="fn-pager-foot side-list-foot">
         <AppPagination v-model:page="lpage" variant="simple" :total="listRows.length" :size="LSIZE" unit="个函数" />
       </div>
@@ -180,7 +182,7 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
           <div v-for="u in fn.usedBy" :key="u.name" class="fn-use">
             <a-tag>{{ u.kind }}</a-tag><span class="c-1">{{ u.name }}</span>
           </div>
-          <div v-if="pending" class="t-12 c-2 fn-pend">变更中：<a @click="router.push({ path: '/build/ontology/releases', query: { cr: pending.cr } })">{{ pending.cr }}</a> · {{ pending.note }}</div>
+          <div v-if="pending" class="t-12 c-2 fn-pend">变更中：<router-link :to="{ path: '/build/ontology/releases', query: { cr: pending.cr } }">{{ pending.cr }}</router-link> · {{ pending.note }}</div>
           <div class="t-14 fw-600 c-1 fn-h">运行参数</div>
           <a-descriptions :column="1" bordered size="small" class="fn-desc">
             <a-descriptions-item label="运行环境">{{ fn.runtime }}</a-descriptions-item>
@@ -193,7 +195,7 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
 
       <div v-else-if="tab === 'test'" class="fn-body fn-test">
         <div class="fn-tcol">
-          <div class="fn-thead"><span class="t-14 fw-600 c-1">输入</span><a class="t-12" @click="resetTest">恢复示例</a></div>
+          <div class="fn-thead"><span class="t-14 fw-600 c-1">输入</span><button type="button" class="ui-text-btn t-12" @click="resetTest">恢复示例</button></div>
           <a-textarea v-model:value="testInput" class="fn-ta num" :auto-size="false" />
           <div class="fn-trun">
             <span class="t-12 c-3">在测试环境运行，不写入任何数据</span>
@@ -203,7 +205,7 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
         <div class="fn-tcol">
           <div class="fn-thead">
             <span class="t-14 fw-600 c-1">{{ testOut ? '本次运行结果' : '示例输出' }}</span>
-            <span v-if="testOut" class="t-12 c-2 fn-tok"><span class="fn-dot tl-normal" />成功 · 耗时 <span class="num">{{ testOut.ms }} ms</span> · <span class="num">{{ testOut.at }}</span> · 运行于 测试环境 · 不写入数据</span>
+            <span v-if="testOut" class="t-12 c-2 fn-tok"><span class="fn-dot tl-normal" aria-hidden="true" />成功 · 耗时 <span class="num">{{ testOut.ms }} ms</span> · <span class="num">{{ testOut.at }}</span> · 运行于 测试环境 · 不写入数据</span>
             <span v-else class="t-12 c-3 fn-tok">还没有运行；下面是函数登记的示例输出</span>
           </div>
           <pre class="fn-pre fn-out num">{{ testOut ? testOut.text : JSON.stringify(fn.sampleOut, null, 2) }}</pre>
@@ -215,7 +217,7 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
     </div>
   </div>
 
-  <a-drawer :open="formOpen" :width="640" :title="isNew ? '新建函数' : `编辑函数 · ${fn.name}`" @close="closeForm">
+  <a-drawer :open="formOpen" :width="'min(640px, 100vw)'" :title="isNew ? '新建函数' : `编辑函数 · ${fn.name}`" @close="closeForm">
     <a-form layout="vertical" :model="form">
       <a-form-item label="函数名"><a-input v-if="isNew" v-model:value="form.name" placeholder="英文小写加下划线，如 calc_score" /><a-input v-else :value="fn.name" disabled /></a-form-item>
       <a-form-item label="中文名" required><a-input v-model:value="form.title" /></a-form-item>
@@ -242,7 +244,7 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
 .fn-items { flex: 1; min-height: 0; }
 .fn-l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .fn-ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.fn-item :deep(.ant-badge-status-text) { color: var(--g9); font-size: 12px; line-height: 18px; font-weight: 400; }
+.fn-item :deep(.ant-badge-status-text) { color: var(--g9); font-size: var(--fs-12); line-height: 18px; font-weight: var(--fw-regular); }
 .fn-badge { margin-left: auto; flex: none; }
 .fn-detail { flex: 1; min-width: 0; }
 .fn-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 20px 4px; }
@@ -271,4 +273,6 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
 .fn-tok { display: inline-flex; align-items: center; gap: 6px; }
 .fn-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .fn-foot { display: flex; justify-content: flex-end; gap: 8px; }
+button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
+button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
 </style>

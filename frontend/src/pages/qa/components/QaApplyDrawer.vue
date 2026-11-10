@@ -24,8 +24,8 @@ function submit() {
 </script>
 
 <template>
-  <a-drawer :open="open" title="申请数据权限" :width="480" @close="emit('close')">
-    <a-form layout="vertical" class="qa-ap">
+  <a-drawer :open="open" title="申请数据权限" :width="'min(480px, 100vw)'" :closable="!submitting" :mask-closable="!submitting" :keyboard="!submitting" @close="!submitting && emit('close')">
+    <a-form layout="vertical" :disabled="submitting" class="qa-ap">
       <a-form-item label="申请范围" required>
         <a-input v-model:value="scope" :readonly="!real || readonly" :maxlength="60" />
         <div class="t-12 c-3 qa-ap-hint">{{ real ? '填写实际需要的业务范围。超出系统支持范围的申请需进一步评估。' : '按你刚才的提问预填；通过后，该范围按行级权限对你开放。' }}</div>
@@ -40,7 +40,7 @@ function submit() {
     </a-form>
     <template #footer>
       <div class="qa-ap-foot">
-        <a-button @click="emit('close')">取消</a-button>
+        <a-button :disabled="submitting" @click="emit('close')">取消</a-button>
         <a-button type="primary" :disabled="!canSubmit" :loading="submitting" @click="submit">提交申请</a-button>
       </div>
     </template>

@@ -22,5 +22,5 @@ function source(value: AutomationBinding['source']) { emit('update:modelValue', 
 .flow-binding { display: flex; gap: 8px; min-width: 0; align-items: flex-start; }
 .binding-source { flex: 0 0 142px; }
 .binding-path { flex: 1; min-width: 0; }
-.binding-selection { display:grid;gap:6px;flex:1;min-width:0; }.binding-selection small {color:var(--g8);font-size:11px;}
+.binding-selection { display:grid;gap:6px;flex:1;min-width:0; }.binding-selection small {color:var(--g8);font-size:var(--fs-12);}
 </style>

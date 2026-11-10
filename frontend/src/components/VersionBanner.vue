@@ -11,11 +11,10 @@ const { exit } = useVersion();
   <div v-if="app.viewMode === 'history'" class="vb t-12" role="status">
     <HistoryOutlined class="c-warning" />
     <span class="c-1">正在查看历史版本 <span class="num">{{ app.viewVersion }}</span> · 只读 ·</span>
-    <a class="vb-back" @click="exit">返回当前版本</a>
+    <button type="button" class="ui-text-btn" @click="exit">返回当前版本</button>
   </div>
 </template>
 
 <style scoped>
 .vb { height: var(--banner-h); flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--warning-bg); border-bottom: var(--border); }
-.vb-back { color: var(--brand); }
 </style>

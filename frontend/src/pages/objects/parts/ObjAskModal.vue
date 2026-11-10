@@ -64,7 +64,7 @@ const countText = computed(() => (props.scope.single ? '' : `共 ${fmtInt(props.
 </script>
 
 <template>
-  <a-modal v-model:open="open" :title="scope.single ? `对「${scope.single.title}」提问` : '用这批对象提问'" :width="720" :footer="null" destroy-on-close>
+  <a-modal v-model:open="open" :title="scope.single ? `对「${scope.single.title}」提问` : '用这批对象提问'" :width="'min(720px, 94vw)'" :body-style="{ maxHeight: '74vh', overflowY: 'auto' }" :footer="null" destroy-on-close>
     <div class="oa">
       <div class="oa-scope">
         <span class="c-3">提问范围</span>

@@ -11,7 +11,7 @@
  */
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { message } from 'ant-design-vue';
+import { message, Modal } from 'ant-design-vue';
 import { fitColumns } from '@/tableColumns';
 import AppPagination from '@/components/AppPagination.vue';
 import { usePagedQuery } from '@/composables/usePagedQuery';
@@ -146,18 +146,48 @@ async function refresh(p0: QaPageFull) {
   if (p.status === '刷新失败') { p.status = p.cards.some((c) => c.pending) ? '口径待更新' : '正常'; p.statusNote = p.cards.find((c) => c.pending)?.pending; }
   message.success(`已刷新「${p.name}」，数据截至 ${PAGES_CUTOFF}`);
 }
-const renameId = ref<string>();
+function confirmDiscardDraft(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Modal.confirm({
+      title: '有未保存的修改',
+      content: '关闭后，本次修改不会保存。',
+      okText: '放弃修改',
+      cancelText: '继续编辑',
+      zIndex: 1100,
+      okButtonProps: { danger: true },
+      onOk: () => resolve(true),
+      onCancel: () => resolve(false),
+    });
+  });
+}
+const renameTarget = ref<QaPageFull>();
 const renameVal = ref('');
-function openRename(p: QaPageFull) { renameId.value = p.id; renameVal.value = p.name; }
+const initialRenameVal = ref('');
+const renameBusy = ref(false);
+function openRename(p: QaPageFull) { renameTarget.value = p; renameVal.value = p.name; initialRenameVal.value = p.name; }
+async function cancelRename() {
+  if (renameBusy.value) return;
+  if (renameVal.value !== initialRenameVal.value && !(await confirmDiscardDraft())) return;
+  renameTarget.value = undefined;
+}
+async function submitRename() {
+  if (!renameTarget.value || !renameVal.value.trim() || renameBusy.value) return;
+  await rename(renameTarget.value, renameVal.value.trim());
+}
 async function rename(p0: QaPageFull, name: string) {
+  if (renameBusy.value) return;
   if (qaWriteReal.value) {
-    const r = await call(() => pagesApi.renamePage(p0.id, name), '重命名');
-    if (r === undefined) return;
-    const old = p0.name; patchLive(p0.id, { name: r.name, updatedAt: r.updatedAt }); renameId.value = undefined; message.success(`已将「${old}」重命名为「${r.name}」`); return;
+    renameBusy.value = true;
+    try {
+      const r = await call(() => pagesApi.renamePage(p0.id, name), '重命名');
+      if (r === undefined) return;
+      const old = p0.name; patchLive(p0.id, { name: r.name, updatedAt: r.updatedAt }); renameTarget.value = undefined; message.success(`已将「${old}」重命名为「${r.name}」`);
+    } finally { renameBusy.value = false; }
+    return;
   }
   const p = mockOf(p0); if (!p) return;
   if (pages.some((x) => x.id !== p.id && x.name === name)) { message.warning(`已有同名页面「${name}」`); return; }
-  const old = p.name; p.name = name; renameId.value = undefined; message.success(`已将「${old}」重命名为「${name}」`);
+  const old = p.name; p.name = name; renameTarget.value = undefined; message.success(`已将「${old}」重命名为「${name}」`);
 }
 async function remove(p: QaPageFull) {
   const shared = p.share.mode !== '仅自己';
@@ -182,8 +212,25 @@ async function remove(p: QaPageFull) {
 /* 从问数工作台“把会话整理成页面”进入时带 ?newName=，直接打开新建并填好名称 */
 const newOpen = ref(!!q('newName'));
 const newName = ref(q('newName'));
+const initialNewName = ref(q('newName'));
 const newScope = ref(qaWriteReal.value ? '' : '华东大区');
+const initialNewScope = ref(qaWriteReal.value ? '' : '华东大区');
+const creatingPage = ref(false);
 const scopeChoices = ref<string[]>(qaWriteReal.value ? [] : PAGE_SCOPES);
+function openNewModal() {
+  if (readonly.value) return;
+  newName.value = '';
+  initialNewName.value = '';
+  if (!qaWriteReal.value) newScope.value = scopeChoices.value[0] ?? '华东大区';
+  initialNewScope.value = newScope.value;
+  newOpen.value = true;
+}
+async function cancelNew() {
+  if (creatingPage.value) return;
+  if ((newName.value !== initialNewName.value || (!qaWriteReal.value && newScope.value !== initialNewScope.value)) && !(await confirmDiscardDraft())) return;
+  newOpen.value = false;
+}
+watch([tab, pageContextKey], () => { newOpen.value = false; renameTarget.value = undefined; creatingPage.value = false; renameBusy.value = false; });
 let scopeSeq = 0;
 async function loadPageOptions() {
   const my = ++scopeSeq;
@@ -198,18 +245,23 @@ async function loadPageOptions() {
 }
 watch([qaWriteReal, pageContextKey], loadPageOptions, { immediate: true });
 async function createBlank() {
+  if (creatingPage.value || !newName.value.trim()) return;
   if (qaWriteReal.value) {
     const sourceSessionId = q('source_session') || undefined;
-    const r = await call(() => pagesApi.createPage({ name: newName.value.trim(), scope: '当前数据权限', sourceSessionId }), '新建页面');
-    if (r === undefined) return;
-    newOpen.value = false; newName.value = ''; message.success(sourceSessionId ? '会话已整理为真实页面' : '空白页面已创建');
-    setQuery({ newName: undefined, source_session: undefined, page_intent: undefined, page_id: r.id, ptab: sourceSessionId && q('page_intent') === 'share' ? 'share' : 'preview' }); await loadList(); return;
+    creatingPage.value = true;
+    try {
+      const r = await call(() => pagesApi.createPage({ name: newName.value.trim(), scope: '当前数据权限', sourceSessionId }), '新建页面');
+      if (r === undefined) return;
+      newOpen.value = false; newName.value = ''; initialNewName.value = ''; message.success(sourceSessionId ? '会话已整理为真实页面' : '空白页面已创建');
+      setQuery({ newName: undefined, source_session: undefined, page_intent: undefined, page_id: r.id, ptab: sourceSessionId && q('page_intent') === 'share' ? 'share' : 'preview' }); await loadList();
+    } finally { creatingPage.value = false; }
+    return;
   }
   const id = nextId();
   pages.unshift({ id, name: newName.value.trim(), owner: 'admin', scope: newScope.value, sourceKind: '手动新建', source: '手动新建', cards: [], dataAsOf: PAGES_CUTOFF, lastRefresh: NOW, updatedAt: NOW,
     refresh: { freq: '每天', time: '08:00', onFail: '保留上次结果' }, sub: { on: false, channel: '邮件', receivers: [], when: '每次刷新后', onlyChanged: false },
     share: { mode: '仅自己', members: [], link: false, allowExport: true }, status: '正常', views: 0 });
-  newOpen.value = false; newName.value = '';
+  newOpen.value = false; newName.value = ''; initialNewName.value = '';
   message.success('已新建空白页面，可在问数工作台把回答卡片固定到这里');
 }
 const nextId = () => `P${String(Math.max(...pages.map((p) => Number(p.id.slice(1))), 0) + 1).padStart(3, '0')}`;
@@ -274,16 +326,7 @@ const cutoff = computed(() => {
     <a-space>
       <span class="t-12 c-3">本页卡片数据截至 <span class="num">{{ cutoff }}</span></span>
       <a-button @click="router.push('/use/qa/workbench')">去问数工作台</a-button>
-      <a-popover v-model:open="newOpen" trigger="click" placement="bottomRight" :title="q('source_session') ? '把会话整理成页面' : '新建空白页面'">
-        <template #content>
-          <div class="mp-pop">
-            <div class="mp-f"><span class="c-3 mp-l">页面名称</span><a-input v-model:value="newName" :maxlength="30" placeholder="例如：华东复购分析" /></div>
-            <div class="mp-f"><span class="c-3 mp-l">范围</span><span v-if="qaWriteReal" class="c-2">保留原卡片条件，按当前数据权限读取</span><a-select v-else v-model:value="newScope" class="mp-c" :options="scopeChoices.map((s) => ({ value: s, label: s }))" /></div>
-            <div class="mp-btns"><a-button size="small" @click="newOpen = false">取消</a-button><a-button size="small" type="primary" :disabled="!newName.trim()" @click="createBlank">新建</a-button></div>
-          </div>
-        </template>
-        <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly">新建页面</a-button></a-tooltip>
-      </a-popover>
+      <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly" @click="openNewModal">新建页面</a-button></a-tooltip>
     </a-space>
   </Teleport>
 
@@ -306,16 +349,8 @@ const cutoff = computed(() => {
         <a-table size="small" row-key="id" :columns="cols" :data-source="paged.items" :pagination="false" :custom-row="rowProps">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'name'">
-              <a-popover :open="renameId === record.id" trigger="click" placement="bottomLeft" @open-change="(o: boolean) => { if (!o) renameId = undefined; }">
-                <template #content>
-                  <div class="mp-pop" @click.stop>
-                    <a-input v-model:value="renameVal" :maxlength="30" show-count @press-enter="rename(record, renameVal.trim())" />
-                    <div class="mp-btns"><a-button size="small" @click="renameId = undefined">取消</a-button><a-button size="small" type="primary" :disabled="!renameVal.trim()" @click="rename(record, renameVal.trim())">确定</a-button></div>
-                  </div>
-                </template>
-                <span class="c-1">{{ record.name }}</span>
-                <a-tag v-if="pv.active.value && record.owner !== pv.userName.value" class="mp-tag">{{ record.owner }} 共享</a-tag>
-              </a-popover>
+              <span class="c-1">{{ record.name }}</span>
+              <a-tag v-if="pv.active.value && record.owner !== pv.userName.value" class="mp-tag">{{ record.owner }} 共享</a-tag>
             </template>
             <span v-else-if="column.key === 'cards'" class="num">{{ record.cards.length }}</span>
             <span v-else-if="column.key === 'source'" class="c-2" :title="record.source">{{ record.source }}</span>
@@ -364,6 +399,48 @@ const cutoff = computed(() => {
 
   <PageDrawer :page="current" v-model:tab="ptab" :readonly="readonly" :reason="reason" @close="closePage" @refresh="refresh" @rename="rename" @remove="remove" @changed="() => { loadList(); loadCur(); loadTpls(); }" />
   <TemplateDrawer :tpl="tplCur" :readonly="readonly" :reason="reason" @close="setQuery({ tpl: undefined })" @create="fromTemplate" @created="templateCreated" />
+  <a-modal
+    :open="newOpen"
+    :title="q('source_session') ? '把会话整理成页面' : '新建空白页面'"
+    ok-text="新建"
+    cancel-text="取消"
+    :width="'min(480px, 94vw)'"
+    :confirm-loading="creatingPage"
+    :closable="!creatingPage"
+    :mask-closable="false"
+    :keyboard="!creatingPage"
+    :cancel-button-props="{ disabled: creatingPage }"
+    :ok-button-props="{ disabled: readonly || !newName.trim() }"
+    @ok="createBlank"
+    @cancel="cancelNew"
+  >
+    <a-form layout="vertical" :disabled="creatingPage || readonly">
+      <a-form-item label="页面名称" required><a-input v-model:value="newName" :maxlength="30" placeholder="例如：华东复购分析" @press-enter="createBlank" /></a-form-item>
+      <a-form-item label="范围">
+        <span v-if="qaWriteReal" class="c-2">保留原卡片条件，按当前数据权限读取</span>
+        <a-select v-else v-model:value="newScope" :options="scopeChoices.map((s) => ({ value: s, label: s }))" />
+      </a-form-item>
+    </a-form>
+  </a-modal>
+  <a-modal
+    :open="!!renameTarget"
+    title="重命名页面"
+    ok-text="确定"
+    cancel-text="取消"
+    :width="'min(480px, 94vw)'"
+    :confirm-loading="renameBusy"
+    :closable="!renameBusy"
+    :mask-closable="false"
+    :keyboard="!renameBusy"
+    :cancel-button-props="{ disabled: renameBusy }"
+    :ok-button-props="{ disabled: readonly || !renameVal.trim() }"
+    @ok="submitRename"
+    @cancel="cancelRename"
+  >
+    <a-form layout="vertical" :disabled="renameBusy || readonly">
+      <a-form-item label="页面名称" required><a-input v-model:value="renameVal" :maxlength="30" show-count @press-enter="submitRename" /></a-form-item>
+    </a-form>
+  </a-modal>
 </template>
 
 <style scoped>
@@ -372,7 +449,7 @@ const cutoff = computed(() => {
 .mp { flex: 1; min-height: 0; }
 .mp-tabs { flex: none; padding: 0 16px; }
 .mp-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.mp-filters { display: flex; gap: 8px; align-items: center; padding: 12px 16px; flex: none; }
+.mp-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px; flex: none; }
 .mp-kw { width: 240px; }
 .mp-sel { width: 130px; }
 .mp-hint { margin-left: auto; }
@@ -383,9 +460,5 @@ const cutoff = computed(() => {
 .mp-pager { padding: 6px 16px 8px; }
 .mp-ops { display: inline-flex; }
 .mp-ops :deep(.ant-btn-link) { padding: 0 4px; }
-.mp-pop { width: 300px; display: flex; flex-direction: column; gap: 10px; }
-.mp-f { display: flex; align-items: center; gap: 8px; }
-.mp-l { width: 56px; flex: none; }
-.mp-c { flex: 1; }
-.mp-btns { display: flex; justify-content: flex-end; gap: 8px; }
+
 </style>

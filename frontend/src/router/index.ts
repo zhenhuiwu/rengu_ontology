@@ -71,6 +71,25 @@ router.beforeEach(async (to) => {
     const query = { ...to.query }; delete query.as; delete query.previewAs;
     return { path: to.path, hash: to.hash, query, replace: true };
   }
+  // Legacy multi-concept URL redirects (Phase 2C / 2D)
+  if (to.path === '/build/ontology/delivery') {
+    const query = { ...to.query };
+    if (to.query.tab === 'collections') {
+      delete query.tab;
+      return { path: '/build/ontology/collections', hash: to.hash, query, replace: true };
+    }
+    if (to.query.tab === 'branches') {
+      return { path: '/build/ontology/releases', hash: to.hash, query: { ...query, tab: 'branches' }, replace: true };
+    }
+    if (to.query.tab === 'sdk') {
+      return { path: '/admin/system/api-keys', hash: to.hash, query: { ...query, tab: 'sdk' }, replace: true };
+    }
+  }
+  if (to.path === '/admin/system/settings' && to.query.tab === 'operations') {
+    const query = { ...to.query };
+    delete query.tab;
+    return { path: '/admin/system/operations', hash: to.hash, query, replace: true };
+  }
 });
 
 /** 本体与区权限：身份只来自已恢复的真实会话。 */

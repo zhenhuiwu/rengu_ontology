@@ -133,12 +133,39 @@ const interfaceOrigin = computed(() => (base.value.trigger as RuleDef['trigger']
 // 切换规则时清掉与上一条规则相关的状态，并清理旧命中链接参数。
 const RESET = { view: undefined, hpage: undefined, hsize: undefined, hrange: undefined, hit: undefined, rpage: undefined, rsize: undefined,
   rrange: undefined, rver: undefined, rmode: undefined, run: undefined, drawer: undefined, drawer2: undefined };
-const pick = (id: string) => router.replace({ query: { ...route.query, ...RESET, rule: id } });
+const replayOpen = ref(q('tab') === 'replay');
+const pick = (id: string) => {
+  replayOpen.value = false;
+  return router.replace({ query: { ...route.query, ...RESET, tab: q('tab') === 'replay' ? undefined : route.query.tab, rule: id } });
+};
 
-const TABS = ['cond', 'trigger', 'action', 'runs', 'replay'];
+const TABS = ['cond', 'trigger', 'action', 'runs'];
 const tab = computed({
-  get: () => (TABS.includes(q('tab')) ? q('tab') : 'cond'),
+  get: () => {
+    const t = q('tab');
+    if (!TABS.includes(t)) return 'cond';
+    if (t === 'runs' && (!live.value || rule.value.trigger.kind !== '定时')) return 'cond';
+    return t;
+  },
   set: (v) => router.replace({ query: { ...route.query, ...RESET, view: route.query.view, tab: v === 'cond' ? undefined : v } }),
+});
+function openReplay(ver?: 'cur' | 'draft') {
+  if (ver) void setQ({ rver: ver === 'cur' ? undefined : ver, run: undefined, rpage: undefined });
+  replayOpen.value = true;
+}
+function closeReplay() {
+  if (running.value) return;
+  replayOpen.value = false;
+  if (q('tab') === 'replay') void setQ({ tab: undefined });
+}
+watch(() => q('tab'), (next) => {
+  if (next === 'replay') replayOpen.value = true;
+});
+watch(dynamicContextKey, () => {
+  replayOpen.value = false;
+});
+watch(() => base.value.id, () => {
+  if (q('tab') !== 'replay') replayOpen.value = false;
 });
 
 /* 草稿：公共 useDraftView('rule')，变更单信息取自变更单本身（R-007 在 CR-0011）；本地只保留规则草稿的改动内容 */
@@ -496,7 +523,7 @@ watch([dynamicContextKey, () => base.value.objKind], ([ctx, k]) => {
   const seq = ++titleSeq;
   if (!k || !isStaticReal() || titleNames[k]) return;
   getObjectTypeMeta(k).then((m) => {
-    const p = m.properties.find((x) => x.key === m.titleProp);
+    const p = m?.properties?.find((x) => x.key === m.titleProp);
     if (mounted && seq === titleSeq && ctx === dynamicContextKey() && p) titleNames[k] = p.name;
   }, () => { /* 后台没起来 / 无该对象类型：用对象类型名 */ });
 }, { immediate: true, flush: 'sync' });
@@ -597,12 +624,18 @@ const deletion = useDefinitionDelete('rule', {
   },
 });
 const automationOpen = ref(false);
-useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value || !!interfaceOrigin.value || automationOpen.value || newOpen.value || !!draftCR.value || Object.keys(edits).length > 0);
+useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value || !!interfaceOrigin.value || automationOpen.value || replayOpen.value || newOpen.value || !!draftCR.value || Object.keys(edits).length > 0);
 </script>
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-button v-if="live" @click="automationOpen = true">流程编排</a-button>
+    <a-segmented
+      v-if="live"
+      aria-label="规则编排视图"
+      :value="automationOpen ? 'flow' : 'single'"
+      :options="[{ label: '单条规则', value: 'single' }, { label: '自动化编排', value: 'flow' }]"
+      @change="(v: string | number) => { automationOpen = v === 'flow'; }"
+    />
     <a-tooltip v-if="live && !interfaceOrigin" :title="readonly ? reason : deletion.error.value || (draftCR ? '请先保存或放弃当前编辑' : '删除当前规则')"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除</a-button></a-tooltip>
     <a-tooltip :title="reason"><a-button :disabled="readonly" @click="openNew">新建规则</a-button></a-tooltip>
   </Teleport>
@@ -616,11 +649,13 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
         <a-select v-model:value="stf" :options="STATUS_OPTS" class="ru-sel" />
       </div>
       <ul class="ru-items side-list-items">
-        <li v-for="r in list" :key="r.id" class="side-list-item" :class="{ active: r.id === base.id }" @click="pick(r.id)">
-          <div class="ru-row side-list-row" :title="`${r.id} · ${r.trigger.kind} · ${objectKindLabel(r.objKind)} · ${r.output}`">
-            <span class="t-14 ru-name side-list-name">{{ r.name }}</span>
-            <span v-if="r.status !== '已发布'" class="t-12 ru-meta side-list-meta" :class="ruleStatus(r).badge === 'warning' ? 'tl-attention' : 'c-2'">{{ ruleStatus(r).text }}</span>
-          </div>
+        <li v-for="r in list" :key="r.id" class="side-list-li">
+          <button type="button" class="side-list-item" :class="{ active: r.id === base.id }" @click="pick(r.id)">
+            <span class="ru-row side-list-row" :title="`${r.id} · ${r.trigger.kind} · ${objectKindLabel(r.objKind)} · ${r.output}`">
+              <span class="t-14 ru-name side-list-name">{{ r.name }}</span>
+              <span v-if="r.status !== '已发布'" class="t-12 ru-meta side-list-meta" :class="ruleStatus(r).badge === 'warning' ? 'tl-attention' : 'c-2'">{{ ruleStatus(r).text }}</span>
+            </span>
+          </button>
         </li>
       </ul>
       <div class="ru-foot side-list-foot">
@@ -629,7 +664,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
     </div>
 
     <div v-if="!live || realId" class="panel ru-detail">
-      <div v-if="isDraft && draftCR" class="ru-draft-banner"><span>正在编辑规则</span><a @click="onDraftDiscard">放弃编辑</a></div>
+      <div v-if="isDraft && draftCR" class="ru-draft-banner"><span>正在编辑规则</span><button type="button" class="ui-text-btn" @click="onDraftDiscard">放弃编辑</button></div>
       <div class="ru-head">
         <span class="t-16 fw-600 c-1">{{ rule.name }}</span>
         <span class="t-14 c-3 num">{{ rule.id }}</span>
@@ -640,6 +675,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
           @change="(v: any) => setView(v)" />
         <span class="ru-sp" />
         <span v-if="readonly" class="t-12 c-3">{{ reason }}</span>
+        <a-button v-if="!live || realId" @click="openReplay()">回放试跑</a-button>
         <router-link v-if="interfaceOrigin" :to="{ name: 'object-interfaces', query: { ontology: route.query.ontology, ver: route.query.ver, interface: interfaceOrigin.interfaceId, tab: 'rules' } }"><a-button>管理共享规则</a-button></router-link>
         <a-tooltip v-else :title="readonly ? reason : isDraft ? saveTip : ''">
           <a-button v-if="!draftCR || readonly" type="primary" :loading="openingEdit" :disabled="readonly" @click="openChange(`${base.name}（${base.id}）`)">编辑规则</a-button>
@@ -653,15 +689,14 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
         <a-tab-pane key="cond" tab="条件" />
         <a-tab-pane key="trigger" tab="触发方式" />
         <a-tab-pane key="action" tab="动作" />
-        <a-tab-pane v-if="live" key="runs" tab="定时运行" />
-        <a-tab-pane key="replay" tab="回放试跑" />
+        <a-tab-pane v-if="live && rule.trigger.kind === '定时'" key="runs" tab="定时运行" />
       </a-tabs>
 
       <!-- 条件 -->
       <div v-if="tab === 'cond'" class="ru-body">
         <div v-if="isDraft && metricBumped.length" class="ru-remind t-12">
           <span class="c-warning">条件引用的{{ metricBumped.map((m) => m.name).join('、') }}口径已修改，请回放试跑</span>
-          <a @click="tab = 'replay'; setQ({ tab: 'replay', rver: 'draft' })">去回放试跑</a>
+          <button type="button" class="ui-text-btn" @click="openReplay('draft')">去回放试跑</button>
         </div>
         <div class="ru-sec t-14 fw-600">{{ rule.desc }}</div>
         <a-alert v-if="assistantNotes[base.id]" type="info" show-icon message="助手建议条件：请在下方选择字段与比较方式" :description="assistantNotes[base.id]" />
@@ -692,7 +727,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
         </template>
         <pre v-else class="ru-expr num t-12">{{ rule.expr }}</pre>
         </template>
-        <a-descriptions :column="3" bordered size="small">
+        <a-descriptions :column="{ xs: 1, sm: 1, md: 2, lg: 2, xl: 3 }" bordered size="small" class="ru-desc">
           <a-descriptions-item label="去重键">{{ rule.dedupe }}</a-descriptions-item>
           <a-descriptions-item label="冷却">{{ rule.cooldown }}</a-descriptions-item>
           <a-descriptions-item label="命中后">{{ rule.output === '告警' ? `生成${rule.level}级告警，进入告警处理` : '通知负责人（不生成告警）' }}</a-descriptions-item>
@@ -737,7 +772,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
         </template>
       </div>
 
-      <div v-else-if="tab === 'runs' && live" class="ru-body"><RuleScheduleRuns :key="base.id" :rule-id="base.id" /></div>
+      <div v-else-if="tab === 'runs' && live && rule.trigger.kind === '定时'" class="ru-body"><RuleScheduleRuns :key="base.id" :rule-id="base.id" /></div>
 
       <!-- 动作 -->
       <div v-else-if="tab === 'action'" class="ru-body ru-act">
@@ -785,7 +820,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
                   <a-select :value="record.from || undefined" :aria-label="`${record.param}取值来源`" placeholder="选择取值来源" allow-clear
                     :options="mappingSourceOptions(record.from, mappingSources)" @change="(v: any) => setMapping(record.param, v ?? '')" />
                   <template v-if="record.from === '固定值'">
-                    <a-switch v-if="record.type === '布尔'" :checked="record.value === true" checked-children="是" un-checked-children="否" :aria-label="`${record.param}固定值`" @update:checked="(v: boolean) => setLiteral(record.param, v)" />
+                    <span v-if="record.type === '布尔'" class="switch-field"><a-switch :checked="record.value === true" :aria-label="`${record.param}固定值`" @update:checked="(v: boolean) => setLiteral(record.param, v)" /><span class="t-14">{{ record.value === true ? '是' : '否' }}</span></span>
                     <a-input-number v-else-if="numericLiteral(record.type)" :value="record.value" :precision="record.type === '整数' ? 0 : undefined" :aria-label="`${record.param}固定值`" @update:value="(v: number | null) => setLiteral(record.param, v)" />
                     <a-input v-else :value="record.value" placeholder="填写固定值" :aria-label="`${record.param}固定值`" @update:value="(v: string) => setLiteral(record.param, v)" />
                   </template>
@@ -797,61 +832,62 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
         </section>
       </div>
 
-      <!-- 回放试跑 -->
-      <div v-else-if="tab === 'replay'" class="ru-body">
-        <div v-if="metricBumped.length" class="ru-remind t-12">
-          <span class="c-warning">草稿引用的{{ metricBumped.map((m) => m.name).join('、') }}口径已修改，请回放试跑，确认命中变化再发布</span>
-        </div>
-        <div class="ru-tool">
-          <a-segmented v-if="live" v-model:value="rmode" :options="[{ label: '当前数据推演', value: 'snapshot' }, { label: '历史事件回放', value: 'events' }]" size="small" />
-          <template v-if="!live || rmode === 'events'">
-            <span class="t-12 c-3">时间范围</span>
-            <a-segmented v-model:value="rrange" :options="HRANGES" size="small" />
-          </template>
-          <span class="t-12 c-3">试跑规则</span>
-          <a-segmented v-model:value="rver" :options="VER_OPTS" size="small" />
-          <a-tooltip :title="reason"><a-button size="small" :loading="running" :disabled="readonly" @click="runReplay">开始试跑</a-button></a-tooltip>
-          <span class="ru-sp" />
-          <span class="t-12 c-3">只计算条件，不生成告警或动作</span>
-        </div>
-        <a-alert v-if="replayError" type="error" show-icon :message="replayError" />
-        <template v-if="result">
-          <template v-if="realReplay">
-            <a-alert v-if="realReplay.unknown" type="warning" show-icon :message="`${realReplay.unknown} 个样本缺少有效输入，详见列表`" />
-            <div class="ru-stats">
-              <div><span class="t-12 c-2">可见样本</span><span class="t-16 fw-600 c-1 num">{{ realReplay.candidates }}</span></div>
-              <div><span class="t-12 c-2">已求值</span><span class="t-16 fw-600 c-1 num">{{ realReplay.evaluated }}</span></div>
-              <div><span class="t-12 c-2">条件满足</span><span class="t-16 fw-600 c-1 num">{{ realReplay.would }}</span></div>
-              <div><span class="t-12 c-2">无法求值</span><span class="t-16 fw-600 c-1 num">{{ realReplay.unknown }}</span></div>
-              <div v-if="realReplay.filtered"><span class="t-12 c-2">事件筛选排除</span><span class="t-16 fw-600 c-1 num">{{ realReplay.filtered }}</span></div>
-            </div>
-            <span class="t-12 c-3">计算于 {{ realReplay.ranAt }} · {{ rver === 'draft' ? '已保存草稿' : '当前规则' }} <InfoTip :text="`${realReplay.notice} 分页固定本次计算时间，有效期10分钟；输入变化需重新试跑。`" /></span>
-          </template>
-          <div v-else class="ru-stats">
-            <div><span class="t-12 c-2">实际命中（当前规则）</span><span class="t-16 fw-600 c-1 num">{{ result.actual }}</span></div>
-            <div><span class="t-12 c-2">试跑会命中（{{ rver === 'draft' ? '草稿' : '当前规则' }}）</span><span class="t-16 fw-600 c-1 num">{{ result.would }}</span></div>
-            <div><span class="t-12 c-2">新增命中</span><span class="t-16 fw-600 num c-1">{{ result.added }}</span></div>
-            <div><span class="t-12 c-2">不再命中</span><span class="t-16 fw-600 num c-1">{{ result.removed }}</span></div>
-            <div><span class="t-12 c-2">被去重 <InfoTip :text="`命中数只算会生成告警 / 通知的命中；去重键相同、在冷却期（${base.cooldown}）内的样本列为“被去重”，不计入`" /></span><span class="t-16 fw-600 num c-1">{{ result.deduped }}</span></div>
-          </div>
-          <div class="paged-scroll">
-            <a-table :columns="sampleCols" :data-source="samples.items" :pagination="false" size="middle" row-key="key" :locale="{ emptyText: realReplay?.candidates === 0 ? '没有可见的真实数据样本，无法据此判断规则效果' : '没有条件满足或无法求值的样本' }">
-              <template #bodyCell="{ column, record }">
-                <template v-if="column.key === 'obj'"><ObjRef :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef></template>
-                <template v-else-if="column.key === 'dims'"><template v-if="dimsOf(record).length"><template v-for="(dm, i) in dimsOf(record)" :key="`${dm.objKind}:${dm.id}`">{{ i ? '、' : '' }}<ObjRef :kind="dm.objKind" :id="dm.id">{{ dm.label ?? dm.id }}</ObjRef></template></template><span v-else class="c-3">--</span></template>
-                <template v-else-if="column.key === 'diff'"><a-badge status="default" :text="record.diff === '被去重' ? `被去重 · ${dedupeText}` : record.diff" /></template>
-              </template>
-            </a-table>
-          </div>
-          <AppPagination v-model:page="rq.page.value" v-model:size="rq.size.value" variant="full" :total="samples.total" :default-size="rq.defaultSize" unit="个样本" />
-        </template>
-        <a-empty v-else class="ru-empty" description="选择时间范围和规则后开始试跑" />
-      </div>
-
     </div>
   </div>
 
-  <a-modal v-model:open="newOpen" title="新建规则" ok-text="开始编辑" @ok="onNewOk" @cancel="assistantNew = null">
+  <a-drawer v-if="!live || realId" :open="replayOpen" :title="`回放试跑 · ${rule.name}`" :width="'min(880px, 100vw)'" :z-index="1000" :closable="!running" :mask-closable="!running" :keyboard="!running" @close="closeReplay">
+    <div class="ru-replay">
+      <div v-if="metricBumped.length" class="ru-remind t-12">
+        <span class="c-warning">草稿引用的{{ metricBumped.map((m) => m.name).join('、') }}口径已修改，请回放试跑，确认命中变化再发布</span>
+      </div>
+      <div class="ru-tool">
+        <a-segmented v-if="live" v-model:value="rmode" :options="[{ label: '当前数据推演', value: 'snapshot' }, { label: '历史事件回放', value: 'events' }]" size="small" />
+        <template v-if="!live || rmode === 'events'">
+          <span class="t-12 c-3">时间范围</span>
+          <a-segmented v-model:value="rrange" :options="HRANGES" size="small" />
+        </template>
+        <span class="t-12 c-3">试跑规则</span>
+        <a-segmented v-model:value="rver" :options="VER_OPTS" size="small" />
+        <a-tooltip :title="reason"><a-button size="small" :loading="running" :disabled="readonly" @click="runReplay">开始试跑</a-button></a-tooltip>
+        <span class="ru-sp" />
+        <span class="t-12 c-3">只计算条件，不生成告警或动作</span>
+      </div>
+      <a-alert v-if="replayError" type="error" show-icon :message="replayError" />
+      <template v-if="result">
+        <template v-if="realReplay">
+          <a-alert v-if="realReplay.unknown" type="warning" show-icon :message="`${realReplay.unknown} 个样本缺少有效输入，详见列表`" />
+          <div class="ru-stats">
+            <div><span class="t-12 c-2">可见样本</span><span class="t-16 fw-600 c-1 num">{{ realReplay.candidates }}</span></div>
+            <div><span class="t-12 c-2">已求值</span><span class="t-16 fw-600 c-1 num">{{ realReplay.evaluated }}</span></div>
+            <div><span class="t-12 c-2">条件满足</span><span class="t-16 fw-600 c-1 num">{{ realReplay.would }}</span></div>
+            <div><span class="t-12 c-2">无法求值</span><span class="t-16 fw-600 c-1 num">{{ realReplay.unknown }}</span></div>
+            <div v-if="realReplay.filtered"><span class="t-12 c-2">事件筛选排除</span><span class="t-16 fw-600 c-1 num">{{ realReplay.filtered }}</span></div>
+          </div>
+          <span class="t-12 c-3">计算于 {{ realReplay.ranAt }} · {{ rver === 'draft' ? '已保存草稿' : '当前规则' }} <InfoTip :text="`${realReplay.notice} 分页固定本次计算时间，有效期10分钟；输入变化需重新试跑。`" /></span>
+        </template>
+        <div v-else class="ru-stats">
+          <div><span class="t-12 c-2">实际命中（当前规则）</span><span class="t-16 fw-600 c-1 num">{{ result.actual }}</span></div>
+          <div><span class="t-12 c-2">试跑会命中（{{ rver === 'draft' ? '草稿' : '当前规则' }}）</span><span class="t-16 fw-600 c-1 num">{{ result.would }}</span></div>
+          <div><span class="t-12 c-2">新增命中</span><span class="t-16 fw-600 num c-1">{{ result.added }}</span></div>
+          <div><span class="t-12 c-2">不再命中</span><span class="t-16 fw-600 num c-1">{{ result.removed }}</span></div>
+          <div><span class="t-12 c-2">被去重 <InfoTip :text="`命中数只算会生成告警 / 通知的命中；去重键相同、在冷却期（${base.cooldown}）内的样本列为“被去重”，不计入`" /></span><span class="t-16 fw-600 num c-1">{{ result.deduped }}</span></div>
+        </div>
+        <div class="ru-replay-table">
+          <a-table :columns="sampleCols" :data-source="samples.items" :pagination="false" :scroll="{ x: 760 }" size="middle" row-key="key" :locale="{ emptyText: realReplay?.candidates === 0 ? '没有可见的真实数据样本，无法据此判断规则效果' : '没有条件满足或无法求值的样本' }">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'obj'"><ObjRef :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef></template>
+              <template v-else-if="column.key === 'dims'"><template v-if="dimsOf(record).length"><template v-for="(dm, i) in dimsOf(record)" :key="`${dm.objKind}:${dm.id}`">{{ i ? '、' : '' }}<ObjRef :kind="dm.objKind" :id="dm.id">{{ dm.label ?? dm.id }}</ObjRef></template></template><span v-else class="c-3">--</span></template>
+              <template v-else-if="column.key === 'diff'"><a-badge status="default" :text="record.diff === '被去重' ? `被去重 · ${dedupeText}` : record.diff" /></template>
+            </template>
+          </a-table>
+        </div>
+        <AppPagination v-model:page="rq.page.value" v-model:size="rq.size.value" variant="full" :total="samples.total" :default-size="rq.defaultSize" unit="个样本" />
+      </template>
+      <a-empty v-else class="ru-empty" description="选择时间范围和规则后开始试跑" />
+    </div>
+  </a-drawer>
+
+  <a-modal v-model:open="newOpen" title="新建规则" ok-text="开始编辑" :z-index="1000" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" @ok="onNewOk" @cancel="assistantNew = null">
     <a-form layout="vertical">
       <a-form-item label="对象类型" required><a-select v-model:value="newForm.objKind" :options="objKindOptions" show-search option-filter-prop="label" /></a-form-item>
       <a-form-item label="规则名称"><a-input v-model:value="newForm.name" placeholder="未命名规则" :maxlength="60" /></a-form-item>
@@ -880,7 +916,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ru-pager { flex: 1; min-height: 0; }
 .ru-detail { flex: 1; min-width: 0; }
-.ru-head { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; flex: none; }
+.ru-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px; flex: none; }
 .ru-sp { flex: 1; }
 .ru-draft-banner { display: flex; justify-content: space-between; padding: 8px 16px; background: var(--g3); }
 .ru-save-error { margin: 0 16px; }
@@ -888,7 +924,9 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
 .ru-body { flex: 1; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
 .ru-sec { margin-top: 4px; }
-.ru-tool { display: flex; align-items: center; gap: 8px; flex: none; }
+.ru-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
+.ru-replay { display: flex; flex-direction: column; gap: 12px; }
+.ru-replay-table { min-width: 0; }
 .ru-remind { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border: var(--border); border-radius: var(--radius); background: var(--warning-bg); flex: none; }
 .ru-diff { margin-left: 8px; }
 .ru-expr-old { text-decoration: line-through; margin-bottom: -4px; }
@@ -898,20 +936,20 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-act { display: block; }
 .ru-action-section { min-width: 0; }
 .ru-action-section + .ru-action-section { margin-top: 24px; padding-top: 24px; border-top: var(--border); }
-.ru-action-heading { margin: 0 0 16px; color: var(--text-1); font-size: 14px; font-weight: 600; line-height: 22px; }
+.ru-action-heading { margin: 0 0 16px; color: var(--text-1); font-size: var(--fs-14); font-weight: var(--fw-strong); line-height: 22px; }
 .ru-action-section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .ru-action-section-head .ru-action-heading { margin: 0; }
 .ru-action-state { margin: 0; }
 .ru-action-summary, .ru-action-settings { display: grid; gap: 24px; margin: 0; }
 .ru-action-summary { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; }
 .ru-action-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ru-action-summary dt, .ru-action-settings dt { margin-bottom: 8px; color: var(--text-3); font-size: 12px; }
-.ru-action-summary dd, .ru-action-settings dd { margin: 0; color: var(--text-1); font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
-.ru-action-name { font-weight: 500; }
+.ru-action-summary dt, .ru-action-settings dt { margin-bottom: 8px; color: var(--text-3); font-size: var(--fs-12); }
+.ru-action-summary dd, .ru-action-settings dd { margin: 0; color: var(--text-1); font-size: var(--fs-14); line-height: 22px; overflow-wrap: anywhere; }
+.ru-action-name { font-weight: var(--fw-strong); }
 .ru-action-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
 .ru-action-form :deep(.ant-form-item) { margin: 0; min-width: 0; }
 .ru-action-form :deep(.ant-input-number-group-wrapper), .ru-action-form :deep(.ant-input-number) { width: 100%; }
-.ru-map :deep(.ant-table-thead > tr > th) { font-size: 12px; font-weight: 500; color: var(--text-2); }
+.ru-map :deep(.ant-table-thead > tr > th) { font-size: var(--fs-12); font-weight: var(--fw-strong); color: var(--text-2); }
 .ru-map :deep(.ant-table-tbody > tr > td) { padding: 16px 12px; vertical-align: top; }
 .ru-map-param, .ru-map-value { white-space: normal; overflow-wrap: anywhere; line-height: 22px; }
 .ru-mapping-inputs { display: grid; gap: 12px; min-width: 0; align-items: center; }
@@ -919,8 +957,13 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-mapping-inputs :deep(.ant-input-number) { width: 100%; }
 @media (max-width: 1100px) { .ru-action-summary { grid-template-columns: 1fr; gap: 16px; } }
 @media (max-width: 768px) { .ru-action-form, .ru-action-settings, .ru-mapping-literal { grid-template-columns: 1fr; } }
-.ru-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; flex: none; }
+.ru-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; flex: none; }
 .ru-stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; white-space: nowrap; overflow: hidden; padding: 8px 12px; border: var(--border); border-radius: var(--radius); }
 .ru-empty { margin-top: 48px; }
-.ru-dis { color: var(--g7); cursor: not-allowed; }
+.ru-dis { color: var(--g8); opacity: 0.65; cursor: not-allowed; }
+.ru-desc :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
+.ru-desc :deep(.ant-descriptions-item-label) { width: 96px; white-space: nowrap; }
+.ru-desc :deep(.ant-descriptions-item-content) { overflow-wrap: anywhere; }
+button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
+button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
 </style>

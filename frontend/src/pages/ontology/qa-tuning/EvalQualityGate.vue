@@ -59,7 +59,7 @@ async function start() {
 <template>
   <section class="eval-gate" aria-label="正式发布评测门槛">
     <div class="gate-head">
-      <strong>发布质量门槛</strong>
+      <span class="t-14 fw-600 c-1 gate-title">发布质量门槛</span>
       <a-tag v-if="state" :color="state.quality.enabled ? state.quality.passed ? 'success' : 'warning' : undefined">{{ state.quality.message }}</a-tag>
       <span v-if="state?.quality.runId" class="num c-3">{{ state.quality.runId }}</span>
       <a-button size="small" @click="expanded = !expanded">{{ expanded ? '收起配置' : '配置门槛' }}</a-button>
@@ -81,12 +81,12 @@ async function start() {
 <style scoped>
 .eval-gate { margin-bottom: 16px; padding: 12px 16px; border: var(--border); border-radius: var(--radius); background: var(--g1); }
 .gate-head, .gate-config, .gate-switch { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.gate-head strong { margin-right: auto; }
+.gate-head .gate-title { margin-right: auto; }
 .gate-config { padding-top: 16px; align-items: flex-end; }
-.gate-config label { display: grid; gap: 8px; font-size: 12px; }
+.gate-config label { display: grid; gap: 8px; font-size: var(--fs-12); }
 .gate-config .gate-switch { display: flex; align-self: center; }
 .gate-questions { flex: 1; min-width: 280px; }
 .gate-questions :deep(.ant-select) { width: 100%; }
 .gate-config p { width: 100%; margin: 0; }
-.gate-error { color: var(--error, #cf1322); margin: 12px 0 0; }
+.gate-error { color: var(--error); margin: 12px 0 0; }
 </style>

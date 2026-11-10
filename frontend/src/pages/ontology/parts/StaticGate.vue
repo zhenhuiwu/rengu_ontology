@@ -39,8 +39,12 @@ watch(staticContextKey, load, { immediate: true });
 
 <template>
   <slot v-if="ready" :ver-key="bodyKey" />
-  <div v-else-if="state === 'loading'" style="padding: 120px 0; text-align: center"><a-spin tip="加载中…" /></div>
+  <div v-else-if="state === 'loading'" class="sg-loading"><a-spin tip="加载中…" /></div>
   <a-result v-else status="warning" title="静态本体数据加载失败" :sub-title="error">
     <template #extra><a-button type="primary" @click="load">重试</a-button></template>
   </a-result>
 </template>
+
+<style scoped>
+.sg-loading { padding: 120px 0; text-align: center; }
+</style>

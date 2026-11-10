@@ -77,7 +77,7 @@ async function probe() {
 }
 </script>
 <template>
-  <a-modal v-model:open="open" title="独立源数据库写回授权" :width="720" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }">
+  <a-modal v-model:open="open" title="独立源数据库写回授权" :width="'min(720px, 94vw)'" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }">
     <p>仅更新一个已发布对象的明确授权字段。必须使用独立写账号；业务更新与幂等回执在同一源事务提交。结果未知只对账，不重发。</p>
     <a-alert v-if="error" type="error" :message="error" show-icon />
     <a-alert v-if="boundaryChanged" type="warning" message="现有授权的源对象、写账号或回执身份不可覆盖迁移，请为新身份创建独立外部系统。当前配置尚未更改。" show-icon />
@@ -90,8 +90,8 @@ async function probe() {
       <a-form-item label="DBA预建幂等回执表" required extra="与业务表同schema；平台不会自动创建源表或授予数据库权限"><a-input v-model:value="form.receiptTable" /></a-form-item>
       <a-form-item label="授权字段 → 动作参数" required>
         <a-space v-for="(row, index) in form.mapping" :key="index" wrap>
-          <a-select v-model:value="row.column" aria-label="源写列" :options="(object?.columns ?? []).map(c => ({ value: c, label: c }))" style="width: 220px" />
-          <a-select v-model:value="row.parameter" aria-label="动作参数" :options="(action?.parameters ?? []).map(p => ({ value: p.api, label: `${p.name} · ${p.api}` }))" style="width: 220px" />
+          <a-select v-model:value="row.column" aria-label="源写列" :options="(object?.columns ?? []).map(c => ({ value: c, label: c }))" class="db-map-select" />
+          <a-select v-model:value="row.parameter" aria-label="动作参数" :options="(action?.parameters ?? []).map(p => ({ value: p.api, label: `${p.name} · ${p.api}` }))" class="db-map-select" />
           <a-button danger @click="form.mapping.splice(index, 1)">移除</a-button>
         </a-space>
         <a-button :disabled="!object || !action" @click="form.mapping.push({ column: '', parameter: '' })">添加字段映射</a-button>
@@ -101,3 +101,6 @@ async function probe() {
     <template #footer><a-button :disabled="busy" @click="open = false">关闭</a-button><a-button :disabled="readonly || busy || !data?.binding" @click="probe">探测已保存读取与回执结构</a-button><a-button type="primary" :disabled="!valid" :loading="busy" @click="save">保存独立授权</a-button></template>
   </a-modal>
 </template>
+<style scoped>
+.db-map-select { width: 220px; }
+</style>

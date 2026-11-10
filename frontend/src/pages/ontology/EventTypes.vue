@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
+import { createDefinitionCode } from '@/utils/definitionCode';
+
 /**
  * 事件类型：左侧事件列表，右侧详情。页签：概览 / 载荷字段 / 订阅方 / 近期事件。
  * URL：?event= 选中项，?tab= 页签，?fpage/fsize 载荷字段分页，?range= 时间范围 + ?epage= 近期事件分页，?view=draft 草稿，?ver= 历史版本只读。
@@ -219,8 +222,8 @@ interface FieldDef { k: string; label: string; kind?: 'input' | 'select' | 'swit
 const FIELD_TYPES = ['字符串', '整数', '金额', '日期', '日期时间', '枚举', '文本', '布尔', '对象', '数组'];
 const opt = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
 const FORMS: Record<SecName, { title: string; fields: () => FieldDef[]; blank: () => any }> = {
-  payload: { title: '事件属性', blank: () => ({ name: '', api: '', type: '字符串', required: false, desc: '', sample: '' }), fields: () => [
-    { k: 'name', label: '字段名', required: true }, { k: 'api', label: 'API 名', required: true },
+  payload: { title: '事件属性', blank: () => ({ name: '', api: createDefinitionCode('field'), type: '字符串', required: false, desc: '', sample: '' }), fields: () => [
+    { k: 'name', label: '字段名', required: true }, { k: 'api', label: '系统编码', required: true },
     { k: 'type', label: '类型', kind: 'select', options: opt(FIELD_TYPES) }, { k: 'required', label: '必填', kind: 'switch' },
     { k: 'desc', label: '说明' }, { k: 'sample', label: '示例' }] },
   subs: { title: '订阅方', blank: () => ({ kind: '自动化', name: '', filter: '全部', then: '', status: '启用', weekly: 0 }), fields: () => [
@@ -481,16 +484,17 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
       <div class="et-filter">
         <a-input-search v-model:value="kw" placeholder="搜索名称" class="et-kw" />
         <a-select v-model:value="source" :options="sources.map((g) => ({ value: g, label: g === '全部' ? '全部来源' : g }))" class="et-sel" />
-        <a-spin v-if="listLoading" size="small" />
       </div>
       <ul class="et-items side-list-items" :aria-busy="listLoading" :class="{ 'et-items-loading': listLoading, 'et-items-empty': !list.length }">
         <li v-if="!listLoading && !list.length"><a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" description="没有匹配的事件类型" /></li>
         <a-tooltip v-for="e in list" :key="e.id" placement="right" :mouse-enter-delay="0.4" :title="`${e.api} · ${e.source} · ${e.object}`">
-          <li class="side-list-item" :class="{ active: e.id === cur.id }" @click="pick(e.id)">
-            <div class="et-row side-list-row">
-              <span class="t-14 et-name side-list-name">{{ e.name }}</span>
-              <span v-if="e.status !== '已发布'" class="t-12 side-list-meta" :class="e.status === '变更中' ? 'c-warning' : 'c-3'">{{ e.status }}</span>
-            </div>
+          <li class="side-list-li">
+            <button type="button" class="side-list-item" :class="{ active: e.id === cur.id }" @click="pick(e.id)">
+              <span class="et-row side-list-row">
+                <span class="t-14 et-name side-list-name">{{ e.name }}</span>
+                <span v-if="e.status !== '已发布'" class="t-12 side-list-meta" :class="e.status === '变更中' ? 'c-warning' : 'c-3'">{{ e.status }}</span>
+              </span>
+            </button>
           </li>
         </a-tooltip>
       </ul>
@@ -507,10 +511,7 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
       <DraftBanner v-if="isDraft && bannerDraft" :draft="bannerDraft"
         @submit="de.submit()" @discard="onDiscard()" />
       <div class="et-head">
-        <span class="t-16 fw-600 c-1">{{ cur.name }}</span>
-        <span class="t-14 c-3 num">{{ cur.api }}</span>
-        <span class="t-14 c-2">{{ cur.source }} · {{ cur.object }}</span>
-        <a-tag :color="statusColor(cur.status)">{{ cur.status }}</a-tag>
+        <div class="et-heading"><div class="et-heading-title"><span class="t-16 fw-600 c-1">{{ cur.name }}</span><a-tag :color="statusColor(cur.status)">{{ cur.status }}</a-tag></div><div class="t-12 c-3 et-heading-meta"><span class="num">{{ cur.api }}</span><span>{{ cur.source }} · {{ cur.object }}</span></div></div>
         <a-segmented v-if="draft && !readonly" size="small" :value="isDraft ? 'draft' : 'published'"
           :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
           @change="(v: any) => onView(v)" />
@@ -533,7 +534,7 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
         <div class="et-ov-content">
         <div class="et-ov-left">
           <div class="et-sec t-14 fw-600 et-sec-row"><span>基本信息</span><a-button v-if="real && isDraft" size="small" :disabled="!canEditDedup" @click="editDedup">编辑去重设置</a-button></div>
-          <a-descriptions :column="2" bordered size="small" class="et-desc">
+          <a-descriptions :column="2" layout="vertical" size="small" class="et-desc">
             <a-descriptions-item label="来源">{{ cur.source }}</a-descriptions-item>
             <a-descriptions-item label="来源说明">
               <template v-if="cur.ruleId"><ObjRef kind="rule" :id="cur.ruleId">{{ cur.ruleId }}</ObjRef><span class="et-gap">{{ RULES[cur.ruleId].name }}</span></template>
@@ -541,7 +542,7 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
             </a-descriptions-item>
             <a-descriptions-item label="触发对象">{{ cur.object }}（{{ cur.objectApi }}）</a-descriptions-item>
             <a-descriptions-item label="负责人">{{ cur.owner }}</a-descriptions-item>
-            <a-descriptions-item label="说明" :span="2"><span class="et-ell" :title="cur.desc">{{ cur.desc }}</span></a-descriptions-item>
+            <a-descriptions-item label="说明" :span="2">{{ cur.desc || '—' }}</a-descriptions-item>
             <a-descriptions-item label="载荷摘要" :span="2">{{ flat(fieldSec.rows.value).filter((f) => f._mark !== '删除').map((f) => f.name).join('、') }}<template v-if="!real || eventDetailReady(cur.id, true)">，另含 {{ envelope.length }} 个通用信封字段</template></a-descriptions-item>
             <a-descriptions-item><template #label>去重键<InfoTip :text="dedupKeyHelp" /></template><span class="num">{{ dedupValues.dedupKey }}</span></a-descriptions-item>
             <a-descriptions-item><template #label>去重窗口<InfoTip :text="dedupWindowHelp" /></template>{{ dedupValues.dedupWindow }}</a-descriptions-item>
@@ -589,8 +590,8 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
               <template v-else-if="column.key === '_mark'"><a-tag v-if="record._mark">{{ record._mark }}</a-tag></template>
               <template v-else-if="column.key === '_op'">
                 <span v-if="record._env" class="t-12 c-3">信封字段</span>
-                <a-space v-else-if="record._mark === '删除'"><a :class="{ 'et-dis': !canEdit }" @click="restoreItem('payload', record._key)">恢复</a></a-space>
-                <a-space v-else><a :class="{ 'et-dis': !canEdit }" @click="openEdit('payload', record._key)">编辑</a><a :class="{ 'et-dis': !canEdit }" @click="delItem('payload', record._key)">删除</a></a-space>
+                <a-space v-else-if="record._mark === '删除'"><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="restoreItem('payload', record._key)">恢复</button></a-space>
+                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="openEdit('payload', record._key)">编辑</button><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="delItem('payload', record._key)">删除</button></a-space>
               </template>
             </template>
           </a-table>
@@ -622,8 +623,8 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
             </template>
             <template v-else-if="column.key === '_mark'"><a-tag v-if="record._mark">{{ record._mark }}</a-tag></template>
               <template v-else-if="column.key === '_op'">
-                <a-space v-if="record._mark === '删除'"><a :class="{ 'et-dis': !canEdit }" @click="restoreItem('subs', record._key)">恢复</a></a-space>
-                <a-space v-else><a :class="{ 'et-dis': !canEdit }" @click="openEdit('subs', record._key)">编辑</a><a :class="{ 'et-dis': !canEdit }" @click="delItem('subs', record._key)">删除</a></a-space>
+                <a-space v-if="record._mark === '删除'"><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="restoreItem('subs', record._key)">恢复</button></a-space>
+                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="openEdit('subs', record._key)">编辑</button><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="delItem('subs', record._key)">删除</button></a-space>
               </template>
           </template>
         </a-table>
@@ -643,7 +644,7 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
           <a-table :columns="recentCols" :data-source="recent.items" :loading="recentLoading" :pagination="false" :scroll="{ x: 1050 }" table-layout="fixed" size="middle" row-key="id"
             :locale="{ emptyText: cur.status === '草稿' ? '草稿未发布，暂无事件' : '该时间范围内没有事件' }">
             <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'id'"><a class="num et-event-id" :title="record.id" @click="drawer.open('event', record.id)">{{ record.id }}</a></template>
+              <template v-if="column.key === 'id'"><button type="button" class="ui-text-btn num et-event-id" :title="record.id" @click="drawer.open('event', record.id)">{{ record.id }}</button></template>
               <template v-else-if="column.key === 'obj'">
                 <span :title="record.objLabel"><ObjRef v-if="record.objKind" :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef>
                 <span v-else class="num">{{ record.objLabel }}</span></span>
@@ -667,7 +668,7 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
   </div>
   <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="onStart" />
   <NewActionEventForm v-if="real" :assistant-draft="assistantDraft" v-model:open="createOpen" kind="event" :options="createOptions" :row-forms="createForms" @saved="onCreated" />
-  <a-modal :open="dedupOpen" title="编辑去重设置" ok-text="保存到草稿" :confirm-loading="dedupSaving"
+  <a-modal :open="dedupOpen" title="编辑去重设置" ok-text="保存到草稿" :width="'min(520px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="dedupSaving" :keyboard="!dedupSaving" :cancel-button-props="{ disabled: dedupSaving }"
     :closable="!dedupSaving" :mask-closable="false" :ok-button-props="{ disabled: !canEditDedup || !dedupDirty || !dedupForm.dedupWindow.trim() }"
     @ok="saveDedup" @cancel="dedupGuard(() => { dedupOpen = false; })">
     <a-form layout="vertical">
@@ -675,10 +676,11 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
       <a-form-item html-for="event-dedup-window" required><template #label>去重窗口<InfoTip :text="dedupWindowHelp" /></template><a-input id="event-dedup-window" v-model:value="dedupForm.dedupWindow" :disabled="dedupSaving" placeholder="例如 24 小时" /></a-form-item>
     </a-form>
   </a-modal>
-  <a-modal v-model:open="editor.open" :title="`${editor.key === null ? '新增' : '编辑'}${editorDef.title}`" ok-text="确定" cancel-text="取消" :width="520" :ok-button-props="{ disabled: !canEdit || !editorValid }" @ok="saveEditor">
+  <a-modal v-model:open="editor.open" :title="`${editor.key === null ? '新增' : '编辑'}${editorDef.title}`" ok-text="确定" cancel-text="取消" :width="'min(520px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :ok-button-props="{ disabled: !canEdit || !editorValid }" @ok="saveEditor">
     <a-form layout="vertical" class="et-form">
-      <a-form-item v-for="f in editorDef.fields()" :key="f.k" :label="f.label" :required="f.required">
-        <a-select v-if="f.kind === 'select'" v-model:value="editor.form[f.k]" :options="f.options" />
+      <a-form-item v-for="f in editorDef.fields()" :key="f.k" :label="f.label" :required="f.required && f.k !== 'api'">
+        <DefinitionCodeInput v-if="f.k === 'api'" v-model:value="editor.form[f.k]" :disabled="!canEdit || editor.key !== null" />
+        <a-select v-else-if="f.kind === 'select'" v-model:value="editor.form[f.k]" :options="f.options" />
         <a-switch v-else-if="f.kind === 'switch'" v-model:checked="editor.form[f.k]" />
         <a-input v-else v-model:value="editor.form[f.k]" :placeholder="editor.sec === 'subs' && f.k === 'filter' ? '留空匹配全部事件' : undefined" />
       </a-form-item>
@@ -687,14 +689,14 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
     </a-form>
     <div class="t-12 c-3">点“保存”立即生效并记录修改。</div>
   </a-modal>
-  <a-modal v-model:open="simulationOpen" title="模拟触发" ok-text="触发测试" :confirm-loading="simulating" @ok="submitSimulation">
+  <a-modal v-model:open="simulationOpen" title="模拟触发" ok-text="触发测试" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="simulating" :closable="!simulating" :mask-closable="false" :keyboard="!simulating" :cancel-button-props="{ disabled: simulating }" @ok="submitSimulation">
     <p class="t-12 c-3">填写测试载荷；必填项需填写，嵌套必填项由服务端校验。</p>
-    <div v-for="field in cur.specific" :key="field.api" style="margin-bottom: 12px">
+    <div v-for="field in cur.specific" :key="field.api" class="ui-mb-12">
       <div>{{ field.name }} <span v-if="field.required" class="c-error">（必填）</span></div>
       <PayloadValueEditor :node="field" v-model="simulationPayload[field.api]" />
     </div>
   </a-modal>
-  <a-modal :open="!!simulation" title="模拟触发结果" :footer="null" @cancel="simulation = null">
+  <a-modal :open="!!simulation" title="模拟触发结果" :width="'min(680px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :footer="null" @cancel="simulation = null">
     <template v-if="simulation">
       <a-alert type="info" :message="simulation.message" show-icon />
       <a-list :data-source="simulation.checks" size="small">
@@ -709,7 +711,7 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
 </template>
 
 <style scoped>
-.et-event-id { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.et-event-id { display: block; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .et { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
 .et-list { flex: none; align-self: stretch; }
 .et-wait { display: flex; align-items: center; justify-content: center; min-height: 240px; }
@@ -723,16 +725,19 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
 .et-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .et-pager { flex: 1; min-height: 0; }
 .et-detail { flex: 1; min-width: 0; }
-.et-head { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; flex: none; }
+.et-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 84px; padding: 16px 24px; flex: none; }
+.et-heading { min-width: 0; }
+.et-heading-title { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.et-heading-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; overflow-wrap: anywhere; }
 .et-head :deep(.ant-tag) { margin-inline-end: 0; }
 .et-sp { flex: 1; }
-.et-tabs { padding: 0 16px; flex: none; }
+.et-tabs { padding: 0 24px; flex: none; }
 .et-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.et-body { flex: 1; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.et-body { flex: 1; min-height: 0; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
 .et-ov { overflow: auto; }
-.et-ov-content { display: flex; gap: 16px; flex: none; min-height: 100%; }
-.et-ov-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.et-ov-right { width: 400px; flex: none; display: flex; flex-direction: column; gap: 8px; padding-left: 16px; border-left: var(--border); }
+.et-ov-content { display: flex; gap: 32px; flex: none; min-height: 100%; }
+.et-ov-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.et-ov-right { width: 360px; flex: none; display: flex; flex-direction: column; gap: 16px; padding-left: 24px; border-left: var(--border); }
 .et-sec { margin-top: 4px; }
 .et-sec-row { display: flex; justify-content: space-between; align-items: center; }
 .et-chart { height: 200px; }
@@ -741,14 +746,18 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
 .et-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .et-stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 12px; border: var(--border); border-radius: var(--radius); white-space: nowrap; }
 .et-desc.et-desc :deep(.ant-descriptions-view > table) { table-layout: fixed; width: 100%; }
-.et-desc :deep(.ant-descriptions-item-label) { width: 96px; white-space: nowrap; }
-.et-desc :deep(.ant-descriptions-item-content) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.et-desc :deep(.ant-descriptions-item-label) { color: var(--g8); font-size: var(--fs-12); padding-bottom: 6px; }
+.et-desc :deep(.ant-descriptions-item-content) { white-space: normal; overflow-wrap: anywhere; line-height: 24px; padding-right: 24px; padding-bottom: 20px; }
 .et-pg-nt > :deep(.num:first-child) { display: none; }
 .et-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .et-empty { margin-top: 32px; }
-.et-dis { color: var(--g7); cursor: not-allowed; }
+
 .et-tool { display: flex; align-items: center; gap: 8px; flex: none; }
 .et-gap { margin-left: 4px; }
 .et-form :deep(.ant-form-item) { margin-bottom: 12px; }
-:deep(.et-del td) { text-decoration: line-through; color: var(--g7); }
+@media (max-width: 1500px) { .et-ov-content { flex-direction: column; } .et-ov-right { width: 100%; padding: 24px 0 0; border-left: 0; border-top: var(--border); } .et-chart { height: 180px; } }
+@media (max-width: 1100px) { .et-head, .et-body { padding: 16px; } .et-tabs { padding: 0 16px; } }
+:deep(.et-del td) { text-decoration: line-through; color: var(--g8); }
+button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
+button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
 </style>

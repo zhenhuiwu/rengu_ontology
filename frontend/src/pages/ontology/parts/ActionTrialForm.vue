@@ -153,7 +153,7 @@ async function submit() {
 </script>
 
 <template>
-  <a-modal v-model:open="open" :title="`试运行：${action.name}`" :width="680" :mask-closable="!busy" :closable="!busy" :cancel-button-props="{ disabled: busy }"
+  <a-modal v-model:open="open" :title="`试运行：${action.name}`" :width="'min(680px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :mask-closable="!busy" :closable="!busy" :keyboard="!busy" :cancel-button-props="{ disabled: busy }"
     ok-text="开始校验" cancel-text="关闭" :confirm-loading="busy" :ok-button-props="{ disabled: loading || !!error || disabled }" @ok="submit">
     <p class="t-14 c-2">{{ cr ? `已保存草稿 ${cr}` : currentApiContext().ver || '当前已发布定义' }} · 仅校验参数与提交条件</p>
     <a-alert v-if="error" type="error" show-icon message="试运行定义加载失败" :description="error" />
@@ -194,7 +194,7 @@ async function submit() {
       <a-collapse ghost><a-collapse-panel key="inputs" header="查看本次校验输入"><a-descriptions :column="1" size="small" bordered><a-descriptions-item v-for="(item, i) in resultInputs" :key="i" :label="item.label"><span class="trial-value">{{ item.value }}</span></a-descriptions-item></a-descriptions><p v-if="!resultInputs.length" class="c-2">未提供参数与对象上下文。</p></a-collapse-panel></a-collapse>
     </section>
   </a-modal>
-  <a-modal v-model:open="picker.open" :title="`选择${picker.title}`" :width="620" :footer="null" @cancel="searchSeq++">
+  <a-modal v-model:open="picker.open" :title="`选择${picker.title}`" :z-index="1050" :width="'min(620px, 94vw)'" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }" :footer="null" @cancel="searchSeq++">
     <a-input-search v-model:value="picker.kw" allow-clear placeholder="搜索对象名称或编号" @search="picker.page = 1; search()" />
     <a-alert v-if="picker.error" class="trial-search-error" type="error" show-icon :message="picker.error" />
     <a-table :loading="picker.loading" :pagination="false" size="small" row-key="id" :data-source="picker.rows" :columns="[{ title: '编号', dataIndex: 'id' }, { title: picker.title, dataIndex: 'title' }, { title: '', key: 'select', width: 72 }]" :locale="{ emptyText: picker.loading ? '正在读取…' : '没有可查看的对象' }">
@@ -205,12 +205,12 @@ async function submit() {
 </template>
 
 <style scoped>
-.trial-form { margin-top: 16px; max-height: 48vh; overflow-y: auto; padding-right: 4px; }
+.trial-form { margin-top: 16px; }
 .trial-ref { display: flex; gap: 8px; }
 .trial-ref > :first-child { flex: 1; min-width: 0; }
 .trial-wide { width: 100%; }
 .trial-rule { margin-top: 4px; }
-.trial-result { border-top: var(--border); padding-top: 12px; margin-top: 12px; max-height: 30vh; overflow-y: auto; }
+.trial-result { border-top: var(--border); padding-top: 12px; margin-top: 12px; }
 .trial-result-title { margin-bottom: 8px; }
 .trial-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 .trial-search-error { margin: 12px 0; }

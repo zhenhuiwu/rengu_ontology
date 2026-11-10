@@ -3,18 +3,24 @@
  * 自写元素一律用 .t-* 工具类控制字号，不准写 font-size。
  */
 :root {
+  color-scheme: light;
   --brand: #1f5fd1;
   --brand-bg: #e8effb;
   --mark: #212D4B;
 
   --g1: #ffffff; --g2: #fafafa; --g3: #f5f5f5; --g4: #f0f0f0; --g5: #e5e6e8;
-  --g6: #d9d9d9; --g7: #bfbfbf; --g8: #8c8c8c; --g9: #595959; --g10: #262626;
+  --g6: #d9d9d9; --g7: #bfbfbf; --g8: #6E6E6E; --g9: #595959; --g10: #262626;
 
   --text-1: var(--g10); --text-2: var(--g9); --text-3: var(--g8);
   --c-2: var(--g9); --blue: var(--brand);
 
   --success: #389e0d; --warning: #d46b08; --error: #cf1322;
   --warning-bg: #fff7e6; --banner-h: 28px; /* 顶部细横幅（历史版本、草稿），一屏预算内 */
+
+  /* 弹层 Z-Index 分层契约 */
+  --z-l1: 1000;
+  --z-l2: 1050;
+  --z-l3: 1100;
 
   /* 时间线语义色（见 theme.ts TIMELINE_TONES）：灰=正常/已完成，橙=需关注（含结果未知），红=失败，蓝=仅当前选中 */
   --tl-normal: var(--g7); --tl-attention: var(--warning); --tl-failed: var(--error); --tl-current: var(--brand);
@@ -29,30 +35,39 @@
 
   --radius: 4px;
   --border: 1px solid var(--g5);
-  --topbar-h: 48px;
-  --sider-w: 216px;
-  --gap: 12px;
+  --topbar-h: 64px;
+  --sider-w: 224px;
+  --gap: 16px;
 }
 
-/* 海军蓝：整页同一底色。边框和抬起一层仍然用灰阶变量，组件不用改选择器。 */
+@media (max-width: 1100px) {
+  :root { --topbar-h: 112px; }
+}
+
+/* 海军蓝：画布(#19233C) < 次表面(#1D2845) < 面板(#212D4B) < 浮层(#2B395D)，同步高对比状态色 */
 html[data-chrome="navy"] {
   color-scheme: dark;
-  --brand: #3B82F6;
+  --brand: #2563EB;
   --brand-bg: #243A66;
   --mark: #ffffff;
-  --g1: #212D4B; --g2: #1A2542; --g3: #212D4B; --g4: #2C3B5C; --g5: #3A4C70;
-  --g6: #4A5E86; --g7: #8EA0C0; --g8: #B7C4DA; --g9: #D5DEEE; --g10: #F4F7FC;
-  --warning-bg: #3A311C;
+  --g1: #212D4B; --g2: #1D2845; --g3: #19233C; --g4: #2B395D; --g5: #3A4C70;
+  --g6: #4E638D; --g7: #8EA0C0; --g8: #B7C4DA; --g9: #D5DEEE; --g10: #F4F7FC;
+  --success: #4ADE80; --warning: #FBBF24; --error: #FCA5A5;
+  --warning-bg: #332917;
 }
 
 /* 字号工具类 */
 .t-12 { font-size: var(--fs-12); line-height: 20px; }
 .t-14 { font-size: var(--fs-14); line-height: 22px; }
+.switch-field { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .t-16 { font-size: var(--fs-16); line-height: 24px; }
 .t-20 { font-size: var(--fs-20); line-height: 28px; }
 .t-kpi { font-size: var(--fs-kpi); line-height: 32px; font-variant-numeric: tabular-nums; }
 .fw-400 { font-weight: var(--fw-regular); }
 .fw-600 { font-weight: var(--fw-strong); }
+strong, b { font-weight: var(--fw-strong); }
+dt { font-weight: var(--fw-regular); }
+small { font-size: var(--fs-12); }
 
 /* 颜色工具类 */
 .c-1 { color: var(--g10); }
@@ -70,8 +85,8 @@ body { background: var(--g3); color: var(--g10); font-size: var(--fs-14); }
 
 /* 区块（面板）：白底 + 1px 细边框，无阴影 */
 .panel { background: var(--g1); border: var(--border); border-radius: var(--radius); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.panel-head { height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-bottom: var(--border); }
-.panel-body { flex: 1; min-height: 0; padding: 12px 16px; }
+.panel-head { min-height: 52px; flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 20px; gap: 12px; border-bottom: var(--border); }
+.panel-body { flex: 1; min-height: 0; min-width: 0; padding: 16px 20px; }
 
 /* 页面里唯一允许的滚动区，必须显式加这个类 */
 .scroll-area { overflow: auto; min-height: 0; min-width: 0; }
@@ -113,4 +128,99 @@ html[data-chrome="navy"] .ant-menu-item-selected,
 html[data-chrome="navy"] .ant-menu-item-selected:hover {
   background: var(--brand-bg) !important;
   color: var(--g10) !important;
+}
+
+/* 弹层滚轮隔离：禁止背景跟随滚动，而不锁定 html/body overflow */
+.ant-drawer-body,
+.ant-modal-body,
+.ant-modal-wrap {
+  overscroll-behavior: contain;
+}
+.ant-drawer-mask,
+.ant-modal-mask {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* 弹窗和抽屉共用标题、内容、操作区的间距；长表单只滚动内容。 */
+.ant-modal:not(.ant-modal-confirm) { top: 32px; padding-bottom: 32px; }
+.ant-modal-centered .ant-modal:not(.ant-modal-confirm) { top: 0; }
+.ant-modal:not(.ant-modal-confirm) .ant-modal-content {
+  display: flex; flex-direction: column; max-height: calc(100vh - 64px); padding: 0;
+  border: var(--border); border-radius: 8px;
+}
+.ant-modal:not(.ant-modal-confirm) .ant-modal-header {
+  flex: none; margin: 0; padding: 20px 64px 20px 24px; border-bottom: var(--border);
+  border-radius: 8px 8px 0 0;
+}
+.ant-modal .ant-modal-title { font-size: var(--fs-20); line-height: 28px; font-weight: var(--fw-strong); }
+.ant-modal:not(.ant-modal-confirm) .ant-modal-close { top: 18px; right: 20px; width: 32px; height: 32px; }
+.ant-modal:not(.ant-modal-confirm) .ant-modal-body { min-height: 0; padding: 24px; overflow-y: auto; }
+.ant-modal:not(.ant-modal-confirm) .ant-modal-footer {
+  flex: none; margin: 0; padding: 16px 24px; border-top: var(--border);
+}
+.ant-modal-footer .ant-btn,
+.ant-drawer-footer .ant-btn { min-width: 80px; }
+.ant-modal-footer .ant-btn-link, .ant-drawer-footer .ant-btn-link { min-width: auto; }
+.ant-drawer .ant-drawer-header { min-height: 72px; padding: 20px 24px; }
+.ant-drawer .ant-drawer-header-title { min-width: 0; }
+.ant-drawer .ant-drawer-title { min-width: 0; font-size: var(--fs-20); line-height: 28px; overflow-wrap: anywhere; }
+.ant-drawer .ant-drawer-close { width: 32px; height: 32px; margin-inline-end: 12px; }
+.ant-drawer .ant-drawer-footer { padding: 16px 24px; }
+.ant-modal .ant-form-vertical .ant-form-item-label,
+.ant-drawer .ant-form-vertical .ant-form-item-label { padding-bottom: 8px; }
+.ant-modal .ant-form-item-label > label,
+.ant-drawer .ant-form-item-label > label { color: var(--g9); }
+.ant-modal .ant-form-item-extra, .ant-drawer .ant-form-item-extra { padding-top: 4px; font-size: var(--fs-12); }
+.ant-modal .ant-form-item, .ant-drawer .ant-form-item { margin-bottom: 20px; }
+.ant-modal .ant-form-item-control, .ant-drawer .ant-form-item-control { min-width: 0; }
+.ant-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ui-form-section { margin: 0 0 20px; font-size: var(--fs-16); line-height: 24px; font-weight: var(--fw-strong); }
+.ui-form-options { margin-top: 8px; border: var(--border); border-radius: var(--radius); }
+@media (max-width: 760px) {
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-header { padding: 16px 56px 16px 16px; }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-body { padding: 20px 16px; }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-footer, .ant-drawer .ant-drawer-footer { padding: 12px 16px; }
+}
+
+/* 键盘焦点与链接按钮基础样式 */
+.ui-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  -webkit-appearance: none;
+  appearance: none;
+}
+html[data-chrome="navy"] .ui-text-btn { color: #93C5FD; }
+.ui-text-btn:hover:not(:disabled) { text-decoration: underline; }
+.ui-text-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 2px; }
+.ui-text-btn:disabled { color: var(--g8); opacity: 0.65; cursor: not-allowed; text-decoration: none; }
+
+/* 通用布局辅助类（避免在模板内联静态 style） */
+.ui-full { width: 100%; }
+.ui-drawer-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.ui-m-0 { margin: 0; }
+.ui-mt-8 { margin-top: 8px; }
+.ui-mt-12 { margin-top: 12px; }
+.ui-mt-16 { margin-top: 16px; }
+.ui-mb-8 { margin-bottom: 8px; }
+.ui-mb-12 { margin-bottom: 12px; }
+.ui-mb-16 { margin-bottom: 16px; }
+.ui-ml-12 { margin-left: 12px; }
+.ui-my-12 { margin: 12px 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

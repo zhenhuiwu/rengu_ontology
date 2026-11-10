@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
+import { createDefinitionCode } from '@/utils/definitionCode';
+
 /**
  * 关系类型：左侧关系列表，右侧详情（定义 / 关联映射 / 问数路径 / 使用情况），页头可切到“关系图”。
  * URL：?link= 选中关系，?tab= 页签，?mode=graph 关系图，?q= / ?src= / ?st= 列表筛选，?view=draft 草稿视图。
@@ -72,11 +75,28 @@ const filtered = computed(() => visible.value.filter((l) =>
   (!src.value || l.from === src.value) && (!st.value || l.status === st.value)
   && (!kw.value || l.name.includes(kw.value) || apiOf(l).includes(kw.value) || objName(l.from).includes(kw.value) || objName(l.to).includes(kw.value))));
 const LPAGE = isStaticReal() ? 10 : 18;
+const listEl = shallowRef<HTMLElement | null>(null);
+const listSize = shallowRef(LPAGE);
+const fitListSize = () => {
+  const h = listEl.value?.clientHeight ?? 0;
+  if (h > 0) {
+    const next = Math.max(4, Math.min(24, Math.floor((h - 16) / 60)));
+    if (next !== listSize.value) listSize.value = next;
+  }
+};
+watch(listEl, (el, _prev, onCleanup) => {
+  if (!el) return;
+  fitListSize();
+  if (typeof ResizeObserver === 'undefined') return;
+  const ro = new ResizeObserver(fitListSize);
+  ro.observe(el);
+  onCleanup(() => ro.disconnect());
+}, { flush: 'post', immediate: true });
 const lpage = ref(1);
 watch([kw, src, st], () => { lpage.value = 1; });
-const linkPage = useStaticPage<LinkType>(() => '/link-types', () => ({ q: kw.value, src: src.value, st: st.value }), lpage, LPAGE);
+const linkPage = useStaticPage<LinkType>(() => '/link-types', () => ({ q: kw.value, src: src.value, st: st.value }), lpage, listSize);
 watch(linkPage.items, (rows) => { if (isStaticReal() && !firstId.value && rows.length) firstId.value = rows[0].id; });
-const list = computed(() => isStaticReal() ? linkPage.items.value : filtered.value.slice((lpage.value - 1) * LPAGE, lpage.value * LPAGE));
+const list = computed(() => isStaticReal() ? linkPage.items.value : filtered.value.slice((lpage.value - 1) * listSize.value, lpage.value * listSize.value));
 const listTotal = computed(() => isStaticReal() ? linkPage.total.value : filtered.value.length);
 
 const apiOf = (l: LinkType) => l.api ?? l.id;
@@ -85,7 +105,7 @@ const cur = computed(() => isStaticReal() ? links.find((l) => l.id === selectedI
 watch(() => cur.value?.id, (id) => {
   if (isStaticReal()) return;
   const i = filtered.value.findIndex((l) => l.id === id);
-  if (i >= 0) lpage.value = Math.floor(i / LPAGE) + 1;
+  if (i >= 0) lpage.value = Math.floor(i / listSize.value) + 1;
 }, { immediate: true });
 
 const mode = computed({
@@ -161,12 +181,13 @@ async function beginEdit() {
   snap.value = JSON.stringify(form);
   editing.value = true;
 }
-async function openNew(expected?: string | MouseEvent) {
+async function openNew(expected?: string | MouseEvent, from = '') {
+  if (readonly.value || newOpen.value || editing.value || saving.value) return;
   const context = staticContextKey(), page = route.fullPath;
   try {
-    const current = await fetchCurrentAfterWrite(); if (context !== staticContextKey() || page !== route.fullPath || (typeof expected === 'string' && (expected !== JSON.stringify(form) || newOpen.value || editing.value || saving.value))) return;
+    const current = await fetchCurrentAfterWrite(); if (context !== staticContextKey() || page !== route.fullPath || readonly.value || newOpen.value || editing.value || saving.value || (typeof expected === 'string' && expected !== JSON.stringify(form))) return;
     baseVersion.value = current.lockVersion;
-    Object.assign(form, { name: '', api: '', from: '', to: '', card: 'N : 1', fromProp: '', toProp: '', via: '', reverse: '', nullable: false, desc: '' });
+    Object.assign(form, { name: '', api: createDefinitionCode('relation'), from: objectRows.value.some(object => object.id === from) ? from : '', to: '', card: 'N : 1', fromProp: '', toProp: '', via: '', reverse: '', nullable: false, desc: '' });
     newOpen.value = true;
   } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
 }
@@ -447,6 +468,20 @@ async function loadCatalog() {
   finally { if (n === catalogSeq && key === catalogKey()) catalogLoading.value = false; }
 }
 watch(catalogKey, () => void loadCatalog(), { immediate: true });
+let openingFromQuery = false;
+watch([() => route.query.form, () => route.query.from, catalogLoading, catalogError], async () => {
+  if (route.query.form !== 'new' || catalogLoading.value || catalogError.value || openingFromQuery) return;
+  openingFromQuery = true;
+  const context = staticContextKey(), expected = JSON.stringify(form);
+  const from = typeof route.query.from === 'string' ? route.query.from : '';
+  const destination = { path: route.path, query: { ...route.query, form: undefined, from: undefined }, hash: route.hash };
+  const page = router.resolve(destination).fullPath;
+  try {
+    await router.replace(destination);
+    if (context === staticContextKey() && page === route.fullPath && !readonly.value) await openNew(expected, from);
+  } catch (e) { if (context === staticContextKey()) message.error(e instanceof Error ? e.message : String(e)); }
+  finally { openingFromQuery = false; }
+}, { immediate: true });
 const linkDetailKey = () => JSON.stringify([selectedId.value, staticContextKey(), route.query.view,
   route.query.view === 'draft' || draftOnly.value ? workflow.loading.value : false,
   draft.value?.id, cr.loading.value, cr.error.value, cr.head.value?.targets]);
@@ -481,11 +516,13 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : deletion.error.value || '删除当前关系类型'"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除</a-button></a-tooltip>
-    <a-segmented v-model:value="mode" :options="[{ label: '列表', value: 'list' }, { label: '关系图', value: 'graph' }]" />
-    <a-tooltip :title="readonly ? reason : ''">
-      <a-button :disabled="readonly" @click="openChange('新建关系类型', true)">新建关系类型</a-button>
-    </a-tooltip>
+    <div class="lt-toolbar">
+      <a-segmented v-model:value="mode" :options="[{ label: '列表', value: 'list' }, { label: '关系图', value: 'graph' }]" />
+      <a-tooltip :title="readonly ? reason : ''">
+        <a-button :disabled="readonly" @click="openChange('新建关系类型', true)">新建关系类型</a-button>
+      </a-tooltip>
+      <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : deletion.error.value || '删除当前关系类型'"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除</a-button></a-tooltip>
+    </div>
   </Teleport>
 
   <div class="lt">
@@ -498,18 +535,19 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
         </div>
       </div>
       <a-alert v-if="deletion.error.value || linkPage.error.value || definitionError || catalogError" type="error" :message="deletion.error.value || linkPage.error.value || definitionError || catalogError" show-icon><template v-if="catalogError" #action><a-button size="small" @click="loadCatalog">重试目录</a-button></template></a-alert>
-      <div v-if="linkPage.loading.value" style="text-align: center; padding: 8px"><a-spin size="small" /></div>
-      <ul class="lt-items side-list-items" :aria-busy="linkPage.loading.value">
-        <li v-for="l in list" :key="l.id" class="side-list-item" :class="{ active: l.id === cur?.id }" :title="`${l.name} · ${objName(l.from)} → ${l.to ? objName(l.to) : '未选择'} · ${l.card}`" @click="pick(l.id)">
-          <div class="lt-row side-list-row">
-            <span class="t-14 lt-name lt-ell side-list-name">{{ l.name }}</span>
-            <span class="t-12 c-3 lt-ft side-list-meta">{{ objName(l.from) }} → {{ l.to ? objName(l.to) : '未选择' }}</span>
-            <span v-if="l.status !== '已发布'" class="t-12 side-list-meta" :class="statusClass(l.status)">{{ l.status }}</span>
-          </div>
+      <ul ref="listEl" class="lt-items side-list-items" :aria-busy="linkPage.loading.value">
+        <li v-for="l in list" :key="l.id" class="side-list-li">
+          <button type="button" class="side-list-item" :class="{ active: l.id === cur?.id }" :title="`${l.name} · ${objName(l.from)} → ${l.to ? objName(l.to) : '未选择'} · ${l.card}`" @click="pick(l.id)">
+            <span class="lt-row side-list-row">
+              <span class="t-14 lt-name lt-ell side-list-name">{{ l.name }}</span>
+              <span class="t-12 c-3 lt-ft side-list-meta">{{ objName(l.from) }} → {{ l.to ? objName(l.to) : '未选择' }}</span>
+              <span v-if="l.status !== '已发布'" class="t-12 side-list-meta" :class="statusClass(l.status)">{{ l.status }}</span>
+            </span>
+          </button>
         </li>
       </ul>
       <div class="lt-foot side-list-foot">
-        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="LPAGE" unit="条" class="lt-pager" empty-text="没有匹配的关系" />
+        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="listSize" unit="条" class="lt-pager" :empty="!linkPage.loading.value" empty-text="没有匹配的关系" />
       </div>
     </div>
 
@@ -519,26 +557,26 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
         <span class="t-16 fw-600 c-1">关系图<InfoTip text="点击连线选中关系，点击对象查看对象类型" /></span>
         <span class="t-12 c-3">{{ graphNodes.length }} 个对象 · {{ graphLinks.length }} 条关系{{ src || st || kw ? '（按左侧筛选）' : '' }}</span>
         <span class="lt-sp" />
-        <span class="t-12 c-3 lt-legend"><i class="lg-solid" />已发布</span>
-        <span class="t-12 c-3 lt-legend"><i class="lg-dash" />草稿 / 已驳回</span>
+        <span class="t-12 c-3 lt-legend"><i class="lg-solid" aria-hidden="true" />已发布</span>
+        <span class="t-12 c-3 lt-legend"><i class="lg-dash" aria-hidden="true" />草稿 / 已驳回</span>
       </div>
       <div ref="gbox" class="lt-graph">
         <svg :width="gw" :height="gh" class="lt-svg">
           <defs>
             <marker id="lt-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 L10 5 L0 10 z" fill="var(--g7)" />
+              <path d="M0 0 L10 5 L0 10 z" fill="var(--g8)" />
             </marker>
             <marker id="lt-arr-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0 0 L10 5 L0 10 z" fill="var(--brand)" />
             </marker>
           </defs>
-          <g v-for="e in edges" :key="e.l.id" class="lt-edge" @click="pick(e.l.id)" @mouseenter="hoverEdge = e.l.id" @mouseleave="hoverEdge = ''">
+          <g v-for="e in edges" :key="e.l.id" class="lt-edge" role="button" tabindex="0" :aria-label="`${e.l.name}：${objName(e.l.from)} 到 ${e.l.to ? objName(e.l.to) : '未选择'}，${e.l.card}`" @click="pick(e.l.id)" @keydown.enter.prevent="pick(e.l.id)" @keydown.space.prevent @keyup.space="pick(e.l.id)" @mouseenter="hoverEdge = e.l.id" @mouseleave="hoverEdge = ''">
             <path :d="e.d" class="lt-hit" />
             <path :d="e.d" class="lt-line" :class="{ sel: e.l.id === cur?.id, hov: hoverEdge === e.l.id, dash: e.l.status !== '已发布' }"
               :marker-end="e.l.id === cur?.id ? 'url(#lt-arr-sel)' : 'url(#lt-arr)'" />
             <text v-if="hoverEdge === e.l.id && e.l.id !== cur?.id" :x="e.lx" :y="e.ly - 6" text-anchor="middle" class="lt-elabel t-12">{{ e.l.name }} · {{ e.l.card }}</text>
           </g>
-          <g v-for="n in graphNodes" :key="n.id" class="lt-node" :class="{ end: isEnd(n.id), draft: n.draft, link: canRef(n.id) }" @click="clickNode(n.id)">
+          <g v-for="n in graphNodes" :key="n.id" class="lt-node" :class="{ end: isEnd(n.id), draft: n.draft, link: canRef(n.id) }" :role="canRef(n.id) ? 'button' : undefined" :tabindex="canRef(n.id) ? 0 : undefined" :aria-label="canRef(n.id) ? `查看对象 ${n.name}` : undefined" @click="clickNode(n.id)" @keydown.enter.prevent="clickNode(n.id)" @keydown.space.prevent @keyup.space="clickNode(n.id)">
             <rect :x="n.x - NW / 2" :y="n.y - NH / 2" :width="NW" :height="NH" rx="4" />
             <text :x="n.x" :y="n.y + 5" text-anchor="middle" class="t-14">{{ n.name }}</text>
           </g>
@@ -549,14 +587,14 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
         </svg>
       </div>
       <div v-if="cur" class="lt-gfoot">
-        <span class="t-14 fw-600 c-1">{{ cur.name }}</span>
-        <span class="t-12 c-3 num">{{ apiOf(cur) }}</span>
+        <span class="t-14 fw-600 c-1 lt-title" :title="cur.name">{{ cur.name }}</span>
+        <span class="t-12 c-3 num lt-api" :title="apiOf(cur)">{{ apiOf(cur) }}</span>
         <a-tag :color="statusColor(cur.status)">{{ cur.status }}</a-tag>
-        <span class="t-14 c-2">{{ objName(cur.from) }} → {{ cur.to ? objName(cur.to) : '未选择' }} · {{ cur.card }}</span>
-        <span class="t-12 c-3 num">{{ cur.key }}</span>
-        <span v-if="curGroups.length" class="t-12 c-3">问数：{{ curGroups.map((g) => g.check.replace(/^V13 通过：/, '')).join('；') }}</span>
+        <span class="t-14 c-2 lt-endpoints" :title="`${objName(cur.from)} → ${cur.to ? objName(cur.to) : '未选择'} · ${cur.card}`">{{ objName(cur.from) }} → {{ cur.to ? objName(cur.to) : '未选择' }} · {{ cur.card }}</span>
+        <span class="t-12 c-3 num lt-binding" :title="cur.key">{{ cur.key }}</span>
+        <span v-if="curGroups.length" class="t-12 c-3 lt-binding" :title="curGroups.map((g) => g.check).join('；')">问数：{{ curGroups.map((g) => g.check.replace(/^V13 通过：/, '')).join('；') }}</span>
         <span class="lt-sp" />
-        <a @click="toDetail">查看详情</a>
+        <button type="button" class="ui-text-btn" @click="toDetail">查看详情</button>
       </div>
     </div>
 
@@ -565,10 +603,10 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
       <DraftBanner v-if="!isStaticReal() && isDraft && draft" :draft="draft"
         @submit="cr.submit" @discard="draftOnly ? message.info('这条关系只在草稿里，放弃请到变更单处理') : cr.discard()" />
       <div class="lt-head">
-        <span class="t-16 fw-600 c-1">{{ cur.name }}</span>
-        <span class="t-14 c-3 num">{{ apiOf(cur) || '（未填写 API 名）' }}</span>
+        <span class="t-16 fw-600 c-1 lt-title" :title="cur.name">{{ cur.name }}</span>
+        <span class="t-14 c-3 num lt-api" :title="apiOf(cur)">{{ apiOf(cur) || '（未填写 API 名）' }}</span>
         <a-tag :color="statusColor(cur.status)">{{ cur.status }}</a-tag>
-        <span class="t-14 c-2">
+        <span class="t-14 c-2 lt-endpoints" :title="`${objName(cur.from)} → ${cur.to ? objName(cur.to) : '未选择'} · ${cur.card}`">
           <ObjRef v-if="canRef(cur.from)" kind="object-type" :id="cur.from">{{ objName(cur.from) }}</ObjRef><template v-else>{{ objName(cur.from) }}</template>
           →
           <ObjRef v-if="canRef(cur.to)" kind="object-type" :id="cur.to">{{ objName(cur.to) }}</ObjRef><template v-else>{{ cur.to ? objName(cur.to) : '未选择' }}</template>
@@ -605,7 +643,7 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
             </a-space>
             <a-tooltip v-else :title="editTip"><a-button size="small" :disabled="!canEdit" @click="beginEdit">编辑定义</a-button></a-tooltip>
           </div>
-          <a-descriptions v-if="!editing" :column="2" bordered size="small" class="lt-desc">
+          <a-descriptions v-if="!editing" :column="{ xs: 1, sm: 1, md: 2 }" bordered size="small" class="lt-desc">
             <a-descriptions-item label="显示名">{{ cur.name }}</a-descriptions-item>
             <a-descriptions-item label="API 名"><span class="num">{{ apiOf(cur) || '--' }}</span></a-descriptions-item>
             <a-descriptions-item label="源对象">
@@ -627,7 +665,7 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
             <div class="lt-form-grid">
               <a-form-item label="显示名"><a-input v-model:value="form.name" :maxlength="64" /></a-form-item>
               <a-form-item label="API 名">
-                <a-tooltip :title="cur.status === '草稿' ? '' : '已发布的 API 名不可改名（V7）'"><a-input v-model:value="form.api" :maxlength="64" :disabled="cur.status !== '草稿'" placeholder="例如 order_belongs_to_store" /></a-tooltip>
+                <a-tooltip :title="cur.status === '草稿' ? '' : '已发布的 API 名不可改名'"><a-input v-model:value="form.api" :maxlength="64" :disabled="cur.status !== '草稿'" placeholder="例如 order_belongs_to_store" /></a-tooltip>
               </a-form-item>
               <a-form-item label="源对象" html-for="link-relation-from"><a-select v-if="isStaticReal()" id="link-relation-from" v-model:value="form.from" :options="OBJ_OPTIONS" :loading="catalogLoading" :disabled="catalogLoading || !!catalogError || saving" show-search option-filter-prop="label" placeholder="选择对象类型" @change="form.fromProp = ''" /><a-input v-else id="link-relation-from" :value="objName(cur.from)" disabled /></a-form-item>
               <a-form-item label="目标对象" html-for="link-relation-to"><a-select id="link-relation-to" v-model:value="form.to" :options="OBJ_OPTIONS" :loading="catalogLoading" :disabled="isStaticReal() && (catalogLoading || !!catalogError || saving)" @change="form.toProp = ''" show-search option-filter-prop="label" placeholder="选择对象类型" /></a-form-item>
@@ -645,7 +683,7 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
               </template>
               <a-form-item label="反向名称"><a-input v-model:value="form.reverse" :maxlength="64" /></a-form-item>
             </div>
-            <a-form-item label="说明"><a-textarea v-model:value="form.desc" :rows="2" placeholder="问数会用这段描述理解这条关系（V11）" /></a-form-item>
+            <a-form-item label="说明"><a-textarea v-model:value="form.desc" :rows="2" placeholder="描述关系的业务含义" /></a-form-item>
           </a-form>
           <details v-if="cur.join" class="lt-sec"><summary>查看技术关联表达式</summary><div class="lt-code t-14 num">{{ `LEFT JOIN ${objById(cur.to)?.table ?? ''} ON ${cur.join}` }}</div></details>
         </div>
@@ -664,19 +702,18 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
               <span class="t-14 c-1 lt-ell" :title="`${cur.to ? objName(cur.to) : '未选择'} · ${objById(cur.to)?.table ?? '--'}`">{{ cur.to ? objName(cur.to) : '未选择' }}</span>
             </div>
           </div>
-          <div class="lt-sec t-14 fw-600">发布校验<InfoTip :text="isStaticReal() ? '定义保存后立即生效；正式发布记录完整本体快照，历史快照只读。' : `关系定义随本体整版发布生效；问数使用本体发布 ${app.ontologyVersion}。`" /></div>
+          <div class="lt-sec t-14 fw-600">定义检查</div>
           <div v-for="c in CHECKS" :key="c.code" class="lt-check">
-            <span class="t-12 c-3 num lt-check-code">{{ c.code }}</span>
-            <span class="t-14 c-1 lt-check-name">{{ c.name }}</span>
+            <span class="t-14 c-1 lt-check-name" :title="c.note">{{ c.name }}</span>
             <span class="t-12" :class="checkClass(c.result)">{{ c.result }}</span>
-            <span class="t-12 c-3 lt-check-note" :title="c.note">{{ c.note }}</span>
+            <span v-if="c.result !== '通过'" class="t-12 c-3 lt-check-note" :title="c.note">{{ c.note }}</span>
           </div>
         </div>
       </div>
 
       <!-- 关联映射 -->
       <div v-else-if="tab === 'mapping'" class="lt-body">
-        <a-descriptions :column="3" bordered size="small">
+        <a-descriptions :column="{ xs: 1, sm: 1, md: 2, lg: 3 }" bordered size="small" class="lt-desc">
           <a-descriptions-item label="源表"><span class="num">{{ objById(cur.from)?.table }}</span></a-descriptions-item>
           <a-descriptions-item label="目标表"><span class="num">{{ objById(cur.to)?.table ?? '--' }}</span></a-descriptions-item>
           <a-descriptions-item label="关联方式">{{ cur.via ? `经中间表 ${cur.via}` : cur.nullable ? 'LEFT JOIN（允许为空）' : 'INNER JOIN 语义（不允许为空）' }}</a-descriptions-item>
@@ -714,13 +751,13 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
             </a-table>
           </template>
         </template>
-        <div v-else class="lt-empty t-14 c-3">{{ cur.status === '已驳回' ? '变更单已驳回，没有做关联检查' : '保存两端对象和关联键后，会在测试环境做一次关联检查' }}</div>
+        <div v-else class="lt-empty t-14 c-3">暂无关联质量检查结果</div>
       </div>
 
       <!-- 问数路径 -->
       <div v-else-if="tab === 'paths'" class="lt-body">
         <template v-if="curGroups.length">
-          <div class="t-14 c-2">{{ objName(curGroups[0].from) }} 和 {{ objName(curGroups[0].to) }} 之间有 {{ curPathCount }} 条路径。发布校验 V13 要求有且只有一条默认路径，其余路径需要用户在问题里指明。</div>
+          <div class="t-14 c-2">{{ objName(curGroups[0].from) }} 和 {{ objName(curGroups[0].to) }} 之间共 {{ curPathCount }} 条路径</div>
           <div v-for="g in curGroups" :key="g.from + g.to" class="lt-group">
             <div class="lt-sec t-14 fw-600 lt-sec-row">
               <span>{{ objName(g.from) }} → {{ objName(g.to) }}</span>
@@ -751,7 +788,6 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
           </div>
         </template>
         <template v-else>
-          <div class="t-14 c-2">{{ objName(cur.from) }} 和 {{ cur.to ? objName(cur.to) : '目标对象' }} 之间只有这一条路径，问数直接使用，不需要用户指明（V13 不涉及）。</div>
           <div v-if="cur.id === 'store_manager'" class="t-14 c-warning">未发布。重新提交时，门店和员工之间会有两条路径（本关系，以及“员工 → 门店 所属门店”的反向），需要指定默认路径。</div>
           <a-descriptions :column="1" bordered size="small" class="lt-desc">
             <a-descriptions-item label="正向">{{ objName(cur.from) }} —{{ cur.name }}→ {{ objName(cur.to) }}（{{ cur.card }}）</a-descriptions-item>
@@ -774,16 +810,16 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
           </template>
         </a-table>
         <AppPagination v-model:page="up" variant="full" :total="isStaticReal() ? usagePage.total.value : cur.usage.length" v-model:size="usageSize" unit="条" :empty="false" />
-        <div class="t-12 c-3">修改或删除本关系前应检查以上引用；API 名发布后不可改名（V7），删除须通过引用检查。</div>
+        <div class="t-12 c-3">修改或删除前请检查引用；删除须通过引用检查。</div>
       </div>
 
 
     </div>
   </div>
-  <a-modal v-model:open="newOpen" title="新建关系类型" ok-text="保存" :confirm-loading="saving" :mask-closable="!saving" @ok="saveNew">
-    <a-form layout="vertical">
+  <a-modal v-model:open="newOpen" title="新建关系类型" ok-text="保存" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="saving" :closable="!saving" :mask-closable="false" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" @ok="saveNew">
+    <a-form layout="vertical" :disabled="saving">
       <a-form-item label="名称" required><a-input v-model:value="form.name" /></a-form-item>
-      <a-form-item label="API 名" required><a-input v-model:value="form.api" /></a-form-item>
+      <a-form-item label="系统编码"><DefinitionCodeInput v-model:value="form.api" :disabled="saving || readonly" /></a-form-item>
       <a-form-item label="源对象" required><a-select v-model:value="form.from" :options="OBJ_OPTIONS" @change="form.fromProp = ''" /></a-form-item>
       <a-form-item label="目标对象" required><a-select v-model:value="form.to" :options="OBJ_OPTIONS" @change="form.toProp = ''" /></a-form-item>
       <a-form-item label="基数"><a-select v-model:value="form.card" :options="CARD_OPTIONS" /></a-form-item>
@@ -804,9 +840,12 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
 </template>
 
 <style scoped>
+.lt-toolbar { display: flex; align-items: center; gap: 8px; flex: none; white-space: nowrap; }
+.lt-toolbar :deep(.ant-segmented) { height: 36px; }
+.lt-toolbar :deep(.ant-segmented-item-label) { min-height: 32px; line-height: 32px; }
 .lt-suggestion { grid-column: 1 / -1; margin: 0 0 16px; }
 .lt-suggestion-result { margin-top: 8px; color: var(--text-2); line-height: 1.6; }
-.lt-suggestion-hint { display: inline-block; margin-left: 8px; color: var(--text-3); font-size: 12px; }
+.lt-suggestion-hint { display: inline-block; margin-left: 8px; color: var(--text-3); font-size: var(--fs-12); }
 .lt { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
 .lt-list { flex: none; }
 .lt-filter { padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 8px; flex: none; }
@@ -818,18 +857,27 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
 .lt-ft { max-width: 100%; }
 .lt-pager { flex: 1; min-height: 0; }
 .lt-detail { flex: 1; min-width: 0; }
-.lt-head { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; flex: none; }
-.lt-sp { flex: 1; }
+.lt-head { display: flex; align-items: center; gap: 8px 12px; min-height: 52px; padding: 8px 16px; box-sizing: border-box; flex: none; min-width: 0; }
+.lt-title, .lt-api, .lt-endpoints, .lt-binding { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-title { flex: 0 1 auto; max-width: 28%; }
+.lt-api { flex: 0 2 auto; max-width: 24%; }
+.lt-endpoints { flex: 0 1 auto; }
+.lt-binding { flex: 0 2 auto; }
+.lt-head > .ant-btn, .lt-head > .ant-tag, .lt-gfoot > .ant-tag, .lt-gfoot > .ui-text-btn { flex: none; }
+.lt-sp { flex: 1 0 0; }
 .lt-reject { display: flex; gap: 12px; align-items: center; padding: 6px 16px; border-top: var(--border); border-bottom: var(--border); background: var(--g2); flex: none; }
 .lt-tabs { padding: 0 16px; flex: none; }
 .lt-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
 .lt-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
-.lt-def { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; align-content: start; align-items: start; overflow: auto; }
+.lt-def { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 12px 16px; align-content: start; align-items: start; overflow: auto; }
 .lt-def-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .lt-def-right { min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: var(--border); overflow: hidden; }
 .lt-sec { margin-top: 4px; }
 .lt-sec-row { display: flex; justify-content: space-between; align-items: baseline; }
-.lt-desc :deep(.ant-descriptions-item-label) { width: 112px; }
+.lt-desc :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
+.lt-desc :deep(.ant-descriptions-item-label) { width: 100px; white-space: nowrap; }
+.lt-desc :deep(.ant-descriptions-item-content) { overflow-wrap: anywhere; }
+@media (max-width: 1100px) { .lt-kpis { grid-template-columns: repeat(2, 1fr); } }
 .lt-code { padding: 8px 12px; background: var(--g2); border: var(--border); border-radius: var(--radius); font-family: Menlo, Consolas, "Noto Sans Mono CJK SC", monospace; word-break: break-all; }
 .lt-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); column-gap: 16px; }
 .lt-form :deep(.ant-form-item) { margin-bottom: 12px; }
@@ -840,7 +888,6 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
 .lt-end { flex: 1; display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border: var(--border); border-radius: var(--radius); min-width: 0; }
 .lt-arrow { width: 120px; flex: none; display: flex; align-items: center; justify-content: center; text-align: center; }
 .lt-check { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; border-bottom: var(--border); }
-.lt-check-code { width: 32px; flex: none; }
 .lt-check-name { width: 104px; flex: none; }
 .lt-check-note { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
@@ -848,35 +895,40 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
 .lt-empty { padding: 24px 0; }
 .lt-group { display: flex; flex-direction: column; gap: 8px; }
 .lt-paths { display: flex; flex-direction: column; border: var(--border); border-radius: var(--radius); }
-.lt-path { display: flex; align-items: center; gap: 16px; padding: 8px 12px; }
+.lt-path { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; }
 .lt-path + .lt-path { border-top: var(--border); }
 .lt-path.cur { background: var(--brand-bg); }
 .lt-path-no { width: 48px; flex: none; }
-.lt-chain { width: 420px; flex: none; }
+.lt-chain { flex: 1 1 320px; min-width: 0; }
 .lt-path-mode { width: 72px; flex: none; }
 .lt-path-hint { flex: 1; min-width: 0; }
 .lt-graph { flex: 1; min-height: 0; position: relative; overflow: hidden; border-top: var(--border); }
 .lt-svg { position: absolute; inset: 0; display: block; }
 .lt-legend { display: inline-flex; align-items: center; gap: 6px; }
-.lg-solid, .lg-dash { display: inline-block; width: 24px; height: 0; border-top: 1.5px solid var(--g7); }
+.lg-solid, .lg-dash { display: inline-block; width: 24px; height: 0; border-top: 1.5px solid var(--g8); }
 .lg-dash { border-top-style: dashed; }
 .lt-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
-.lt-line { fill: none; stroke: var(--g6); stroke-width: 1.5; pointer-events: none; }
-.lt-line.hov { stroke: var(--g8); }
+.lt-line { fill: none; stroke: var(--g8); stroke-width: 1.5; pointer-events: none; }
+.lt-line.hov { stroke: var(--g10); }
 .lt-line.dash { stroke-dasharray: 5 4; }
 .lt-line.sel { stroke: var(--brand); stroke-width: 2; }
 .lt-elabel { fill: var(--g9); paint-order: stroke; stroke: var(--g1); stroke-width: 4px; pointer-events: none; }
-.lt-node rect { fill: var(--g1); stroke: var(--g6); }
+.lt-node rect { fill: var(--g1); stroke: var(--g7); }
 .lt-node text { fill: var(--g10); pointer-events: none; }
 .lt-node.link { cursor: pointer; }
-.lt-node.link:hover rect { stroke: var(--g8); }
+.lt-node.link:hover rect { stroke: var(--g9); }
+.lt-edge:focus-visible, .lt-node:focus-visible { outline: none; }
+.lt-edge:focus-visible .lt-line { stroke: var(--brand); stroke-width: 2.5; }
+.lt-node:focus-visible rect { stroke: var(--brand); stroke-width: 2; }
 .lt-node.draft rect { stroke-dasharray: 4 3; }
 .lt-node.end rect { stroke: var(--brand); fill: var(--brand-bg); }
 .lt-node.end text { fill: var(--brand); }
 .lt-sel-label rect { fill: var(--g1); stroke: var(--brand); }
 .lt-sel-label text { fill: var(--brand); }
-.lt-gfoot { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; border-top: var(--border); flex: none; min-width: 0; }
+.lt-gfoot { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; border-top: var(--border); box-sizing: border-box; flex: none; min-width: 0; }
 
 .lt-ell { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-ft { flex-shrink: 0; }
+button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
+button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
 </style>

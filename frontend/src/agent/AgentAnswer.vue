@@ -32,7 +32,7 @@ const chartData = computed(() => {
 });
 const categoryLabel = (value: unknown) => String(formatTableValue(value, chartData.value?.labelType));
 const chartOption = computed(() => ({
-  color: ['#3B82F6', '#7aa3e5', '#8EA0C0'],
+  color: [props.navy ? '#2563EB' : '#1f5fd1', '#7aa3e5', '#8EA0C0'],
   textStyle: { color: props.navy ? '#D5DEEE' : '#595959', fontFamily: 'sans-serif', fontSize: 12 },
   tooltip: { trigger: 'axis', renderMode: 'richText' },
   legend: { show: (chartData.value?.numeric.length ?? 0) > 1, textStyle: { color: props.navy ? '#D5DEEE' : '#595959' } },

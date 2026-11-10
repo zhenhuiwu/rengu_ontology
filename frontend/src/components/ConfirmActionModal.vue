@@ -14,9 +14,10 @@ watch(() => store.open, (v) => { if (v) ack.value = false; });
 
 <template>
   <a-modal
+    centered
     :open="store.open"
     :z-index="1100"
-    :width="520"
+    :width="'min(520px, 94vw)'"
     :mask-closable="false"
     :ok-text="store.req?.okText ?? '确认执行'"
     cancel-text="取消"
@@ -24,9 +25,9 @@ watch(() => store.open, (v) => { if (v) ack.value = false; });
     @ok="store.settle(true)"
     @cancel="store.settle(false)"
   >
-    <template #title><span class="t-16 fw-600">{{ store.req?.title }}</span><a-tag v-if="store.req?.tag" class="ca-tag">{{ store.req.tag }}</a-tag></template>
+    <template #title><span>{{ store.req?.title }}</span><a-tag v-if="store.req?.tag" class="ca-tag">{{ store.req.tag }}</a-tag></template>
     <template v-if="store.req">
-      <div class="ca-target t-14 c-2">作用对象：<span class="c-1">{{ store.req.target }}</span></div>
+      <div class="ca-target"><div class="t-12 c-3">操作对象</div><div class="t-16 fw-600 c-1">{{ store.req.target }}</div></div>
       <a-descriptions v-if="store.req.fields?.length" :column="1" size="small" bordered :label-style="{ width: '96px' }">
         <a-descriptions-item v-for="f in store.req.fields" :key="f.label" :label="f.label">
           <span class="num">{{ f.value }}</span>
@@ -48,10 +49,10 @@ watch(() => store.open, (v) => { if (v) ack.value = false; });
 
 <style scoped>
 .ca-tag { margin-inline-start: 8px; vertical-align: 2px; }
-.ca-target { margin: 8px 0 12px; }
+.ca-target { display: grid; gap: 6px; margin-bottom: 20px; overflow-wrap: anywhere; }
 .ca-picker { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
 .ca-picker-label { width: 96px; flex: none; }
 .ca-picker-select { flex: 1; }
 .ca-blocked { margin: 12px 0; }
-.ca-impact { margin: 12px 0; padding: 8px 12px; background: var(--g2); border: var(--border); border-radius: var(--radius); }
+.ca-impact { margin: 16px 0; line-height: 1.7; overflow-wrap: anywhere; }
 </style>

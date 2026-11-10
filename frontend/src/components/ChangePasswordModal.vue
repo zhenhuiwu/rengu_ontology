@@ -28,7 +28,7 @@ async function save() {
 </script>
 
 <template>
-  <a-modal :open="open" title="修改密码" :confirm-loading="saving" :closable="!saving" :mask-closable="false" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" ok-text="保存密码" @cancel="close" @ok="save">
+  <a-modal :open="open" title="修改密码" :width="'min(480px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="saving" :closable="!saving" :mask-closable="false" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" ok-text="保存密码" @cancel="close" @ok="save">
     <form class="password-form" :aria-busy="saving" @submit.prevent="save">
       <div class="password-field"><label for="change-current-password">原密码</label><a-input-password id="change-current-password" v-model:value="currentPassword" autocomplete="current-password" :disabled="saving" /></div>
       <div class="password-field"><label for="change-new-password">新密码</label><a-input-password id="change-new-password" v-model:value="newPassword" autocomplete="new-password" :disabled="saving" aria-describedby="password-requirements" /></div>
@@ -42,5 +42,4 @@ async function save() {
 
 <style scoped>
 .password-form { padding-top: 12px; }.password-field { margin-bottom: 20px; }.password-field label { display: block; margin-bottom: 8px; color: var(--g10); font-size: var(--fs-14); }.password-requirements { color: var(--g9); font-size: var(--fs-12); margin: -10px 0 20px; line-height: 20px; }.password-error { margin-bottom: 0; color: var(--error); font-size: var(--fs-14); }.password-enter { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; }
-:global(html[data-chrome="navy"]) .password-error { color: #ffb4ae; }
 </style>

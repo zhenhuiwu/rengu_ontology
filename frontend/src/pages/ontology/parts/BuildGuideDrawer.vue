@@ -96,7 +96,7 @@ function go(path: string) {
 </script>
 
 <template>
-  <a-drawer v-model:open="open" title="构建引导" :width="760">
+  <a-drawer v-model:open="open" title="构建引导" :width="'min(760px, 100vw)'">
     <a-alert type="info" :message="historical ? '当前查看正式历史快照，只读。运行步骤不借用当前状态。' : '定义保存后立即生效；正式发布记录完整本体快照。下方区分登记、元数据检查与真实业务验证。'" show-icon />
     <a-spin :spinning="loading"><ol class="build-steps"><li v-for="(step, i) in steps" :key="step.title">
       <div class="build-step-head"><span class="t-16 fw-600">{{ i + 1 }}. {{ step.title }}</span><a-tag>{{ step.state }}</a-tag></div>

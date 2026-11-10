@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
  * 模型与系统配置（PDE工程师）。
- * 左侧分组：租户信息、大模型连接、通知渠道、安全策略；右侧是该分组的表单。
+ * 顶部水平分组：组织信息、大模型连接、通知渠道、安全策略；下方是该分组的表单。
  * 大模型连接：连接列表（新建 / 编辑抽屉 ?llm=new|LLM-01，密钥只在填写当次可见、之后只显示掩码；测试连接要确认，模拟返回延迟和模型版本）、
  * 每个用途的默认连接、数据出域策略（默认只发送字段名和口径；发送明细只允许私有化部署）。只在前端配置，不发网络请求。
  * 所有分组共用一份草稿：有修改时底部出现保存条（放弃修改 / 保存，保存前确认），离开页面受 useUnsavedGuard 保护；切换分组不丢修改。
  * 通知渠道的配置在抽屉里改（确定后写进草稿，仍需保存）；发送测试要确认。历史版本只读。
- * URL：?group=tenant|llm|notify|security&channel=email&llm=LLM-01，运行监控用 ?tab=operations
+ * URL：?group=tenant|llm|notify|security&channel=email&llm=LLM-01
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -14,7 +14,6 @@ import { message } from 'ant-design-vue';
 import InfoTip from '@/components/InfoTip.vue';
 import ModelSettings from './ModelSettings.vue';
 import NotificationSettings from './NotificationSettings.vue';
-import Operations from './Operations.vue';
 import { useConfirmStore } from '@/stores/confirm';
 import { useReadonly } from '@/composables/useReadonly';
 import { useAppStore } from '@/stores/app';
@@ -40,16 +39,14 @@ const confirm = useConfirmStore();
 const nowStr = '2026-10-25 17:20';
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
-type GroupKey = 'tenant' | 'llm' | 'notify' | 'security' | 'operations';
+type GroupKey = 'tenant' | 'llm' | 'notify' | 'security';
 const GROUPS: { key: GroupKey; title: string; desc: string }[] = [
   { key: 'tenant', title: '组织信息', desc: '仁谷科技与管理员账号' },
   { key: 'llm', title: '大模型连接', desc: '模型接口、用途分配与数据出域' },
   { key: 'notify', title: '通知渠道', desc: '渠道配置与事件通知规则' },
   { key: 'security', title: '安全策略', desc: '密码、登录、会话与数据' },
-  { key: 'operations', title: '运行与监控', desc: '队列、进程、连接池与周期调度恢复' },
 ];
-const group = computed<GroupKey>(() => q('tab') === 'operations' ? 'operations' : GROUPS.some((g) => g.key === q('group')) ? q('group') as GroupKey : 'tenant');
-const groupTitle = computed(() => GROUPS.find((g) => g.key === group.value)!.title);
+const group = computed<GroupKey>(() => GROUPS.some((g) => g.key === q('group')) ? q('group') as GroupKey : 'tenant');
 
 // 草稿：所有分组共用
 const saved = ref<SystemSettings>(clone(SYSTEM_SETTINGS));
@@ -104,7 +101,7 @@ const show = (k: string, v: unknown): string => {
   return String(v);
 };
 
-interface Change { group: Exclude<GroupKey, 'operations'>; label: string; from: string; to: string }
+interface Change { group: GroupKey; label: string; from: string; to: string }
 const changes = computed<Change[]>(() => {
   const out: Change[] = [];
   const s = saved.value;
@@ -151,7 +148,7 @@ const routeText = (ids: ChannelId[]) => CHANNEL_ORDER.filter((id) => ids.include
 const dirty = computed(() => changes.value.length > 0);
 const modelDirty = ref(false);
 const dirtyOf = (g: GroupKey) => changes.value.filter((c) => c.group === g).length;
-const guard = useUnsavedGuard(() => dirty.value || modelDirty.value);
+useUnsavedGuard(() => dirty.value || modelDirty.value);
 
 // 校验
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -167,7 +164,6 @@ const llmErrors = computed(() => {
     else if (!c.usages.includes(u.key)) e.push(`连接「${c.name}」不支持用途「${u.key}」`);
   }
   if (L.egress.policy === 'detail') {
-    // 已启用、且可能拿到查询结果（问数解析 / 结果解释）的连接都必须是私有化部署
     const pub = L.connections.filter((c) => c.enabled && c.deploy === '公有云' && c.usages.some((u) => u !== '向量化')).map((c) => c.name);
     if (pub.length) e.push(`发送明细只允许私有化部署的连接：「${pub.join('、')}」是公有云，先停用或改用脱敏样例`);
   }
@@ -243,7 +239,7 @@ async function discard() {
   if (!(await confirmDiscard())) return;
   Object.assign(draft, clone(saved.value));
 }
-const selectGroup = (g: GroupKey) => setQuery({ group: g === 'tenant' || g === 'operations' ? undefined : g, tab: g === 'operations' ? 'operations' : undefined, channel: undefined, llm: undefined });
+const selectGroup = (g: GroupKey) => setQuery({ group: g === 'tenant' ? undefined : g, tab: undefined, channel: undefined, llm: undefined });
 
 // 通知渠道
 const channel = computed(() => realSettings ? null : draft.channels.find((c) => c.id === q('channel')) ?? null);
@@ -324,7 +320,6 @@ const KNOWN_VERSION: Record<string, string> = {
   'qwen2.5-32b-instruct': 'Qwen2.5-32B-Instruct-AWQ · vLLM 0.6.3', 'deepseek-v3': 'DeepSeek-V3-0324 · SGLang 0.4',
 };
 const hash = (str: string) => [...str].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
-/** 模拟测试：不发请求，按部署方式、地址算一个稳定的延迟；地址里带 .invalid / 127.0.0.1 视为连不上 */
 function simulateTest(c: Pick<LlmConnection, 'deploy' | 'baseUrl' | 'model' | 'timeoutSec'>): LlmTest {
   const at = nowStr;
   if (/\.invalid\b|127\.0\.0\.1|localhost/.test(c.baseUrl)) return { at, ok: false, latencyMs: c.timeoutSec * 1000, version: '—', msg: `${c.timeoutSec} 秒内没有响应（连接超时）` };
@@ -372,7 +367,6 @@ async function removeConn(c: LlmConnection) {
   message.info(`已删除「${c.name}」（草稿），保存后生效`);
 }
 
-// 出域策略：选“发送明细”先确认会发给哪些连接；选“脱敏样例”时补齐必须脱敏的字段
 async function pickEgress(v: EgressPolicy) {
   const L = draft.llm;
   if (v === 'detail' && L.egress.policy !== 'detail') {
@@ -399,24 +393,21 @@ const blankLlm = (): LlmForm => ({ name: '', kind: 'OpenAI 兼容', deploy: '私
 const lf = reactive<LlmForm>(blankLlm());
 const lfSnap = ref('');
 const lfTest = ref<LlmTest | null>(null);
-// 测试结果只对测试时的 地址 / 模型 / 密钥 / 接口类型 有效；这几项改了就作废，不能写进连接
 const testSig = () => JSON.stringify([lf.kind, lf.baseUrl.trim(), lf.model.trim(), lf.changeKey ? lf.key : '原密钥']);
 const lfTestSig = ref('');
 const lfStale = computed(() => !!lfTest.value && testSig() !== lfTestSig.value);
-// 新建时字段没碰过、也没点过确定，不显示红字
 const lfTried = ref(false);
 const touched = reactive<Record<string, boolean>>({});
 watch(llmKey, (k) => {
   lfTried.value = false;
   for (const f of Object.keys(touched)) delete touched[f];
-  if (!k) { lf.key = ''; return; }  // 抽屉关掉立即清掉明文密钥
+  if (!k) { lf.key = ''; return; }
   const c = llmConn.value;
   Object.assign(lf, c ? { name: c.name, kind: c.kind, deploy: c.deploy, baseUrl: c.baseUrl, model: c.model, key: '', changeKey: false, timeoutSec: c.timeoutSec, maxConcurrency: c.maxConcurrency, usages: [...c.usages], enabled: c.enabled } : blankLlm());
   lfSnap.value = JSON.stringify(lf);
   lfTest.value = c?.lastTest ? { ...c.lastTest } : null;
   lfTestSig.value = testSig();
 }, { immediate: true });
-// 切到 Ollama：不需要密钥，立即清掉已填的明文；原密钥在点“确定”后清除
 watch(() => lf.kind, (k) => { if (k === 'Ollama') { lf.key = ''; } });
 const lfDirty = computed(() => !!llmKey.value && JSON.stringify(lf) !== lfSnap.value);
 const needKey = computed(() => lf.kind !== 'Ollama');
@@ -446,6 +437,7 @@ const lfShownErrors = computed(() => (lfTried.value || llmConn.value ? lfErrors.
 })));
 const maskOf = (k: string) => `${k.startsWith('sk-') ? 'sk-' : ''}••••••••${k.trim().slice(-4)}`;
 async function closeLlm() {
+  if (testing.value) return;
   if (lfDirty.value && !(await confirmDiscard())) return;
   lfSnap.value = JSON.stringify(lf);
   lf.key = '';
@@ -458,7 +450,6 @@ async function testForm() {
 function applyLlm() {
   lfTried.value = true;
   if (lfErrors.value.length) return;
-  // 配置改过但没重新测试：不写入旧的测试结果
   const test = lfTest.value && !lfStale.value ? lfTest.value : null;
   const base = { name: lf.name.trim(), kind: lf.kind, deploy: lf.deploy, baseUrl: lf.baseUrl.trim(), model: lf.model.trim(), timeoutSec: lf.timeoutSec, maxConcurrency: lf.maxConcurrency, usages: LLM_USAGES.map((u) => u.key).filter((u) => lf.usages.includes(u)), enabled: lf.enabled };
   const keyMask = !needKey.value ? '' : lf.changeKey ? maskOf(lf.key) : llmConn.value?.keyMask ?? '';
@@ -479,210 +470,205 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
 </script>
 
 <template>
-  <div class="st">
-    <div class="panel st-nav">
-      <div class="panel-head"><span class="t-14 fw-600 c-2">配置分组</span></div>
-      <div v-for="g in GROUPS" :key="g.key" class="st-item" :class="{ on: g.key === group }" role="button" tabindex="0"
-        :aria-pressed="g.key === group" @click="selectGroup(g.key)" @keydown.enter="selectGroup(g.key)" @keydown.space.prevent="selectGroup(g.key)">
-        <div class="st-l1" :title="g.desc">
-          <span class="t-14 c-1" :class="{ 'fw-600': g.key === group }">{{ g.title }}</span>
-          <span v-if="dirtyOf(g.key)" class="t-12 c-2 st-mod">已修改 {{ dirtyOf(g.key) }}</span>
-        </div>
+  <div class="panel st-main">
+    <nav class="st-nav" aria-label="配置分类">
+      <div class="st-nav-title t-12 c-3">配置分类</div>
+      <button v-for="g in GROUPS" :key="g.key" type="button" :class="{ selected: group === g.key }" :aria-current="group === g.key ? 'page' : undefined" @click="selectGroup(g.key)"><span>{{ g.title }}</span><span v-if="dirtyOf(g.key)" class="st-dirty" aria-label="有未保存修改" /></button>
+    </nav>
+    <section class="st-content">
+    <div class="st-tab-head">
+      <h2 class="t-20 fw-600 c-1">{{ GROUPS.find(g => g.key === group)?.title }}</h2>
+      <div class="st-head-meta t-12 c-3">
+        <span v-if="!realSettings || group === 'tenant'">{{ updated[group] ? `最近修改：${updated[group]}` : '尚未配置' }}</span>
+        <span v-if="reason">（{{ reason }}）</span>
       </div>
-      <div v-if="!realSettings || reason" class="st-navfoot t-12 c-3"><template v-if="!realSettings">修改可以跨分组累计，统一在底部保存。</template><span v-if="reason">（{{ reason }}）</span></div>
     </div>
 
-    <div class="panel st-main">
-      <div class="panel-head">
-        <span class="t-20 fw-600">{{ groupTitle }}</span>
-        <span v-if="group !== 'operations' && (!realSettings || group === 'tenant')" class="t-12 c-3">{{ updated[group] ? `最近修改：${updated[group]}` : '尚未配置' }}</span>
-      </div>
+    <ModelSettings v-if="realSettings" v-show="group === 'llm'" :readonly="readonly" :reason="reason" @dirty="modelDirty = $event" />
+    <NotificationSettings v-if="realSettings && group === 'notify'" />
+    <div v-if="realSettings && group === 'security'" class="st-body">
+      <section class="st-status-panel"><span class="t-14 fw-600 c-1">登录安全策略</span><span class="t-14 c-3">暂不可用</span></section>
+    </div>
 
-      <ModelSettings v-if="realSettings" v-show="group === 'llm'" :readonly="readonly" :reason="reason" @dirty="modelDirty = $event" />
-      <NotificationSettings v-if="realSettings && group === 'notify'" />
-      <Operations v-if="group === 'operations'" />
-      <div v-if="realSettings && group === 'security'" class="st-body">
-        <section class="st-status-panel"><span class="t-14 fw-600 c-1">登录安全策略</span><span class="t-14 c-3">暂不可用</span></section>
-      </div>
-      <!-- 租户信息 -->
-      <div v-else-if="group === 'tenant'" class="st-body">
-        <div v-if="realSettings && tenantState.loading" class="t-12 c-3">正在读取租户信息…</div>
-        <a-alert v-if="realSettings && tenantState.error" type="error" show-icon :message="tenantState.error">
-          <template #action><a-button size="small" :disabled="tenantState.loading || tenantState.saving" @click="reloadTenant">重新加载</a-button></template>
-        </a-alert>
-        <a-descriptions v-if="realSettings && tenantState.ready" bordered :column="1" size="middle" class="st-organization">
-          <a-descriptions-item label="组织名称">{{ draft.tenant.name }}</a-descriptions-item>
-          <a-descriptions-item label="简称">{{ draft.tenant.shortName }}</a-descriptions-item>
-          <a-descriptions-item label="管理员">admin</a-descriptions-item>
-        </a-descriptions>
-        <a-form v-if="!realSettings" layout="horizontal" :label-col="{ style: { width: '128px' } }" :disabled="fieldDis" class="st-grid">
-          <a-form-item label="租户全称" required :validate-status="draft.tenant.name.trim() ? '' : 'error'" :help="draft.tenant.name.trim() ? '' : '不能为空'"><a-input v-model:value="draft.tenant.name" :maxlength="40" /></a-form-item>
-          <a-form-item label="简称" required extra="用于顶栏租户名称显示" :validate-status="draft.tenant.shortName.trim() ? '' : 'error'"><a-input v-model:value="draft.tenant.shortName" :maxlength="12" show-count /></a-form-item>
-          <a-form-item label="租户 ID" extra="创建后不能修改"><span class="num c-2">{{ draft.tenant.tenantId }}</span></a-form-item>
-          <a-form-item label="行业" extra="开通时确定，变更请联系平台运营"><span class="c-2">{{ draft.tenant.industry }}</span></a-form-item>
-          <a-form-item label="默认组织" extra="当前顶栏选择无效时使用；不改变用户归属或问数权限"><a-select v-model:value="draft.tenant.defaultOrg" :options="realSettings ? orgOptions : ['华东事业部', '华南事业部', '集团总部', ...ADMIN_DEPTS].filter((v, i, a) => a.indexOf(v) === i).map((v) => ({ value: v }))" /></a-form-item>
-          <a-form-item label="时区"><span v-if="realSettings" class="c-3">—</span><a-select v-else v-model:value="draft.tenant.timezone" :options="TZ.map((v) => ({ value: v }))" /></a-form-item>
-          <a-form-item label="本位币" :extra="realSettings ? undefined : '创建后不能修改，金额指标都按本位币计算'"><span class="c-2">{{ realSettings ? '—' : draft.tenant.currency }}</span></a-form-item>
-          <a-form-item label="财年起始月"><span v-if="realSettings" class="c-3">—</span><a-select v-else v-model:value="draft.tenant.fiscalStart" :options="Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: `${i + 1} 月` }))" /></a-form-item>
-          <a-form-item label="每周开始于"><span v-if="realSettings" class="c-3">—</span><a-radio-group v-else v-model:value="draft.tenant.weekStart" :options="['周一', '周日']" /></a-form-item>
-          <a-form-item label="数据截至时间" :extra="realSettings ? undefined : '“今日”“昨日”等口径以此为日切'"><span v-if="realSettings" class="c-3">—</span><a-select v-else v-model:value="draft.tenant.dataCutoff" :options="['每日 00:00', '每日 06:00', '每日 08:00'].map((v) => ({ value: v }))" /></a-form-item>
-          <a-form-item label="租户管理员" :extra="realSettings ? undefined : '在角色与权限里调整'"><span class="c-1">{{ realSettings ? '—' : draft.tenant.admin }}</span></a-form-item>
-          <a-form-item label="运维联系邮箱" :validate-status="realSettings || EMAIL_RE.test(draft.tenant.contact) ? '' : 'error'" :help="realSettings || EMAIL_RE.test(draft.tenant.contact) ? '' : '邮箱格式不对'"><span v-if="realSettings" class="c-3">—</span><a-input v-else v-model:value="draft.tenant.contact" /></a-form-item>
-        </a-form>
-      </div>
+    <!-- 租户信息 -->
+    <div v-else-if="group === 'tenant'" class="st-body">
+      <div v-if="realSettings && tenantState.loading" class="t-12 c-3">正在读取租户信息…</div>
+      <a-alert v-if="realSettings && tenantState.error" type="error" show-icon :message="tenantState.error">
+        <template #action><a-button size="small" :disabled="tenantState.loading || tenantState.saving" @click="reloadTenant">重新加载</a-button></template>
+      </a-alert>
+      <a-descriptions v-if="realSettings && tenantState.ready" :column="1" size="middle" class="st-organization">
+        <a-descriptions-item label="组织名称">{{ draft.tenant.name }}</a-descriptions-item>
+        <a-descriptions-item label="简称">{{ draft.tenant.shortName }}</a-descriptions-item>
+        <a-descriptions-item label="管理员">admin</a-descriptions-item>
+      </a-descriptions>
+      <a-form v-if="!realSettings" layout="horizontal" :label-col="{ style: { width: '128px' } }" :disabled="fieldDis" class="st-grid">
+        <a-form-item label="租户全称" required :validate-status="draft.tenant.name.trim() ? '' : 'error'" :help="draft.tenant.name.trim() ? '' : '不能为空'"><a-input v-model:value="draft.tenant.name" :maxlength="40" /></a-form-item>
+        <a-form-item label="简称" required extra="用于顶栏租户名称显示" :validate-status="draft.tenant.shortName.trim() ? '' : 'error'"><a-input v-model:value="draft.tenant.shortName" :maxlength="12" show-count /></a-form-item>
+        <a-form-item label="租户 ID" extra="创建后不能修改"><span class="num c-2">{{ draft.tenant.tenantId }}</span></a-form-item>
+        <a-form-item label="行业" extra="开通时确定，变更请联系平台运营"><span class="c-2">{{ draft.tenant.industry }}</span></a-form-item>
+        <a-form-item label="默认组织" extra="当前顶栏选择无效时使用；不改变用户归属或问数权限"><a-select v-model:value="draft.tenant.defaultOrg" :options="realSettings ? orgOptions : ['华东事业部', '华南事业部', '集团总部', ...ADMIN_DEPTS].filter((v, i, a) => a.indexOf(v) === i).map((v) => ({ value: v }))" /></a-form-item>
+        <a-form-item label="时区"><span v-if="realSettings" class="c-3">—</span><a-select v-else v-model:value="draft.tenant.timezone" :options="TZ.map((v) => ({ value: v }))" /></a-form-item>
+        <a-form-item label="本位币" :extra="realSettings ? undefined : '创建后不能修改，金额指标都按本位币计算'"><span class="c-2">{{ realSettings ? '—' : draft.tenant.currency }}</span></a-form-item>
+        <a-form-item label="财年起始月"><span v-if="realSettings" class="c-3">—</span><a-select v-else v-model:value="draft.tenant.fiscalStart" :options="Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: `${i + 1} 月` }))" /></a-form-item>
+        <a-form-item label="每周开始于"><span v-if="realSettings" class="c-3">—</span><a-radio-group v-else v-model:value="draft.tenant.weekStart" :options="['周一', '周日']" /></a-form-item>
+        <a-form-item label="数据截至时间" :extra="realSettings ? undefined : '“今日”“昨日”等口径以此为日切'"><span v-if="realSettings" class="c-3">—</span><a-select v-else v-model:value="draft.tenant.dataCutoff" :options="['每日 00:00', '每日 06:00', '每日 08:00'].map((v) => ({ value: v }))" /></a-form-item>
+        <a-form-item label="租户管理员" :extra="realSettings ? undefined : '在角色与权限里调整'"><span class="c-1">{{ realSettings ? '—' : draft.tenant.admin }}</span></a-form-item>
+        <a-form-item label="运维联系邮箱" :validate-status="realSettings || EMAIL_RE.test(draft.tenant.contact) ? '' : 'error'" :help="realSettings || EMAIL_RE.test(draft.tenant.contact) ? '' : '邮箱格式不对'"><span v-if="realSettings" class="c-3">—</span><a-input v-else v-model:value="draft.tenant.contact" /></a-form-item>
+      </a-form>
+    </div>
 
-      <!-- 大模型连接 -->
-      <div v-else-if="group === 'llm' && !realSettings" class="st-body">
-        <div class="st-rowhead">
-          <span class="t-14 fw-600 c-1">模型连接<InfoTip text="支持 OpenAI 兼容接口；密钥加密保存，只在填写当次可见。停用的连接不会被调用。" /></span>
-          <a-tooltip :title="reason"><a-button type="primary" size="small" class="st-add" :disabled="readonly" @click="setQuery({ llm: 'new' })">新建连接</a-button></a-tooltip>
-        </div>
-        <a-table size="small" row-key="id" :columns="llmCols" :data-source="draft.llm.connections" :pagination="false">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'">
-              <span :class="record.enabled ? 'c-1' : 'c-3'" :title="record.name">{{ record.name }}</span>
-            </template>
-            <span v-else-if="column.key === 'kind'" class="c-2" :title="`${record.kind} · ${record.deploy}`">{{ record.kind }} · {{ record.deploy }}</span>
-            <template v-else-if="column.key === 'url'">
-              <span class="num" :class="record.enabled ? 'c-1' : 'c-3'" :title="`${record.baseUrl} · 密钥 ${record.keyMask || '无需密钥'}`">{{ record.baseUrl }}</span>
-            </template>
-            <span v-else-if="column.key === 'model'" class="num c-2" :title="record.model">{{ record.model }}</span>
-            <template v-else-if="column.key === 'usages'">
-              <span v-for="u in record.usages" :key="u" class="st-use t-12" :class="{ def: draft.llm.defaults[u as LlmUsage] === record.id }">{{ u }}<template v-if="draft.llm.defaults[u as LlmUsage] === record.id"> · 默认</template></span>
-            </template>
-            <span v-else-if="column.key === 'limits'" class="num c-2">{{ record.timeoutSec }} 秒 / {{ record.maxConcurrency }}</span>
-            <a-badge v-else-if="column.key === 'status'" status="default" :text="record.enabled ? '已启用' : '已停用'" />
-            <template v-else-if="column.key === 'test'">
-              <template v-if="record.lastTest">
-                <span class="num" :class="tlTest(record.lastTest)" :title="record.lastTest.ok ? `模型版本 ${record.lastTest.version}` : record.lastTest.msg"><span class="c-2">{{ record.lastTest.at }}</span> · {{ record.lastTest.ok ? `${record.lastTest.latencyMs} ms` : '失败' }}</span>
-              </template>
-              <span v-else class="c-3">未测试</span>
-            </template>
-            <a-space v-else-if="column.key === 'op'" :size="12">
-              <a @click="setQuery({ llm: record.id })">{{ readonly ? '查看' : '编辑' }}</a>
-              <a-tooltip :title="reason"><a :class="{ 'st-dis': readonly }" @click="!readonly && testConn(record)">{{ testing === record.name ? '测试中…' : '测试连接' }}</a></a-tooltip>
-              <a-tooltip :title="reason"><a :class="{ 'st-dis': readonly }" @click="!readonly && toggleConn(record)">{{ record.enabled ? '停用' : '启用' }}</a></a-tooltip>
-              <a-tooltip :title="reason"><a :class="{ 'st-dis': readonly }" @click="!readonly && removeConn(record)">删除</a></a-tooltip>
-            </a-space>
+    <!-- 大模型连接 -->
+    <div v-else-if="group === 'llm' && !realSettings" class="st-body">
+      <div class="st-rowhead">
+        <span class="t-14 fw-600 c-1">模型连接<InfoTip text="支持 OpenAI 兼容接口；密钥加密保存，只在填写当次可见。停用的连接不会被调用。" /></span>
+        <a-tooltip :title="reason"><a-button type="primary" size="small" class="st-add" :disabled="readonly" @click="setQuery({ llm: 'new' })">新建连接</a-button></a-tooltip>
+      </div>
+      <a-table size="small" row-key="id" :columns="llmCols" :data-source="draft.llm.connections" :pagination="false">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'">
+            <span :class="record.enabled ? 'c-1' : 'c-3'" :title="record.name">{{ record.name }}</span>
           </template>
-        </a-table>
+          <span v-else-if="column.key === 'kind'" class="c-2" :title="`${record.kind} · ${record.deploy}`">{{ record.kind }} · {{ record.deploy }}</span>
+          <template v-else-if="column.key === 'url'">
+            <span class="num" :class="record.enabled ? 'c-1' : 'c-3'" :title="`${record.baseUrl} · 密钥 ${record.keyMask || '无需密钥'}`">{{ record.baseUrl }}</span>
+          </template>
+          <span v-else-if="column.key === 'model'" class="num c-2" :title="record.model">{{ record.model }}</span>
+          <template v-else-if="column.key === 'usages'">
+            <span v-for="u in record.usages" :key="u" class="st-use t-12" :class="{ def: draft.llm.defaults[u as LlmUsage] === record.id }">{{ u }}<template v-if="draft.llm.defaults[u as LlmUsage] === record.id"> · 默认</template></span>
+          </template>
+          <span v-else-if="column.key === 'limits'" class="num c-2">{{ record.timeoutSec }} 秒 / {{ record.maxConcurrency }}</span>
+          <a-badge v-else-if="column.key === 'status'" status="default" :text="record.enabled ? '已启用' : '已停用'" />
+          <template v-else-if="column.key === 'test'">
+            <template v-if="record.lastTest">
+              <span class="num" :class="tlTest(record.lastTest)" :title="record.lastTest.ok ? `模型版本 ${record.lastTest.version}` : record.lastTest.msg"><span class="c-2">{{ record.lastTest.at }}</span> · {{ record.lastTest.ok ? `${record.lastTest.latencyMs} ms` : '失败' }}</span>
+            </template>
+            <span v-else class="c-3">未测试</span>
+          </template>
+          <a-space v-else-if="column.key === 'op'" :size="12">
+            <button type="button" class="ui-text-btn" @click="setQuery({ llm: record.id })">{{ readonly ? '查看' : '编辑' }}</button>
+            <a-tooltip :title="reason"><span class="st-tip-wrap"><button type="button" class="ui-text-btn" :disabled="readonly || !!testing" @click="!readonly && !testing && testConn(record)">{{ testing === record.name ? '测试中…' : '测试连接' }}</button></span></a-tooltip>
+            <a-tooltip :title="reason"><span class="st-tip-wrap"><button type="button" class="ui-text-btn" :disabled="readonly" @click="!readonly && toggleConn(record)">{{ record.enabled ? '停用' : '启用' }}</button></span></a-tooltip>
+            <a-tooltip :title="reason"><span class="st-tip-wrap"><button type="button" class="ui-text-btn" :disabled="readonly" @click="!readonly && removeConn(record)">删除</button></span></a-tooltip>
+          </a-space>
+        </template>
+      </a-table>
 
-        <div class="st-llm2">
-          <div class="st-sect">
-            <div class="st-rowhead st-h"><span class="t-14 fw-600 c-1">用途默认连接<InfoTip text="每个用途调用哪个连接；只能选声明了该用途的连接" /></span></div>
-            <a-form layout="horizontal" :label-col="{ style: { width: '96px' } }" :disabled="fieldDis">
-              <a-form-item v-for="u in LLM_USAGES" :key="u.key" :label="u.key" :extra="u.desc"
-                :validate-status="llmErrors.some((x) => x.includes(`「${u.key}」`)) ? 'error' : ''" :help="llmErrors.find((x) => x.includes(`「${u.key}」`))">
-                <a-select v-model:value="draft.llm.defaults[u.key]" class="st-w360"
-                  :options="candidates(u.key).map((c) => ({ value: c.id, label: `${c.name}${c.enabled ? '' : '（已停用）'}`, disabled: !c.enabled }))" />
+      <div class="st-llm2">
+        <div class="st-sect">
+          <div class="st-rowhead st-h"><span class="t-14 fw-600 c-1">用途默认连接<InfoTip text="每个用途调用哪个连接；只能选声明了该用途的连接" /></span></div>
+          <a-form layout="horizontal" :label-col="{ style: { width: '96px' } }" :disabled="fieldDis">
+            <a-form-item v-for="u in LLM_USAGES" :key="u.key" :label="u.key" :extra="u.desc"
+              :validate-status="llmErrors.some((x) => x.includes(`「${u.key}」`)) ? 'error' : ''" :help="llmErrors.find((x) => x.includes(`「${u.key}」`))">
+              <a-select v-model:value="draft.llm.defaults[u.key]" class="st-w360"
+                :options="candidates(u.key).map((c) => ({ value: c.id, label: `${c.name}${c.enabled ? '' : '（已停用）'}`, disabled: !c.enabled }))" />
+            </a-form-item>
+          </a-form>
+        </div>
+        <div class="st-sect">
+          <div class="st-rowhead st-h"><span class="t-14 fw-600 c-1">数据出域策略<InfoTip text="发给大模型的内容范围，对所有连接生效" /></span></div>
+          <a-form layout="vertical" :disabled="fieldDis">
+            <a-radio-group :value="draft.llm.egress.policy" class="st-egress" @change="(e: { target: { value: EgressPolicy } }) => pickEgress(e.target.value)">
+              <a-radio v-for="o in EGRESS_OPTIONS" :key="o.value" :value="o.value">
+                <span class="c-1">{{ o.label }}</span><span v-if="o.value === 'schema'" class="c-2">（默认）</span><InfoTip :text="o.desc" />
+              </a-radio>
+            </a-radio-group>
+            <div v-if="draft.llm.egress.policy === 'masked'" class="st-mask">
+              <a-form-item label="每次最多样例行数" class="st-mask1"><a-input-number v-model:value="draft.llm.egress.sampleRows" :min="1" :max="20" addon-after="行" class="st-w160" /></a-form-item>
+              <a-form-item label="先脱敏的字段" :help="llmErrors.find((x) => x.includes('脱敏样例必须'))" :validate-status="llmErrors.some((x) => x.includes('脱敏样例必须')) ? 'error' : ''">
+                <a-checkbox-group v-model:value="draft.llm.egress.maskFields" :options="MASK_FIELDS" />
               </a-form-item>
-            </a-form>
-          </div>
-          <div class="st-sect">
-            <div class="st-rowhead st-h"><span class="t-14 fw-600 c-1">数据出域策略<InfoTip text="发给大模型的内容范围，对所有连接生效" /></span></div>
-            <a-form layout="vertical" :disabled="fieldDis">
-              <a-radio-group :value="draft.llm.egress.policy" class="st-egress" @change="(e: { target: { value: EgressPolicy } }) => pickEgress(e.target.value)">
-                <a-radio v-for="o in EGRESS_OPTIONS" :key="o.value" :value="o.value">
-                  <span class="c-1">{{ o.label }}</span><span v-if="o.value === 'schema'" class="c-2">（默认）</span><InfoTip :text="o.desc" />
-                </a-radio>
-              </a-radio-group>
-              <div v-if="draft.llm.egress.policy === 'masked'" class="st-mask">
-                <a-form-item label="每次最多样例行数" class="st-mask1"><a-input-number v-model:value="draft.llm.egress.sampleRows" :min="1" :max="20" addon-after="行" class="st-w160" /></a-form-item>
-                <a-form-item label="先脱敏的字段" :help="llmErrors.find((x) => x.includes('脱敏样例必须'))" :validate-status="llmErrors.some((x) => x.includes('脱敏样例必须')) ? 'error' : ''">
-                  <a-checkbox-group v-model:value="draft.llm.egress.maskFields" :options="MASK_FIELDS" />
-                </a-form-item>
-              </div>
-              <div v-if="llmErrors.find((x) => x.startsWith('发送明细'))" class="t-12 tl-failed">{{ llmErrors.find((x) => x.startsWith('发送明细')) }}</div>
-            </a-form>
-          </div>
+            </div>
+            <div v-if="llmErrors.find((x) => x.startsWith('发送明细'))" class="t-12 tl-failed">{{ llmErrors.find((x) => x.startsWith('发送明细')) }}</div>
+          </a-form>
         </div>
-      </div>
-
-      <!-- 通知渠道 -->
-      <div v-else-if="group === 'notify' && !realSettings" class="st-body">
-        <a-table size="small" row-key="id" :columns="chCols" :data-source="draft.channels" :pagination="false">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'">
-              <span class="c-1">{{ record.name }}</span>
-            </template>
-            <span v-else-if="column.key === 'via'" class="c-2" :title="record.via"><router-link v-if="record.extId" :to="{ path: '/build/data/external', query: { sys: record.extId } }">{{ record.via }}</router-link><template v-else>{{ record.via }}</template></span>
-            <a-tooltip v-else-if="column.key === 'enabled'" :title="record.locked ? record.note : reason"><a-switch v-model:checked="record.enabled" size="small" :disabled="record.locked || readonly" /></a-tooltip>
-            <template v-else-if="column.key === 'target'">
-              <span class="num" :class="record.enabled ? 'c-1' : 'c-3'" :title="record.note && !record.locked ? `${record.target}：${record.note}` : record.target">{{ record.target }}</span>
-            </template>
-            <span v-else-if="column.key === 'receivers'" class="c-2">{{ record.receivers }}</span>
-            <span v-else-if="column.key === 'test'" class="num">
-              <span class="c-2">{{ record.lastTest }}</span>
-              <span class="st-res" :class="record.lastResult === '失败' ? 'tl-failed' : 'c-3'">{{ record.lastResult }}</span>
-            </span>
-            <a-space v-else-if="column.key === 'op'" :size="12">
-              <a v-if="!record.locked" @click="setQuery({ channel: record.id })">配置</a>
-              <a-tooltip :title="reason"><a :class="{ 'st-dis': readonly }" @click="!readonly && testSend(record)">发送测试</a></a-tooltip>
-            </a-space>
-          </template>
-        </a-table>
-        <div class="st-rowhead">
-          <span class="t-14 fw-600 c-1">通知规则</span>
-          <span class="t-12 c-3">站内消息始终发送；紧急事件至少还要一个已启用渠道。未启用的渠道不能勾选。</span>
-        </div>
-        <a-table size="small" row-key="key" :columns="evCols" :data-source="NOTIFY_EVENTS" :pagination="false">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'event'"><span class="c-1">{{ record.name }}</span><span class="t-12 c-3"> · {{ record.desc }}</span></template>
-            <span v-else-if="column.key === 'level'" :class="record.level === '紧急' ? 'c-1 fw-600' : 'c-2'">{{ record.level }}</span>
-            <a-checkbox v-else-if="column.key === 'inbox'" :checked="true" disabled />
-            <a-tooltip v-else :title="enabledOf(column.key as ChannelId) ? reason : '渠道未启用'">
-              <a-checkbox :checked="draft.routes[record.key].includes(column.key as ChannelId)" :disabled="readonly || !enabledOf(column.key as ChannelId)"
-                @change="(e: { target: { checked: boolean } }) => toggleRoute(record.key, column.key as ChannelId, e.target.checked)" />
-            </a-tooltip>
-          </template>
-        </a-table>
-      </div>
-
-      <!-- 安全策略 -->
-      <div v-else-if="group === 'security' && !realSettings" class="st-body">
-        <a-form layout="horizontal" :label-col="{ style: { width: '128px' } }" :disabled="fieldDis" class="st-sec">
-          <div class="st-sect">
-            <div class="t-14 fw-600 c-1 st-h">密码</div>
-            <a-form-item label="最小长度"><a-input-number v-model:value="draft.security.pwdMin" :min="8" :max="32" addon-after="位" class="st-w160" /></a-form-item>
-            <a-form-item label="必须包含" :validate-status="draft.security.pwdRules.length ? '' : 'error'" :help="draft.security.pwdRules.length ? '' : '至少选一类'"><a-checkbox-group v-model:value="draft.security.pwdRules" :options="['大写字母', '小写字母', '数字', '特殊字符']" /></a-form-item>
-            <a-form-item label="有效期" extra="到期后登录时要求修改"><a-select v-model:value="draft.security.pwdExpireDays" class="st-w160" :options="[30, 60, 90, 180, 0].map((v) => ({ value: v, label: v ? `${v} 天` : '永不过期' }))" /></a-form-item>
-          </div>
-          <div class="st-sect">
-            <div class="t-14 fw-600 c-1 st-h">登录与会话</div>
-            <a-form-item label="连续失败锁定"><a-input-number v-model:value="draft.security.lockAfter" :min="3" :max="10" addon-after="次" class="st-w160" /></a-form-item>
-            <a-form-item label="锁定时长"><a-input-number v-model:value="draft.security.lockMinutes" :min="5" :max="1440" addon-after="分钟" class="st-w160" /></a-form-item>
-            <a-form-item label="会话超时" extra="无操作超过该时长需重新登录"><a-select v-model:value="draft.security.sessionMinutes" class="st-w160" :options="[30, 60, 120, 240, 480].map((v) => ({ value: v, label: `${v} 分钟` }))" /></a-form-item>
-            <a-form-item label="双因素认证" :extra="draft.security.mfa === '关闭' ? '' : '企业微信扫码或动态口令'">
-              <a-radio-group v-model:value="draft.security.mfa" :options="['关闭', '仅管理员', '全部用户']" />
-              <div v-if="draft.security.mfa === '关闭'" class="t-12 c-2">不建议：管理员账号将没有第二重验证</div>
-            </a-form-item>
-          </div>
-          <div class="st-sect">
-            <div class="t-14 fw-600 c-1 st-h">访问与数据</div>
-            <a-form-item label="登录 IP 白名单" :validate-status="badIps.length ? 'error' : ''" :help="badIps.length ? `格式不对：${badIps.join('、')}` : '每行一个 IP 或网段；留空表示不限制。API 密钥的白名单单独设置'">
-              <a-textarea v-model:value="draft.security.ipAllow" :rows="4" class="num" />
-            </a-form-item>
-            <a-form-item label="页面水印" extra="显示 姓名 + 工号后四位"><a-switch v-model:checked="draft.security.watermark" /></a-form-item>
-            <a-form-item label="导出需审批" extra="超过 1 万行的导出走审批"><a-switch v-model:checked="draft.security.exportApproval" /></a-form-item>
-            <a-form-item label="审计日志保留"><a-select v-model:value="draft.security.auditKeepDays" class="st-w160" :options="[180, 365, 730, 1095].map((v) => ({ value: v, label: `${v} 天` }))" /></a-form-item>
-          </div>
-        </a-form>
-      </div>
-
-      <div v-if="dirty" class="st-savebar">
-        <span class="t-14 c-1">
-          有未保存的修改：<template v-for="(g, i) in GROUPS.filter((x) => dirtyOf(x.key))" :key="g.key">{{ i ? '，' : '' }}{{ g.title }} <span class="num">{{ dirtyOf(g.key) }}</span> 处</template>
-          <span v-if="errors.length" class="t-12 tl-failed st-err">· {{ errors[0] }}<template v-if="errors.length > 1"> 等 {{ errors.length }} 项</template></span>
-        </span>
-        <a-space>
-          <a-button :disabled="tenantState.saving" @click="discard">放弃修改</a-button>
-          <a-tooltip :title="reason"><a-button type="primary" :loading="tenantState.saving" :disabled="fieldDis" @click="save">保存</a-button></a-tooltip>
-        </a-space>
       </div>
     </div>
+
+    <!-- 通知渠道 -->
+    <div v-else-if="group === 'notify' && !realSettings" class="st-body">
+      <a-table size="small" row-key="id" :columns="chCols" :data-source="draft.channels" :pagination="false">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'">
+            <span class="c-1">{{ record.name }}</span>
+          </template>
+          <span v-else-if="column.key === 'via'" class="c-2" :title="record.via"><router-link v-if="record.extId" :to="{ path: '/build/data/external', query: { sys: record.extId } }">{{ record.via }}</router-link><template v-else>{{ record.via }}</template></span>
+          <a-tooltip v-else-if="column.key === 'enabled'" :title="record.locked ? record.note : reason"><a-switch v-model:checked="record.enabled" size="small" :disabled="record.locked || readonly" /></a-tooltip>
+          <template v-else-if="column.key === 'target'">
+            <span class="num" :class="record.enabled ? 'c-1' : 'c-3'" :title="record.note && !record.locked ? `${record.target}：${record.note}` : record.target">{{ record.target }}</span>
+          </template>
+          <span v-else-if="column.key === 'receivers'" class="c-2">{{ record.receivers }}</span>
+          <span v-else-if="column.key === 'test'" class="num">
+            <span class="c-2">{{ record.lastTest }}</span>
+            <span class="st-res" :class="record.lastResult === '失败' ? 'tl-failed' : 'c-3'">{{ record.lastResult }}</span>
+          </span>
+          <a-space v-else-if="column.key === 'op'" :size="12">
+            <button v-if="!record.locked" type="button" class="ui-text-btn" @click="setQuery({ channel: record.id })">配置</button>
+            <a-tooltip :title="reason"><span class="st-tip-wrap"><button type="button" class="ui-text-btn" :disabled="readonly" @click="!readonly && testSend(record)">发送测试</button></span></a-tooltip>
+          </a-space>
+        </template>
+      </a-table>
+      <div class="st-rowhead">
+        <span class="t-14 fw-600 c-1">通知规则</span>
+        <span class="t-12 c-3">站内消息始终发送；紧急事件至少还要一个已启用渠道。未启用的渠道不能勾选。</span>
+      </div>
+      <a-table size="small" row-key="key" :columns="evCols" :data-source="NOTIFY_EVENTS" :pagination="false">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'event'"><span class="c-1">{{ record.name }}</span><span class="t-12 c-3"> · {{ record.desc }}</span></template>
+          <span v-else-if="column.key === 'level'" :class="record.level === '紧急' ? 'c-1 fw-600' : 'c-2'">{{ record.level }}</span>
+          <a-checkbox v-else-if="column.key === 'inbox'" :checked="true" disabled />
+          <a-tooltip v-else :title="enabledOf(column.key as ChannelId) ? reason : '渠道未启用'">
+            <a-checkbox :checked="draft.routes[record.key].includes(column.key as ChannelId)" :disabled="readonly || !enabledOf(column.key as ChannelId)"
+              @change="(e: { target: { checked: boolean } }) => toggleRoute(record.key, column.key as ChannelId, e.target.checked)" />
+          </a-tooltip>
+        </template>
+      </a-table>
+    </div>
+
+    <!-- 安全策略 -->
+    <div v-else-if="group === 'security' && !realSettings" class="st-body">
+      <a-form layout="horizontal" :label-col="{ style: { width: '128px' } }" :disabled="fieldDis" class="st-sec">
+        <div class="st-sect">
+          <div class="t-14 fw-600 c-1 st-h">密码</div>
+          <a-form-item label="最小长度"><a-input-number v-model:value="draft.security.pwdMin" :min="8" :max="32" addon-after="位" class="st-w160" /></a-form-item>
+          <a-form-item label="必须包含" :validate-status="draft.security.pwdRules.length ? '' : 'error'" :help="draft.security.pwdRules.length ? '' : '至少选一类'"><a-checkbox-group v-model:value="draft.security.pwdRules" :options="['大写字母', '小写字母', '数字', '特殊字符']" /></a-form-item>
+          <a-form-item label="有效期" extra="到期后登录时要求修改"><a-select v-model:value="draft.security.pwdExpireDays" class="st-w160" :options="[30, 60, 90, 180, 0].map((v) => ({ value: v, label: v ? `${v} 天` : '永不过期' }))" /></a-form-item>
+        </div>
+        <div class="st-sect">
+          <div class="t-14 fw-600 c-1 st-h">登录与会话</div>
+          <a-form-item label="连续失败锁定"><a-input-number v-model:value="draft.security.lockAfter" :min="3" :max="10" addon-after="次" class="st-w160" /></a-form-item>
+          <a-form-item label="锁定时长"><a-input-number v-model:value="draft.security.lockMinutes" :min="5" :max="1440" addon-after="分钟" class="st-w160" /></a-form-item>
+          <a-form-item label="会话超时" extra="无操作超过该时长需重新登录"><a-select v-model:value="draft.security.sessionMinutes" class="st-w160" :options="[30, 60, 120, 240, 480].map((v) => ({ value: v, label: `${v} 分钟` }))" /></a-form-item>
+          <a-form-item label="双因素认证" :extra="draft.security.mfa === '关闭' ? '' : '企业微信扫码或动态口令'">
+            <a-radio-group v-model:value="draft.security.mfa" :options="['关闭', '仅管理员', '全部用户']" />
+            <div v-if="draft.security.mfa === '关闭'" class="t-12 c-2">不建议：管理员账号将没有第二重验证</div>
+          </a-form-item>
+        </div>
+        <div class="st-sect">
+          <div class="t-14 fw-600 c-1 st-h">访问与数据</div>
+          <a-form-item label="登录 IP 白名单" :validate-status="badIps.length ? 'error' : ''" :help="badIps.length ? `格式不对：${badIps.join('、')}` : '每行一个 IP 或网段；留空表示不限制。API 密钥的白名单单独设置'">
+            <a-textarea v-model:value="draft.security.ipAllow" :rows="4" class="num" />
+          </a-form-item>
+          <a-form-item label="页面水印" extra="显示 姓名 + 工号后四位"><a-switch v-model:checked="draft.security.watermark" /></a-form-item>
+          <a-form-item label="导出需审批" extra="超过 1 万行的导出走审批"><a-switch v-model:checked="draft.security.exportApproval" /></a-form-item>
+          <a-form-item label="审计日志保留"><a-select v-model:value="draft.security.auditKeepDays" class="st-w160" :options="[180, 365, 730, 1095].map((v) => ({ value: v, label: `${v} 天` }))" /></a-form-item>
+        </div>
+      </a-form>
+    </div>
+
+    <div v-if="dirty" class="st-savebar">
+      <span class="t-14 c-1">
+        有未保存的修改：<template v-for="(g, i) in GROUPS.filter((x) => dirtyOf(x.key))" :key="g.key">{{ i ? '，' : '' }}{{ g.title }} <span class="num">{{ dirtyOf(g.key) }}</span> 处</template>
+        <span v-if="errors.length" class="t-12 tl-failed st-err">· {{ errors[0] }}<template v-if="errors.length > 1"> 等 {{ errors.length }} 项</template></span>
+      </span>
+      <a-space>
+        <a-button :disabled="tenantState.saving" @click="discard">放弃修改</a-button>
+        <a-tooltip :title="reason"><a-button type="primary" :loading="tenantState.saving" :disabled="fieldDis" @click="save">保存</a-button></a-tooltip>
+      </a-space>
+    </div>
+    </section>
   </div>
 
-  <a-drawer :open="!!llmKey" :width="600" :title="llmConn ? `大模型连接 · ${llmConn.name}` : '新建大模型连接'" @close="closeLlm">
+  <a-drawer :open="!!llmKey" :width="'min(600px, 100vw)'" :title="llmConn ? `大模型连接 · ${llmConn.name}` : '新建大模型连接'" :closable="!testing" :mask-closable="!testing" :keyboard="!testing" @close="closeLlm">
     <a-form layout="vertical" class="st-chform" :disabled="readonly">
       <div class="st-frow">
         <a-form-item label="名称" required class="st-f2"><a-input v-model:value="lf.name" :maxlength="30" placeholder="例如：私有化 Qwen（问数）" @blur="touched.name = true" /></a-form-item>
@@ -695,16 +681,16 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
       <a-form-item v-if="needKey" label="密钥" :required="lf.changeKey">
         <template v-if="lf.changeKey">
           <a-input-password v-model:value="lf.key" class="num" placeholder="粘贴 API Key" autocomplete="new-password" @blur="touched.key = true" />
-          <div class="t-12 c-3 st-keyhint">只在本次填写时可见；点“确定”后只保留末四位掩码，之后无法再查看明文。<a v-if="llmConn?.keyMask" @click="lf.changeKey = false; lf.key = ''">保留原密钥</a></div>
+          <div class="t-12 c-3 st-keyhint">只在本次填写时可见；点“确定”后只保留末四位掩码，之后无法再查看明文。<button v-if="llmConn?.keyMask" type="button" class="ui-text-btn" :disabled="readonly" @click="lf.changeKey = false; lf.key = ''">保留原密钥</button></div>
         </template>
-        <div v-else class="st-keyrow"><span class="num c-2">{{ llmConn?.keyMask || '未设置' }}</span><a @click="lf.changeKey = true">更换密钥</a></div>
+        <div v-else class="st-keyrow"><span class="num c-2">{{ llmConn?.keyMask || '未设置' }}</span><button type="button" class="ui-text-btn" :disabled="readonly" @click="lf.changeKey = true">更换密钥</button></div>
       </a-form-item>
       <div class="st-frow">
         <a-form-item label="超时" class="st-f1"><a-input-number v-model:value="lf.timeoutSec" :min="5" :max="300" addon-after="秒" class="st-wfull" /></a-form-item>
         <a-form-item label="最大并发" class="st-f1"><a-input-number v-model:value="lf.maxConcurrency" :min="1" :max="64" addon-after="个请求" class="st-wfull" /></a-form-item>
       </div>
       <a-form-item label="用途" required><a-checkbox-group v-model:value="lf.usages" :options="LLM_USAGES.map((u) => u.key)" /></a-form-item>
-      <a-form-item label="状态"><a-switch v-model:checked="lf.enabled" checked-children="启用" un-checked-children="停用" /></a-form-item>
+      <a-form-item label="状态"><span class="switch-field"><a-switch v-model:checked="lf.enabled" /><span class="t-14">{{ lf.enabled ? '启用' : '停用' }}</span></span></a-form-item>
     </a-form>
     <div v-if="lfStale" class="st-stale t-12 c-2">配置已改动，需重新测试（地址、模型、密钥或接口类型变了，之前的测试结果不再有效，也不会写入连接）</div>
     <a-descriptions v-else-if="lfTest" size="small" :column="1" bordered class="st-desc" title="测试结果">
@@ -715,15 +701,15 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
     </a-descriptions>
     <template #footer>
       <div class="st-foot">
-        <a class="st-fl" :class="{ 'st-dis': readonly }" @click="!readonly && testForm()">{{ testing ? '测试中…' : '用当前填写测试' }}</a>
+        <button type="button" class="ui-text-btn st-fl" :disabled="readonly || !!testing" @click="!readonly && !testing && testForm()">{{ testing ? '测试中…' : '用当前填写测试' }}</button>
         <span v-if="lfShownErrors.length && !readonly" class="t-12 tl-failed">{{ lfShownErrors[0] }}</span>
-        <a-button @click="closeLlm">取消</a-button>
+        <a-button :disabled="!!testing" @click="closeLlm">取消</a-button>
         <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || (lfTried && !!lfErrors.length) || (!lfDirty && !!llmConn)" @click="applyLlm">确定</a-button></a-tooltip>
       </div>
     </template>
   </a-drawer>
 
-  <a-drawer :open="!!channel" :width="560" :title="channel ? `通知渠道 · ${channel.name}` : ''" @close="closeChannel">
+  <a-drawer :open="!!channel" :width="'min(560px, 100vw)'" :title="channel ? `通知渠道 · ${channel.name}` : ''" @close="closeChannel">
     <template v-if="channel">
       <a-descriptions size="small" :column="1" bordered class="st-desc">
         <a-descriptions-item label="接入方式">
@@ -743,7 +729,7 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
     </template>
     <template #footer>
       <div class="st-foot">
-        <a v-if="channel" class="st-fl" :class="{ 'st-dis': readonly }" @click="!readonly && channel && testSend(channel)">发送测试</a>
+        <button v-if="channel" type="button" class="ui-text-btn st-fl" :disabled="readonly" @click="!readonly && channel && testSend(channel)">发送测试</button>
         <a-button @click="closeChannel">取消</a-button>
         <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || !chDirty || !chForm.target.trim()" @click="applyChannel">确定</a-button></a-tooltip>
       </div>
@@ -752,28 +738,31 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
 </template>
 
 <style scoped>
-.st { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.st-nav { width: 208px; flex: none; }
-.st-item { padding: 12px 16px; border-bottom: var(--border); border-left: 3px solid transparent; cursor: pointer; }
-.st-item:hover { background: var(--g2); }
-.st-item:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.st-item.on { background: var(--brand-bg); border-left-color: var(--brand); }
-.st-l1 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.st-mod { margin-left: auto; }
-.st-navfoot { margin-top: auto; padding: 12px 16px; }
-.st-main { flex: 1; min-width: 0; }
-.st-body { flex: 1; min-width: 0; min-height: 0; padding: 24px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
+.st-main { flex: 1; min-width: 0; min-height: 0; flex-direction: row; }
+.st-nav { width: 208px; flex: none; border-right: var(--border); padding: 24px 12px; display: flex; flex-direction: column; gap: 8px; }
+.st-nav-title { padding: 0 12px 12px; }
+.st-nav button { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 12px; background: transparent; color: var(--g8); border: 0; border-radius: var(--radius); font: inherit; text-align: left; cursor: pointer; }
+.st-nav button:hover { background: var(--g2); color: var(--g10); }
+.st-nav button.selected { background: var(--brand-bg); color: var(--g10); font-weight: 600; }
+.st-nav button:focus-visible { outline: 2px solid var(--brand); }
+.st-dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
+.st-content { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.st-tab-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 84px; padding: 20px 32px; border-bottom: var(--border); flex-wrap: wrap; }
+.st-tab-head h2 { margin: 0; }
+.st-head-meta { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 0; }
+.st-body { flex: 1; min-width: 0; min-height: 0; padding: 32px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
 .st-organization, .st-status-panel { width: 100%; max-width: 1040px; }
 .st-organization :deep(.ant-descriptions-item-label) { width: 144px; }
+.st-organization :deep(.ant-descriptions-row > td) { padding: 24px 0; border-bottom: var(--border); }
+.st-organization :deep(.ant-descriptions-item-content) { font-weight: 500; }
 .st-status-panel { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 24px; border: var(--border); border-radius: var(--radius); }
 .st-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 520px)); column-gap: 48px; }
 .st-sec { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .st-sect { min-width: 0; }
 .st-h { margin-bottom: 12px; }
 .st-rowhead { display: flex; align-items: baseline; gap: 12px; margin-top: 4px; }
-.st-ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-w160 { width: 160px; }
-.st-dis { color: var(--g6); cursor: not-allowed; }
+.st-tip-wrap { display: inline-flex; }
 .st-res { margin-left: 8px; }
 .st-err { margin-left: 8px; }
 .st-savebar { flex: none; display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; border-top: var(--border); background: var(--g1); }
@@ -783,7 +772,7 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
 .st-fl { margin-right: auto; }
 .st-add { margin-left: auto; }
 .st-use { display: inline-block; margin: 2px 6px 2px 0; padding: 0 6px; line-height: 20px; border: var(--border); border-radius: 4px; color: var(--g8); }
-.st-use.def { border-color: var(--g7); color: var(--g9); font-weight: 600; }
+.st-use.def { border-color: var(--g7); color: var(--g9); font-weight: var(--fw-strong); }
 .st-llm2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; margin-top: 4px; }
 .st-w360 { width: 360px; }
 .st-stale { margin-top: 12px; padding: 8px 12px; background: var(--g2); border-radius: var(--radius); }
@@ -795,8 +784,10 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
 .st-f1 { flex: 1; min-width: 0; }
 .st-f2 { flex: 2; min-width: 0; }
 .st-wfull { width: 100%; }
-@media (max-width: 1000px) { .st-nav { width: 200px; } .st-grid, .st-sec, .st-llm2 { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 760px) { .st { flex-direction: column; overflow: auto; } .st-nav { width: 100%; flex: none; } .st-main { flex: none; min-height: 400px; } }
+@media (max-width: 1000px) { .st-grid, .st-sec, .st-llm2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .st-tab-head { padding: 0 16px; } .st-body { padding: 16px; } }
+@media (max-width: 1000px) { .st-nav { width: 172px; padding: 16px 8px; } }
+@media (max-width: 760px) { .st-main { flex-direction: column; } .st-nav { width: 100%; flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: var(--border); } .st-nav-title { display: none; } }
 .st-keyhint { margin-top: 4px; }
 .st-keyrow { display: flex; gap: 16px; align-items: center; }
 </style>

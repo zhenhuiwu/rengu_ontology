@@ -301,12 +301,12 @@ function onExport({ key }: { key: string | number }) {
           <div class="panel-head">
             <span><HoverCard v-if="!isDashboardReal()" kind="metric" id="gmv"><span class="t-16 fw-600">近 30 日销售额（元）</span></HoverCard><span v-else class="t-16 fw-600">近 30 日订单实付折算（元）</span><InfoTip :text="isDashboardReal() ? `按北京时间下单日汇总订单实付 ÷ 1.13，含所有订单状态，非退款净额 · 数据截至 ${trend.dataAsOf || '—'}` : '不含税 · 单位：元'" /></span>
           </div>
-          <div class="trend-chart"><span v-if="trend.loading">加载中…</span><span v-else-if="trend.error" role="alert">趋势加载失败：{{ trend.error }} <a @click="loadTrend">重试</a></span><EChart v-else :option="trendOption" /></div>
+          <div class="trend-chart"><span v-if="trend.loading">加载中…</span><span v-else-if="trend.error" role="alert">趋势加载失败：{{ trend.error }} <button type="button" class="ui-text-btn" @click="loadTrend">重试</button></span><EChart v-else :option="trendOption" /></div>
         </div>
         <div class="panel rank">
           <div class="panel-head">
             <span><span class="t-16 fw-600">门店销售额排行（不含税）</span><InfoTip :text="isDashboardReal() ? '前 10 家门店 · 数据库订单实付折算' : '前 10 家门店 · 10 月 1 日—24 日'" /></span>
-            <a class="t-14" @click="setRankOpen(true)">全部 {{ rankTotal }} 家</a>
+            <button type="button" class="ui-text-btn t-14" @click="setRankOpen(true)">全部 {{ rankTotal }} 家</button>
           </div>
           <div v-if="homeErrors.rank" role="alert">排行加载失败：{{ homeErrors.rank }}</div>
           <a-table size="small" row-key="id" :pagination="false" :data-source="ranking" :columns="rankCols" class="rank-table">
@@ -322,7 +322,7 @@ function onExport({ key }: { key: string | number }) {
     </div>
   </div>
 
-  <a-drawer :open="rankOpen" :width="640" @close="setRankOpen(false)">
+  <a-drawer :open="rankOpen" :width="'min(640px, 100vw)'" @close="setRankOpen(false)">
     <template #title>门店销售额排行（不含税）· 全部 {{ rankTotal }} 家<InfoTip :text="`销售额（不含税）= 实付金额 ÷ 1.13 · 数据截至 ${dataAsOf}`" /></template>
     <a-alert v-if="rankError" type="error" show-icon :message="rankError"><template #action><a-button size="small" @click="loadRankPage(rankPage)">重试</a-button></template></a-alert>
     <a-table size="small" row-key="id" :pagination="false" :data-source="rankPaged.items" :columns="rankCols" :loading="rankLoading">
@@ -347,7 +347,7 @@ function onExport({ key }: { key: string | number }) {
 .orders { flex: 1; }
 .orders-table { flex: 1; min-height: 0; padding: 0 16px; }
 .orders-pager { padding: 4px 16px 8px; }
-.side { width: 560px; flex: none; display: flex; flex-direction: column; gap: var(--gap); }
+.side { width: 560px; flex: none; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
 .trend { flex: 1; min-height: 0; }
 .trend-chart { flex: 1; min-height: 0; padding: 4px 8px; }
 .rank { flex: none; }

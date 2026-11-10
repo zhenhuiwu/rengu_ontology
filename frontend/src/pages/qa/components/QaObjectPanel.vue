@@ -26,7 +26,7 @@ const dot: Record<QaTimelineLevel, string> = { warn: 'var(--tl-attention)', erro
         <span class="t-16 fw-600">{{ REGION_EC.name }}</span>
         <a-tag>{{ REGION_EC.status }}</a-tag>
         <InfoTip :title="`大区 · ${REGION_EC.id} · 本轮回答引用`" />
-        <a class="qa-obj-link" @click="emit('detail')">打开对象详情</a>
+        <button type="button" class="ui-text-btn qa-obj-link" @click="emit('detail')">打开对象详情</button>
       </div>
       <a-tabs v-model:activeKey="tab" size="small" class="qa-obj-tabs">
         <a-tab-pane key="summary" tab="摘要" />
@@ -43,7 +43,7 @@ const dot: Record<QaTimelineLevel, string> = { warn: 'var(--tl-attention)', erro
     </div>
 
     <div class="qa-obj-sec">
-      <div class="qa-obj-h"><span class="t-16 fw-600">状态时间线</span><a class="c-3">全部</a></div>
+      <div class="qa-obj-h"><span class="t-16 fw-600">状态时间线</span><span class="c-3 t-12">全部</span></div>
       <a-timeline class="qa-obj-tl">
         <a-timeline-item v-for="t in QA_TIMELINE" :key="t.time" :color="dot[t.level]">
           <template v-if="t.level === 'unknown'" #dot><QuestionCircleOutlined class="tl-attention" /></template>

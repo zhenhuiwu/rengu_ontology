@@ -213,7 +213,7 @@ onBeforeRouteUpdate(async (to, from) => to.query.ontology === from.query.ontolog
 const cancelEdit = async () => { if (cardsDirty.value && !(await confirmDiscard())) return; editing.value = false; };
 const discard = () => { editing.value = false; resetDrafts(); };
 const tabV = computed({ get: () => props.tab || 'preview', set: (v: string) => { guard(() => { discard(); emit('update:tab', v); }); } });
-const close = () => guard(() => { discard(); emit('close'); });
+const close = () => { if (!saving.value) guard(() => { discard(); emit('close'); }); };
 const copyLink = async () => {
   if (!props.page) return;
   const query = new URLSearchParams({ ontology: currentApiContext().ontologyId || '', page_id: props.page.id });
@@ -234,21 +234,21 @@ async function download() { if (!props.page || props.readonly) return; try { awa
 const renameOpen = ref(false);
 const newName = ref('');
 watch(renameOpen, (o) => { if (o) newName.value = props.page?.name ?? ''; });
-function doRename() { if (props.page && newName.value.trim()) emit('rename', props.page, newName.value.trim()); }
+function doRename() { if (props.page && newName.value.trim() && !editDisabled.value) emit('rename', props.page, newName.value.trim()); }
+async function cancelRename() {
+  if (saving.value) return;
+  if (newName.value !== (props.page?.name ?? '') && !(await confirmDiscard())) return;
+  renameOpen.value = false;
+}
 watch(() => props.page?.name, (name) => { if (name === newName.value.trim()) renameOpen.value = false; });
 </script>
 
 <template>
-  <a-drawer :open="!!page" :width="760" :title="page?.name" @close="close">
+  <a-drawer :open="!!page" :width="'min(760px, 100vw)'" :title="page?.name" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" @close="close">
     <template #extra>
       <a-space v-if="page">
         <a-tooltip :title="reason || pagesApi.access(page).refreshUnavailableReason"><a-button size="small" :disabled="editDisabled || (qaWriteReal && !pagesApi.access(page).canRefresh)" @click="emit('refresh', page)">立即刷新</a-button></a-tooltip>
-        <a-popover v-model:open="renameOpen" trigger="click" placement="bottomRight">
-          <template #content>
-            <div class="pd-pop"><a-input v-model:value="newName" :maxlength="30" show-count @press-enter="doRename" /><a-button type="primary" size="small" :disabled="!newName.trim()" @click="doRename">确定</a-button></div>
-          </template>
-          <a-tooltip :title="reason"><a-button size="small" :disabled="editDisabled">重命名</a-button></a-tooltip>
-        </a-popover>
+        <a-tooltip :title="reason"><a-button size="small" :disabled="editDisabled" @click="renameOpen = true">重命名</a-button></a-tooltip>
         <a-tooltip :title="reason"><a-button size="small" danger :disabled="shareDisabled" @click="emit('remove', page)">删除</a-button></a-tooltip>
       </a-space>
     </template>
@@ -381,7 +381,27 @@ watch(() => props.page?.name, (name) => { if (name === newName.value.trim()) ren
       </template>
     </div>
   </a-drawer>
-  <a-modal v-model:open="templateOpen" title="保存为模板" :confirm-loading="saving" :ok-button-props="{ disabled: !templateName.trim() || shareDisabled }" @ok="saveTemplate">
+  <a-modal
+    :open="renameOpen"
+    title="重命名页面"
+    :z-index="1050"
+    :width="'min(480px, 94vw)'"
+    ok-text="确定"
+    cancel-text="取消"
+    :confirm-loading="saving"
+    :closable="!saving"
+    :mask-closable="false"
+    :keyboard="!saving"
+    :cancel-button-props="{ disabled: saving }"
+    :ok-button-props="{ disabled: !newName.trim() || editDisabled }"
+    @ok="doRename"
+    @cancel="cancelRename"
+  >
+    <a-form layout="vertical" :disabled="saving || editDisabled">
+      <a-form-item label="页面名称" required><a-input v-model:value="newName" :maxlength="30" show-count @press-enter="doRename" /></a-form-item>
+    </a-form>
+  </a-modal>
+  <a-modal v-model:open="templateOpen" title="保存为模板" :z-index="1050" :width="'min(520px, 94vw)'" :confirm-loading="saving" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" :ok-button-props="{ disabled: !templateName.trim() || shareDisabled }" @ok="saveTemplate">
     <a-input v-model:value="templateName" :maxlength="60" placeholder="模板名称" />
     <p class="t-12 c-3">模板保留原卡片条件和口径，不保存结果数据。</p>
   </a-modal>
@@ -411,5 +431,5 @@ watch(() => props.page?.name, (name) => { if (name === newName.value.trim()) ren
 .pd-mname { width: 64px; flex: none; }
 .pd-mrow .pd-ell { flex: 1; }
 .pd-empty { padding: 12px 0; }
-.pd-pop { display: flex; gap: 8px; width: 300px; }
+
 </style>

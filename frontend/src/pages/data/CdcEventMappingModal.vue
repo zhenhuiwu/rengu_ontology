@@ -36,7 +36,7 @@ async function save() {
 watch([open, () => props.objectId, context], () => { ++epoch; if (open.value) void load(); }, { immediate: true });
 </script>
 <template>
-  <a-modal v-model:open="open" title="CDC行事实 → 事件映射" :width="760" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }">
+  <a-modal v-model:open="open" title="CDC行事实 → 事件映射" :z-index="1050" :width="'min(760px, 94vw)'" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }">
     <p>选择事件并映射需要传递的字段。</p>
     <a-alert v-if="error" type="error" :message="error" show-icon />
     <a-alert v-if="!paused" type="info" message="请先暂停消费后修改映射；保留游标，恢复后继续未提交事实。" show-icon />
@@ -45,9 +45,9 @@ watch([open, () => props.objectId, context], () => { ++epoch; if (open.value) vo
       <template v-if="mapping">
         <a-form-item label="源操作"><a-checkbox-group v-model:value="mapping.operations" :options="[{ label: '新增', value: 'insert' }, { label: '修改', value: 'update' }, { label: '删除', value: 'delete' }]" /></a-form-item>
         <a-form-item label="事件载荷字段 ← 源事实" extra="新增无before，删除无after。小数仅在精度可完整保留时转为事件数值；缺值、类型或精度不符将暂停，修正后恢复。">
-          <a-space v-for="(field, i) in mapping.fields" :key="i" wrap style="margin-bottom:8px">
-            <a-select v-model:value="field.target" show-search option-filter-prop="label" aria-label="事件载荷字段" :options="(selected?.fields ?? []).map(f => ({ value: f.path, label: `${f.name} · ${f.path}` }))" style="width:300px" />
-            <a-select v-model:value="field.source" show-search option-filter-prop="label" aria-label="源事实字段" :options="(data?.sourcePaths ?? []).map(p => ({ value: p, label: p }))" style="width:240px" />
+          <a-space v-for="(field, i) in mapping.fields" :key="i" wrap class="cdc-field-row">
+            <a-select v-model:value="field.target" show-search option-filter-prop="label" aria-label="事件载荷字段" :options="(selected?.fields ?? []).map(f => ({ value: f.path, label: `${f.name} · ${f.path}` }))" class="cdc-field-target" />
+            <a-select v-model:value="field.source" show-search option-filter-prop="label" aria-label="源事实字段" :options="(data?.sourcePaths ?? []).map(p => ({ value: p, label: p }))" class="cdc-field-source" />
             <a-button danger @click="mapping?.fields.splice(i, 1)">移除</a-button>
           </a-space>
           <a-button @click="mapping?.fields.push({ target: '', source: '' })">添加字段映射</a-button>
@@ -57,3 +57,8 @@ watch([open, () => props.objectId, context], () => { ++epoch; if (open.value) vo
     <template #footer><a-button :disabled="busy" @click="open = false">取消</a-button><a-button type="primary" :loading="busy" :disabled="!valid" @click="save">保存映射</a-button></template>
   </a-modal>
 </template>
+<style scoped>
+.cdc-field-row { margin-bottom: 8px; }
+.cdc-field-target { width: 300px; }
+.cdc-field-source { width: 240px; }
+</style>

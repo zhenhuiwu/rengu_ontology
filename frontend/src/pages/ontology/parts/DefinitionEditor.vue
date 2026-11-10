@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
+import { createDefinitionCode } from '@/utils/definitionCode';
+
 /** Approved definition forms. All writes are CR sections; no runtime metrics or arbitrary SQL. */
 import { computed, nextTick, reactive, ref, toRaw, watch } from 'vue';
 import { useRouter } from 'vue-router';
+
+
 import { message } from 'ant-design-vue';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
 import { useConfirmStore } from '@/stores/confirm';
@@ -14,7 +19,7 @@ import { fetchCR, fetchCRItems, fetchCurrentAfterWrite, isStaticReal } from '@/a
 import RelationMetricEditor from './RelationMetricEditor.vue';
 import type { RelationMetricPlan } from '@/api/definitionForms';
 import { draftFields, draftRows } from './useStaticCr';
-const props = defineProps<{ kind: DefinitionKind; targetId?: string; crId?: string; newTarget?: boolean; assistantDraft?: Record<string, unknown> }>();
+const props = defineProps<{ kind: DefinitionKind; initialKind?: '维度' | '码表'; targetId?: string; crId?: string; newTarget?: boolean; assistantDraft?: Record<string, unknown> }>();
 const open = defineModel<boolean>('open', { default: false });
 const emit = defineEmits<{ saved: [result: { id: string; crId: string; published?: boolean }] }>();
 const { readonly, reason } = useReadonly();
@@ -24,7 +29,7 @@ const sources = ref<Datasource[]>([]);
 const catalogTables = ref<DsTable[]>([]);
 const sourcesError = ref(''), catalogError = ref('');
 let catalogSeq = 0;
-const kindName = computed(() => ({ object: '对象类型', metric: '指标', dimension: '维度与字典' })[props.kind]);
+const kindName = computed(() => props.kind === 'dimension' ? (values.kind === '码表' ? '枚举字典' : '分析维度') : ({ object: '对象类型', metric: '指标', dimension: '维度与字典' })[props.kind]);
 const opts = ref<{ join?: string; title?: string; desc?: string }>();
 const visible = computed(() => open.value);
 const resumeApi = ref('');
@@ -41,6 +46,7 @@ const defaultRangeDays = computed({ get: () => defaultRange.value?.days,
 let lockedProperties = new WeakMap<object, string>();
 const previousProperties = ref<DefinitionProperty[]>([]);
 const openProp = ref<number | null>(null);
+const objectSection = ref('basic');
 const propTypeOptions = [
   ['string', '文本'], ['int', '整数'], ['integer', '整数'], ['decimal', '小数'], ['boolean', '是否'],
   ['timestamp', '时间'], ['date', '日期'], ['enum', '枚举'], ['json', 'JSON'], ['long_text', '长文本'],
@@ -113,7 +119,7 @@ interface Variant { code: string; label: string; default: boolean; api?: string;
 const previousLevels = ref<Level[]>([]);
 const levels = ref<Level[]>([]), variants = ref<Variant[]>([]);
 const initialSnapshot = ref('');
-const formSignature = () => JSON.stringify([values, properties.value, variants.value, levels.value]);
+const formSignature = () => JSON.stringify([values, properties.value, variants.value, values.kind === '码表' ? [] : levels.value]);
 const dirty = computed(() => visible.value && !loading.value && !!initialSnapshot.value && initialSnapshot.value !== formSignature());
 const guard = useUnsavedGuard(dirty);
 function close() { if (!busy.value) void guard(() => { open.value = false; }); }
@@ -125,11 +131,11 @@ async function load() {
   const my = ++seq, key = contextKey();
   if (!visible.value) return;
   if (!isStaticReal()) { error.value = '定义表单仅用于真实接口模式'; loading.value = false; return; }
-  loading.value = true; error.value = ''; assistantSourceHint.value = ''; lockVersion.value = undefined; choices.metricGroups = []; sourceProperties.value = []; initialSnapshot.value = '';
+  loading.value = true; error.value = ''; assistantSourceHint.value = ''; lockVersion.value = undefined; choices.metricGroups = []; sourceProperties.value = []; initialSnapshot.value = ''; objectSection.value = 'basic';
   metricReference.value = ''; metricOperation.value = ''; metricAmount.value = 1; metricPrecision.value = 2;
   formulaSelection.value = undefined; formulaElement.value = undefined;
   sources.value = []; catalogTables.value = []; sourcesError.value = ''; catalogError.value = ''; catalogSeq++;
-  const defaults: DefinitionValues = { name: '', api: props.targetId ?? '', group: '', owner: '', domain: '', desc: '', conflict: '用户编辑优先', source: '', table: '', pk: '', sync: '', unit: '', version: 'v1', formula: '', timeField: '', defaultFilter: '', defaultRange: null, relationPlan: null, dims: [], kind: '维度', object: '', attr: '', column: '', valueSrc: '', levels: [], variants: [] };
+  const defaults: DefinitionValues = { name: '', api: props.targetId ?? createDefinitionCode(props.kind), group: '', owner: '', domain: '', desc: '', conflict: '用户编辑优先', source: '', table: '', pk: '', sync: '', unit: '', version: 'v1', formula: '', timeField: '', defaultFilter: '', defaultRange: null, relationPlan: null, dims: [], kind: props.initialKind ?? '维度', object: '', attr: '', column: '', valueSrc: '', levels: [], variants: [] };
   Object.keys(values).forEach((k) => delete values[k]); Object.assign(values, defaults);
   properties.value = []; openProp.value = null; variants.value = []; levels.value = []; original.value = undefined; originalProperties.value = [];
   try {
@@ -279,7 +285,7 @@ const propertyOptions = computed(() => sourceProperties.value.map((p) => ({ valu
 const metricOptions = computed(() => choices.metrics.filter((m) => m.status === '已发布').map((m) => ({ value: m.id, label: `${m.name}（${m.api}）` })));
 const dimensionOptions = computed(() => choices.dimensions.filter((d) => d.object).map((d) => ({ value: d.name, label: `${d.name}（${d.api}）` })));
 const validation = computed(() => {
-  if (!values.name.trim() || !values.api.trim() || !values.owner || !choices.owners.some((o) => o.id === values.owner)) return '请填写名称、API名并选择负责人';
+  if (!values.name.trim() || !values.owner || !choices.owners.some((o) => o.id === values.owner)) return '请填写名称并选择负责人';
   if (values.name.length > 64 || values.group.length > 32) return '名称最多64字，分组最多32字';
   if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(values.api)) return 'API名需字母开头，仅含字母、数字和下划线，最多64位';
   if (resume.value && resumeApi.value && values.api !== resumeApi.value) return '已保存草稿的API名不能改，请继续编辑原目标';
@@ -296,9 +302,9 @@ const validation = computed(() => {
     if (values.kind === '维度' && !values.object) return '请选择来源对象';
     if (values.object && !choices.objects.some(o => o.id === values.object)) return '请选择真实来源对象';
     if (values.attr && !sourceProperties.value.some((p) => p.api === values.attr)) return '请选择该对象的真实属性';
-    if (levels.value.length > 32) return '层级至多32行';
-    if (levels.value.some((l) => !l.name.trim() || !l.api.trim())) return '层级名称和API名必填';
-    if (new Set(levels.value.map((l) => l.api)).size !== levels.value.length || new Set(levels.value.map((l) => l.name)).size !== levels.value.length) return '层级API名和名称分别不能重复';
+    if (values.kind !== '码表' && levels.value.length > 32) return '层级至多32行';
+    if (values.kind !== '码表' && levels.value.some((l) => !l.name.trim() || !l.api.trim())) return '层级名称和API名必填';
+    if (values.kind !== '码表' && (new Set(levels.value.map((l) => l.api)).size !== levels.value.length || new Set(levels.value.map((l) => l.name)).size !== levels.value.length)) return '层级API名和名称分别不能重复';
   }
   if (props.kind === 'metric') {
     if (relationPlan.value && choices.relationCatalogError) return choices.relationCatalogError;
@@ -316,7 +322,7 @@ const validation = computed(() => {
 const canSave = computed(() => isStaticReal() && !readonly.value && !loading.value && !busy.value && !error.value && !sourceError.value && !validation.value);
 function isExistingProperty(p: DefinitionProperty) { return lockedProperties.has(p); }
 function addProperty() {
-  properties.value.push({ api: '', name: '', type: 'string', group: '其他', source: '', desc: '', visibility: 'normal', searchable: false, filterable: false, sortable: false, listed: true });
+  properties.value.push({ api: createDefinitionCode('field'), name: '', type: 'string', group: '其他', source: '', desc: '', visibility: 'normal', searchable: false, filterable: false, sortable: false, listed: true });
   openProp.value = properties.value.length - 1;
 }
 function removeProperty(index: number) {
@@ -339,10 +345,10 @@ async function save() {
   if (!canSave.value) return;
   const key = contextKey(), my = seq; busy.value = true;
   try {
-    const removed = props.kind === 'object' ? previousProperties.value.filter((p) => !properties.value.some((v) => v.api === p.api)).map((p) => p.name) : props.kind === 'dimension' ? previousLevels.value.filter((l) => !levels.value.some((v) => v.api === l.api)).map((l) => l.name) : [];
+    const removed = props.kind === 'object' ? previousProperties.value.filter((p) => !properties.value.some((v) => v.api === p.api)).map((p) => p.name) : props.kind === 'dimension' && values.kind !== '码表' ? previousLevels.value.filter((l) => !levels.value.some((v) => v.api === l.api)).map((l) => l.name) : [];
     if (removed.length && !await confirm.ask({ title: '确认从定义中移除', target: values.name, fields: [{ label: '移除条目', value: removed.join('、') }], impact: '保存后立即生效，后续查询和操作将使用更新后的定义。', okText: '保存移除改动', danger: true })) return;
     if (my !== seq || key !== contextKey() || readonly.value) return;
-    const payload = { ...values, levels: levels.value.map(({ name, api, source, note }) => ({ name, api, source, note })), variants: variants.value.map((v) => ({ code: v.code, label: v.label.trim(), default: v.default })) };
+    const payload = { ...values, levels: values.kind === '码表' ? [] : levels.value.map(({ name, api, source, note }) => ({ name, api, source, note })), variants: variants.value.map((v) => ({ code: v.code, label: v.label.trim(), default: v.default })) };
     const rows = properties.value.map((p) => ({ ...p, pk: p.api === values.pk ? true : p.pk ? false : undefined, ...(p.visibility === 'hidden' ? { filterable: false, sortable: false, listed: false } : {}), ...(p.sensitive ? { filterable: false } : {}), ...(p.type === 'long_text' ? { filterable: false, sortable: false } : {}) }));
     const result = await saveDefinition(props.kind, payload, rows, original.value, originalProperties.value, opts.value ?? { join: props.crId }, resume.value, previousProperties.value, lockVersion.value);
     if (my !== seq || key !== contextKey()) return;
@@ -353,45 +359,74 @@ async function save() {
 }
 </script>
 <template>
-  <a-drawer :open="visible" :title="`${targetId ? '编辑' : '新建'}${kindName}`" :width="1000" :closable="!busy" :mask-closable="!busy" @close="close">
+  <a-modal centered :open="visible" :title="`${targetId ? '编辑' : '新建'}${kindName}`" :width="'min(1040px, 94vw)'" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" @cancel="close">
     <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
     <a-alert v-if="error" type="error" :message="error" show-icon><template #action><a-button size="small" @click="load">重试加载</a-button></template></a-alert>
     <a-alert v-if="sourceError" type="error" :message="sourceError" show-icon><template #action><a-button size="small" @click="loadSourceProperties">重试来源属性</a-button></template></a-alert>
     <a-spin :spinning="loading">
       <a-form layout="vertical" :disabled="readonly || busy || loading || !!error" class="definition-form">
+        <a-tabs v-model:active-key="objectSection" class="definition-tabs" :class="{ 'definition-no-tabs': kind !== 'object' }">
+        <a-tab-pane key="basic" tab="基本信息" force-render>
         <div class="definition-grid">
           <a-form-item label="名称" required><a-input v-model:value="values.name" :maxlength="64" /></a-form-item>
-          <a-form-item label="API名" required><a-input v-model:value="values.api" :disabled="!!targetId || !!resume" :maxlength="64" /></a-form-item>
+          <a-form-item label="系统编码"><DefinitionCodeInput v-model:value="values.api" :disabled="!!targetId || !!resume || readonly || busy || loading || !!error" /></a-form-item>
           <a-form-item label="分组"><a-auto-complete v-if="kind === 'metric'" v-model:value="values.group" :options="metricGroupOptions" :filter-option="(input: string, option: { value: string }) => option.value.toLowerCase().includes(input.toLowerCase())" placeholder="选择已有分类或输入新分类"><a-input :maxlength="32" /></a-auto-complete><a-input v-else v-model:value="values.group" :maxlength="32" /></a-form-item>
-          <a-form-item label="负责人" required><a-select v-model:value="values.owner" :options="ownerOptions" placeholder="选择真实用户" /></a-form-item>
+          <a-form-item label="负责人" required><a-select v-model:value="values.owner" :options="ownerOptions" placeholder="选择负责人" /></a-form-item>
         </div>
-        <template v-if="kind === 'object'">
-          <div class="definition-grid">
+          <section v-if="kind === 'object'" aria-label="对象基本信息">
             <a-form-item label="业务域"><a-input v-model:value="values.domain" :maxlength="64" /></a-form-item>
-            <a-form-item label="冲突策略"><a-select v-model:value="values.conflict" :options="['用户编辑优先','源系统优先'].map((v) => ({ value: v }))" /></a-form-item>
-            <a-form-item label="数据连接" extra="按名称选择已有连接，不必填写编号。这里只记录来源。">
-              <a-select v-model:value="values.source" show-search allow-clear option-filter-prop="label" :options="sourceOptions" placeholder="选择数据连接" @change="pickSource" />
-              <div v-if="sourcesError" class="t-12 c-3">连接列表加载失败：{{ sourcesError }}</div>
-              <div v-else-if="sourceUnmatched" class="t-12 c-3">这条来源没有对应到现有连接，请从列表重新选择。</div>
-            </a-form-item>
-            <a-form-item label="源表" extra="从该连接已经读取到的库表中选择。">
-              <a-select v-model:value="values.table" show-search allow-clear option-filter-prop="label" :options="tableOptions" :disabled="!values.source" placeholder="选择源表" />
-              <div v-if="tableUnmatched && !catalogError" class="t-12 c-3">这条源表不在当前连接的库表目录里，保存时会原样保留。</div>
-              <div v-if="sources.some((s) => s.id === values.source) && !catalogTables.length && !catalogError" class="t-12 c-3">还没有库表目录。<a-button type="link" size="small" @click="openConnection">去数据连接刷新</a-button></div>
-              <div v-if="catalogError" class="t-12 c-3">库表加载失败：{{ catalogError }}</div>
-            </a-form-item>
-            <a-form-item label="主键属性" extra="先在下方添加属性，再选择其中一个。"><a-select v-model:value="values.pk" allow-clear :options="properties.filter((p) => p.api).map((p) => ({ value: p.api, label: p.name || p.api }))" placeholder="选择主键属性" /></a-form-item>
-            <a-form-item label="同步说明" extra="只是说明，不会按这里自动执行。"><a-input v-model:value="values.sync" :maxlength="128" placeholder="例如：每天凌晨全量" /></a-form-item>
-          </div>
+            <a-form-item label="说明"><a-textarea v-model:value="values.desc" :rows="3" /></a-form-item>
+          </section>
+        <template v-if="kind === 'metric'">
+          <a-form-item label="单位"><a-input v-model:value="values.unit" :maxlength="16" /></a-form-item>
+          <a-form-item label="计算方式"><a-select v-model:value="relationMode" :options="[{ value: 'formula', label: '公式或引用指标' }, { value: 'relation', label: '关系明细聚合' }]" /></a-form-item>
+          <a-alert v-if="relationPlan && choices.relationCatalogError" type="error" :message="choices.relationCatalogError" show-icon />
+          <RelationMetricEditor v-if="relationPlan && !loading" :plan="relationPlan" :objects="choices.objects" :links="choices.links" :disabled="readonly || busy || !!error" @fields="relationFields = $event" @invalid="relationValidation = $event" />
+          <a-form-item :label="relationPlan ? '最终公式' : '公式（口径定义）'">
+            <a-space v-if="relationPlan" wrap class="metric-measures"><a-button v-for="measure in relationPlan.measures" :key="measure.id" size="small" @click="insertMeasure(measure.id)">插入 {{ measure.id }}</a-button><span class="t-12 c-3">支持度量编码四则运算及 COALESCE、ABS、ROUND</span></a-space>
+            <div v-else class="metric-inserter">
+              <div class="metric-inserter-controls">
+                <a-select v-model:value="metricReference" aria-label="引用已发布指标" show-search option-filter-prop="label" allow-clear placeholder="引用已发布指标" :options="referenceCandidates.map(m => ({ value: m.id, label: `${m.name}（${m.api}）` }))" />
+                <a-select v-model:value="metricOperation" aria-label="指标引用运算" :options="metricOperations" />
+                <a-button :disabled="!metricExpression || readonly || loading || busy || !!error" @click="insertMetricReference">插入</a-button>
+              </div>
+              <div v-if="windowOperations.includes(metricOperation) || metricOperation === 'ROUND'" class="metric-inserter-parameter">
+                <label v-if="metricOperation === 'ROUND'">小数位数<a-input-number v-model:value="metricPrecision" aria-label="小数位数" :min="0" :max="10" :precision="0" /></label>
+                <label v-else>窗口期数<a-input-number v-model:value="metricAmount" aria-label="窗口期数" :min="1" :max="93" :precision="0" /></label>
+                <span v-if="metricOperation !== 'ROUND'" class="t-12 c-3">按查询选择的时间粒度计算，需要时间序列。</span>
+              </div>
+              <code v-if="metricExpression" class="metric-inserter-preview num">{{ metricExpression }}</code>
+            </div>
+            <a-textarea v-model:value="values.formula" :rows="3" placeholder="填写指标计算公式" @focus="captureFormulaSelection" @click="captureFormulaSelection" @keyup="captureFormulaSelection" @select="captureFormulaSelection" @input="captureFormulaSelection" />
+            <span class="t-12 c-3">在公式光标处插入，可先选中待替换内容。{{ relationPlan ? '最终公式引用上方度量编码。' : '引用所选指标的当前已发布定义。' }}</span>
+          </a-form-item>
+          <div class="definition-grid"><a-form-item label="时间字段" :extra="relationPlan ? '时间范围使用所选对象字段' : '时间范围使用此字段；格式 对象API.属性API'"><a-select v-if="relationPlan" v-model:value="values.timeField" :options="relationFields.filter(f => ['date', 'timestamp', 'datetime', '日期', '日期时间'].includes(f.type))" show-search option-filter-prop="label" placeholder="选择关系图中的时间字段" allow-clear /><a-input v-else v-model:value="values.timeField" :maxlength="256" placeholder="对象API.属性API" allow-clear /></a-form-item><a-form-item label="默认过滤" extra="问题里没写时自动加上；多个条件用；分隔"><a-input v-model:value="values.defaultFilter" :maxlength="256" placeholder="对象API.属性API = 值" allow-clear /></a-form-item></div>
+          <a-form-item v-if="relationPlan" label="向默认过滤插入字段"><a-select :value="undefined" :options="relationFields" show-search option-filter-prop="label" placeholder="选择真实对象属性" @change="(field: string) => values.defaultFilter = `${values.defaultFilter || ''}${field}`" /></a-form-item>
+          <div class="definition-grid"><a-form-item label="缺少时间时" extra="发布后，提问未指定时间时使用；未设置则追问"><a-select v-model:value="defaultRangeMode" :options="[{ value: 'none', label: '未设置' }, { value: 'rolling_days', label: '最近若干天（含今天）' }]" /></a-form-item><a-form-item v-if="defaultRangeMode === 'rolling_days'" label="天数" required><a-input-number v-model:value="defaultRangeDays" :min="1" :max="93" :precision="0" placeholder="填写天数" /></a-form-item></div>
+          <a-form-item label="允许维度"><a-select v-model:value="values.dims" mode="multiple" :options="dimensionOptions" /></a-form-item>
+          <div class="definition-heading"><span class="t-14 fw-600">口径变体</span><a-button size="small" :disabled="variants.length >= 32" @click="variants.push({ code: '', label: '', default: !variants.length })">新增变体</a-button></div>
+          <div v-for="(v, i) in variants" :key="i" class="definition-variant"><a-select v-model:value="v.code" :options="metricOptions" placeholder="已发布指标" /><a-input v-model:value="v.label" placeholder="口径标签" :maxlength="64" /><span class="t-12 c-3">{{ variantTarget(v.code)?.api ?? '—' }}</span><a-radio :checked="v.default" @change="setDefault(i)">默认</a-radio><a-button size="small" @click="variants.splice(i, 1)">移除</a-button></div>
+        </template>
+        <template v-else-if="kind !== 'object'">
+          <a-alert v-if="assistantSourceHint" type="warning" :message="assistantSourceHint" show-icon />
+          <div class="definition-grid"><a-form-item label="类型"><a-select v-model:value="values.kind" :options="[{ value: '维度', label: '分析维度' }, { value: '码表', label: '枚举字典' }]" /></a-form-item><a-form-item label="来源对象" :required="values.kind === '维度'"><a-select v-model:value="values.object" :allow-clear="values.kind === '码表'" :placeholder="values.kind === '码表' ? '可选，留空作为独立码表' : '请选择来源对象'" :options="objectOptions" @change="values.object = values.object || ''; values.attr = ''; values.column = ''" /></a-form-item><a-form-item label="来源属性"><a-select v-model:value="values.attr" allow-clear :disabled="!values.object" :options="propertyOptions" @change="changeAttr" /></a-form-item><a-form-item label="源列"><a-input v-model:value="values.column" disabled /></a-form-item><a-form-item label="取值来源"><a-input v-model:value="values.valueSrc" :maxlength="256" /></a-form-item><a-form-item label="同步说明"><a-input v-model:value="values.sync" :maxlength="128" /></a-form-item></div>
           <a-form-item label="说明"><a-textarea v-model:value="values.desc" :rows="2" /></a-form-item>
-          <div class="definition-heading"><span class="t-14 fw-600">属性</span><a-button size="small" @click="addProperty">新增属性</a-button></div>
-          <p v-if="!properties.length" class="t-12 c-3">还没有属性。新增后只需填写名称、类型和来源列，其余放到「设置」里。</p>
+          <template v-if="values.kind !== '码表'"><div class="definition-heading"><span class="t-14 fw-600">层级（从上到下）</span><a-button size="small" :disabled="levels.length >= 32" @click="levels.push({ name: '', api: createDefinitionCode('level'), source: '', note: '' })">新增层级</a-button></div>
+          <div class="t-12 c-3">已有层级名称用于关联取值，暂不支持修改名称。</div>
+          <div v-for="(l, i) in levels" :key="i" class="definition-row"><div class="definition-grid"><a-input v-model:value="l.name" :disabled="previousLevels.some(p => p.api === l.api)" :maxlength="64" placeholder="层级名称" /><DefinitionCodeInput v-model:value="l.api" :disabled="previousLevels.some(p => p.api === l.api) || readonly || busy || loading" /><a-input v-model:value="l.source" :maxlength="256" placeholder="来源说明" /><a-input v-model:value="l.note" :maxlength="4000" placeholder="层级说明" /></div><a-space><a-button size="small" :disabled="i === 0" @click="moveLevel(i, -1)">上移</a-button><a-button size="small" :disabled="i === levels.length-1" @click="moveLevel(i, 1)">下移</a-button><a-button size="small" @click="levels.splice(i, 1)">移除</a-button></a-space></div></template><div v-else class="t-12 c-3 definition-dict-note">枚举字典维护扁平枚举取值与同义词，无需配置层级结构。</div>
+          <span class="t-12 c-3">{{ values.kind === '码表' ? '保存定义后可继续维护字典取值、同义词映射与匹配设置。' : '保存定义后可继续维护取值、映射与问数设置。' }}</span>
+        </template>
+        </a-tab-pane>
+        <a-tab-pane v-if="kind === 'object'" key="properties" tab="属性定义" force-render>
+          <section aria-label="对象属性定义">
+          <div class="definition-heading"><a-form-item label="主键属性" tooltip="从已添加的属性中选择唯一标识。"><a-select v-model:value="values.pk" allow-clear :options="properties.filter((p) => p.api).map((p) => ({ value: p.api, label: p.name || p.api }))" placeholder="选择主键属性" class="property-key" /></a-form-item><a-button @click="addProperty"><PlusOutlined />新增属性</a-button></div>
+          <a-empty v-if="!properties.length" description="暂无属性" :image-style="{ height: '56px' }" />
           <div v-else class="prop-sheet">
-            <div class="prop-head t-12 c-3"><span>名称</span><span>API 名</span><span>类型</span><span>来源列</span><span></span></div>
+            <div class="prop-head t-12 c-3"><span>名称</span><span>系统编码</span><span>类型</span><span>来源列</span><span></span></div>
             <div v-for="(p, index) in properties" :key="index" class="prop-block" :class="{ open: openProp === index }">
               <div class="prop-line">
                 <a-input v-model:value="p.name" :maxlength="64" placeholder="名称" />
-                <a-input v-model:value="p.api" :maxlength="64" placeholder="api_name" :disabled="isExistingProperty(p)" />
+                <DefinitionCodeInput v-model:value="p.api" :disabled="isExistingProperty(p) || readonly || busy || loading" />
                 <a-select v-model:value="p.type" :options="propTypeOptions" />
                 <a-input v-model:value="p.source" :maxlength="256" placeholder="源列" />
                 <div class="prop-actions">
@@ -424,62 +459,48 @@ async function save() {
               </div>
             </div>
           </div>
-        </template>
-        <template v-else-if="kind === 'metric'">
-          <a-form-item label="单位"><a-input v-model:value="values.unit" :maxlength="16" /></a-form-item>
-          <a-form-item label="计算方式"><a-select v-model:value="relationMode" :options="[{ value: 'formula', label: '公式或引用指标' }, { value: 'relation', label: '关系明细聚合' }]" /></a-form-item>
-          <a-alert v-if="relationPlan && choices.relationCatalogError" type="error" :message="choices.relationCatalogError" show-icon />
-          <RelationMetricEditor v-if="relationPlan && !loading" :plan="relationPlan" :objects="choices.objects" :links="choices.links" :disabled="readonly || busy || !!error" @fields="relationFields = $event" @invalid="relationValidation = $event" />
-          <a-form-item :label="relationPlan ? '最终公式' : '公式（口径定义）'">
-            <a-space v-if="relationPlan" wrap class="metric-measures"><a-button v-for="measure in relationPlan.measures" :key="measure.id" size="small" @click="insertMeasure(measure.id)">插入 {{ measure.id }}</a-button><span class="t-12 c-3">支持度量编码四则运算及 COALESCE、ABS、ROUND</span></a-space>
-            <div v-else class="metric-inserter">
-              <div class="metric-inserter-controls">
-                <a-select v-model:value="metricReference" aria-label="引用已发布指标" show-search option-filter-prop="label" allow-clear placeholder="引用已发布指标" :options="referenceCandidates.map(m => ({ value: m.id, label: `${m.name}（${m.api}）` }))" />
-                <a-select v-model:value="metricOperation" aria-label="指标引用运算" :options="metricOperations" />
-                <a-button :disabled="!metricExpression || readonly || loading || busy || !!error" @click="insertMetricReference">插入</a-button>
-              </div>
-              <div v-if="windowOperations.includes(metricOperation) || metricOperation === 'ROUND'" class="metric-inserter-parameter">
-                <label v-if="metricOperation === 'ROUND'">小数位数<a-input-number v-model:value="metricPrecision" aria-label="小数位数" :min="0" :max="10" :precision="0" /></label>
-                <label v-else>窗口期数<a-input-number v-model:value="metricAmount" aria-label="窗口期数" :min="1" :max="93" :precision="0" /></label>
-                <span v-if="metricOperation !== 'ROUND'" class="t-12 c-3">按查询选择的时间粒度计算，需要时间序列。</span>
-              </div>
-              <code v-if="metricExpression" class="metric-inserter-preview num">{{ metricExpression }}</code>
-            </div>
-            <a-textarea v-model:value="values.formula" :rows="3" placeholder="填写指标计算公式" @focus="captureFormulaSelection" @click="captureFormulaSelection" @keyup="captureFormulaSelection" @select="captureFormulaSelection" @input="captureFormulaSelection" />
-            <span class="t-12 c-3">在公式光标处插入，可先选中待替换内容。{{ relationPlan ? '最终公式引用上方度量编码。' : '引用所选指标的当前已发布定义。' }}</span>
-          </a-form-item>
-          <div class="definition-grid"><a-form-item label="时间字段" :extra="relationPlan ? '时间范围使用所选对象字段' : '时间范围使用此字段；格式 对象API.属性API'"><a-select v-if="relationPlan" v-model:value="values.timeField" :options="relationFields.filter(f => ['date', 'timestamp', 'datetime', '日期', '日期时间'].includes(f.type))" show-search option-filter-prop="label" placeholder="选择关系图中的时间字段" allow-clear /><a-input v-else v-model:value="values.timeField" :maxlength="256" placeholder="对象API.属性API" allow-clear /></a-form-item><a-form-item label="默认过滤" extra="问题里没写时自动加上；多个条件用；分隔"><a-input v-model:value="values.defaultFilter" :maxlength="256" placeholder="对象API.属性API = 值" allow-clear /></a-form-item></div>
-          <a-form-item v-if="relationPlan" label="向默认过滤插入字段"><a-select :value="undefined" :options="relationFields" show-search option-filter-prop="label" placeholder="选择真实对象属性" @change="(field: string) => values.defaultFilter = `${values.defaultFilter || ''}${field}`" /></a-form-item>
-          <div class="definition-grid"><a-form-item label="缺少时间时" extra="发布后，提问未指定时间时使用；未设置则追问"><a-select v-model:value="defaultRangeMode" :options="[{ value: 'none', label: '未设置' }, { value: 'rolling_days', label: '最近若干天（含今天）' }]" /></a-form-item><a-form-item v-if="defaultRangeMode === 'rolling_days'" label="天数" required><a-input-number v-model:value="defaultRangeDays" :min="1" :max="93" :precision="0" placeholder="填写天数" /></a-form-item></div>
-          <a-form-item label="允许维度"><a-select v-model:value="values.dims" mode="multiple" :options="dimensionOptions" /></a-form-item>
-          <div class="definition-heading"><span class="t-14 fw-600">口径变体</span><a-button size="small" :disabled="variants.length >= 32" @click="variants.push({ code: '', label: '', default: !variants.length })">新增变体</a-button></div>
-          <div v-for="(v, i) in variants" :key="i" class="definition-variant"><a-select v-model:value="v.code" :options="metricOptions" placeholder="已发布指标" /><a-input v-model:value="v.label" placeholder="口径标签" :maxlength="64" /><span class="t-12 c-3">{{ variantTarget(v.code)?.api ?? '—' }}</span><a-radio :checked="v.default" @change="setDefault(i)">默认</a-radio><a-button size="small" @click="variants.splice(i, 1)">移除</a-button></div>
-        </template>
-        <template v-else>
-          <a-alert v-if="assistantSourceHint" type="warning" :message="assistantSourceHint" show-icon />
-          <div class="definition-grid"><a-form-item label="类型"><a-select v-model:value="values.kind" :options="[{ value: '维度' }, { value: '码表' }]" /></a-form-item><a-form-item label="来源对象" :required="values.kind === '维度'"><a-select v-model:value="values.object" :allow-clear="values.kind === '码表'" :placeholder="values.kind === '码表' ? '可选，留空作为独立码表' : '请选择来源对象'" :options="objectOptions" @change="values.object = values.object || ''; values.attr = ''; values.column = ''" /></a-form-item><a-form-item label="来源属性"><a-select v-model:value="values.attr" allow-clear :disabled="!values.object" :options="propertyOptions" @change="changeAttr" /></a-form-item><a-form-item label="源列"><a-input v-model:value="values.column" disabled /></a-form-item><a-form-item label="取值来源"><a-input v-model:value="values.valueSrc" :maxlength="256" /></a-form-item><a-form-item label="同步说明"><a-input v-model:value="values.sync" :maxlength="128" /></a-form-item></div>
-          <a-form-item label="说明"><a-textarea v-model:value="values.desc" :rows="2" /></a-form-item>
-          <div class="definition-heading"><span class="t-14 fw-600">层级（从上到下）</span><a-button size="small" :disabled="levels.length >= 32" @click="levels.push({ name: '', api: '', source: '', note: '' })">新增层级</a-button></div>
-          <div class="t-12 c-3">已有层级名称用于关联取值，暂不支持修改名称。</div>
-          <div v-for="(l, i) in levels" :key="i" class="definition-row"><div class="definition-grid"><a-input v-model:value="l.name" :disabled="previousLevels.some(p => p.api === l.api)" :maxlength="64" placeholder="层级名称" /><a-input v-model:value="l.api" :disabled="previousLevels.some(p => p.api === l.api)" :maxlength="64" placeholder="API名" /><a-input v-model:value="l.source" :maxlength="256" placeholder="来源说明" /><a-input v-model:value="l.note" :maxlength="4000" placeholder="层级说明" /></div><a-space><a-button size="small" :disabled="i === 0" @click="moveLevel(i, -1)">上移</a-button><a-button size="small" :disabled="i === levels.length-1" @click="moveLevel(i, 1)">下移</a-button><a-button size="small" @click="levels.splice(i, 1)">移除</a-button></a-space></div>
-          <span class="t-12 c-3">保存定义后可继续维护取值、映射与问数设置。</span>
-        </template>
+          </section>
+        </a-tab-pane>
+        <a-tab-pane v-if="kind === 'object'" key="source" tab="数据来源" force-render>
+          <section aria-label="对象数据来源">
+          <div class="definition-grid">
+            <a-form-item label="数据连接" tooltip="记录对象来源；读取授权在数据源与映射中配置。">
+              <a-select v-model:value="values.source" show-search allow-clear option-filter-prop="label" :options="sourceOptions" placeholder="选择数据连接" @change="pickSource" />
+              <div v-if="sourcesError" class="t-12 c-3">连接列表加载失败：{{ sourcesError }}</div>
+              <div v-else-if="sourceUnmatched" class="t-12 c-3">这条来源没有对应到现有连接，请从列表重新选择。</div>
+            </a-form-item>
+            <a-form-item label="源表">
+              <a-select v-model:value="values.table" show-search allow-clear option-filter-prop="label" :options="tableOptions" :disabled="!values.source" placeholder="选择源表" />
+              <div v-if="tableUnmatched && !catalogError" class="t-12 c-3">这条源表不在当前连接的库表目录里，保存时会原样保留。</div>
+              <div v-if="sources.some((s) => s.id === values.source) && !catalogTables.length && !catalogError" class="t-12 c-3">还没有库表目录。<a-button type="link" size="small" @click="openConnection">去数据连接刷新</a-button></div>
+              <div v-if="catalogError" class="t-12 c-3">库表加载失败：{{ catalogError }}</div>
+            </a-form-item>
+            <a-form-item label="冲突策略"><a-select v-model:value="values.conflict" :options="['用户编辑优先','源系统优先'].map((v) => ({ value: v }))" /></a-form-item>
+            <a-form-item label="同步说明" tooltip="仅作为说明；实际同步方式在数据连接中配置。"><a-input v-model:value="values.sync" :maxlength="128" placeholder="例如：每天凌晨全量" /></a-form-item>
+          </div>
+          </section>
+        </a-tab-pane>
+        </a-tabs>
       </a-form>
     </a-spin>
-    <template #footer><div class="definition-footer"><span class="t-12 c-3">{{ validation || '保存后生效' }}</span><a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" :disabled="!canSave" @click="save">保存</a-button></div></template>
-  </a-drawer>
+    <template #footer><div class="definition-footer"><span class="t-12 c-3" aria-live="polite">{{ validation }}</span><a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" :disabled="!canSave" @click="save">保存</a-button></div></template>
+  </a-modal>
 </template>
 <style scoped>
-.definition-form { font-size: 14px; }
-.definition-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.definition-form { font-size: var(--fs-14); }
+.definition-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; }
+.definition-tabs { margin-bottom: 8px; }
+.definition-no-tabs :deep(> .ant-tabs-nav) { display: none; }
+.property-key { min-width: 240px; }
+.definition-heading :deep(.ant-form-item) { margin-bottom: 0; }
 .definition-heading, .definition-footer, .definition-flags { display: flex; align-items: center; gap: 12px; }
 .definition-heading { justify-content: space-between; margin: 16px 0 12px; }
 .definition-row { border: 1px solid var(--g5); padding: 12px; margin-bottom: 12px; border-radius: 4px; }
 .prop-sheet { border: var(--border); border-radius: var(--radius); }
-.prop-head, .prop-line { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) 148px minmax(0, 1fr) 132px; gap: 8px; align-items: center; }
+.prop-head, .prop-line { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) 148px minmax(0, 1fr) 116px; gap: 12px; align-items: center; }
 .prop-head > *, .prop-line > * { min-width: 0; }
 .prop-head { padding: 8px 12px; background: var(--g3); border-bottom: var(--border); }
-.prop-line { padding: 8px 12px; }
+.prop-line { padding: 12px; }
 .prop-block + .prop-block { border-top: var(--border); }
 .prop-block.open { background: var(--g2); }
 .prop-actions { display: flex; align-items: center; justify-content: flex-end; }
@@ -489,9 +510,11 @@ async function save() {
 .prop-more-grid label { display: grid; gap: 4px; }
 .prop-flags { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .prop-sheet :deep(.ant-select), .prop-sheet :deep(.ant-input-number) { width: 100%; }
-.definition-variant { display: grid; grid-template-columns: 240px 180px 1fr auto auto; gap: 8px; align-items: center; margin-bottom: 12px; }
-.definition-footer > span { flex: 1; }
+.definition-variant { display: grid; grid-template-columns: minmax(140px, 1.4fr) minmax(120px, 1fr) minmax(80px, 1fr) auto auto; gap: 8px; align-items: center; margin-bottom: 12px; }
+.definition-footer { justify-content: flex-end; }
+.definition-footer > span { flex: 1; min-width: 0; }
 .definition-row .definition-grid { row-gap: 12px; margin-bottom: 12px; }
+.definition-dict-note { margin-bottom: 8px; }
 .metric-measures { margin-bottom: 8px; }
 .metric-inserter { display: grid; gap: 8px; margin-bottom: 8px; padding: 12px; border: var(--border); border-radius: var(--radius); background: var(--g2); }
 .metric-inserter-controls { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(156px, .7fr) auto; gap: 8px; }
@@ -499,4 +522,13 @@ async function save() {
 .metric-inserter-parameter, .metric-inserter-parameter label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .metric-inserter-preview { color: var(--c-2); overflow-wrap: anywhere; }
 @media (max-width: 760px) { .metric-inserter-controls { grid-template-columns: minmax(0, 1fr) 112px; } }
+@media (max-width: 760px) {
+  .definition-grid, .definition-variant { grid-template-columns: minmax(0, 1fr); }
+  .prop-head { display: none; }
+  .prop-line, .prop-more-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prop-actions { grid-column: 1 / -1; }
+  .definition-heading { flex-wrap: wrap; }
+  .definition-footer { flex-wrap: wrap; }
+  .definition-footer > span { flex-basis: 100%; text-align: left; }
+}
 </style>

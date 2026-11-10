@@ -75,7 +75,7 @@ async function remove() {
 }
 </script>
 <template>
-  <a-modal v-model:open="open" title="配置外部只读绑定" :width="640" :body-style="{ maxHeight: '65vh', overflowY: 'auto' }" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" @cancel="open = false">
+  <a-modal v-model:open="open" title="配置外部只读绑定" :width="'min(640px, 94vw)'" :body-style="{ maxHeight: '65vh', overflowY: 'auto' }" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" @cancel="open = false">
     <a-alert v-if="error" type="error" :message="error" show-icon />
     <a-spin :spinning="busy"><template v-if="binding">
       <p class="binding-source" :title="`${binding.datasourceId} · ${nativeSource ? binding.table : `${binding.schema}.${binding.table}`}`">{{ binding.datasourceId }} · {{ nativeSource ? binding.table : `${binding.schema}.${binding.table}` }}</p>
@@ -85,7 +85,7 @@ async function remove() {
       <p v-if="cdc?.installed" class="binding-note">{{ cdc.captureMode === 'binlog' ? 'MySQL binlog CDC' : '达梦事务触发器 CDC' }}：{{ cdc.enabled ? '消费已启用；修改字段或解除绑定前，请先在同步计划暂停消费。' : '消费已暂停或未启用；修改字段后须核对捕获配置并重新初始化。' }}</p>
       <p v-if="removedColumns.length" class="binding-note">{{ removedColumns.length }} 个原授权字段已不可用，请核对当前字段后保存。</p>
       <p v-if="mirror?.migrationRequired || mirror?.error" class="tl-failed">{{ mirror?.migrationRequired ? mirrorUpgradeMessage : mirror?.error }}</p>
-      <a-button v-if="binding.version && !nativeSource" style="margin-bottom:16px" :disabled="readonly || busy || mirror?.migrationRequired" @click="compositionOpen = true">配置补充来源</a-button>
+      <a-button v-if="binding.version && !nativeSource" class="ui-mb-16" :disabled="readonly || busy || mirror?.migrationRequired" @click="compositionOpen = true">配置补充来源</a-button>
       <div class="binding-head"><span>读取字段 · 已选 {{ columns.length }} / {{ binding.availableColumns.length }}</span><a-input-search v-model:value="search" placeholder="搜索字段" allow-clear class="binding-search" /></div>
       <div class="binding-list"><a-checkbox-group v-model:value="columns" :disabled="readonly || busy || cdcLocked || mirror?.migrationRequired" class="binding-fields"><a-checkbox v-for="column in binding.availableColumns" v-show="filtered.includes(column)" :key="column" :value="column" :disabled="column === binding.requiredColumn">{{ column }}<span v-if="column === binding.requiredColumn" class="binding-note">（主键）</span></a-checkbox></a-checkbox-group><a-empty v-if="!filtered.length" description="没有匹配的字段" :image-style="{ height: '40px' }" /></div>
     </template></a-spin>

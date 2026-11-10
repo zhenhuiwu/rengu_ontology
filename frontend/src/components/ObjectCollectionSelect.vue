@@ -44,7 +44,7 @@ onBeforeUnmount(() => { ++sequence; clearTimeout(timer); });
 
 <template>
   <div>
-    <a-select :value="modelValue?.id" :disabled="disabled" :options="options" :loading="loading" allow-clear show-search :filter-option="false" placeholder="全部对象" style="width:100%"
+    <a-select :value="modelValue?.id" :disabled="disabled" :options="options" :loading="loading" allow-clear show-search :filter-option="false" placeholder="全部对象" class="ui-full"
       @dropdown-visible-change="(open: boolean) => open && load()" @search="search" @change="change"
       @popup-scroll="(event: Event) => { const el = event.target as HTMLElement; if (!loading && items.length < total && el.scrollTop + el.clientHeight >= el.scrollHeight - 24) load(page + 1); }" />
     <div v-if="error" role="alert" class="collection-error">{{ error }}</div>
@@ -52,5 +52,5 @@ onBeforeUnmount(() => { ++sequence; clearTimeout(timer); });
 </template>
 
 <style scoped>
-.collection-error { margin-top: 6px; color: var(--danger, #cf1322); font-size: 12px; }
+.collection-error { margin-top: 6px; color: var(--error); font-size: var(--fs-12); }
 </style>

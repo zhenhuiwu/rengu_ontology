@@ -141,7 +141,7 @@ async function discard(row: ModelDraft) {
       <a-segmented v-if="active" :value="active.usage" :options="items.map(row => ({ value: row.usage, payload: row }))" aria-label="模型用途" @change="(value: any) => selected = value">
         <template #label="{ payload: row }"><span class="model-usage-title">{{ row.usage === 'qa' ? '问数解析' : '本体构建助手' }}<span v-if="dirtyRow(row)" class="model-dirty" aria-label="有未保存修改" /></span></template>
       </a-segmented>
-      <a-button size="small" :disabled="loading || !!saving" @click="reload">重新加载</a-button>
+      <a-button :disabled="loading || !!saving" @click="reload">刷新</a-button>
     </div>
     <a-alert v-if="error" type="error" show-icon :message="error" />
     <a-spin :spinning="loading" class="models-loading">
@@ -168,7 +168,7 @@ async function discard(row: ModelDraft) {
                 <div class="model-key"><span class="t-12 c-2">{{ reusableKey(active) ? '已配置 · 不可查看' : '当前服务尚未配置密钥' }}<span v-if="reusableKey(active)"> · {{ active.keySource === 'database' ? '平台加密保存' : '部署配置' }}</span></span><a-checkbox v-model:checked="active.changeKey" @change="!active.changeKey && (active.apiKey = '')">{{ reusableKey(active) ? '更换密钥' : '填写密钥' }}</a-checkbox></div>
                 <a-input-password v-if="active.changeKey" v-model:value="active.apiKey" :visibility-toggle="false" autocomplete="new-password" placeholder="输入新密钥" :maxlength="4096" class="model-secret" />
               </a-form-item>
-              <div class="model-runtime"><a-form-item label="请求超时"><a-input-number v-model:value="active.timeoutSec" :min="5" :max="300" addon-after="秒" /></a-form-item><a-form-item label="状态"><a-switch v-model:checked="active.enabled" checked-children="启用" un-checked-children="停用" /></a-form-item></div>
+              <div class="model-runtime"><a-form-item label="请求超时"><a-input-number v-model:value="active.timeoutSec" :min="5" :max="300" addon-after="秒" /></a-form-item><a-form-item label="状态"><span class="switch-field"><a-switch v-model:checked="active.enabled" /><span class="t-14">{{ active.enabled ? '启用' : '停用' }}</span></span></a-form-item></div>
             </div>
           </a-form>
           <footer class="model-actions"><div class="model-save-status"><span class="t-12 c-2">{{ dirtyRow(active) ? '有未保存修改' : '配置已同步' }}</span><span v-if="active.updatedAt" class="t-12 c-3">最近修改 {{ active.updatedAt }}</span></div><a-button :disabled="!editable || !dirtyRow(active)" @click="discard(active)">放弃修改</a-button><a-tooltip :title="disabledReason"><a-button type="primary" :disabled="!editable || !dirtyRow(active)" :loading="saving === active.usage" @click="save(active)">保存配置</a-button></a-tooltip></footer>
@@ -180,17 +180,17 @@ async function discard(row: ModelDraft) {
 </template>
 
 <style scoped>
-.models { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 12px 24px 24px; display: flex; flex-direction: column; gap: 24px; }
+.models { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 24px 32px 32px; display: flex; flex-direction: column; gap: 32px; }
 .model-key, .model-runtime, .model-actions { display: flex; align-items: center; gap: 12px; }
-.models-tools { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-.models-shell { min-width: 0; }
+.models-tools { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; width: 100%; max-width: 1280px; }
+.models-shell { min-width: 0; max-width: 1280px; }
 .model-usage-title { display: flex; align-items: center; gap: 8px; }
 .model-dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
 .model-panel { min-width: 0; }
-.model-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 40px; padding: 0 0 24px; }
+.model-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 48px; padding: 0 0 32px; }
 .model-service, .model-access { min-width: 0; }
 .model-access { border-left: var(--border); padding-left: 40px; }
-.model-section-title { margin: 0 0 20px; }
+.model-section-title { margin: 0 0 24px; font-size: 16px; }
 .model-full { width: 100%; }
 .model-runtime { gap: 24px; align-items: flex-start; flex-wrap: wrap; }
 .model-key { align-items: flex-start; flex-direction: column; }

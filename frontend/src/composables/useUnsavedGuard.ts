@@ -8,7 +8,7 @@ export function confirmDiscard(): Promise<boolean> {
     Modal.confirm({
       title: '有未保存的修改',
       content: '离开后，本次修改不会保存。',
-      okText: '放弃修改', cancelText: '继续编辑', okButtonProps: { danger: true },
+      okText: '放弃修改', cancelText: '继续编辑', zIndex: 1100, okButtonProps: { danger: true },
       onOk: () => resolve(true), onCancel: () => resolve(false),
     });
   });

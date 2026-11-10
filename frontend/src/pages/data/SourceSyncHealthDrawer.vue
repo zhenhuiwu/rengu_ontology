@@ -58,7 +58,7 @@ function act(action: SourceSyncHealth['actions'][number]) {
 }
 </script>
 <template>
-  <a-drawer v-model:open="open" title="同步诊断" :width="760" :body-style="{ padding: 0, overflowY: 'auto' }">
+  <a-drawer v-model:open="open" title="同步诊断" :width="'min(760px, 100vw)'" :body-style="{ padding: 0, overflowY: 'auto' }">
     <div class="health-drawer">
       <a-alert v-if="error" type="error" :message="error" show-icon><template #action><a-button size="small" @click="load">重试</a-button></template></a-alert>
       <a-skeleton v-if="loading" active :paragraph="{ rows: 8 }" />
@@ -94,11 +94,11 @@ function act(action: SourceSyncHealth['actions'][number]) {
 <style scoped>
 .health-drawer { padding: 24px; min-width: 0; color: var(--g10); }
 .health-title, .health-check { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.health-title h2 { margin: 0 0 4px; font-size: 22px; }
+.health-title h2 { margin: 0 0 4px; font-size: var(--fs-20); }
 .health-muted { color: var(--g8); overflow-wrap: anywhere; }
-.health-chain { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 24px 0; padding: 16px 0; border-block: var(--border); font-size: 12px; overflow-wrap: anywhere; }
+.health-chain { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 24px 0; padding: 16px 0; border-block: var(--border); font-size: var(--fs-12); overflow-wrap: anywhere; }
 section { margin-top: 24px; min-width: 0; }
-h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+h3 { margin: 0 0 12px; font-size: var(--fs-16); font-weight: var(--fw-strong); }
 .health-issue { display: flex; align-items: flex-start; gap: 8px; padding: 12px 0; border-bottom: var(--border); overflow-wrap: anywhere; }
 .health-issue :deep(.ant-tag) { flex: none; }
 .health-description :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }

@@ -56,7 +56,7 @@ async function retry(item: ActionEffect) {
       <a-collapse-panel v-for="item in items" :key="item.id" :header="`${labels[item.state] || item.state} · 已尝试 ${item.attempts} 次`">
         <div class="effects-head"><span>{{ item.lastError || '—' }}</span><a-button size="small" :disabled="readonly || busy || !item.canRetry" :title="item.retryReason || ''" @click="retry(item)">重新排队</a-button></div>
         <p v-if="item.retryReason" class="t-12 c-3">{{ item.retryReason }}</p>
-        <a-table :data-source="attemptRows(item)" :pagination="false" size="small" :row-key="(row: { attempt: number }) => row.attempt" :columns="[{ title: '次数', dataIndex: 'attempt' }, { title: '时间', dataIndex: 'at' }, { title: 'HTTP', dataIndex: 'httpStatus' }, { title: '结果', dataIndex: 'error' }, { title: '耗时毫秒', dataIndex: 'elapsedMs' }]" :scroll="{ x: 560 }" />
+        <a-table :data-source="attemptRows(item)" :pagination="false" size="small" table-layout="fixed" :row-key="(row: { attempt: number }) => row.attempt" :columns="[{ title: '次数', dataIndex: 'attempt', width: 56 }, { title: '时间', dataIndex: 'at', width: 152 }, { title: 'HTTP', dataIndex: 'httpStatus', width: 64 }, { title: '结果', dataIndex: 'error', ellipsis: true }, { title: '耗时毫秒', dataIndex: 'elapsedMs', width: 84 }]" />
         <p v-for="(entry, index) in item.manualRetries" :key="index" class="t-12 c-3">{{ timeText(entry.at) }} · {{ entry.actor }} 重新排队</p>
       </a-collapse-panel>
     </a-collapse>

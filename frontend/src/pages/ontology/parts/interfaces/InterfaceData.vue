@@ -42,13 +42,13 @@ function aggregateOptions(op:string){return [{value:'',label:'全部对象'},...
     <a-alert v-if="error" type="error" show-icon :message="error"/>
     <div ref="viewport" class="paged-scroll"><a-table v-if="!error" size="small" :columns="columns" :data-source="rows" :loading="busy" :pagination="false" :row-key="(r:InterfaceDataRow)=>`${r.objectType}:${r.id}`" @change="sortChanged"><template #bodyCell="{column,record}"><router-link v-if="column.key==='__objectType'" :to="{name:'object-types',query:{...$route.query,type:record.objectType,tab:'properties'}}">{{definition.implementations.find(i=>i.objectType===record.objectType)?.name||record.objectType}}</router-link><span v-else-if="column.key==='__objectId'">{{record.id}}</span><span v-else>{{display(record.values[column.key])}}</span></template></a-table></div>
     <AppPagination v-if="!error" v-model:page="page" v-model:size="adaptive.size.value" v-model:mode="adaptive.mode.value" :total="total" :empty="false"/>
-    <a-drawer :open="filterOpen" title="筛选与统计" :width="800" @close="filterOpen=false">
+    <a-drawer :open="filterOpen" title="筛选与统计" :width="'min(800px, 100vw)'" @close="filterOpen=false">
       <div class="query-sections"><section><h3>筛选条件</h3><InterfaceFilterTree v-model="draft" :properties="filterProperties"/></section>
-        <section><h3>分组统计</h3><a-select v-model:value="groupBy" mode="multiple" aria-label="分组属性" placeholder="选择分组属性" style="width:100%" :max-tag-count="3" :options="scalarProperties.map(p=>({value:p.id,label:p.name}))"/>
+        <section><h3>分组统计</h3><a-select v-model:value="groupBy" mode="multiple" aria-label="分组属性" placeholder="选择分组属性" class="ui-full" :max-tag-count="3" :options="scalarProperties.map(p=>({value:p.id,label:p.name}))"/>
           <div v-for="(item,index) in aggregates" :key="index" class="aggregate-row"><a-select v-model:value="item.op" aria-label="聚合方式" :options="operations" @change="item.propertyId=undefined"/><a-select :value="item.propertyId||''" aria-label="聚合属性" :options="aggregateOptions(item.op)" @change="(v:string)=>item.propertyId=v||undefined"/><a-button type="text" danger @click="aggregates.splice(index,1)">移除</a-button></div>
           <a-button :disabled="aggregates.length>=10" @click="aggregates.push({id:'',op:'count'})">添加统计项</a-button>
         </section></div>
-      <template #footer><a-space style="display:flex;justify-content:flex-end"><a-button @click="draft={logic:'and',items:[]};groupBy=[];aggregates=[]">清空</a-button><a-button type="primary" :disabled="!valid" @click="apply">查询</a-button></a-space></template>
+      <template #footer><div class="ui-drawer-foot"><a-button @click="draft={logic:'and',items:[]};groupBy=[];aggregates=[]">清空</a-button><a-button type="primary" :disabled="!valid" @click="apply">查询</a-button></div></template>
     </a-drawer>
   </div>
 </template>

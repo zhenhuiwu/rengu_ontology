@@ -48,4 +48,4 @@ function databaseEndpoint(value: string) {
   <div v-else-if="modelValue.endpoint && !modelValue.httpEndpointId && modelValue.sysId" class="hint">当前为旧版接口配置：{{ modelValue.endpoint }}。可选择新接口替换。</div>
   <div v-if="!database && modelValue.httpEndpointId" class="hint">请求和响应映射来自系统接口；修改接口后需重新选择并保存动作。</div>
 </template>
-<style scoped>.endpoint-select { display:flex;gap:8px;min-width:0; }.endpoint-select :deep(.ant-select) { flex:1;min-width:0; }.hint { color: var(--g6); font-size: 12px; margin-top: 4px; }</style>
+<style scoped>.endpoint-select { display:flex;gap:8px;min-width:0; }.endpoint-select :deep(.ant-select) { flex:1;min-width:0; }.hint { color: var(--g8); font-size: var(--fs-12); margin-top: 4px; }</style>

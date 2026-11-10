@@ -91,23 +91,24 @@ function boolean(prop?: ExplorerPropMeta) {
       show-icon
       :message="`无法加载对象属性：${error}`"
     />
-    <p v-if="!objectType" class="hint">请先选择对象类型</p>
+    <p v-if="!objectType" class="hint t-14">请先选择对象类型</p>
     <div v-for="(value, key) in modelValue" :key="key" class="filter-row">
-      <div class="filter-name">
-        {{ property(key)?.name || key }} <small>{{ key }}</small>
+      <div class="filter-name t-14">
+        {{ property(key)?.name || key }}
+        <span class="filter-key t-12 c-3">{{ key }}</span>
       </div>
       <template v-if="property(key) && !Array.isArray(value)">
         <template v-if="numeric(property(key))">
           <a-input-number
             :value="value.min as number"
             placeholder="最小值"
-            style="width: 100%"
+            class="ui-full"
             @change="range(key, 'min', $event)"
           />
           <a-input-number
             :value="value.max as number"
             placeholder="最大值"
-            style="width: 100%"
+            class="ui-full"
             @change="range(key, 'max', $event)"
           />
         </template>
@@ -160,6 +161,7 @@ function boolean(prop?: ExplorerPropMeta) {
     <div v-if="objectType" class="filter-add">
       <a-select
         v-model:value="field"
+        class="filter-add-select"
         show-search
         option-filter-prop="label"
         :options="available"
@@ -173,11 +175,11 @@ function boolean(prop?: ExplorerPropMeta) {
           (value) => !Array.isArray(value) && !Object.keys(value).length,
         )
       "
-      class="hint"
+      class="hint t-12"
     >
       区间条件至少填写一个边界，或移除该条件。
     </p>
-    <p v-if="objectType && !error && !properties.length" class="hint">
+    <p v-if="objectType && !error && !properties.length" class="hint t-12">
       该对象没有可筛选属性。
     </p>
   </div>
@@ -201,9 +203,8 @@ function boolean(prop?: ExplorerPropMeta) {
   padding-top: 5px;
   overflow-wrap: anywhere;
 }
-.filter-name small {
+.filter-key {
   display: block;
-  color: var(--g8);
 }
 .filter-values {
   grid-column: span 2;
@@ -212,7 +213,7 @@ function boolean(prop?: ExplorerPropMeta) {
   display: flex;
   gap: 8px;
 }
-.filter-add .ant-select {
+.filter-add-select {
   flex: 1;
 }
 .hint {

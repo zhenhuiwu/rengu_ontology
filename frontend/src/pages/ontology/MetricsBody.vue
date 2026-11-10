@@ -98,15 +98,32 @@ const visibleMetrics = computed(() => {
 });
 const filtered = computed(() => visibleMetrics.value.filter((m) => (group.value === '全部' || m.group === group.value) && (!kw.value || m.name.includes(kw.value) || m.api.includes(kw.value))));
 const LPAGE = 18;
+const listEl = shallowRef<HTMLElement | null>(null);
+const listSize = shallowRef(LPAGE);
+const fitListSize = () => {
+  const h = listEl.value?.clientHeight ?? 0;
+  if (h > 0) {
+    const next = Math.max(5, Math.min(28, Math.floor((h - 16) / 38)));
+    if (next !== listSize.value) listSize.value = next;
+  }
+};
+watch(listEl, (el, _prev, onCleanup) => {
+  if (!el) return;
+  fitListSize();
+  if (typeof ResizeObserver === 'undefined') return;
+  const ro = new ResizeObserver(fitListSize);
+  ro.observe(el);
+  onCleanup(() => ro.disconnect());
+}, { flush: 'post', immediate: true });
 const lpage = ref(1);
 watch([group, kw], () => { lpage.value = 1; });
-const metricPage = useStaticPage<M>(() => '/metrics', () => ({ kw: kw.value, group: group.value === '全部' ? '' : group.value }), lpage, LPAGE);
+const metricPage = useStaticPage<M>(() => '/metrics', () => ({ kw: kw.value, group: group.value === '全部' ? '' : group.value }), lpage, listSize);
 watch(metricPage.items, (rows) => {
   if (!isStaticReal()) return;
   for (const row of rows) { const i = LIST.findIndex((x) => x.id === row.id); if (i >= 0) LIST[i] = row; else LIST.push(row); }
   if (!firstId.value && rows.length) firstId.value = rows[0].id;
 });
-const list = computed(() => isStaticReal() ? metricPage.items.value : filtered.value.slice((lpage.value - 1) * LPAGE, lpage.value * LPAGE));
+const list = computed(() => isStaticReal() ? metricPage.items.value : filtered.value.slice((lpage.value - 1) * listSize.value, lpage.value * listSize.value));
 const listTotal = computed(() => isStaticReal() ? metricPage.total.value : filtered.value.length);
 // 定义 / 允许的维度 / 口径版本 / 引用：mock 只有一份（所有指标共用）；真接口按选中指标取（GET /metrics/{id}、/versions、/refs）
 const metricDetailError = ref('');
@@ -237,17 +254,18 @@ useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.val
       </div>
       <a-alert v-if="groupsError" type="error" :message="groupsError" show-icon><template #action><a-button size="small" @click="loadGroups">重试分类</a-button></template></a-alert>
       <a-alert v-if="deletion.error.value || metricPage.error.value || metricDetailError" type="error" :message="deletion.error.value || metricPage.error.value || metricDetailError" show-icon />
-      <div v-if="metricPage.loading.value" style="text-align: center; padding: 8px"><a-spin size="small" /></div>
-      <ul class="mt-items side-list-items" :aria-busy="metricPage.loading.value">
-        <li v-for="m in list" :key="m.id" class="side-list-item" :class="{ active: m.id === cur.id }" :title="`${m.name} · ${m.api} · ${m.group}`" @click="pick(m.id)">
-          <div class="mt-row side-list-row">
-            <span class="t-14 mt-name mt-ell side-list-name">{{ m.name }}</span>
-            <span class="t-12 side-list-meta" :class="shownStatus(m) === '审核中' ? 'c-warning' : 'c-3'">{{ shownStatus(m) }}</span>
-          </div>
+      <ul ref="listEl" class="mt-items side-list-items" :aria-busy="metricPage.loading.value">
+        <li v-for="m in list" :key="m.id" class="side-list-li">
+          <button type="button" class="side-list-item" :class="{ active: m.id === cur.id }" :title="`${m.name} · ${m.api} · ${m.group}`" @click="pick(m.id)">
+            <span class="mt-row side-list-row">
+              <span class="t-14 mt-name mt-ell side-list-name">{{ m.name }}</span>
+              <span class="t-12 side-list-meta" :class="shownStatus(m) === '审核中' ? 'c-warning' : 'c-3'">{{ shownStatus(m) }}</span>
+            </span>
+          </button>
         </li>
       </ul>
       <div class="mt-foot side-list-foot">
-        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="LPAGE" class="mt-pager" empty-text="没有匹配的指标" />
+        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="listSize" class="mt-pager" :empty="!metricPage.loading.value" empty-text="没有匹配的指标" />
       </div>
     </div>
 
@@ -258,7 +276,7 @@ useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.val
         <span class="t-16 fw-600 c-1">{{ cur.name }}</span>
         <span class="t-14 c-3 num">{{ cur.api }} · {{ cur.unit }}</span>
         <a-tag :color="statusColor(cur)">{{ shownStatus(cur) }}</a-tag>
-        <span v-if="cur.review" class="t-12 c-3">变更单 <a @click="router.push({ path: '/build/ontology/releases', query: { cr: cur.review.cr } })">{{ cur.review.cr }}</a> {{ cur.review.note }}</span>
+        <span v-if="cur.review" class="t-12 c-3">变更单 <router-link :to="{ path: '/build/ontology/releases', query: { cr: cur.review.cr } }">{{ cur.review.cr }}</router-link> {{ cur.review.note }}</span>
         <a-segmented v-if="draft && !readonly && !newTarget" size="small" :value="isDraft ? 'draft' : 'published'"
           :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
           @change="(v: any) => setView(v)" />
@@ -286,12 +304,18 @@ useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.val
           <template v-if="RELATION_PLAN">
             <div class="mt-sec t-14 fw-600">关系聚合</div>
             <p class="t-12 c-3">起始对象 {{ RELATION_PLAN.root.objectType }} · {{ RELATION_PLAN.joins.length }} 条关联</p>
-            <div v-for="measure in RELATION_PLAN.measures" :key="measure.id" class="mt-plan-measure"><strong>{{ measure.id }}</strong> · {{ measure.aggregation }}({{ measure.expression || '贡献行' }})<span class="t-12 c-3">贡献粒度 {{ measure.grain.join(' × ') }} · {{ measure.allocation === 'per_group' ? '每组独立' : '禁止跨组' }}</span></div>
+            <div v-for="measure in RELATION_PLAN.measures" :key="measure.id" class="mt-plan-measure"><span class="fw-600">{{ measure.id }}</span> · {{ measure.aggregation }}({{ measure.expression || '贡献行' }})<span class="t-12 c-3">贡献粒度 {{ measure.grain.join(' × ') }} · {{ measure.allocation === 'per_group' ? '每组独立' : '禁止跨组' }}</span></div>
             <p class="t-12 c-3">可查询分组 {{ RELATION_PLAN.dimensions.map(d => d.label).join('、') || '未配置' }}</p>
           </template>
           <template v-if="isStaticReal()"><div class="mt-sec t-14 fw-600">口径变体</div><a-empty v-if="!VARIANTS.length" description="未配置口径变体" /><div v-for="v in VARIANTS" :key="v.code" class="t-14 mt-variant">{{ v.label }} · {{ v.code }} · {{ v.api }} {{ v.default ? '· 同名默认' : '' }}</div></template>
-          <div class="mt-sec t-14 fw-600">允许的维度</div>
-          <a-table class="mt-dim-table" :columns="dimCols" :data-source="DISPLAY_DIMS" :pagination="false" :scroll="{ x: 680 }" size="small" row-key="dim" />
+          <div class="mt-sec t-14 fw-600 mt-sec-row">
+            <span>允许的维度（{{ DISPLAY_DIMS.length }}）</span>
+            <button type="button" class="ui-text-btn t-14 fw-400" @click="tab = 'dims'">查看全部维度</button>
+          </div>
+          <div v-if="DISPLAY_DIMS.length" class="mt-dims-preview t-12 c-2">
+            {{ DISPLAY_DIMS.slice(0, 6).map((d) => d.dim).join('、') }}{{ DISPLAY_DIMS.length > 6 ? ` 等 ${DISPLAY_DIMS.length} 个` : '' }}
+          </div>
+          <div v-else class="t-12 c-3">暂未配置允许的维度</div>
         </div>
 
       </div>
@@ -306,7 +330,7 @@ useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.val
         <a-alert v-if="referenceRows.error.value" type="error" :message="referenceRows.error.value" show-icon />
         <a-table :columns="refCols" :data-source="isStaticReal() ? referenceRows.items.value : REFS.slice((refPage - 1) * refSize, refPage * refSize)" :loading="referenceRows.loading.value" :pagination="false" size="middle" row-key="name">
           <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'"><a v-if="record.to" @click="router.push(record.to)">{{ record.name }}</a><span v-else class="c-1">{{ record.name }}</span></template>
+            <template v-if="column.key === 'name'"><router-link v-if="record.to" :to="record.to">{{ record.name }}</router-link><span v-else class="c-1">{{ record.name }}</span></template>
           </template>
         </a-table>
         <AppPagination v-model:page="refPage" variant="full" :total="isStaticReal() ? referenceRows.total.value : REFS.length" v-model:size="refSize" unit="条" :empty="false" />
@@ -344,10 +368,13 @@ useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.val
 .mt-desc { min-width: 0; max-width: 100%; }
 .mt-desc.ant-descriptions :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
 .mt-desc :deep(.ant-descriptions-item-content) { min-width: 0; overflow-wrap: anywhere; }
-.mt-desc .mt-ell { white-space: normal; overflow-wrap: anywhere; }
-.mt-ell { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
+.mt-desc .mt-ell { display: block; white-space: normal; overflow-wrap: anywhere; }
+.mt-dims-preview { line-height: 22px; overflow-wrap: anywhere; }
 .mt-note { margin-top: 4px; }
 
+.mt-name { flex: 1; min-width: 0; }
 .mt-ell { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-ft { flex-shrink: 0; }
+button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
+button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
 </style>

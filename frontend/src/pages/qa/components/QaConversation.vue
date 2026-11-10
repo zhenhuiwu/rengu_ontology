@@ -112,7 +112,7 @@ function chosenOf(t: QaRealTurn): string | null {
   return ct.answer.clarify.chosen ?? ct.answer.clarify.options.find(o => next && 'question' in next && next.question === o.label)?.label ?? null;
 }
 /** 拒答：只有权限拦截（NO_PERMISSION，或演示数据没有 code）带「申请权限」；超出范围 / 没有数据 / 非查询只显示原因 [推断] */
-const canApply = (t: QaRealTurn) => !('code' in t) || !t.code || t.code === 'NO_PERMISSION' || t.code === 'OUT_OF_SCOPE';
+const canApply = (t: QaRealTurn) => !('code' in t) || !t.code || t.code === 'NO_PERMISSION';
 const me = useAppStore().user.name.slice(0, 1);
 const route = useRoute();
 const conv = ref<HTMLElement>();
@@ -133,12 +133,12 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
 
 <template>
   <div ref="conv" class="qa-conv scroll-area">
-    <a-modal v-model:open="ruleDialog" title="确认运行规则" ok-text="确认运行" :confirm-loading="ruleRunning" :closable="!ruleRunning" :mask-closable="!ruleRunning" :keyboard="!ruleRunning" :ok-button-props="{ disabled: ruleBusy || (!scheduledRule && !selectedEvent) }" @ok="confirmRule">
+    <a-modal v-model:open="ruleDialog" title="确认运行规则" :width="'min(520px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="确认运行" :confirm-loading="ruleRunning" :closable="!ruleRunning" :mask-closable="!ruleRunning" :keyboard="!ruleRunning" :cancel-button-props="{ disabled: ruleRunning }" :ok-button-props="{ disabled: ruleBusy || (!scheduledRule && !selectedEvent) }" @ok="confirmRule">
       <p v-if="scheduledRule">将按当前对象状态运行已发布的定时规则，可能生成告警或自动执行动作并触发外部写入。仅规则配置的运行身份可以确认。</p>
       <template v-else>
       <p>选择符合当前发布版本的真实事件。规则可能生成告警，并按规则配置及动作执行策略自动执行或生成待确认动作；自动执行可能触发外部写入。</p>
       <a-input-search v-model:value="ruleSearch" placeholder="按事件编号或对象筛选" :maxlength="100" :disabled="ruleBusy" @search="loadRuleEvents(true)" />
-      <a-select v-model:value="selectedEvent" :options="ruleChoices" :loading="ruleLoading" :disabled="ruleBusy" placeholder="选择事件" style="width: 100%" />
+      <a-select v-model:value="selectedEvent" :options="ruleChoices" :loading="ruleLoading" :disabled="ruleBusy" placeholder="选择事件" class="ui-full" />
       <a-button v-if="ruleNext" :loading="ruleLoading" :disabled="ruleBusy" @click="loadRuleEvents()">加载更多</a-button>
       <p v-if="!ruleLoading && !ruleChoices.length">没有可用的真实事件，请先接入事件。</p>
       </template>
@@ -153,7 +153,7 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
     <template v-for="t in TURNS" :key="t.id">
     <div v-if="t.kind === 'system'" class="qa-sys t-12 c-3"><span>{{ t.time }} · {{ t.text }}</span></div>
     <template v-else>
-    <div :ref="t.kind === 'answer' && t.answer.card === 'store' ? setStoreTurn : undefined" class="qa-u"><span v-if="t.time" class="t-12 c-3">{{ t.time }}</span><span class="qa-bubble">{{ t.question }}</span><a-avatar size="small" class="qa-me">{{ me }}</a-avatar></div>
+    <div :ref="t.kind === 'answer' && t.answer.card === 'store' ? setStoreTurn : undefined" class="qa-u"><span v-if="t.time" class="t-12 c-3 qa-u-time">{{ t.time }}</span><span class="qa-bubble">{{ t.question }}</span><a-avatar size="small" class="qa-me">{{ me }}</a-avatar></div>
     <template v-if="t.kind === 'answer' && t.answer.card === 'rule'">
       <div class="qa-b qa-b-ans"><ApartmentOutlined class="qa-b-av" /><span class="qa-b-txt">{{ t.answer.text }}</span>
         <span v-if="t.answer.rule.result">已运行 <template v-if="t.answer.rule.eventId">· 事件 {{ t.answer.rule.eventId }}</template> · {{ t.answer.rule.result.status }}</span>
@@ -227,7 +227,7 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
     <div v-if="live && sending" class="qa-b qa-b-ans" role="status"><ApartmentOutlined class="qa-b-av" /><span class="qa-b-txt c-3">{{ streamStatus || '正在查询…' }}</span><a-spin size="small" /><a-button v-if="!loading && !needsSync" size="small" @click="stopWaiting()">停止等待</a-button></div>
     <div v-if="live && sendError" class="qa-b" role="alert"><span class="qa-b-txt">{{ sendError }}</span><a-button v-if="needsSync" size="small" :loading="loading" :disabled="loading" @click="loadDetail()">同步会话</a-button></div>
     <template v-for="t in activeTurns" :key="t.id">
-      <div class="qa-u"><span class="t-12 c-3">{{ t.time }}</span><span class="qa-bubble">{{ t.q }}</span><a-avatar size="small" class="qa-me">{{ me }}</a-avatar></div>
+      <div class="qa-u"><span class="t-12 c-3 qa-u-time">{{ t.time }}</span><span class="qa-bubble">{{ t.q }}</span><a-avatar size="small" class="qa-me">{{ me }}</a-avatar></div>
       <div class="qa-b qa-b-ans">
         <ApartmentOutlined class="qa-b-av" />
         <span class="qa-b-txt">{{ QA_DEMO_CANNED.text }}</span>
@@ -238,14 +238,15 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
 </template>
 
 <style scoped>
-.qa-conv { flex: 1; padding: 12px 20px; display: flex; flex-direction: column; }
+.qa-conv { flex: 1; padding: 24px; display: flex; flex-direction: column; }
 .qa-conv > :first-child { margin-top: auto; }
 .qa-conv > * { flex: none; }
-.qa-u { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 8px; }
-.qa-bubble { min-width: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--brand-bg); border-radius: var(--radius); padding: 4px 12px; }
+.qa-u { display: flex; justify-content: flex-end; align-items: flex-start; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.qa-u-time { flex: none; white-space: nowrap; }
+.qa-bubble { min-width: 0; max-width: 80%; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--brand-bg); border-radius: var(--radius); padding: 10px 16px; line-height: 24px; }
 .qa-me { background: var(--brand); flex: none; }
-.qa-b { display: flex; align-items: center; gap: 8px; background: var(--g1); border: var(--border); border-radius: var(--radius); padding: 6px 16px; margin: 0 40px 10px 0; }
-.qa-b-txt { flex: 1; }
+.qa-b { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; background: var(--g1); border: var(--border); border-radius: var(--radius); padding: 16px; margin: 0 40px 16px 0; }
+.qa-b-txt { flex: 1; min-width: 160px; overflow-wrap: anywhere; line-height: 24px; }
 .qa-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .qa-action { flex-wrap: wrap; }
 .qa-action-issue { flex-basis: 100%; overflow-wrap: anywhere; }
@@ -256,7 +257,7 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
 .qa-action-preview dd { margin: 0; white-space: pre-wrap; }
 .qa-b :deep(.ant-tag) { margin-inline-end: 0; }
 .qa-b-av { color: var(--brand); }
-.qa-b-meta { flex: none; white-space: nowrap; }
+.qa-b-meta { flex: none; max-width: 100%; overflow-wrap: anywhere; }
 .qa-empty { margin: auto; }
 .qa-empty-ic { font-size: 40px; }
 .qa-b-state { display: inline-flex; align-items: center; gap: 4px; }
@@ -265,4 +266,5 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
 .qa-sys::before, .qa-sys::after { content: ''; flex: 1; border-top: var(--border); }
 .qa-ans + .qa-sys, :deep(.qa-ans) + .qa-sys { margin-top: 10px; }
 .qa-alerts { margin: 4px 0 8px 32px; }
+@media (max-width: 1200px) { .qa-conv { padding: 16px; } .qa-b, .qa-sys { margin-right: 0; } }
 </style>

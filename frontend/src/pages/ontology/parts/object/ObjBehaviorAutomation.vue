@@ -128,11 +128,11 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
   <div class="ot-body bu">
     <div v-if="historyUnsupported" class="bu-empty">暂无历史记录</div>
     <div v-else-if="remote.loading" class="bu-empty">加载中…</div>
-    <div v-else-if="remote.error" class="bu-empty" role="alert">自动化汇总加载失败：{{ remote.error }} <a @click="loadAutomation">重试</a></div>
+    <div v-else-if="remote.error" class="bu-empty" role="alert">自动化汇总加载失败：{{ remote.error }} <button type="button" class="ui-text-btn" @click="loadAutomation">重试</button></div>
     <template v-else-if="rules.length || events.length">
       <div class="bu-bar">
         <span class="t-14 fw-600 c-1">作用在{{ objName }}上的规则 {{ rules.length }} · 事件类型 {{ events.length }}</span>
-        <InfoTip :text="`规则在“规则与自动化”页维护、走自己的变更单，这里只读汇总${histRo ? `（${reason}）` : ''}`" />
+        <InfoTip :text="`在“规则与自动化”页维护规则${histRo ? `（${reason}）` : ''}`" />
         <span class="t-12 c-2">近 7 天命中 <span class="num">{{ fmt(totals.hits) }}</span> 次，产生告警 <span class="num">{{ fmt(totals.alerts) }}</span> 条，暂存动作待确认
           <span class="num" :class="totals.pending ? 'tl-attention' : ''">{{ totals.pending }}</span></span>
         <span class="bu-sp" />
@@ -181,7 +181,7 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
 
       <div class="bu-bar">
         <span class="t-14 fw-600 c-1">近 7 天命中</span>
-        <InfoTip text="与“规则与自动化”页的命中记录同源；被去重的命中不产生告警" />
+        <InfoTip text="被去重的命中不产生告警" />
         <span class="bu-sp" />
         <a-select v-model:value="ruleFilter" size="small" class="bu-sel" :options="[{ value: '全部', label: '全部规则' }, ...rules.map((r) => ({ value: r.id, label: `${r.id} ${r.name}` }))]" />
       </div>

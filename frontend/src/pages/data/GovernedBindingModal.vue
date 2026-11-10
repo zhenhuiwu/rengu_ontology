@@ -107,8 +107,8 @@ async function remove() {
 }
 </script>
 <template>
-  <a-modal v-model:open="open" title="受控读取与对象组合" :width="1060" :body-style="{maxHeight:'calc(100vh - 190px)',overflowY:'auto'}" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :cancel-button-props="{disabled:busy}" :confirm-loading="busy" :ok-button-props="{ disabled: !valid }" ok-text="保存授权" @ok="save">
-    <a-alert v-if="error" :type="conflict ? 'warning' : 'error'" :message="error" show-icon style="margin-bottom:16px"><template #action><a-button size="small" :disabled="busy" @click="reload">重新加载</a-button></template></a-alert>
+  <a-modal v-model:open="open" title="受控读取与对象组合" :z-index="external ? 1050 : 1000" :width="'min(1060px, 94vw)'" :body-style="{maxHeight:'calc(100vh - 190px)',overflowY:'auto'}" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :cancel-button-props="{disabled:busy}" :confirm-loading="busy" :ok-button-props="{ disabled: !valid }" ok-text="保存授权" @ok="save">
+    <a-alert v-if="error" :type="conflict ? 'warning' : 'error'" :message="error" show-icon class="ui-mb-16"><template #action><a-button size="small" :disabled="busy" @click="reload">重新加载</a-button></template></a-alert>
     <a-spin :spinning="busy"><template v-if="data">
       <a-form layout="vertical" :disabled="readonly || busy">
         <p class="t-12 c-3">主来源 {{ data.table }} · 主键保持不变，补充来源继承主对象的行权限。</p>
@@ -123,7 +123,7 @@ async function remove() {
               <a-form-item label="来源类型"><a-select v-model:value="editor.kind" :options="[{value:'table',label:'本地归一表'},{value:'mirror',label:'受控同步镜像'}]" @change="changeKind(editor)" /></a-form-item>
               <a-form-item label="补充来源">
                 <a-select v-if="editor.kind === 'mirror'" :value="editor.source.objectType" show-search placeholder="选择已同步的对象" :options="data.mirrorSources.map(s => ({value:s.objectType,label:`${s.name ?? s.objectType} · ${s.objectType}`}))" @change="(value: string) => selectMirror(editor, value)" />
-                <a-input-group v-else compact><a-input v-model:value="editor.source.table" placeholder="public 业务表名" style="width:calc(100% - 82px)" @change="editor.candidates = undefined" /><a-button :loading="editor.inspecting" @click="inspectSource(editor)">检查表</a-button></a-input-group>
+                <a-input-group v-else compact><a-input v-model:value="editor.source.table" placeholder="public 业务表名" class="composition-table-input" @change="editor.candidates = undefined" /><a-button :loading="editor.inspecting" @click="inspectSource(editor)">检查表</a-button></a-input-group>
               </a-form-item>
               <a-form-item label="基数"><a-select v-model:value="editor.source.cardinality" :options="[{value:'one',label:'一对一 · 唯一键'},{value:'many',label:'一对多 · 先聚合'}]" @change="changeCardinality(editor)" /></a-form-item>
               <a-form-item label="主表关联键"><a-select v-model:value="editor.source.mainKey" :options="data.columns.filter(c => reads.includes(c.column)).map(c => ({value:c.column,label:`${c.name}（${c.column}）`}))" /></a-form-item>
@@ -139,11 +139,11 @@ async function remove() {
                 <a-button type="text" danger :aria-label="`移除 ${target}`" @click="delete editor.source.fields[target]">移除</a-button>
               </div>
             </div>
-            <a-select :value="undefined" placeholder="添加目标属性映射" style="width:280px;margin-top:12px" :disabled="readonly || busy || !editor.candidates" :options="availableProperties(editor).map(p => ({value:p.api,label:`${p.name}（${p.api}）· ${p.type}`}))" @change="(value: string) => addField(editor, value)" />
+            <a-select :value="undefined" placeholder="添加目标属性映射" class="composition-add-prop" :disabled="readonly || busy || !editor.candidates" :options="availableProperties(editor).map(p => ({value:p.api,label:`${p.name}（${p.api}）· ${p.type}`}))" @change="(value: string) => addField(editor, value)" />
             <p v-if="editor.source.cardinality === 'many'" class="t-12 c-3 composition-note">按关联键分别聚合后关联；计数针对非空来源值，去重计数先去重。未匹配的补充结果为空。</p>
           </a-card>
         </div>
-        <a-button type="dashed" block style="margin:12px 0" :disabled="readonly || busy || !data.supplementaryAvailable || sources.length >= 8" @click="addSource">添加补充来源</a-button>
+        <a-button type="dashed" block class="ui-my-12" :disabled="readonly || busy || !data.supplementaryAvailable || sources.length >= 8" @click="addSource">添加补充来源</a-button>
         <p v-if="!data.supplementaryAvailable" class="t-12 c-3">请先完成受控补充绑定存储升级。</p>
       </a-form>
       <a-popconfirm v-if="data.bound && !external" title="解除后该对象将无法通过此绑定查询或修改，确定解除？" @confirm="remove"><a-button danger :disabled="readonly || busy || conflict">解除绑定</a-button></a-popconfirm>
@@ -155,9 +155,11 @@ async function remove() {
 .composition-source-grid { display:grid; grid-template-columns: 1fr 2fr 1fr; gap:0 16px; }
 .composition-source-grid :deep(.ant-form-item) { margin-bottom:12px; }
 .composition-fields { overflow:auto; }
-.composition-field { display:grid; grid-template-columns: 170px minmax(170px,1fr) 126px 160px 56px; align-items:center; gap:12px; padding:8px 0; min-width:790px; border-bottom:1px solid var(--border-color, #f0f0f0); }
-.composition-field small { display:block; font-size:11px; }
-.composition-field-head { color:var(--text-tertiary, #777); font-size:12px; }
+.composition-field { display:grid; grid-template-columns: 170px minmax(170px,1fr) 126px 160px 56px; align-items:center; gap:12px; padding:8px 0; min-width:790px; border-bottom:var(--border); }
+.composition-field small { display:block; font-size:var(--fs-12); }
+.composition-field-head { color:var(--g8); font-size:var(--fs-12); }
+.composition-table-input { width:calc(100% - 82px); }
+.composition-add-prop { width:280px; margin-top:12px; }
 .composition-note { margin:12px 0 0; }
 @media (max-width:760px) { .composition-source-grid { grid-template-columns:1fr; } }
 </style>

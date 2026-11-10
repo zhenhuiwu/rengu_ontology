@@ -128,7 +128,7 @@ function add() {
     v-else-if="typeof modelValue === 'number'"
     :value="modelValue"
     :disabled="disabled"
-    style="width: 100%"
+    class="ui-full"
     @change="emit('update:modelValue', $event)"
   />
   <a-textarea

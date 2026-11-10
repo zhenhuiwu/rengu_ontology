@@ -67,7 +67,7 @@ async function remove(id: string) {
 </script>
 
 <template>
-  <a-drawer :open="panel === 'favorites'" :title="title" :width="480" @close="emit('close')">
+  <a-drawer :open="panel === 'favorites'" :title="title" :width="'min(480px, 100vw)'" @close="emit('close')">
     <div class="qa-ld">
       <a-input v-model:value="kw" placeholder="搜索常用问题" allow-clear>
         <template #prefix><SearchOutlined class="c-3" /></template>
@@ -79,8 +79,8 @@ async function remove(id: string) {
           <span class="qa-ld-c1 num">{{ r.c1 }}</span>
           <span class="qa-ld-c2 num">{{ r.c2 }}</span>
           <a-space :size="12">
-            <a @click="emit('ask', r.name)">提问</a>
-            <a-popconfirm title="移出常用问题？" ok-text="移出" cancel-text="取消" @confirm="remove(r.id)"><a class="c-3">移出</a></a-popconfirm>
+            <button type="button" class="ui-text-btn" @click="emit('ask', r.name)">提问</button>
+            <a-popconfirm title="移出常用问题？" ok-text="移出" cancel-text="取消" @confirm="remove(r.id)"><button type="button" class="ui-text-btn c-3">移出</button></a-popconfirm>
           </a-space>
         </div>
       </div>

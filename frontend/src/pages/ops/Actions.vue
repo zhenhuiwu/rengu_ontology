@@ -250,14 +250,14 @@ const phaseText = (a: ActionRecord) => localEffectsPending(a) ? '外部成功 ·
 const timeline = computed(() => (current.value?.log ?? []).map((l: ActionLog) => ({ time: l.desc ? `${l.time} · ${l.desc}` : l.time, text: l.text, status: l.status })));
 
 const columns = fitColumns([
-  { title: '动作编号', key: 'id', width: 168 },
-  { title: '动作', dataIndex: 'action', key: 'action', width: 120 },
-  { title: '对象', key: 'obj', width: 160, ellipsis: true },
-  { title: '来源', key: 'source', width: 180, ellipsis: true },
-  { title: '外部系统', dataIndex: 'system', key: 'system', width: 84 },
-  { title: '状态', key: 'status', width: 150 },
-  { title: '发起人', dataIndex: 'initiator', key: 'initiator', width: 124, ellipsis: { showTitle: false } },
-  { title: '提交时间', key: 'submittedAt', width: 168 },
+  { title: '动作编号', key: 'id', width: 156, ellipsis: true },
+  { title: '动作', dataIndex: 'action', key: 'action', width: 112, ellipsis: true },
+  { title: '对象', key: 'obj', width: 144, ellipsis: true },
+  { title: '来源', key: 'source', width: 156, ellipsis: true },
+  { title: '外部系统', dataIndex: 'system', key: 'system', width: 108, ellipsis: true },
+  { title: '状态', key: 'status', width: 140 },
+  { title: '发起人', dataIndex: 'initiator', key: 'initiator', width: 104, ellipsis: { showTitle: false } },
+  { title: '提交时间', key: 'submittedAt', width: 162 },
 ]);
 
 function push(a: ActionRecord, l: ActionLog) { a.log.push(l); }
@@ -305,9 +305,13 @@ async function submit() {
 
 // 待确认 → 撤回（不写外部系统，只需填原因）
 const withdrawOpen = ref(false);
+const withdrawing = ref(false);
 const withdrawReason = ref('');
 async function doWithdraw() {
-  const a = current.value; if (!a || !withdrawReason.value.trim() || notMine(a)) return;
+  const ctx = dynamicContextKey();
+  const a = current.value; if (withdrawing.value || !a || !withdrawReason.value.trim() || notMine(a)) return;
+  withdrawing.value = true;
+  try {
   pinned.value = a.id;
   if (REAL_API) {
     try { await afterWrite(await withdrawActionRun(a.id, withdrawReason.value.trim())); withdrawOpen.value = false; withdrawReason.value = ''; message.success(`已撤回 ${a.id}`); } catch (e) { fail(e); }
@@ -317,6 +321,7 @@ async function doWithdraw() {
   push(a, { time: now(), text: `撤回：${withdrawReason.value.trim()}`, desc: ME.value });
   withdrawOpen.value = false; withdrawReason.value = '';
   message.success(`已撤回 ${a.id}`);
+  } finally { withdrawing.value = false; }
 }
 
 // 失败 → 重新提交：生成新动作、新幂等键，原记录保留
@@ -368,10 +373,13 @@ async function resubmit() {
 
 // 结果未知 → 发起对账：自动查询仍无法确认时，人工核对外部系统后选结论并写说明；不自动重试写入
 const reconOpen = ref(false);
+const reconciling = ref(false);
 const reconAs = ref<'外部已成功' | '外部未执行' | '仍无法确认'>();
 const reconNote = ref('');
 async function doReconcile() {
-  const a = current.value; if (!a || a.status !== '结果未知' || !reconAs.value || !reconNote.value.trim()) return;
+  const a = current.value; if (reconciling.value || !a || a.status !== '结果未知' || !reconAs.value || !reconNote.value.trim()) return;
+  reconciling.value = true;
+  try {
   pinned.value = a.id;
   const note = reconNote.value.trim();
   if (REAL_API) {
@@ -380,6 +388,8 @@ async function doReconcile() {
       await afterWrite(await reconcileActionRun(a.id, as, note));
       if (as === '仍无法确认') message.info('已记录对账，仍为结果未知'); else message.success(`已对账：${as}`);
       reconOpen.value = false; reconAs.value = undefined; reconNote.value = '';
+
+
     } catch (e) { fail(e); }
     return;
   }
@@ -396,6 +406,8 @@ async function doReconcile() {
     message.success(`已对账：${reconAs.value}`);
   }
   reconOpen.value = false; reconAs.value = undefined; reconNote.value = '';
+  } finally { reconciling.value = false; }
+
 }
 watch([dynamicContextKey, selectedId], () => { reconOpen.value = false; withdrawOpen.value = false; reconAs.value = undefined; reconNote.value = ''; withdrawReason.value = ''; });
 
@@ -583,12 +595,12 @@ const terminalText = computed(() => {
         </template>
 
         <template v-else-if="current.status === '待确认'">
-          <a-popover v-model:open="withdrawOpen" trigger="click" placement="topRight">
+          <a-popover :open="withdrawOpen" trigger="click" placement="topRight" @update:open="(v: boolean) => { if (!withdrawing) withdrawOpen = v; }">
             <template #content>
               <div class="ac-pop">
                 <div class="t-14 c-2">撤回后该动作不再执行，也不会写外部系统。</div>
-                <a-textarea v-model:value="withdrawReason" :rows="3" placeholder="撤回原因（必填）" />
-                <div class="ac-pop-foot"><a-button size="small" type="primary" :disabled="!withdrawReason.trim()" @click="doWithdraw">撤回</a-button></div>
+                <a-textarea v-model:value="withdrawReason" :rows="3" :disabled="withdrawing" placeholder="撤回原因（必填）" />
+                <div class="ac-pop-foot"><a-button size="small" type="primary" :loading="withdrawing" :disabled="!withdrawReason.trim() || withdrawing" @click="doWithdraw">撤回</a-button></div>
               </div>
             </template>
             <a-button>撤回</a-button>
@@ -602,7 +614,7 @@ const terminalText = computed(() => {
         <span v-else-if="current.status === '执行中'" class="t-14 c-3">{{ live ? '执行结果尚未返回' : `等待 ${current.system} 返回，${waitingText(current.sysId)}` }}</span>
 
         <template v-else-if="current.status === '失败'">
-          <span v-if="current.retriedAs" class="t-14 c-3">已重新提交为 <a class="num" @click="pick({ id: current!.retriedAs! })">{{ current.retriedAs }}</a></span>
+          <span v-if="current.retriedAs" class="t-14 c-3">已重新提交为 <button type="button" class="ui-text-btn num" @click="pick({ id: current!.retriedAs! })">{{ current.retriedAs }}</button></span>
           <template v-else>
             <a-popover trigger="click" placement="topRight">
               <template #content>
@@ -633,8 +645,8 @@ const terminalText = computed(() => {
     </div>
 
     <!-- 发起对账：与公共确认卡（ConfirmActionModal）同样式；公共卡只挂一个且不能放单选 + 必填说明，所以在页内单独实现 -->
-    <a-modal v-if="current" :open="reconOpen" :width="520" :mask-closable="false" ok-text="提交对账" cancel-text="取消"
-      :ok-button-props="{ disabled: readonly || (live && !current.can?.reconcile) || !reconAs || !reconNote.trim() }" @ok="doReconcile" @cancel="reconOpen = false">
+    <a-modal v-if="current" :open="reconOpen" :width="'min(520px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :mask-closable="false" :closable="!reconciling" :keyboard="!reconciling" :confirm-loading="reconciling" ok-text="提交对账" cancel-text="取消"
+      :ok-button-props="{ disabled: reconciling || readonly || (live && !current.can?.reconcile) || !reconAs || !reconNote.trim() }" :cancel-button-props="{ disabled: reconciling }" @ok="doReconcile" @cancel="!reconciling && (reconOpen = false)">
       <template #title><span class="t-16 fw-600">发起对账：{{ current.action }}</span><a-tag class="ca-tag">结果未知</a-tag></template>
       <div class="ca-target t-14 c-2">作用对象：<span class="c-1">{{ kindLabel(current.objKind) }} {{ current.objLabel }}</span></div>
       <a-descriptions :column="1" size="small" bordered :label-style="{ width: '96px' }">
@@ -646,7 +658,7 @@ const terminalText = computed(() => {
       <div class="ca-impact t-14 c-2">请按幂等键核对 {{ current.system }} 的执行结果后选择结论；对账不会重试写入外部系统。</div>
       <div class="ca-row">
         <span class="t-14 c-2 ca-label">对账结论<span class="c-error">*</span></span>
-        <a-radio-group v-model:value="reconAs" class="ac-radios">
+        <a-radio-group v-model:value="reconAs" :disabled="reconciling" class="ac-radios">
           <a-radio value="外部已成功">外部已成功<span class="c-3">（标记为已对账）</span></a-radio>
           <a-radio value="外部未执行">外部未执行<span class="c-3">（标记为已对账，动作未生效）</span></a-radio>
           <a-radio value="仍无法确认">仍无法确认<span class="c-3">（保持结果未知，继续自动查询）</span></a-radio>
@@ -654,25 +666,25 @@ const terminalText = computed(() => {
       </div>
       <div class="ca-row">
         <span class="t-14 c-2 ca-label">对账说明<span class="c-error">*</span></span>
-        <a-textarea v-model:value="reconNote" :rows="3" placeholder="如核对人、外部查询结果" />
+        <a-textarea v-model:value="reconNote" :rows="3" :disabled="reconciling" placeholder="如核对人、外部查询结果" />
       </div>
     </a-modal>
-    <a-modal v-model:open="launchOpen" title="发起动作" :width="640" ok-text="暂存待确认" :confirm-loading="launchSaving"
-      :ok-button-props="{ disabled: readonly || !launchAction?.available || !launchObject }" @ok="launch">
-      <a-form layout="vertical">
+    <a-modal :open="launchOpen" title="发起动作" :width="'min(640px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :mask-closable="false" :closable="!launchSaving" :keyboard="!launchSaving" ok-text="暂存待确认" :confirm-loading="launchSaving"
+      :ok-button-props="{ disabled: launchSaving || readonly || !launchAction?.available || !launchObject }" :cancel-button-props="{ disabled: launchSaving }" @ok="launch" @cancel="!launchSaving && (launchOpen = false)">
+      <a-form layout="vertical" :disabled="launchSaving">
         <a-form-item label="动作类型">
           <a-select v-model:value="launchType" :loading="launchLoading" placeholder="选择已发布动作" :options="launchOptions.map((a) => ({ value: a.id, label: `${a.name}${a.reason ? ` · ${a.reason}` : ''}`, disabled: !a.available }))" />
         </a-form-item>
         <a-form-item v-if="launchAction" label="目标对象">
-          <a-input-search v-model:value="targetKw" placeholder="按对象编号查找" :disabled="targetLoading" />
-          <a-select v-model:value="launchObject" :loading="targetLoading" placeholder="选择有权操作的对象" style="width: 100%; margin-top: 8px" :options="targetOptions.map((o) => ({ value: o.id, label: o.label }))" />
-          <a-pagination v-if="targetTotal > 10" v-model:current="targetPage" size="small" :page-size="10" :total="targetTotal" :show-size-changer="false" style="margin-top: 8px" />
+          <a-input-search v-model:value="targetKw" placeholder="按对象编号查找" :disabled="targetLoading || launchSaving" />
+          <a-select v-model:value="launchObject" :loading="targetLoading" placeholder="选择有权操作的对象" class="ui-full ui-mt-8" :options="targetOptions.map((o) => ({ value: o.id, label: o.label }))" />
+          <a-pagination v-if="targetTotal > 10" v-model:current="targetPage" size="small" :page-size="10" :total="targetTotal" :show-size-changer="false" class="ui-mt-8" />
         </a-form-item>
         <a-descriptions v-if="launchAction" size="small" :column="1">
           <a-descriptions-item v-for="p in launchAction.params" :key="p.api" :label="`${p.name} (${p.api})`">{{ p.type }}{{ p.required ? ' · 必填' : '' }}<span v-if="p.rule"> · {{ p.rule }}</span></a-descriptions-item>
         </a-descriptions>
         <a-form-item v-if="launchAction" label="参数 JSON"><a-textarea v-model:value="launchParams" :rows="8" spellcheck="false" /></a-form-item>
-        <a-alert v-if="launchErrors.length" type="error" show-icon style="margin-bottom: 12px"><template #message><div v-for="(error, index) in launchErrors" :key="index">{{ error }}</div></template></a-alert>
+        <a-alert v-if="launchErrors.length" type="error" show-icon class="ui-mb-12"><template #message><div v-for="(error, index) in launchErrors" :key="index">{{ error }}</div></template></a-alert>
         <ActionReviewPanel v-if="launchReview" v-bind="launchReview" />
         <a-button v-if="launchAction" :loading="launchChecking" :disabled="readonly || !launchObject || launchSaving" @click="checkLaunch">校验参数与条件</a-button>
       </a-form>
@@ -682,10 +694,10 @@ const terminalText = computed(() => {
 
 <style scoped>
 .ac { flex: 1; min-height: 0; min-width: 0; display: flex; gap: var(--gap); }
-.ac-list { flex: 1; }
+.ac-list { flex: 1; min-width: 0; overflow: hidden; }
 .ac-list > .panel-head { height: auto; min-height: 44px; padding-top: 8px; padding-bottom: 8px; flex-wrap: wrap; gap: 8px; }
 .ac-list > .panel-head > :deep(.ant-radio-group) { flex: none; white-space: nowrap; }
-.ac-filters { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ac-filters { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
 .ac-filters > * { flex-shrink: 0; }
 .ac-w120 { width: 132px; }
 .ac-w140 { width: 140px; }
@@ -715,7 +727,13 @@ const terminalText = computed(() => {
 .ca-row { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; }
 .ca-label { width: 96px; flex: none; }
 .ac-pop-foot { display: flex; justify-content: flex-end; }
-.ac-foot { flex: none; min-height: 57px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: var(--border); }
+.ac-foot { flex: none; flex-wrap: wrap; min-height: 57px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: var(--border); }
 .ac-foot-note { margin-right: auto; }
 .ac-pop-gap { margin-left: 16px; }
+@media (max-width: 1380px) {
+  .ac { flex-direction: column; overflow: auto; }
+  .ac-list, .ac-detail { flex: none; width: 100%; }
+  .ac-table { flex: none; overflow: visible; }
+  .ac-body { flex: none; overflow: visible; }
+}
 </style>

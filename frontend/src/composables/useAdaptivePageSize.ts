@@ -42,11 +42,15 @@ export function useAdaptivePageSize(options: AdaptivePageSizeOptions) {
     if (mode.value !== 'auto') { apply(mode.value); return; }
     const container = options.container.value;
     if (!container || container.clientHeight <= 0) return;
-    const row = options.rowSelector ? container.querySelector<HTMLElement>(options.rowSelector) : null;
-    const height = row?.getBoundingClientRect().height;
-    if (height && height > 0) measuredRow = height;
-    const reserve = typeof options.reserve === 'function' ? options.reserve() : options.reserve ?? 0;
-    apply(pageSizeForHeight(container.clientHeight, measuredRow, reserve, options.min ?? 5, options.max ?? 50));
+    const query = typeof container.querySelectorAll === 'function' ? container : null;
+    if (query && options.rowSelector) {
+      const rows = [...query.querySelectorAll<HTMLElement>(options.rowSelector)];
+      const pitch = rows.length >= 2 ? rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top : rows[0]?.getBoundingClientRect().height;
+      if (pitch && pitch > 0) measuredRow = pitch;
+    }
+    const configured = typeof options.reserve === 'function' ? options.reserve() : options.reserve ?? 0;
+    const header = query?.querySelector<HTMLElement>('.ant-table-thead')?.getBoundingClientRect().height ?? 0;
+    apply(pageSizeForHeight(container.clientHeight, measuredRow, Math.max(configured, header), options.min ?? 5, options.max ?? 50));
   };
   const schedule = () => {
     if (timer) clearTimeout(timer);

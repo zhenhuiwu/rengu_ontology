@@ -67,7 +67,7 @@ defineExpose({ validate: () => contextKey === actionContextKey() && !model.value
 .function-value > :first-child { width: 100%; }
 .literal-value { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; min-width: 0; }
 .literal-value > * { width: 100%; }
-.source-note { color: var(--text-3); font-size: 12px; line-height: 32px; }
-.fn-input { display: grid; gap: 4px; font-size: 12px; color: var(--text-3); }
-.source-error { grid-column: 1 / -1; color: var(--error, #c43131); font-size: 12px; }
+.source-note { color: var(--text-3); font-size: var(--fs-12); line-height: 32px; }
+.fn-input { display: grid; gap: 4px; font-size: var(--fs-12); color: var(--text-3); }
+.source-error { grid-column: 1 / -1; color: var(--error); font-size: var(--fs-12); }
 </style>

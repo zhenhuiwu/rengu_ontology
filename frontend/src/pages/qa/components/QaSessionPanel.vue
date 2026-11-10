@@ -27,10 +27,10 @@ const emit = defineEmits<{ (e: 'panel', v: 'favorites'): void }>();
 const panelEl = ref<HTMLElement>();
 const allocatedEl = computed(() => panelEl.value?.parentElement);
 const paging = useAdaptivePageSize({
-  container: allocatedEl, rowHeight: 38, rowSelector: '.qa-ss-list .qa-ss-item', min: 5, max: 50,
+  container: allocatedEl, rowHeight: 38, min: 4, max: 50,
   reserve: () => {
     const panel = panelEl.value;
-    if (!panel) return 220;
+    if (!panel) return 320;
     const style = getComputedStyle(panel);
     let reserved = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 2;
     for (const child of panel.children) {
@@ -39,7 +39,9 @@ const paging = useAdaptivePageSize({
       reserved += child.getBoundingClientRect().height + parseFloat(css.marginTop) + parseFloat(css.marginBottom);
     }
     // Reserve the same pager space while loading, before its count has arrived.
-    if (!panel.querySelector('.qa-ss-pager')) reserved += 84;
+    // Account for date-group headers inside .qa-ss-list so the session panel stays unscrollable.
+    reserved += 160;
+    if (!panel.querySelector('.qa-ss-pager')) reserved += 42;
     return reserved;
   },
   observe: () => [...(panelEl.value?.children ?? [])].filter(child => !child.classList.contains('qa-ss-list')),
@@ -225,11 +227,13 @@ watch([kw, range], () => { if (page.value !== 1) page.value = 1; });
       <template v-for="g in groups" :key="g.label">
         <div class="qa-ss-day">{{ g.label }}</div>
         <div v-for="s in g.items" :key="s.id" class="qa-ss-item"
-          :class="{ on: s.id === active, hold: menuId === s.id || delId === s.id, edit: editing === s.id }" :title="s.title" :aria-current="s.id === active ? 'true' : undefined" @click="select(s.id)">
+          :class="{ on: s.id === active, hold: menuId === s.id || delId === s.id, edit: editing === s.id }">
           <a-input v-if="editing === s.id" ref="editInput" v-model:value="draft" size="small" class="qa-ss-edit"
             @press-enter="saveRename" @blur="saveRename" @keydown.esc="editing = ''" />
           <template v-else>
-            <span class="qa-ss-title">{{ s.title }}</span>
+            <button type="button" class="qa-ss-trigger" :title="s.title" :aria-current="s.id === active ? 'true' : undefined" @click="select(s.id)">
+              <span class="qa-ss-title">{{ s.title }}</span>
+            </button>
             <a-popconfirm :open="delId === s.id" title="删除这个会话？" description="删除后不可恢复。"
               ok-text="删除" cancel-text="取消" :ok-button-props="{ danger: true }" placement="right"
               @confirm="doDelete(s.id)" @cancel="delId = ''" @open-change="(v: boolean) => { if (!v) delId = ''; }">
@@ -252,44 +256,48 @@ watch([kw, range], () => { if (page.value !== 1) page.value = 1; });
       <AppPagination v-model:page="pageModel" variant="simple" :total="total" :size="pageSize" unit="个会话" :empty="false" />
     </div>
     <div v-if="favTop.length" class="qa-ss-bottom">
-      <div class="qa-ss-fav-head">常用问题<a @click="emit('panel', 'favorites')">管理</a></div>
+      <div class="qa-ss-fav-head">常用问题<button type="button" class="ui-text-btn" @click="emit('panel', 'favorites')">管理</button></div>
       <div v-for="s in favTop" :key="s" class="qa-ss-item" :title="s"><span class="qa-ss-title">{{ s }}</span></div>
     </div>
   </section>
 </template>
 
 <style scoped>
-.qa-sessions { width: 236px; min-height: 0; max-height: 100%; align-self: flex-start; flex: none; padding: 12px 10px 10px; overflow-y: auto; overflow-x: hidden; border-radius: 8px; }
-.qa-sessions > * { flex-shrink: 0; }
-.qa-ss-new { height: 36px; border-radius: 6px; font-weight: 600; box-shadow: none; }
+.qa-sessions { width: 280px; align-self: stretch; flex: none; min-height: 0; padding: 16px 12px 12px; overflow: hidden; border-radius: var(--radius); }
+.qa-sessions > *:not(.qa-ss-list) { flex-shrink: 0; }
+.qa-ss-new { height: 36px; border-radius: 6px; font-weight: var(--fw-strong); box-shadow: none; }
 .qa-ss-search { height: 32px; margin: 10px 0 0; border-color: transparent; border-radius: 6px; background: var(--g4); box-shadow: none; }
 .qa-ss-search:hover { border-color: transparent; background: var(--g5); }
 .qa-ss-search.ant-input-affix-wrapper-focused { border-color: var(--brand); background: var(--g1); box-shadow: none; }
 .qa-ss-search :deep(.ant-input) { background: transparent; }
 .qa-ss-search :deep(.ant-input::placeholder) { color: var(--g9); }
 .qa-ss-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 8px 4px; }
-.qa-ss-heading { color: var(--g9); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
-.qa-ss-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--g4); color: var(--g9); font-size: 12px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; }
-.qa-ss-range { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--g9); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.qa-ss-heading { color: var(--g9); font-size: var(--fs-12); font-weight: var(--fw-strong); letter-spacing: 0.02em; }
+.qa-ss-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--g4); color: var(--g9); font-size: var(--fs-12); font-style: normal; font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.qa-ss-range { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--g9); font-size: var(--fs-12); cursor: pointer; white-space: nowrap; }
 .qa-ss-range:hover { background: var(--g4); color: var(--g10); }
-.qa-ss-caret { font-size: 9px; opacity: 0.7; }
-.qa-ss-list { flex: none; min-width: 0; }
-.qa-ss-day { padding: 10px 10px 4px; color: var(--g9); font-size: 12px; line-height: 18px; }
+.qa-ss-caret { font-size: var(--fs-12); opacity: 0.7; }
+.qa-ss-list { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
+.qa-ss-day { padding: 10px 10px 4px; color: var(--g9); font-size: var(--fs-12); line-height: 18px; }
 .qa-ss-day:first-child { padding-top: 6px; }
-.qa-ss-item { position: relative; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 7px 8px 7px 16px; border-radius: 6px; color: var(--g9); cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+.qa-ss-item { position: relative; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 9px 8px 9px 16px; border-radius: var(--radius); color: var(--g9); transition: background 0.15s ease, color 0.15s ease; }
 .qa-ss-item:hover { background: var(--g4); color: var(--g10); }
-.qa-ss-item.on { background: var(--brand-bg); color: var(--g10); font-weight: 600; }
+.qa-ss-item.on { background: var(--brand-bg); color: var(--g10); font-weight: var(--fw-strong); }
 .qa-ss-item.on::before { content: ""; position: absolute; left: 7px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; background: var(--brand); }
+.qa-ss-trigger { flex: 1; min-width: 0; min-height: 20px; display: flex; align-items: center; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.qa-ss-trigger:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
 .qa-ss-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qa-ss-item.edit { padding: 2px 4px; }
 .qa-ss-edit { min-width: 0; }
 .qa-ss-more { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 4px; color: var(--g9); opacity: 0; pointer-events: none; }
 .qa-ss-item:hover .qa-ss-more, .qa-ss-item.on .qa-ss-more, .qa-ss-item.hold .qa-ss-more, .qa-ss-item:focus-within .qa-ss-more { opacity: 1; pointer-events: auto; }
-.qa-ss-empty { padding: 28px 8px; color: var(--g9); font-size: 12px; text-align: center; }
+.qa-ss-empty { padding: 28px 8px; color: var(--g9); font-size: var(--fs-12); text-align: center; }
 .qa-ss-pager { padding: 8px 4px 0; }
 .qa-ss-pager :deep(.pg) { min-height: 30px; gap: 2px; }
 .qa-ss-pager :deep(.pg > .t-12) { color: var(--g9); }
-.qa-ss-fav-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 4px; color: var(--g9); font-size: 12px; }
-.qa-ss-fav-head a { color: var(--brand); font-size: 12px; }
+.qa-ss-fav-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 4px; color: var(--g9); font-size: var(--fs-12); }
+.qa-ss-fav-head a, .qa-ss-fav-head .ui-text-btn { color: var(--brand); font-size: var(--fs-12); }
 .qa-ss-bottom { margin-top: 8px; border-top: 1px solid var(--g4); padding-top: 4px; }
+@media (min-width: 2200px) { .qa-sessions { width: 300px; } }
+@media (max-width: 1200px) { .qa-sessions { width: 236px; } }
 </style>

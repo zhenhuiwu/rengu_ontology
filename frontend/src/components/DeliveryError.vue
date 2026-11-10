@@ -13,7 +13,7 @@ const emit = defineEmits<{ close: [] }>();
   >
     <template v-if="details.length" #description>
       <div class="error-details">
-        <strong>校验详情</strong>
+        <span class="t-14 fw-600 c-1">校验详情</span>
         <ul>
           <li v-for="(line, index) in details" :key="index">{{ line }}</li>
         </ul>

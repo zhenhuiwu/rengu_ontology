@@ -163,14 +163,14 @@ const recCols = [
     <template v-if="types.length || hasRecords">
       <div class="ba-bar">
         <span class="t-14 fw-600 c-1">作用在{{ objName }}上的动作类型 {{ types.length }}</span>
-        <InfoTip :text="`来自动作类型目录；参数、提交条件、写回在“动作类型”页维护，这里只读汇总${histRo ? `（${reason}）` : props.readonly ? '' : '，草稿不改动作类型'}`" />
+        <InfoTip :text="`在“动作类型”页维护动作${histRo ? `（${reason}）` : ''}`" />
         <span class="ba-sp" />
         <RouterLink class="t-14" to="/build/ontology/action-types">去动作类型</RouterLink>
       </div>
       <a-table size="small" :columns="typeCols" :data-source="types" row-key="id" :pagination="false" class="ba-types"
         :custom-row="(r: ActionType) => ({ onClick: () => setOpen(r.id) })">
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'name'"><a :title="record.api">{{ record.name }}</a></template>
+          <template v-if="column.key === 'name'"><button type="button" class="ui-text-btn" :title="record.api" @click.stop="setOpen(record.id)">{{ record.name }}</button></template>
           <template v-else-if="column.key === 'status'"><a-badge status="default" :text="record.status" /></template>
           <template v-else-if="column.key === 'system'">
             <template v-if="record.sysId">{{ record.system }}</template>
@@ -234,11 +234,10 @@ const recCols = [
 
     <div v-else-if="!loading && !loadError" class="ba-empty">
       <div class="t-14 c-2">还没有作用在{{ objName }}上的动作类型。</div>
-      <div class="t-12 c-3">已发布动作定义的目标 API 为“{{ object?.api ?? objName }}”时会出现在这里。</div>
       <RouterLink class="t-14" to="/build/ontology/action-types">去动作类型</RouterLink>
     </div>
 
-    <a-drawer :open="!!openType" :width="560" :title="openType?.name ?? ''" @close="setOpen('')">
+    <a-drawer :open="!!openType" :width="'min(560px, 100vw)'" :title="openType?.name ?? ''" @close="setOpen('')">
       <template v-if="openType">
         <a-descriptions :column="1" size="small" bordered :label-style="{ width: '96px', whiteSpace: 'nowrap' }">
           <a-descriptions-item label="说明">{{ openType.desc }}</a-descriptions-item>

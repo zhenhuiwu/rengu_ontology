@@ -31,6 +31,9 @@ onMounted(() => window.addEventListener('assistant-definition-saved', refreshDef
 onBeforeUnmount(() => window.removeEventListener('assistant-definition-saved', refreshDefinition));
 watch(workspaceKey, () => clearAssistantPrefill());
 const page = computed(() => PAGES.find((p) => p.key === route.meta.navKey));
+watch(() => page.value?.area.key, (area) => {
+  if (area !== 'build' && app.assistantOpen) app.setAssistantOpen(false);
+});
 const title = computed(() => (route.meta.title as string) ?? page.value?.title ?? '');
 const crumbs = computed(() => {
   if (route.meta.crumbs) return route.meta.crumbs as { title: string; to?: string }[];
@@ -45,7 +48,7 @@ const crumbs = computed(() => {
     <VersionBanner v-if="!app.workspaceError && route.name !== 'workspaces'" />
     <PreviewBanner v-if="!app.workspaceError && route.name !== 'workspaces'" />
     <div class="app-main">
-      <SideNav />
+      <SideNav v-if="route.name !== 'workspaces'" />
       <main class="app-content">
         <PageHeader :crumbs="crumbs" :title="title">
           <template #extra><PreviewScope /><div id="page-extra" class="page-extra" /></template>
@@ -70,6 +73,6 @@ const crumbs = computed(() => {
 .app-main { flex: 1; min-height: 0; display: flex; }
 .app-content { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .workspace-loading { margin: auto; }
-.page-extra { display: flex; gap: 8px; }
+.page-extra { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .page-body { flex: 1; min-height: 0; min-width: 0; padding: var(--gap); display: flex; flex-direction: column; }
 </style>

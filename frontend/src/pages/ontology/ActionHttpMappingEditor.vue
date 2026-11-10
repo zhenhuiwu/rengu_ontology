@@ -117,7 +117,7 @@ defineExpose({ validate });
   </section>
 </template>
 <style scoped>
-.http-map { border-top: 1px solid #e5eaf1; padding-top: 14px; }
+.http-map { border-top: var(--border); padding-top: 14px; }
 .heading { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .request-target { flex: 1 1 200px; min-width: 0; }
@@ -128,7 +128,7 @@ defineExpose({ validate });
 .request-remove { flex: none; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
 .grid label { display: grid; min-width: 0; gap: 4px; }
-.lifecycle-map { margin-top: 20px; border-top: 1px solid var(--g3); padding-top: 8px; }
+.lifecycle-map { margin-top: 20px; border-top: var(--border); padding-top: 8px; }
 .grid :deep(.ant-select) { width: 100%; }
 .version-control { display: flex; gap: 8px; }
 .version-control .ant-input { min-width: 0; }

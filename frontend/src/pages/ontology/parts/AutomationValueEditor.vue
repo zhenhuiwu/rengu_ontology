@@ -37,5 +37,5 @@ function item(index: number, value: unknown) { emit('update:modelValue', arrayRo
 .value-collection { display: grid; gap: 10px; min-width: 0; flex: 1; padding-left: 10px; border-left: 2px solid var(--g3); }
 .value-entry, .value-add { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
 .value-add > :deep(.ant-input) { max-width: 240px; }
-.value-key { max-width: 140px; overflow-wrap: anywhere; font-size: 12px; padding-top: 5px; }
+.value-key { max-width: 140px; overflow-wrap: anywhere; font-size: var(--fs-12); padding-top: 5px; }
 </style>

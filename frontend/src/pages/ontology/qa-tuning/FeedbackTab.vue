@@ -88,16 +88,16 @@ onBeforeUnmount(() => { ++listSeq; ++detailSeq; });
 const paged = computed<Rows<Fb>>(() => (live.value ? remote.value : paginate(rows.value, { page: pq.page.value, size: pq.size.value })));
 
 const cols = fitColumns([
-  { title: '编号', key: 'id', width: 76 },
-  { title: '时间', key: 'time', width: 110 },
-  { title: '用户', key: 'user', width: 72 },
-  { title: '部门', key: 'dept', width: 110, ellipsis: true },
-  { title: '问题', key: 'question', width: 200, ellipsis: true },
-  { title: '回答', key: 'answer', width: 200, ellipsis: true },
-  { title: '用户说明', key: 'reason', width: 190, ellipsis: true },
-  { title: '建议修正', key: 'fix', width: 260, ellipsis: true },
-  { title: '状态', key: 'status', width: 190 },
-  { title: '操作', key: 'op', width: 150 },
+  { title: '编号', key: 'id', width: 74 },
+  { title: '时间', key: 'time', width: 90 },
+  { title: '用户', key: 'user', width: 64 },
+  { title: '部门', key: 'dept', width: 84, ellipsis: true },
+  { title: '问题', key: 'question', width: 138, ellipsis: true },
+  { title: '回答', key: 'answer', width: 134, ellipsis: true },
+  { title: '用户说明', key: 'reason', width: 128, ellipsis: true },
+  { title: '建议修正', key: 'fix', width: 152, ellipsis: true },
+  { title: '状态', key: 'status', width: 96 },
+  { title: '操作', key: 'op', width: 130 },
 ]);
 const stCls = (s: FbStatus) => (s === '待处理' ? 'tl-normal' : s === '已忽略' || s === '待发布生效' ? 'c-3' : 'c-2');
 /** 修正已在“已通过、待整版发布”的变更单里 */
@@ -226,7 +226,7 @@ const isCr = (s?: string) => !!s && s.startsWith('CR-');
     <a-select v-model:value="kF" allow-clear placeholder="建议修正" class="qt-sel" :options="['同义词', '认证问答'].map((s) => ({ value: s, label: s }))" />
     <span class="t-12 c-3 qt-hint">同义词改动生成变更单，随整版发布生效</span>
   </div>
-  <div class="qt-table" :class="{ 'paged-scroll': pq.overflow.value }">
+  <div class="qt-table paged-scroll">
     <a-table :locale="{ emptyText: '没有符合条件的反馈' }" size="small" row-key="id" :columns="cols" :data-source="paged.items" :loading="listLoading" :pagination="false" :custom-row="rowProps">
       <template #bodyCell="{ column, record }">
         <span v-if="column.key === 'id'" class="num c-3">{{ record.id }}</span>
@@ -238,7 +238,7 @@ const isCr = (s?: string) => !!s && s.startsWith('CR-');
         <span v-else-if="column.key === 'reason'" class="c-2" :title="record.reason">{{ record.reason }}</span>
         <span v-else-if="column.key === 'fix'" class="c-2" :title="`${record.fix.text} → ${record.fix.target}`"><span class="c-3">{{ record.fix.kind }}</span> {{ record.fix.text }} → {{ record.fix.target }}</span>
         <span v-else-if="column.key === 'status'" class="fb-st">
-          <span :class="stCls(record.status)" style="white-space: nowrap">{{ record.status }}</span>
+          <span class="fb-st-text" :class="stCls(record.status)">{{ record.status }}</span>
           <CrTag v-if="isCr(record.resolvedBy)" :id="record.resolvedBy" :text="record.resolvedBy" />
           <span v-else-if="record.resolvedBy" class="num c-3 t-12">{{ record.resolvedBy }}</span>
         </span>
@@ -256,7 +256,7 @@ const isCr = (s?: string) => !!s && s.startsWith('CR-');
   </div>
   <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" unit="条反馈" :empty="false" class="qt-pager" />
 
-  <a-drawer :open="!!cur" :width="600" :title="cur ? `${cur.id} 用户反馈` : ''" @close="setQuery({ fb: undefined })">
+  <a-drawer :open="!!cur" :width="'min(600px, 100vw)'" :title="cur ? `${cur.id} 用户反馈` : ''" @close="setQuery({ fb: undefined })">
     <template #extra>
       <a-space v-if="cur && cur.status === '待处理'">
         <a-tooltip :title="reason"><a-button :disabled="readonly" @click="ignore(cur)">忽略</a-button></a-tooltip>
@@ -291,4 +291,5 @@ const isCr = (s?: string) => !!s && s.startsWith('CR-');
 <style scoped src="./qt.css"></style>
 <style scoped>
 .fb-st { display: inline-flex; gap: 6px; align-items: center; }
+.fb-st-text { white-space: nowrap; }
 </style>

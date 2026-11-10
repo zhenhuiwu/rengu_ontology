@@ -19,7 +19,7 @@ const context = () => JSON.stringify({ api: currentApiContext(), ver: route.quer
 const queryText = (key: string) => typeof route.query[key] === 'string' ? route.query[key] as string : '';
 const explicitReadonly = computed(() => [route.query.ver, route.query.previewAs].flat().some(value => typeof value === 'string' && value.length > 0));
 const setQuery = (patch: Record<string, string | undefined>) => router.replace({ query: { ...route.query, ...patch } });
-const tab = computed(() => ['tasks', 'processes', 'history'].includes(queryText('opsTab')) ? queryText('opsTab') : 'tasks');
+const tab = computed(() => ['tasks', 'queues', 'processes', 'history'].includes(queryText('opsTab')) ? queryText('opsTab') : 'tasks');
 const positive = (key: string, fallback: number) => {
   const text = queryText(key), value = /^\d+$/.test(text) ? Number(text) : NaN;
   return Number.isSafeInteger(value) && value > 0 ? value : fallback;
@@ -37,6 +37,7 @@ async function changeMode(value?: PageSizeMode) {
 const queue = computed(() => queryText('opsQueue'));
 const state = computed(() => queryText('opsState'));
 const processId = computed(() => queryText('opsProcess'));
+const queueHealthFilter = ref<'all' | 'attention'>('all');
 const summary = ref<OperationsSummary | null>(null);
 const tasks = ref<OperationsTask[]>([]), history = ref<OperationsSample[]>([]), total = ref(0);
 const summaryError = ref(''), listError = ref(''), listObservedAt = ref('');
@@ -52,6 +53,27 @@ const p95Text = (row: OperationsTiming) => row.p95UpperMs === null ? '>60,000' :
 const workerText = (row: Pick<OperationsQueue, 'workersObserved' | 'liveWorkers'>) => row.workersObserved === false || row.liveWorkers == null ? '心跳未观测' : `登记在线 ${observedNumber(row.liveWorkers)}`;
 const queueSnapshot = computed(() => detail.value?.metrics.queueSnapshot);
 const snapshotQueues = computed(() => queueSnapshot.value?.available ? queueSnapshot.value.queues ?? [] : []);
+const queueSummary = computed(() => {
+  const list = summary.value?.queues ?? [];
+  let pending = 0, running = 0, due = 0, stalled = 0, failed = 0, succeeded = 0, attention = 0, errorQueues = 0;
+  for (const item of list) {
+    pending += item.pending || 0;
+    running += item.running || 0;
+    due += item.due || 0;
+    stalled += item.stalled || 0;
+    failed += item.failed || 0;
+    succeeded += item.succeeded || 0;
+    if ((item.health !== 'ok' && item.health !== 'idle') || item.failed > 0 || item.stalled > 0) attention++;
+    if (item.health === 'no_worker' || item.health === 'stalled' || item.failed > 0) errorQueues++;
+  }
+  return { total: list.length, pending, running, due, stalled, failed, succeeded, attention, errorQueues };
+});
+const filteredQueues = computed(() => {
+  const list = summary.value?.queues ?? [];
+  return queueHealthFilter.value === 'attention'
+    ? list.filter(item => (item.health !== 'ok' && item.health !== 'idle') || item.failed > 0 || item.stalled > 0)
+    : list;
+});
 const taskStates = ['todo', 'doing', 'succeeded', 'failed', 'cancelled', 'aborting', 'aborted'];
 const stateLabels: Record<string, string> = { todo: '等待', doing: '执行中', succeeded: '完成', failed: '失败', cancelled: '已取消', aborting: '取消中', aborted: '已终止' };
 const healthLabels: Record<string, string> = { idle: '空闲', ok: '运行中', backlog: '有积压', no_worker: '未观测到在线进程', stalled: '处理停滞', unobserved: '心跳未观测' };
@@ -70,7 +92,7 @@ function schedule() {
   if (!disposed && autoRefresh.value && !document.hidden) timer = setTimeout(() => { void refresh(true); }, 10000);
 }
 async function refresh(poll = false) {
-  if (disposed || (!ready.value && tab.value !== 'processes') || (poll && document.hidden) || (recovering.value && loadedContext === context()) || (refreshing.value && activeKey === requestKey.value)) return;
+  if (disposed || (!ready.value && tab.value !== 'processes' && tab.value !== 'queues') || (poll && document.hidden) || (recovering.value && loadedContext === context()) || (refreshing.value && activeKey === requestKey.value)) return;
   clearTimeout(timer);
   controller?.abort();
   controller = new AbortController();
@@ -91,7 +113,7 @@ async function refresh(poll = false) {
     } catch (error) { if (current()) summaryError.value = errorText(error); }
   };
   const listRequest = async () => {
-    if (view === 'processes') return;
+    if (view === 'processes' || view === 'queues') return;
     try {
       const result = view === 'history'
         ? await getOperationsHistory({ page: page.value, size: size.value, processId: processId.value || undefined }, signal)
@@ -138,59 +160,85 @@ async function recover() {
 }
 function changeTab(value: string | number) { void setQuery({ opsTab: value === 'tasks' ? undefined : String(value), opsPage: undefined }); }
 function filter(key: string, value: string | undefined) { void setQuery({ [key]: value, opsPage: undefined }); }
+function openQueueTasks(targetQueue: string) { void setQuery({ opsTab: undefined, opsQueue: targetQueue || undefined, opsPage: undefined }); }
 function showDetail(record: OperationsProcess | OperationsSample) {
   detail.value = record;
   detailObservedAt.value = 'observedAt' in record ? record.observedAt : summary.value?.observedAt ?? '';
 }
-const taskColumns = [
-  { title: '任务 / 编号', key: 'task', width: 260 }, { title: '队列', dataIndex: 'queue', key: 'queue', width: 150 },
-  { title: '状态', key: 'state', width: 95 }, { title: '计划时间', key: 'scheduledAt', width: 170 },
-  { title: '开始 / 完成', key: 'execution', width: 175 }, { title: '尝试 / 工作进程', key: 'attempts', width: 145 },
-];
-const processColumns = [
-  { title: '进程', key: 'process', width: 290 }, { title: '队列 / 并发', key: 'queues', width: 330 },
-  { title: '在线观测', key: 'live', width: 110 }, { title: '最近心跳', key: 'heartbeatAt', width: 180 },
-  { title: '启动 / 停止', key: 'lifecycle', width: 180 }, { title: '详情', key: 'detail', width: 90 },
-];
-const historyColumns = [
-  { title: '采样时间', key: 'observedAt', width: 180 }, { title: '进程', dataIndex: 'processId', key: 'processId', width: 310 },
-  { title: '类型', dataIndex: 'kind', key: 'kind', width: 150 }, { title: '采样编号', dataIndex: 'id', key: 'id', width: 100 },
+function fitColumns<T extends { width?: number | string }>(cols: readonly T[]): T[] {
+  const weights = cols.map(col => (typeof col.width === 'number' && col.width > 0 ? col.width : 160));
+  const sum = weights.reduce((total, item) => total + item, 0) || 1;
+  let used = 0;
+  return cols.map((col, index) => {
+    const pct = index === cols.length - 1 ? Math.round((100 - used) * 10) / 10 : Math.round((weights[index] / sum) * 1000) / 10;
+    used += pct;
+    return { ...col, width: `${pct}%` };
+  });
+}
+const taskColumns = fitColumns([
+  { title: '任务 / 编号', key: 'task', width: 250 }, { title: '队列', key: 'queue', width: 165 },
+  { title: '状态', key: 'state', width: 80 }, { title: '计划时间', key: 'scheduledAt', width: 165 },
+  { title: '开始 / 完成', key: 'execution', width: 165 }, { title: '尝试 / 工作进程', key: 'attempts', width: 145 },
+]);
+const queueColumns = fitColumns([
+  { title: '队列', key: 'queue', width: 184 }, { title: '健康状态', key: 'health', width: 140 },
+  { title: '待处理', key: 'pending', width: 82 }, { title: '运行', key: 'running', width: 64 },
+  { title: '到期', key: 'due', width: 64 }, { title: '停滞', key: 'stalled', width: 64 },
+  { title: '24h 失败', key: 'failed', width: 102 }, { title: '24h 完成', key: 'succeeded', width: 102 },
+  { title: '在线进程', key: 'workers', width: 106 }, { title: '最久等待', key: 'oldestPendingSeconds', width: 92 },
+  { title: '操作', key: 'op', width: 92 },
+]);
+const processColumns = fitColumns([
+  { title: '进程', key: 'process', width: 220 }, { title: '队列 / 并发', key: 'queues', width: 250 },
+  { title: '在线观测', key: 'live', width: 96 }, { title: '最近心跳', key: 'heartbeatAt', width: 165 },
+  { title: '启动 / 停止', key: 'lifecycle', width: 165 }, { title: '详情', key: 'detail', width: 80 },
+]);
+const historyColumns = fitColumns([
+  { title: '采样时间', key: 'observedAt', width: 180 }, { title: '进程', key: 'processId', width: 310 },
+  { title: '类型', dataIndex: 'kind', key: 'kind', width: 140 }, { title: '采样编号', dataIndex: 'id', key: 'id', width: 100 },
   { title: '详情', key: 'detail', width: 100 },
-];
-const timingColumns = [
+]);
+const timingColumns = fitColumns([
   { title: '名称', dataIndex: 'name', key: 'name', width: 240 },
   { title: '次数', dataIndex: 'count', key: 'count', width: 75 },
   { title: '错误', dataIndex: 'errors', key: 'errors', width: 75 },
   { title: '均值 ms', key: 'meanMs', width: 90 },
   { title: 'P95 上界 ms', key: 'p95UpperMs', width: 105 },
   { title: '最大 ms', key: 'maxMs', width: 90 },
-];
-const httpColumns = [
-  ...timingColumns, { title: '首字节均值 ms', key: 'meanFirstByteMs', width: 120 },
-  { title: 'DB 次数', key: 'dbQueries', width: 90 }, { title: 'DB 总耗时 ms', key: 'dbMs', width: 120 },
-];
-const poolColumns = [
+]);
+const httpColumns = fitColumns([
+  { title: '名称', dataIndex: 'name', key: 'name', width: 220 },
+  { title: '次数', dataIndex: 'count', key: 'count', width: 70 },
+  { title: '错误', dataIndex: 'errors', key: 'errors', width: 70 },
+  { title: '均值 ms', key: 'meanMs', width: 85 },
+  { title: 'P95 上界 ms', key: 'p95UpperMs', width: 100 },
+  { title: '最大 ms', key: 'maxMs', width: 85 },
+  { title: '首字节均值 ms', key: 'meanFirstByteMs', width: 115 },
+  { title: 'DB 次数', key: 'dbQueries', width: 85 },
+  { title: 'DB 总耗时 ms', key: 'dbMs', width: 115 },
+]);
+const poolColumns = fitColumns([
   { title: '连接池', dataIndex: 'name', key: 'name', width: 170 },
   { title: '初始化', key: 'initialized', width: 100 }, { title: '使用中', key: 'checkedOut', width: 100 },
   { title: '配置容量', dataIndex: 'capacity', key: 'capacity', width: 100 },
   { title: '常驻 / 溢出', key: 'sizes', width: 130 },
   { title: '等待超时（秒）', dataIndex: 'timeoutSeconds', key: 'timeoutSeconds', width: 140 },
-];
-const queueSnapshotColumns = [
+]);
+const queueSnapshotColumns = fitColumns([
   { title: '队列', dataIndex: 'queue', key: 'queue', width: 180 },
-  { title: '待处理', key: 'pending', width: 80 }, { title: '运行', key: 'running', width: 80 },
-  { title: '到期', key: 'due', width: 80 }, { title: '停滞', key: 'stalled', width: 80 },
-  { title: '失败任务（24h）', key: 'failed', width: 130 }, { title: '完成任务（24h）', key: 'succeeded', width: 130 },
-  { title: '最久等待（秒）', key: 'oldestPendingSeconds', width: 130 },
-  { title: '最近终态时间', key: 'lastCompletedAt', width: 180 },
-];
+  { title: '待处理', key: 'pending', width: 75 }, { title: '运行', key: 'running', width: 75 },
+  { title: '到期', key: 'due', width: 75 }, { title: '停滞', key: 'stalled', width: 75 },
+  { title: '失败（24h）', key: 'failed', width: 105 }, { title: '完成（24h）', key: 'succeeded', width: 105 },
+  { title: '最久等待（秒）', key: 'oldestPendingSeconds', width: 115 },
+  { title: '最近终态时间', key: 'lastCompletedAt', width: 165 },
+]);
 </script>
 
 <template>
-  <section class="operations" aria-label="运行与监控">
+  <section class="panel operations" aria-label="运行与监控">
     <div class="operations-toolbar">
       <div class="operations-observation">
-        <strong class="t-14">平台运行观测</strong>
+        <span class="t-20 fw-600 c-1">运行状态</span>
         <span class="t-12 c-3">采样于 {{ time(summary?.observedAt) }} · 北京时间</span>
       </div>
       <div class="operations-tools">
@@ -218,27 +266,49 @@ const queueSnapshotColumns = [
       <a-spin size="small" /> 正在读取平台观测…
     </div>
     <div v-else-if="!summary" class="operations-unobserved c-3">尚无可用观测</div>
-    <div v-if="summary" class="operations-queues" :class="{ 'operations-stale': !!summaryError }">
-      <div v-for="item in summary.queues" :key="item.queue" class="operations-queue">
-        <div class="operations-queue-head">
-          <strong class="t-14">{{ item.queue }}</strong>
-          <span class="t-12" :class="healthTone(item.health)">{{ healthLabels[item.health] || '未观测' }}</span>
+    <div v-if="summary" class="operations-queue-bar" :class="{ 'operations-stale': !!summaryError }">
+      <div v-if="summary.queues.length" class="operations-queue-stats">
+        <div class="operations-stat">
+          <span class="t-12 c-3">队列</span>
+          <span class="t-14 fw-600 num c-1">{{ queueSummary.total }}</span>
+          <span v-if="queueSummary.attention" class="t-12" :class="queueSummary.errorQueues ? 'c-error' : 'c-warning'">需关注 {{ queueSummary.attention }}</span>
+          <span v-else class="t-12 c-2">正常</span>
         </div>
-        <div class="operations-queue-counts t-12">
-          <span>待处理 <b class="num c-1">{{ item.pending }}</b></span>
-          <span>运行 <b class="num c-1">{{ item.running }}</b></span>
-          <span>失败任务（24h） <b class="num" :class="item.failed ? 'c-error' : 'c-2'">{{ observedNumber(item.failed) }}</b></span>
+        <div class="operations-stat">
+          <span class="t-12 c-3">待处理</span>
+          <span class="t-14 fw-600 num c-1">{{ observedNumber(queueSummary.pending) }}</span>
         </div>
-        <div class="t-12 c-3">
-          到期 {{ observedNumber(item.due) }} · {{ workerText(item) }} · 最久等待 {{ item.oldestPendingSeconds == null ? '未观测' : `${observedNumber(item.oldestPendingSeconds)} 秒` }}
+        <div class="operations-stat">
+          <span class="t-12 c-3">运行</span>
+          <span class="t-14 fw-600 num c-1">{{ observedNumber(queueSummary.running) }}</span>
+        </div>
+        <div class="operations-stat">
+          <span class="t-12 c-3">到期</span>
+          <span class="t-14 fw-600 num c-1">{{ observedNumber(queueSummary.due) }}</span>
+        </div>
+        <div class="operations-stat">
+          <span class="t-12 c-3">停滞</span>
+          <span class="t-14 fw-600 num" :class="queueSummary.stalled ? 'c-warning' : 'c-2'">{{ observedNumber(queueSummary.stalled) }}</span>
+        </div>
+        <div class="operations-stat">
+          <span class="t-12 c-3">失败（24h）</span>
+          <span class="t-14 fw-600 num" :class="queueSummary.failed ? 'c-error' : 'c-2'">{{ observedNumber(queueSummary.failed) }}</span>
+        </div>
+        <div class="operations-stat">
+          <span class="t-12 c-3">完成（24h）</span>
+          <span class="t-14 fw-600 num c-2">{{ observedNumber(queueSummary.succeeded) }}</span>
         </div>
       </div>
-      <div v-if="!summary.queues.length" class="t-12 c-3">尚无队列观测</div>
+      <div v-else class="t-12 c-3">尚无队列观测</div>
+      <div v-if="tab !== 'queues' && summary.queues.length" class="operations-queue-actions">
+        <button type="button" class="ui-text-btn t-12" @click="changeTab('queues')">查看全部队列明细</button>
+      </div>
     </div>
     <div class="operations-list">
       <div class="operations-list-head">
-        <a-tabs :active-key="tab" @change="changeTab">
+        <a-tabs :active-key="tab" class="operations-tabs" @change="changeTab">
           <a-tab-pane key="tasks" tab="队列任务" />
+          <a-tab-pane key="queues" tab="队列健康" />
           <a-tab-pane key="processes" tab="进程与连接池" />
           <a-tab-pane key="history" tab="监控历史" />
         </a-tabs>
@@ -249,6 +319,8 @@ const queueSnapshotColumns = [
             <a-select :value="state || undefined" allow-clear placeholder="全部状态" aria-label="任务状态"
               :options="taskStates.map(value => ({ value, label: stateLabels[value] }))" @change="(value: string | undefined) => filter('opsState', value)" />
           </template>
+          <a-select v-else-if="tab === 'queues'" v-model:value="queueHealthFilter" aria-label="队列状态筛选"
+            :options="[{ value: 'all', label: '全部队列' }, { value: 'attention', label: '仅异常或关注队列' }]" />
           <a-select v-else-if="tab === 'history'" :value="processId || undefined" allow-clear show-search option-filter-prop="label"
             placeholder="全部进程" aria-label="历史进程" :options="processOptions" @change="(value: string | undefined) => filter('opsProcess', value)" />
         </div>
@@ -257,12 +329,13 @@ const queueSnapshotColumns = [
         :message="`列表刷新失败${listObservedAt ? `，保留 ${time(listObservedAt)} 读取的记录` : ''}`" :description="listError" />
       <div ref="viewport" class="operations-table paged-scroll">
         <a-table v-if="tab === 'tasks'" :columns="taskColumns" :data-source="tasks" :loading="loading" :pagination="false"
-          row-key="id" size="middle" :scroll="{ x: 1050 }" :locale="{ emptyText: listError ? '任务记录未读取成功' : '当前筛选下暂无任务' }">
+          row-key="id" size="middle" table-layout="fixed" :locale="{ emptyText: listError ? '任务记录未读取成功' : '当前筛选下暂无任务' }">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'task'">
               <div class="operations-ellipsis" :title="record.task">{{ record.task }}</div>
               <div class="t-12 c-3 num">#{{ record.id }}</div>
             </template>
+            <div v-else-if="column.key === 'queue'" class="operations-ellipsis" :title="record.queue">{{ record.queue }}</div>
             <template v-else-if="column.key === 'state'">
               <span :class="record.state === 'failed' ? 'c-error' : 'c-2'">{{ stateLabels[record.state] || record.state }}</span>
             </template>
@@ -271,11 +344,23 @@ const queueSnapshotColumns = [
               <div class="t-12 num">{{ time(record.startedAt) }}</div>
               <div class="t-12 c-3 num">{{ time(record.finishedAt) }}</div>
             </template>
-            <span v-else-if="column.key === 'attempts'" class="num">{{ record.attempts }} / {{ record.workerId ?? '未分配' }}</span>
+            <div v-else-if="column.key === 'attempts'" class="operations-ellipsis num" :title="`${record.attempts} / ${record.workerId ?? '未分配'}`">{{ record.attempts }} / {{ record.workerId ?? '未分配' }}</div>
+          </template>
+        </a-table>
+        <a-table v-else-if="tab === 'queues'" :columns="queueColumns" :data-source="filteredQueues"
+          :loading="!summary && refreshing" :pagination="false" row-key="queue" size="middle" table-layout="fixed"
+          :locale="{ emptyText: summaryError ? '队列状态未读取成功' : '当前筛选下暂无队列' }">
+          <template #bodyCell="{ column, record }">
+            <div v-if="column.key === 'queue'" class="operations-ellipsis fw-600 c-1" :title="record.queue">{{ record.queue }}</div>
+            <span v-else-if="column.key === 'health'" class="t-12" :class="healthTone(record.health)">{{ healthLabels[record.health] || '未观测' }}</span>
+            <span v-else-if="column.key === 'workers'" class="t-12 c-3">{{ workerText(record) }}</span>
+            <span v-else-if="column.key === 'oldestPendingSeconds'" class="t-12 num c-3">{{ record.oldestPendingSeconds == null ? '未观测' : `${observedNumber(record.oldestPendingSeconds)} 秒` }}</span>
+            <button v-else-if="column.key === 'op'" type="button" class="ui-text-btn" @click="openQueueTasks(record.queue)">查看任务</button>
+            <span v-else class="num" :class="column.key === 'failed' && record.failed ? 'c-error' : ''">{{ observedNumber(record[column.key]) }}</span>
           </template>
         </a-table>
         <a-table v-else-if="tab === 'processes'" :columns="processColumns" :data-source="summary?.processes ?? []"
-          :loading="!summary && refreshing" :pagination="false" row-key="id" size="middle" :scroll="{ x: 1050 }"
+          :loading="!summary && refreshing" :pagination="false" row-key="id" size="middle" table-layout="fixed"
           :locale="{ emptyText: summaryError ? '进程状态未读取成功' : '尚无进程心跳' }">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'process'">
@@ -294,20 +379,24 @@ const queueSnapshotColumns = [
               <div class="t-12 num">{{ time(record.startedAt) }}</div>
               <div class="t-12 c-3 num">{{ record.stoppedAt ? time(record.stoppedAt) : '未报告停止' }}</div>
             </template>
-            <a-button v-else-if="column.key === 'detail'" type="link" @click="showDetail(record)">指标</a-button>
+            <a-button v-else-if="column.key === 'detail'" type="link" size="small" @click="showDetail(record)">指标</a-button>
           </template>
         </a-table>
         <a-table v-else :columns="historyColumns" :data-source="history" :loading="loading" :pagination="false"
-          row-key="id" size="middle" :scroll="{ x: 850 }" :locale="{ emptyText: listError ? '历史采样未读取成功' : '暂无历史采样' }">
+          row-key="id" size="middle" table-layout="fixed" :locale="{ emptyText: listError ? '历史采样未读取成功' : '暂无历史采样' }">
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'observedAt'" class="t-12 num">{{ time(record.observedAt) }}</span>
-            <a-button v-else-if="column.key === 'detail'" type="link" @click="showDetail(record)">查看采样</a-button>
+            <div v-else-if="column.key === 'processId'" class="operations-ellipsis" :title="record.processId">{{ record.processId }}</div>
+            <a-button v-else-if="column.key === 'detail'" type="link" size="small" @click="showDetail(record)">查看采样</a-button>
           </template>
         </a-table>
       </div>
-      <div v-if="tab !== 'processes'" class="operations-pagination">
+      <div v-if="tab === 'tasks' || tab === 'history'" class="operations-pagination">
         <AppPagination v-model:page="page" :size="size" :mode="mode" :total="total" :empty="false"
           @update:size="changeMode" @update:mode="changeMode" />
+      </div>
+      <div v-else-if="tab === 'queues'" class="operations-pagination t-12 c-3">
+        平台队列共 {{ summary?.queues.length ?? 0 }} 个，采样于 {{ time(summary?.observedAt) }}；点击“查看任务”可按队列筛选。
       </div>
       <div v-else class="operations-pagination t-12 c-3">进程存活按最近心跳判断，采样于 {{ time(summary?.observedAt) }}。</div>
     </div>
@@ -318,16 +407,18 @@ const queueSnapshotColumns = [
           <a-descriptions-item label="进程">{{ 'processId' in detail ? detail.processId : detail.id }}</a-descriptions-item>
           <a-descriptions-item label="采样时间">{{ time(detailObservedAt) }}</a-descriptions-item>
         </a-descriptions>
+        <a-tabs default-active-key="metrics" class="operations-detail-tabs">
+        <a-tab-pane key="queue" tab="队列快照">
         <div class="operations-detail-section">
-          <strong class="t-14">分钟队列快照</strong>
+          <span class="t-14 fw-600 c-1">分钟队列快照</span>
           <template v-if="queueSnapshot">
             <div class="t-12 c-3">观测于 {{ time(queueSnapshot.observedAt) }} · 失败与完成任务按最近 {{ queueSnapshot.countWindowHours }} 小时去重计数，其余为当时值。</div>
             <a-alert v-if="!queueSnapshot.available" type="warning" show-icon message="该分钟队列状态未观测"
               :description="queueSnapshot.code || '队列观测暂不可用'" />
             <a-table v-else :columns="queueSnapshotColumns" :data-source="snapshotQueues" row-key="queue" :pagination="false"
-              size="small" :scroll="{ x: 1070 }" :locale="{ emptyText: '该分钟暂无队列记录' }">
+              size="small" table-layout="fixed" :locale="{ emptyText: '该分钟暂无队列记录' }">
               <template #bodyCell="{ column, record }">
-                <span v-if="column.key === 'queue'">{{ record.queue }}</span>
+                <div v-if="column.key === 'queue'" class="operations-ellipsis" :title="record.queue">{{ record.queue }}</div>
                 <span v-else-if="column.key === 'lastCompletedAt'" class="t-12 num">{{ time(record.lastCompletedAt) }}</span>
                 <span v-else class="num" :class="column.key === 'failed' && record.failed ? 'c-error' : ''">{{ observedNumber(record[column.key]) }}</span>
               </template>
@@ -335,36 +426,40 @@ const queueSnapshotColumns = [
           </template>
           <div v-else class="t-12 c-3">该进程采样未包含队列观测。</div>
         </div>
+        </a-tab-pane>
+        <a-tab-pane key="metrics" tab="请求与数据库">
         <div class="operations-detail-section">
-          <strong class="t-14">请求与数据库耗时</strong>
+          <span class="t-14 fw-600 c-1">请求与数据库耗时</span>
           <div class="t-12 c-3">
             采样窗口 {{ observedNumber(detail.metrics.windowSeconds) }} 秒 · 进程运行 {{ observedNumber(detail.metrics.uptimeSeconds) }} 秒
             · 处理中请求 {{ observedNumber(detail.metrics.inFlight) }}
           </div>
           <div class="t-12 c-3">P95 上界使用固定延迟桶估算，超过 60 秒显示 &gt;60,000。各指标仅覆盖当前进程采样窗口。</div>
-          <strong class="t-14">HTTP 请求</strong>
+          <span class="t-14 fw-600 c-1">HTTP 请求</span>
           <a-table :columns="httpColumns" :data-source="detail.metrics.http ?? []" row-key="name" :pagination="false"
-            size="small" :scroll="{ x: 1100 }" :locale="{ emptyText: '该采样没有 HTTP 耗时观测' }">
+            size="small" table-layout="fixed" :locale="{ emptyText: '该采样没有 HTTP 耗时观测' }">
             <template #bodyCell="{ column, record }">
               <span v-if="column.key === 'name'" class="operations-metric-name">{{ record.name }}</span>
               <span v-else-if="column.key === 'p95UpperMs'" class="num">{{ p95Text(record) }}</span>
               <span v-else class="num" :class="column.key === 'errors' && record.errors ? 'c-error' : ''">{{ observedNumber(record[column.key]) }}</span>
             </template>
           </a-table>
-          <strong class="t-14">数据库查询</strong>
+          <span class="t-14 fw-600 c-1">数据库查询</span>
           <a-table :columns="timingColumns" :data-source="detail.metrics.db ?? []" row-key="name" :pagination="false"
-            size="small" :scroll="{ x: 675 }" :locale="{ emptyText: '该采样没有数据库耗时观测' }">
+            size="small" table-layout="fixed" :locale="{ emptyText: '该采样没有数据库耗时观测' }">
             <template #bodyCell="{ column, record }">
-              <span v-if="column.key === 'name'">{{ record.name }}</span>
+              <span v-if="column.key === 'name'" class="operations-metric-name">{{ record.name }}</span>
               <span v-else-if="column.key === 'p95UpperMs'" class="num">{{ p95Text(record) }}</span>
               <span v-else class="num" :class="column.key === 'errors' && record.errors ? 'c-error' : ''">{{ observedNumber(record[column.key]) }}</span>
             </template>
           </a-table>
         </div>
+        </a-tab-pane>
+        <a-tab-pane key="pools" tab="连接池">
         <div class="operations-detail-section">
-          <strong class="t-14">连接池观测</strong>
+          <span class="t-14 fw-600 c-1">连接池观测</span>
           <a-table :columns="poolColumns" :data-source="poolRows" row-key="name" :pagination="false" size="small"
-            :scroll="{ x: 740 }" :locale="{ emptyText: '该采样没有连接池观测' }">
+            table-layout="fixed" :locale="{ emptyText: '该采样没有连接池观测' }">
             <template #bodyCell="{ column, record }">
               <span v-if="column.key === 'initialized'" :class="record.initialized ? 'c-2' : 'c-warning'">{{ record.initialized ? '已初始化' : '未初始化' }}</span>
               <span v-else-if="column.key === 'checkedOut'" class="num">{{ record.initialized ? observedNumber(record.checkedOut) : '未初始化' }}</span>
@@ -373,26 +468,31 @@ const queueSnapshotColumns = [
           </a-table>
           <div v-if="detail.pools.queue" class="t-12 c-3">队列连接池配置上限 {{ observedNumber(detail.pools.queue.maxSize) }}</div>
         </div>
+        </a-tab-pane>
+        </a-tabs>
       </template>
     </a-drawer>
   </section>
 </template>
 
 <style scoped>
-.operations { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; gap: 12px; padding: 16px; }
-.operations-toolbar, .operations-observation, .operations-tools, .operations-context, .operations-queue-head, .operations-queue-counts, .operations-list-head, .operations-filters { display: flex; align-items: center; gap: 8px 16px; }
+.operations { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; gap: 20px; padding: 24px; }
+.operations-toolbar, .operations-observation, .operations-tools, .operations-context, .operations-list-head, .operations-filters { display: flex; align-items: center; gap: 8px 16px; }
 .operations-toolbar, .operations-list-head { justify-content: space-between; flex: none; flex-wrap: wrap; }
 .operations-observation { align-items: flex-start; flex-direction: column; gap: 4px; }
 .operations-tools { flex-wrap: wrap; }
 .operations-context { flex: none; flex-wrap: wrap; }
 .operations-unobserved { padding: 16px; display: flex; gap: 8px; align-items: center; }
-.operations-queues { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 16px; }
-.operations-queue { min-width: 0; padding: 8px 12px; border-left: 2px solid var(--g5); background: var(--g2); }
-.operations-queue-head { justify-content: space-between; flex-wrap: wrap; gap: 4px; }
-.operations-queue-counts { padding: 4px 0; flex-wrap: wrap; }
+.operations-queue-bar { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 20px 0; border-top: var(--border); border-bottom: var(--border); }
+.operations-queue-stats { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 16px; min-width: 0; }
+.operations-stat { display: flex; flex-direction: column; gap: 8px; padding: 0 20px; border-right:var(--border); }
+.operations-stat:first-child { padding-left:0; }.operations-stat:last-child { border-right:0; }
+.operations-stat > .num { font-size:24px; line-height:1.2; font-weight:500; }
+.operations-queue-actions { display: flex; justify-content:flex-end; align-items: center; gap: 12px; flex: none; }
 .operations-stale { opacity: .7; }
 .operations-list { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .operations-list-head { gap: 4px 16px; }
+.operations-tabs { flex: 1; min-width: 0; }
 .operations-list-head :deep(.ant-tabs-nav) { margin-bottom: 8px; }
 .operations-filters { flex-wrap: wrap; padding-bottom: 8px; }
 .operations-filters :deep(.ant-select) { width: 180px; }
@@ -400,8 +500,10 @@ const queueSnapshotColumns = [
 .operations-table :deep(.ant-table-tbody > tr > td) { height: 64px; }
 .operations-pagination { flex: none; min-height: 40px; padding-top: 8px; }
 .operations-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.operations-detail-section { display: flex; flex-direction: column; gap: 8px; padding-top: 24px; }
+.operations-detail-tabs { margin-top:24px; }
+.operations-detail-section { display: flex; flex-direction: column; gap: 16px; }
 .operations-metric-name { overflow-wrap: anywhere; }
 @media (max-width: 1200px) { .operations-toolbar { align-items: flex-start; } }
-@media (max-width: 760px) { .operations { padding: 12px; } .operations-queues { grid-template-columns: repeat(2, minmax(0, 1fr)); } .operations-filters :deep(.ant-select) { width: 150px; } }
+@media (max-width: 1100px) { .operations-queue-stats { grid-template-columns:repeat(4,minmax(0,1fr)); row-gap:24px; } }
+@media (max-width: 760px) { .operations { padding: 12px; } .operations-filters :deep(.ant-select) { width: 150px; } }
 </style>

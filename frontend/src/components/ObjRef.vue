@@ -10,11 +10,11 @@ if (import.meta.env.DEV) checkObject(props.kind, props.id, 'ObjRef');
 </script>
 
 <template>
-  <HoverCard :kind="props.kind" :id="props.id" :underline="false">
-    <a class="obj-ref" @click.prevent="open(props.kind, props.id)"><slot /></a>
+  <HoverCard :kind="props.kind" :id="props.id" :underline="false" :focusable="false">
+    <button type="button" class="ui-text-btn obj-ref" @click="open(props.kind, props.id)"><slot /></button>
   </HoverCard>
 </template>
 
 <style scoped>
-.obj-ref { color: var(--brand); }
+.obj-ref { display: inline; vertical-align: baseline; }
 </style>

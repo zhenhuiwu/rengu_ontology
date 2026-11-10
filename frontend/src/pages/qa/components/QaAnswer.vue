@@ -131,7 +131,7 @@ const barOption = computed(() => ({
       <span class="fw-600">智能问数</span>
       <span class="c-3">{{ metricLabel }} · 按 {{ ANSWERED_VER }} 回答 · 数据截至 {{ mc.dataAsOf }} ·
         <a-tooltip title="本体版本、筛选、口径校验与权限过滤">
-          <a class="qa-ans-basis-link" @click="showBasis = !showBasis">依据 <UpOutlined v-if="showBasis" /><DownOutlined v-else /></a>
+          <button type="button" class="ui-text-btn qa-ans-basis-link" @click="showBasis = !showBasis">依据 <UpOutlined v-if="showBasis" /><DownOutlined v-else /></button>
         </a-tooltip>
       </span>
     </div>
@@ -226,6 +226,7 @@ const barOption = computed(() => ({
 .qa-ans-av { background: var(--g1); border: 1px solid var(--g6); color: var(--brand); }
 .qa-ans-basis-link { color: var(--g8); }
 .qa-ans-basis-link:hover { color: var(--brand); }
+:global(html[data-chrome="navy"]) .qa-ans-basis-link:hover { color: #93C5FD; }
 .qa-ans-basis { margin-bottom: 10px; }
 .qa-ans-clarify { padding: 4px 12px; margin-bottom: 10px; }
 .qa-ans-ask { padding: 8px 12px; margin-bottom: 0; }

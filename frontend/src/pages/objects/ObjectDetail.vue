@@ -204,7 +204,7 @@ function ask(q = '') { askInitial.value = q; askOpen.value = true; }
   <div v-else-if="!row" class="panel od-missing"><a-empty :description="`没有找到${meta.name} ${id}`"><a-button @click="goBack">返回对象搜索</a-button></a-empty></div>
   <div v-else class="od">
     <div class="panel od-head">
-      <a class="od-back t-12" @click="goBack"><LeftOutlined /> {{ backLabel }}</a>
+      <button type="button" class="ui-text-btn od-back t-12" @click="goBack"><LeftOutlined /> {{ backLabel }}</button>
       <div class="od-title">
         <span class="t-20 fw-600 od-name" :title="row.title">{{ row.title }}</span>
         <a-tag class="od-kind">{{ meta.name }}</a-tag><a-tag v-if="got?.mirrorCompleteness === 'partial'">部分同步</a-tag>
@@ -255,8 +255,8 @@ function ask(q = '') { askInitial.value = q; askOpen.value = true; }
             <a-empty v-else-if="!relatedError && !rels.length" description="这个类型没有已发布的关系" />
             <div v-for="g in rels" :key="g.link.id" class="od-rel">
               <div class="od-rel-head"><span class="fw-600">{{ g.link.label }} <span class="c-3 t-12">{{ typeNames[g.link.other] ?? g.link.other }}</span></span>
-                <a v-if="!qaLive && g.state === 'ok' && g.total > g.items.length" class="t-12" @click="moreRel(g)">全部 {{ g.total }} 个</a></div>
-              <div v-for="r in g.items" :key="r.id" class="od-rel-row"><a class="od-ell" @click="openRel(g, r)">{{ r.title }}</a><span class="c-3 num t-12">{{ r.id }}</span></div>
+                <button v-if="!qaLive && g.state === 'ok' && g.total > g.items.length" type="button" class="ui-text-btn t-12" @click="moreRel(g)">全部 {{ g.total }} 个</button></div>
+              <div v-for="r in g.items" :key="r.id" class="od-rel-row"><button type="button" class="ui-text-btn od-ell od-rel-link" @click="openRel(g, r)">{{ r.title }}</button><span class="c-3 num t-12">{{ r.id }}</span></div>
               <div v-if="!g.items.length" class="od-rel-deny t-12 c-3">{{ relNote[g.state] }}</div>
               <AppPagination v-if="qaLive && g.state === 'ok' && g.total" :page="g.page || 1" :size="REL_SIZE" :total="g.total" variant="simple" :empty="false" :inert="relatedLoading || undefined" @update:page="(p: number) => relatedPage(g, p)" />
             </div>
@@ -314,7 +314,7 @@ function ask(q = '') { askInitial.value = q; askOpen.value = true; }
 .od-sec + .od-sec { margin-top: 16px; }
 .od-sec-title { margin-bottom: 8px; }
 .od-lt { padding: 8px 12px; border: var(--border); border-radius: var(--radius); white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; }
-.od-lt-desc { margin-left: 8px; font-weight: normal; cursor: help; }
+.od-lt-desc { margin-left: 8px; font-weight: var(--fw-regular); cursor: help; }
 .od-mets { display: flex; flex-wrap: wrap; gap: 8px; }
 .od-rels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-content: start; }
 .od-rel { border: var(--border); border-radius: var(--radius); padding: 4px 12px 8px; }
@@ -322,6 +322,7 @@ function ask(q = '') { askInitial.value = q; askOpen.value = true; }
 .od-rel-deny { padding: 8px 0; }
 .od-rel-row { display: flex; align-items: center; gap: 12px; height: 32px; }
 .od-ell { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.od-rel-link { display: block; }
 .od-side { width: 340px; flex: none; display: flex; flex-direction: column; gap: var(--gap); }
 .od-acts { padding: 4px 0; }
 .od-act { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }

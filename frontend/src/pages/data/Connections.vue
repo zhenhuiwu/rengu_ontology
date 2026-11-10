@@ -212,7 +212,7 @@ const cdcName = ref('');
 async function onBindingSaved() { await loadMappings(); await syncPanel.value?.refresh(); }
 const cdcStates = ref<Record<string, CdcState>>({});
 const cdcErrors = ref<Record<string, string>>({});
-const cdcBusy = ref(''), cdcDetail = ref('');
+const cdcBusy = ref(''), cdcDetail = ref(''), cdcSqlOpen = ref(false);
 const cdcProbes = ref<Record<string, CdcProbe>>({});
 const cdcPlan = ref<CdcPlan>(), cdcPlanVersion = ref(0);
 const cdcPhase: Record<string, string> = { not_installed: '未安装捕获', installed: '已安装，待启用', snapshot: '初始同步中', catching_up: '追赶增量', streaming: '持续同步中', paused: '已暂停消费', reconnecting: '正在重连', failed: '同步失败' };
@@ -237,11 +237,11 @@ async function loadCdc(poll = false) {
     cdcStates.value = states; cdcErrors.value = errors;
   } finally { if (n === cdcSeq) cdcPending = false; }
 }
-watch([contextKey, () => selected.value?.id, tab], () => { ++cdcSeq; cdcPending = false; cdcBusy.value = ''; cdcStates.value = {}; cdcErrors.value = {}; cdcProbes.value = {}; cdcDetail.value = ''; cdcPlan.value = undefined; }, { immediate: true });
+watch([contextKey, () => selected.value?.id, tab], () => { ++cdcSeq; cdcPending = false; cdcBusy.value = ''; cdcStates.value = {}; cdcErrors.value = {}; cdcProbes.value = {}; cdcDetail.value = ''; cdcSqlOpen.value = false; cdcPlan.value = undefined; }, { immediate: true });
 const cdcTimer = window.setInterval(() => { if (!document.hidden) void loadCdc(true); }, 3000);
 onScopeDispose(() => window.clearInterval(cdcTimer));
 async function openCdc(id: string, name = id) {
-  const key = contextKey(); cdcName.value = name; cdcDetail.value = id; cdcPlan.value = undefined;
+  const key = contextKey(); cdcName.value = name; cdcDetail.value = id; cdcSqlOpen.value = false; cdcPlan.value = undefined;
   const [, mirror] = await Promise.allSettled([loadCdc(), getObjectMirror(id)]);
   if (key !== contextKey() || cdcDetail.value !== id) return;
   mysqlServerId.value = cdcStates.value[id]?.serverId ?? 160081;
@@ -263,7 +263,7 @@ async function cdcAction(action: 'probe' | 'plan' | 'install' | 'enable' | 'paus
   try {
     if (action === 'probe') { const result = await probeObjectCdc(id); if (key === contextKey() && id === cdcDetail.value) cdcProbes.value[id] = result; }
     else if (action === 'plan') { const result = await planObjectCdc(id, state.version!, cdcBinlog.value ? mysqlServerId.value : undefined, !cdcBinlog.value && state.enabled); if (key === contextKey() && id === cdcDetail.value) { cdcPlan.value = result; cdcPlanVersion.value = state.version!; } }
-    else if (action === 'install') { await installObjectCdc(id, cdcPlanVersion.value, cdcPlan.value!.planDigest); if (key === contextKey() && id === cdcDetail.value) cdcPlan.value = undefined; }
+    else if (action === 'install') { await installObjectCdc(id, cdcPlanVersion.value, cdcPlan.value!.planDigest); if (key === contextKey() && id === cdcDetail.value) { cdcPlan.value = undefined; cdcSqlOpen.value = false; } }
     else if (action === 'pause') await pauseObjectCdc(id);
     else if (action === 'resume') await resumeObjectCdc(id, state.version!);
     else if (action === 'consume') await consumeObjectCdcOnce(id, state.version!);
@@ -465,7 +465,7 @@ watch(() => form.type, (t, old) => {
 });
 watch(() => form.mode, (mode) => { if (mirrorType() && mode === '定时全量' && (!form.cron || form.cron === '-')) form.cron = '0 * * * *'; });
 const openForm = (m: 'new' | 'edit') => setQuery({ form: m });
-const closeForm = async () => { if (formDirty.value && !(await confirmDiscard())) return; setQuery({ form: undefined }); };
+const closeForm = async () => { if (saving.value || (formDirty.value && !(await confirmDiscard()))) return; setQuery({ form: undefined }); };
 const formTesting = ref(false);
 async function formTest() {
   if (formTesting.value) return;
@@ -577,16 +577,16 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <a-input-search v-model:value="kw" size="small" placeholder="名称 / 主机 / 库名或索引" />
       </div>
       <div class="cn-items side-list-items">
-        <div
-          v-for="d in listPaged.items" :key="d.id" class="cn-item side-list-item" :class="{ on: selected?.id === d.id, active: selected?.id === d.id }"
+        <button
+          v-for="d in listPaged.items" :key="d.id" type="button" class="cn-item side-list-item" :class="{ on: selected?.id === d.id, active: selected?.id === d.id }"
           @click="onSelect(d.id)"
         >
-          <div class="cn-item-l1 side-list-row" :title="`${d.name}（${d.type}）· 负责人 ${d.owner} · 最近测试 ${d.lastTest ? d.lastTest.time : '未测试'}`">
+          <span class="cn-item-l1 side-list-row" :title="`${d.name}（${d.type}）· 负责人 ${d.owner} · 最近测试 ${d.lastTest ? d.lastTest.time : '未测试'}`">
             <span class="cn-type t-12">{{ typeShort[d.type] }}</span>
             <span class="t-14 cn-ellip side-list-name">{{ d.name }}</span>
             <a-badge :status="statusBadge(d.status)" :text="d.status" class="cn-badge" />
-          </div>
-        </div>
+          </span>
+        </button>
       </div>
       <div class="side-list-foot"><AppPagination v-model:page="listPage" variant="simple" :total="real ? listTotal : filtered.length" :size="LIST_SIZE" unit="个" :empty="!!selected" /></div>
     </div>
@@ -615,7 +615,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <a-tab-pane key="tables" :tab="nativeSource ? '索引' : '库表'" />
         <a-tab-pane v-if="real && ['达梦 DM8', 'MySQL'].includes(selected.type)" key="sync" tab="同步计划" />
       </a-tabs>
-      <a-alert v-if="selected.lastTest?.msg.includes('库表清单刷新失败')" type="warning" :message="selected.lastTest.msg" show-icon style="margin: 12px 16px" />
+      <a-alert v-if="selected.lastTest?.msg.includes('库表清单刷新失败')" type="warning" :message="selected.lastTest.msg" show-icon class="cn-refresh-alert" />
 
       <div v-if="tab === 'params'" class="cn-body">
         <a-descriptions :column="2" bordered size="small" class="cn-desc">
@@ -681,7 +681,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <div class="t-14 fw-600 c-1 cn-runs-title">最近同步</div>
         <div v-if="!syncRuns.length" class="c-3 t-12">还没有同步记录</div>
         <div v-for="(r, k) in syncRuns" :key="k" class="cn-run">
-          <span class="cn-dot" :class="runColor(r.result)" />
+          <span class="cn-dot" :class="runColor(r.result)" aria-hidden="true" />
           <span class="num c-2 cn-run-time">{{ r.time }}</span>
           <span class="cn-run-res" :class="runColor(r.result)">{{ r.result }} <span class="c-3">{{ r.origin === 'demo' ? '· 演示记录' : r.origin === 'unverified' ? '· 来源未验证' : '' }}</span></span>
           <span class="num c-2 cn-run-n">{{ r.result === '失败' ? EMPTY : `${fmtInt(r.rows)} 行` }}</span>
@@ -696,7 +696,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
   </div>
 
   <ObjectMappingModal v-if="selected && mappingTable" v-model:open="mappingOpen" :datasource-id="selected.id" :datasource-name="selected.name" :datasource-type="selected.type" :schema="mappingTable.schema" :table="mappingTable.name" :current-object-id="mappedObjects(mappingTable)[0]?.objectId" @saved="onBindingSaved" />
-  <a-modal :open="!!cdcDetail" :title="cdcCurrent?.supported ? cdcBinlog ? 'MySQL binlog CDC' : '事务触发器 CDC' : 'CDC 能力状态'" :z-index="900" :width="880" :footer="null" :closable="!cdcBusy" :mask-closable="!cdcBusy" :keyboard="!cdcBusy" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }" @cancel="cdcDetail = ''">
+  <a-modal :open="!!cdcDetail" :title="cdcCurrent?.supported ? cdcBinlog ? 'MySQL binlog CDC' : '事务触发器 CDC' : 'CDC 能力状态'" :width="'min(880px, 94vw)'" :footer="null" :closable="!cdcBusy" :mask-closable="!cdcBusy" :keyboard="!cdcBusy" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }" @cancel="cdcDetail = ''; cdcSqlOpen = false">
     <p class="cn-cdc-source">{{ cdcObject?.name }} · {{ cdcDetail }}</p>
     <a-alert v-if="cdcErrors[cdcDetail]" type="error" :message="cdcErrors[cdcDetail]" show-icon />
     <template v-if="cdcCurrent">
@@ -729,17 +729,33 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
       </div>
       <p v-if="cdcProbes[cdcDetail]" class="cn-cdc-source">{{ cdcProbes[cdcDetail].message || cdcProbes[cdcDetail].error || cdcProbes[cdcDetail].details?.error || cdcProbes[cdcDetail].details?.message || (cdcProbes[cdcDetail].supported ? '当前对象支持事务触发器 CDC' : '当前对象不支持 CDC') }}<template v-if="cdcProbes[cdcDetail].requiredPrivileges?.length"> · 所需权限：{{ cdcProbes[cdcDetail].requiredPrivileges?.join('、') }}</template></p>
       <template v-if="cdcCurrent.supported && cdcPlan">
-        <p class="cn-cdc-source">源表：{{ cdcPlan.capture.schema }}.{{ cdcPlan.capture.table }}。将创建下列 SQL 中的捕获资源，请核对后安装。</p>
-        <p v-if="cdcBinlog" class="t-12">不执行源DDL；确认后可启用此授权表的binlog订阅。</p><pre v-else class="cn-cdc-sql">{{ cdcSql }}</pre>
-        <template v-if="cdcPlan.bootstrapFenceSql"><p class="t-12">安装后事务栅栏：请求源表排他锁，成功后 COMMIT 释放锁；存在未结束事务或缺少 LOCK 权限时，须处理后重试同一安装计划。</p><pre class="cn-cdc-sql">{{ cdcFenceSql }}</pre></template>
-        <div class="cn-cdc-actions"><a-button v-if="!cdcBinlog" @click="downloadCdcSql">下载 SQL</a-button><a-button v-if="cdcPlan.previewOnly" :disabled="readonly || !!cdcBusy" @click="prepareCaptureInstall">暂停消费并准备安装</a-button><a-button v-else type="primary" :disabled="readonly || !!cdcBusy || cdcCurrent.enabled || cdcCurrent.version !== cdcPlanVersion" :loading="cdcBusy === 'install'" @click="cdcAction('install')">{{ cdcBinlog ? '确认订阅配置' : '确认安装源捕获' }}</a-button></div>
+        <p class="cn-cdc-source">源表：{{ cdcPlan.capture.schema }}.{{ cdcPlan.capture.table }}。将创建捕获资源，请核对后安装。</p>
+        <p v-if="cdcBinlog" class="t-12">不执行源DDL；确认后可启用此授权表的binlog订阅。</p>
+        <p v-else class="t-12 c-3">源捕捉安装与事务栅栏 SQL 已整理，请核对并交由 DBA 执行后再确认安装。</p>
+        <div class="cn-cdc-actions"><a-button v-if="!cdcBinlog" @click="cdcSqlOpen = true">查看安装 SQL</a-button><a-button v-if="!cdcBinlog" @click="downloadCdcSql">下载 SQL</a-button><a-button v-if="cdcPlan.previewOnly" :disabled="readonly || !!cdcBusy" @click="prepareCaptureInstall">暂停消费并准备安装</a-button><a-button v-else type="primary" :disabled="readonly || !!cdcBusy || cdcCurrent.enabled || cdcCurrent.version !== cdcPlanVersion" :loading="cdcBusy === 'install'" @click="cdcAction('install')">{{ cdcBinlog ? '确认订阅配置' : '确认安装源捕获' }}</a-button></div>
       </template>
     </template>
   </a-modal>
+  <a-drawer :open="!!cdcDetail && cdcSqlOpen" :z-index="1050" :width="'min(760px, 100vw)'" title="DBA CDC 安装与授权 SQL" @close="cdcSqlOpen = false">
+    <template v-if="cdcPlan">
+      <p class="cn-cdc-source">{{ cdcObject?.name }} · {{ cdcPlan.capture.schema }}.{{ cdcPlan.capture.table }}</p>
+      <pre class="cn-cdc-sql">{{ cdcSql }}</pre>
+      <template v-if="cdcPlan.bootstrapFenceSql">
+        <a-alert type="info" show-icon message="安装后事务栅栏" description="请求源表排他锁并 COMMIT 释放；若存在未结束事务或缺少 LOCK 权限，处理后重试同一安装计划。" class="cn-cdc-fence-note" />
+        <pre class="cn-cdc-sql">{{ cdcFenceSql }}</pre>
+      </template>
+    </template>
+    <template #footer>
+      <div class="ui-drawer-foot">
+        <a-button @click="downloadCdcSql">下载 SQL</a-button>
+        <a-button type="primary" @click="cdcSqlOpen = false">关闭</a-button>
+      </div>
+    </template>
+  </a-drawer>
   <CdcEventMappingModal v-if="cdcDetail && cdcCurrent?.version" v-model:open="cdcEventMappingOpen" :object-id="cdcDetail" :version="cdcCurrent.version" :paused="!cdcCurrent.enabled" />
   <MirrorHistoryDrawer v-model:open="dataHistoryOpen" :object-code="mirrorHistory" :readonly="readonly || effectiveRole() !== 'owner'" />
-  <a-modal :open="!!mirrorHistory" title="数据同步运行记录" :footer="null" :width="760" @cancel="mirrorHistory = '';dataHistoryOpen=false">
-    <a-button style="margin-bottom:16px" @click="dataHistoryOpen=true">历史数据</a-button>
+  <a-modal :open="!!mirrorHistory" title="数据同步运行记录" :footer="null" :width="'min(760px, 94vw)'" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }" @cancel="mirrorHistory = '';dataHistoryOpen=false">
+    <a-button class="ui-mb-16" @click="dataHistoryOpen=true">历史数据</a-button>
     <a-descriptions v-if="mirrorHistoryState" :column="2" size="small" class="cn-mirror-details">
       <a-descriptions-item label="当前状态">{{ mirrorText(mirrorHistoryState) }}</a-descriptions-item><a-descriptions-item label="已处理 / 当前镜像">{{ fmtInt(mirrorHistoryState.processed) }} / {{ fmtInt(mirrorHistoryState.currentStored) }} 行</a-descriptions-item>
       <a-descriptions-item label="源数据核验">{{ mirrorTime(mirrorHistoryState.dataCheckedAt) }}</a-descriptions-item><a-descriptions-item label="镜像数据写入">{{ mirrorTime(mirrorHistoryState.dataUpdatedAt) }}</a-descriptions-item>
@@ -752,16 +768,16 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
       <template #bodyCell="{column,record}"><span v-if="column.key === 'trigger'">{{ record.trigger === 'cdc_snapshot' ? 'CDC 初始同步' : record.trigger === 'scheduled' ? '定时' : '手动' }}</span><span v-else-if="column.key === 'status'">{{ record.status === 'succeeded' && !record.complete ? '未完成' : runLabels[record.status] || record.status }}</span><span v-else-if="column.key === 'startedAt'" class="num" :title="record.startedAt || undefined">{{ mirrorTime(record.startedAt) }}</span><span v-else-if="column.key === 'counts'">{{ record.readCount }} / {{ record.writeCount }}</span><span v-else-if="column.key === 'result'">{{ record.error || (record.complete ? '本轮扫描完成' : '尚未完整同步') }}</span></template>
     </a-table><AppPagination v-model:page="mirrorHistoryPage" variant="simple" :total="mirrorHistoryTotal" :size="10" unit="次" />
   </a-modal>
-  <a-modal v-model:open="schemaOpen" title="选择要更新的 Schema" ok-text="更新目录" :confirm-loading="schemaBusy" :ok-button-props="{disabled:!chosenSchemas.length || chosenSchemas.length > 32}" @ok="refreshSchemas">
+  <a-modal v-model:open="schemaOpen" title="选择要更新的 Schema" :width="'min(520px, 94vw)'" ok-text="更新目录" :confirm-loading="schemaBusy" :closable="!schemaBusy" :mask-closable="!schemaBusy" :keyboard="!schemaBusy" :cancel-button-props="{ disabled: schemaBusy }" :ok-button-props="{disabled:!chosenSchemas.length || chosenSchemas.length > 32}" @ok="refreshSchemas">
     <p class="t-12 c-3">只读取所选 Schema 的表目录；字段和主键在选择表导入时按需读取，不复制源数据。</p>
-    <a-select v-model:value="chosenSchemas" mode="multiple" show-search :options="schemas.map(s => ({value:s,label:s}))" style="width:100%" placeholder="选择 1 至 32 个 Schema" />
+    <a-select v-model:value="chosenSchemas" mode="multiple" show-search :options="schemas.map(s => ({value:s,label:s}))" class="ui-full" placeholder="选择 1 至 32 个 Schema" />
     <p v-if="!schemas.length" class="t-12 c-3">此连接没有可访问的 Schema。</p>
   </a-modal>
   <ExternalReadBindingModal v-if="governedObject && externalType" v-model:open="governedOpen" :object-id="governedObject" :datasource-type="selected?.type" @saved="onBindingSaved" />
   <GovernedBindingModal v-else-if="governedObject" v-model:open="governedOpen" :object-id="governedObject" @saved="loadTables()" />
   <a-drawer
-    :open="!!formMode" :width="560" :title="formMode === 'edit' ? `编辑连接 · ${selected?.name ?? ''}` : '新建数据连接'"
-    :mask-closable="true" @close="closeForm"
+    :open="!!formMode" :width="'min(560px, 100vw)'" :title="formMode === 'edit' ? `编辑连接 · ${selected?.name ?? ''}` : '新建数据连接'"
+    :mask-closable="!saving" :closable="!saving" :keyboard="!saving" @close="closeForm"
   >
     <a-form layout="vertical" :model="form" class="cn-form">
       <a-form-item label="名称" required><a-input v-model:value="form.name" placeholder="例如：POS 交易库（华东）" /></a-form-item>
@@ -820,7 +836,9 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-cdc-summary { flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; color: var(--g8); }
 .cn-cdc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .cn-cdc-source { overflow-wrap: anywhere; }
-.cn-cdc-sql { max-height: 300px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--g2); border: var(--border); border-radius: var(--radius); font-size: 12px; }
+.cn-refresh-alert { margin: 12px 16px; }
+.cn-cdc-fence-note { margin: 16px 0 8px; }
+.cn-cdc-sql { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--g2); border: var(--border); border-radius: var(--radius); font-size: var(--fs-12); }
 .cn-map-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cn-menu-name { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cn { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
@@ -833,7 +851,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-type { flex: none; min-width: 42px; text-align: center; border: var(--border); border-radius: 4px; color: var(--g8); line-height: 18px; }
 .cn-ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .cn-badge { margin-left: auto; flex: none; }
-.cn-item :deep(.ant-badge-status-text) { color: var(--g9); font-size: 12px; line-height: 18px; font-weight: 400; }
+.cn-item :deep(.ant-badge-status-text) { color: var(--g9); font-size: var(--fs-12); line-height: 18px; font-weight: var(--fw-regular); }
 .cn-detail { flex: 1; min-width: 0; }
 .cn-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 20px 6px; }
 .cn-title { display: flex; flex: 1 1 480px; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
@@ -857,7 +875,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-tbar { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 8px; }
 .cn-tscroll { flex: 1; min-height: 0; min-width: 0; }
 /* Keep the table pager outside the fixed build-assistant launcher's 118px + edge/gap area. */
-.cn-tpager { padding: 6px 160px 0 0; }
+.cn-tpager { padding: 6px 0 0; }
 .cn-desc :deep(.ant-descriptions-item-label) { width: 140px; }
 .cn-desc :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
 .cn-desc :deep(.ant-descriptions-item-content) { overflow-wrap: anywhere; }
@@ -872,4 +890,6 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .cn-full { width: 100%; }
 .cn-foot { display: flex; justify-content: space-between; align-items: center; }
+button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
+button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
 </style>

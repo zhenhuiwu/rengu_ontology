@@ -203,7 +203,7 @@ const triggerEnabled = computed(() => props.rule.trigger.kind === '事件' ? pro
     </a-form>
     <WorkflowRuleBindingEditor v-if="rule.output === '告警'" :model-value="rule.trigger.automation" :editable="editable" :trigger-kind="rule.trigger.kind" :event-fields="event?.fields??[]" @update:model-value="updateTrigger({automation:$event})" />
   </div>
-  <a-modal v-model:open="dialog.open" :title="dialog.index < 0 ? '添加条件' : '编辑条件'" ok-text="采用条件" cancel-text="取消" :width="580" @ok="saveCondition">
+  <a-modal v-model:open="dialog.open" :title="dialog.index < 0 ? '添加条件' : '编辑条件'" ok-text="采用条件" cancel-text="取消" :width="'min(580px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :closable="!functionLoading" :mask-closable="false" :keyboard="!functionLoading" :ok-button-props="{ disabled: functionLoading }" @ok="saveCondition">
     <a-alert v-if="error" type="error" :message="error" show-icon class="condition-error" />
     <a-form layout="vertical">
       <a-form-item label="取值来源" extra="对象及关联字段在执行时读取当前值；事件载荷保留入站事实，不还原历史对象值。"><a-select v-model:value="dialog.source" :options="[{value:'object',label:'对象当前属性'},{value:'event',label:'事件入站载荷',disabled:rule.trigger.kind !== '事件'},{value:'metric',label:'指标口径'},{value:'function',label:'已发布函数'},{value:'relation',label:'关联对象当前属性'}]" @change="dialog.field = ''; dialog.metric = ''; dialog.version = undefined" /></a-form-item>

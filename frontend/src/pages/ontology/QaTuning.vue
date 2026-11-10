@@ -61,6 +61,8 @@ const evalTotal = computed(() => (live.value ? summary.value?.evalTotal ?? 0 : E
 
 /* 新建认证问答 */
 const newOpen = ref(false);
+const creatingCert = ref(false);
+watch(contextKey, () => { newOpen.value = false; creatingCert.value = false; });
 const nq = ref('');
 const nm = ref(real ? '' : 'gmv');
 const nd = ref<string[]>([]);
@@ -92,19 +94,24 @@ if (real) watch(contextKey, async () => {
 }, { immediate: true, flush: 'sync' });
 const newPlan = computed<SemPlan>(() => ({ metric: nm.value, dims: nd.value, time: nt.value, filter: nf.value.trim() || undefined }));
 async function createCert() {
-  if (readonly.value || (real && (!planOpts.value.metrics.length || !nm.value || !nt.value))) return;
+  if (creatingCert.value || readonly.value || !nq.value.trim() || (real && (!planOpts.value.metrics.length || !nm.value || !nt.value))) return;
   const qn = nq.value.trim();
   if (real) {
+    const ctx = contextKey();
+    creatingCert.value = true;
     try {
       const c = await apiCreateCert(qn, newPlan.value);
+      if (ctx !== contextKey()) return;
       newOpen.value = false; nq.value = ''; nd.value = []; nf.value = '';
       tuningTick.value++;
       router.replace({ query: { cq: c.id } });
       message.success(`已新建认证问答 ${c.id}（待认证）`);
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'DUPLICATE_KEY') message.warning(`已有认证问答「${qn}」`);
-      else message.error((e as Error).message);
-    }
+      if (ctx === contextKey()) {
+        if (e instanceof ApiError && e.code === 'DUPLICATE_KEY') message.warning(`已有认证问答「${qn}」`);
+        else message.error((e as Error).message);
+      }
+    } finally { creatingCert.value = false; }
     return;
   }
   if (tuning.certs.some((c) => c.question === qn)) { message.warning(`已有认证问答「${qn}」`); return; }
@@ -165,23 +172,9 @@ async function runEval() {
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-space>
+    <a-space wrap>
       <span class="t-12 c-3">本体版本 <span class="num">{{ viewVer }}</span> · 数据截至 <span class="num">{{ dataCutoff }}</span></span>
-      <a-popover v-model:open="newOpen" trigger="click" placement="bottomRight">
-        <template #content>
-          <div class="qt-pop">
-            <div class="t-14 fw-600 c-1">新建认证问答</div>
-            <div class="qt-f"><span class="t-12 c-3 qt-l">问题</span><a-input v-model:value="nq" class="qt-c" :maxlength="40" placeholder="例如：上周各大区有效订单数" /></div>
-            <div class="qt-f"><span class="t-12 c-3 qt-l">指标</span><a-select v-model:value="nm" class="qt-c" :options="planOpts.metrics" /></div>
-            <div class="qt-f"><span class="t-12 c-3 qt-l">维度</span><a-select v-model:value="nd" mode="multiple" class="qt-c" placeholder="不选为汇总" :options="planOpts.dims" /></div>
-            <div class="qt-f"><span class="t-12 c-3 qt-l">时间</span><a-select v-model:value="nt" class="qt-c" :options="planOpts.times" /></div>
-            <div class="qt-f"><span class="t-12 c-3 qt-l">过滤</span><a-input v-model:value="nf" class="qt-c" placeholder="可选，例如：大区 = 华东一区" /></div>
-            <div class="t-12 c-3">语义计划：{{ planText(newPlan) }}</div>
-            <div class="qt-btns"><a-button size="small" @click="newOpen = false">取消</a-button><a-button size="small" type="primary" :disabled="readonly || !nq.trim() || (real && (!planOpts.metrics.length || !nm || !nt))" @click="createCert">认证</a-button></div>
-          </div>
-        </template>
-        <a-tooltip :title="reason"><a-button :disabled="readonly">新建认证问答</a-button></a-tooltip>
-      </a-popover>
+      <a-tooltip :title="reason"><a-button :disabled="readonly" @click="newOpen = true">新建认证问答</a-button></a-tooltip>
       <a-select v-model:value="runGroup" class="qt-rg" :disabled="readonly" :options="runOptions" />
       <a-tooltip :title="reason"><a-button type="primary" :loading="evalStarting" :disabled="readonly || (real && (metaLoading || metaError || !evalTotal))" @click="runEval">运行评测</a-button></a-tooltip>
     </a-space>
@@ -199,6 +192,31 @@ async function runEval() {
     <FeedbackTab v-else-if="tab === 'feedback'" :readonly="readonly" :reason="reason" />
     <FreqTab v-else :readonly="readonly" :reason="reason" />
   </div>
+
+  <a-modal
+    :open="newOpen"
+    title="新建认证问答"
+    ok-text="认证"
+    cancel-text="取消"
+    :width="'min(560px, 94vw)'"
+    :confirm-loading="creatingCert"
+    :closable="!creatingCert"
+    :mask-closable="false"
+    :keyboard="!creatingCert"
+    :cancel-button-props="{ disabled: creatingCert }"
+    :ok-button-props="{ disabled: readonly || !nq.trim() || (real && (!planOpts.metrics.length || !nm || !nt)) }"
+    @ok="createCert"
+    @cancel="() => { if (!creatingCert) newOpen = false; }"
+  >
+    <a-form layout="vertical" :disabled="creatingCert || readonly" class="qt-modal-form">
+      <a-form-item label="问题" required><a-input v-model:value="nq" :maxlength="40" placeholder="例如：上周各大区有效订单数" /></a-form-item>
+      <a-form-item label="指标" required><a-select v-model:value="nm" :options="planOpts.metrics" /></a-form-item>
+      <a-form-item label="维度"><a-select v-model:value="nd" mode="multiple" placeholder="不选为汇总" :options="planOpts.dims" /></a-form-item>
+      <a-form-item label="时间" required><a-select v-model:value="nt" :options="planOpts.times" /></a-form-item>
+      <a-form-item label="过滤"><a-input v-model:value="nf" placeholder="可选，例如：大区 = 华东一区" /></a-form-item>
+      <div class="t-12 c-3">语义计划：{{ planText(newPlan) }}</div>
+    </a-form>
+  </a-modal>
 </template>
 
 <style scoped>
@@ -206,9 +224,5 @@ async function runEval() {
 .qt-tabs { flex: none; padding: 0 16px; }
 .qt-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
 .qt-rg { width: 150px; }
-.qt-pop { width: 340px; display: flex; flex-direction: column; gap: 10px; }
-.qt-f { display: flex; align-items: center; gap: 8px; }
-.qt-l { width: 32px; flex: none; }
-.qt-c { flex: 1; min-width: 0; }
-.qt-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.qt-modal-form :deep(.ant-form-item:last-of-type) { margin-bottom: 8px; }
 </style>

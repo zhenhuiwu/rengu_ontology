@@ -77,13 +77,13 @@ async function submit() {
 </script>
 
 <template>
-  <a-modal :open="open" title="固定到页面" :width="440" ok-text="固定" cancel-text="取消"
+  <a-modal :open="open" title="固定到页面" :width="'min(440px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="固定" cancel-text="取消" :closable="!busy" :mask-closable="false" :keyboard="!busy" :cancel-button-props="{ disabled: busy }"
     :ok-button-props="{ disabled: !ok, loading: busy }" @ok="submit" @cancel="emit('close')">
-    <div v-if="loadError" role="alert">{{ loadError }} <a @click="loadPages">重试</a></div>
+    <div v-if="loadError" role="alert">{{ loadError }} <button type="button" class="ui-text-btn" @click="loadPages">重试</button></div>
     <div class="qa-pin-row"><span class="c-3 qa-pin-label">卡片</span><span>{{ card }}</span></div>
     <div class="qa-pin-row">
       <span class="c-3 qa-pin-label">固定到</span>
-      <a-radio-group v-model:value="mode">
+      <a-radio-group v-model:value="mode" :disabled="busy">
         <a-radio value="exist">已有页面</a-radio>
         <a-radio value="new">新建页面</a-radio>
       </a-radio-group>
@@ -91,10 +91,10 @@ async function submit() {
     <div class="qa-pin-row">
       <span class="qa-pin-label" />
       <a-select v-if="mode === 'exist'" v-model:value="pageId" show-search option-filter-prop="label" placeholder="搜索页面"
-        :options="options" :loading="loading" :disabled="qaWriteReal && !turnId" class="qa-pin-ctl">
+        :options="options" :loading="loading" :disabled="busy || (qaWriteReal && !turnId)" class="qa-pin-ctl">
         <template #option="{ label, cards }"><div class="qa-pin-opt"><span>{{ label }}</span><span class="t-12 c-3">{{ cards }} 张卡片</span></div></template>
       </a-select>
-      <a-input v-else v-model:value="newName" placeholder="页面名称" class="qa-pin-ctl" />
+      <a-input v-else v-model:value="newName" :disabled="busy" placeholder="页面名称" class="qa-pin-ctl" />
     </div>
     <div class="qa-pin-row"><span class="qa-pin-label" /><span class="t-12 c-3">固定后保存当前问答结果及依据；自动重算尚未接入。</span></div>
   </a-modal>

@@ -43,8 +43,8 @@ onBeforeUnmount(() => { sequence++; });
 </template>
 
 <style scoped>
-.notification-settings { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
-.notification-tools { display: flex; align-items: center; justify-content: space-between; }
+.notification-settings { flex: 1; min-height: 0; overflow: auto; padding: 24px 32px 32px; display: flex; flex-direction: column; gap: 24px; }
+.notification-tools { display: flex; align-items: center; justify-content: space-between; max-width: 1040px; }
 .notification-panel, .notification-external { max-width: 1040px; border: var(--border); border-radius: var(--radius); }
 .notification-heading, .notification-external { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 24px; }
 .notification-heading { border-bottom: var(--border); }
@@ -52,7 +52,7 @@ onBeforeUnmount(() => { sequence++; });
 .notification-types { padding: 20px 24px; }
 .notification-label { margin-bottom: 8px; }
 .notification-types ul { list-style: none; margin: 0; padding: 0; }
-.notification-types li { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; }
+.notification-types li { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: center; gap: 16px; padding: 18px 0; }
 .notification-types li + li { border-top: var(--border); }
 .notification-external { margin-top: 16px; }
 </style>

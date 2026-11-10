@@ -41,9 +41,9 @@ const fit = () => { if (graph) fitGraphContent(graph); };
   <div class="gc">
     <div ref="el" class="gc-canvas" />
     <div class="gc-tools">
-      <a-button size="small" @click="zoom(0.1)"><PlusOutlined /></a-button>
-      <a-button size="small" @click="zoom(-0.1)"><MinusOutlined /></a-button>
-      <a-button size="small" @click="fit"><ExpandOutlined /></a-button>
+      <a-button size="small" aria-label="放大画布" title="放大画布" @click="zoom(0.1)"><PlusOutlined /></a-button>
+      <a-button size="small" aria-label="缩小画布" title="缩小画布" @click="zoom(-0.1)"><MinusOutlined /></a-button>
+      <a-button size="small" aria-label="适配画布" title="适配画布" @click="fit"><ExpandOutlined /></a-button>
     </div>
     <div class="gc-empty t-14 c-3"><slot name="empty" /></div>
   </div>

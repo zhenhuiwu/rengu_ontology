@@ -37,7 +37,7 @@ const readTime = (source: QaQuerySource) => {
 
 <style scoped>
 .qa-query-sources { margin: 0 40px 10px 0; color: var(--g9); }
-.qa-source-version { margin-left: 12px; color: var(--g7); }
+.qa-source-version { margin-left: 12px; color: var(--g8); }
 .qa-consistency { margin: 8px 0; color: var(--g8); }
 summary { cursor: pointer; padding: 7px 12px; width: fit-content; max-width: 100%; border-radius: var(--radius); }
 summary:hover { background: var(--g2); }
@@ -48,6 +48,6 @@ summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .qa-source-list li, .qa-query-steps li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 20px; padding: 6px 0; overflow-wrap: anywhere; }
 time, .qa-step-result { color: var(--g9); font-variant-numeric: tabular-nums; }
 .qa-query-steps { margin: 6px 0 0; padding: 6px 0 0; list-style: none; border-top: var(--border); counter-reset: steps; }
-.qa-query-steps li > span:first-child::before { counter-increment: steps; content: counter(steps) '. '; color: var(--g6); }
+.qa-query-steps li > span:first-child::before { counter-increment: steps; content: counter(steps) '. '; color: var(--g8); }
 .qa-step-result { display: inline-flex; gap: 12px; }
 </style>

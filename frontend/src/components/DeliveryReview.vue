@@ -61,7 +61,7 @@ async function submit() {
 </script>
 
 <template>
-  <a-modal :open="!!deliveryId" title="投递核查与处置" :width="760" :footer="null" @cancel="emit('close')">
+  <a-modal :open="!!deliveryId" title="投递核查与处置" :width="'min(760px, 94vw)'" :body-style="{ maxHeight: '74vh', overflowY: 'auto' }" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" :footer="null" @cancel="!saving && emit('close')">
     <a-alert v-if="error" type="error" :message="error" show-icon class="review-gap" />
     <a-spin :spinning="loading">
       <template v-if="detail">

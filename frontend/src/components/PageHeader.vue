@@ -19,8 +19,11 @@ defineProps<{ crumbs: { title: string; to?: string }[]; title: string }>();
 </template>
 
 <style scoped>
-.ph { flex: none; display: flex; align-items: flex-end; justify-content: space-between; padding: 12px 24px; background: var(--g1); border-bottom: var(--border); }
-.ph-title { margin: 4px 0 0; }
+.ph { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px 24px; padding: 16px 24px; background: var(--g1); border-bottom: var(--border); }
+.ph-left { min-width: 0; }
+.ph-crumb { font-size: var(--fs-12); }
+.ph-title { margin: 6px 0 0; overflow-wrap: anywhere; }
 .ph-title-solo { margin: 0; }
-.ph-extra { display: flex; gap: 8px; align-items: center; }
+.ph-extra { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; min-width: 0; max-width: 100%; margin-left: auto; }
+@media (max-width: 1200px) { .ph { padding: 12px 16px; gap: 12px; } }
 </style>

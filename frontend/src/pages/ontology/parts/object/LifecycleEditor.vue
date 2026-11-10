@@ -158,7 +158,7 @@ async function save() {
 </script>
 
 <template>
-  <a-modal :open="open" :title="lifecycle ? '编辑生命周期' : '新建生命周期'" :width="1120" :confirm-loading="saving"
+  <a-modal :open="open" :title="lifecycle ? '编辑生命周期' : '新建生命周期'" :width="'min(1120px, 94vw)'" :confirm-loading="saving" :cancel-button-props="{ disabled: saving }"
     ok-text="保存" :ok-button-props="{ disabled: !editable || loading || !!loadError || !!problem || !dirty }"
     :mask-closable="!saving" :keyboard="!saving" :closable="!saving" @ok="save" @cancel="close">
     <a-spin :spinning="loading">
@@ -216,7 +216,7 @@ async function save() {
 .lce-basics { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .lce-heading { display: flex; align-items: center; justify-content: space-between; padding: 16px 0 12px; }
 .lce-state-labels, .lce-state-row { display: grid; grid-template-columns: 1fr 1fr 140px 1.4fr 60px; gap: 12px; align-items: center; }
-.lce-state-labels { padding-bottom: 8px; color: var(--text-3); font-size: 12px; }
+.lce-state-labels { padding-bottom: 8px; color: var(--text-3); font-size: var(--fs-12); }
 .lce-state-row { margin-bottom: 10px; }
 .lce-transition { border: var(--border); border-radius: var(--radius); padding: 12px 16px 0; margin-bottom: 12px; }
 .lce-transition-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }

@@ -107,24 +107,32 @@ const columns = fitColumns([
 
 <template>
   <div class="panel al">
+    <div class="al-heading"><h2 class="t-20 fw-600 c-1">操作记录</h2><a-tooltip :title="reason"><a-button :disabled="readonly" :loading="exporting" @click="onExport">导出日志</a-button></a-tooltip></div>
     <div class="al-toolbar">
       <div class="al-filters">
+        <div class="al-filter"><span class="t-12 c-3">时间范围</span>
         <a-range-picker
           v-model:value="range" show-time :allow-clear="false" :presets="presets" aria-label="日志时间范围"
           format="YYYY-MM-DD HH:mm" class="al-range"
         />
+        </div>
+        <div class="al-filter"><span class="t-12 c-3">操作类型</span>
         <a-select v-model:value="action" class="al-w160" aria-label="日志动作" :options="ACTIONS.map((v) => ({ value: v, label: v === '全部' ? '全部动作' : v }))" />
+        </div>
+        <div class="al-filter"><span class="t-12 c-3">操作结果</span>
         <a-select v-model:value="result" class="al-w120" aria-label="操作结果" :options="['全部', '成功', '失败', '拒绝'].map((v) => ({ value: v, label: v === '全部' ? '全部结果' : v }))" />
+        </div>
+        <div class="al-filter"><span class="t-12 c-3">搜索记录</span>
         <a-input-group compact class="al-search">
           <a-select v-model:value="field" class="al-w96" aria-label="搜索字段" :options="[{ value: 'actor', label: '操作人' }, { value: 'target', label: '对象' }]" />
           <a-input-search v-model:value="kw" allow-clear class="al-w200" :placeholder="field === 'actor' ? '姓名 / 用户 ID' : '对象名称 / 编号'" />
         </a-input-group>
+        </div>
       </div>
-      <a-tooltip :title="reason"><a-button class="al-export" :disabled="readonly" :loading="exporting" @click="onExport">导出</a-button></a-tooltip>
     </div>
     <a-alert v-if="loadError" type="error" show-icon :message="loadError" />
     <div class="al-table paged-scroll">
-      <a-table size="small" row-key="id" :columns="columns" :loading="loading" :data-source="res.items" :pagination="false" :scroll="{ x: 1080 }">
+      <a-table size="middle" row-key="id" :columns="columns" :loading="loading" :data-source="res.items" :pagination="false" :scroll="{ x: 1080 }">
         <template #bodyCell="{ column, record }">
           <span v-if="column.key === 'result'" :class="record.result === '成功' ? 'c-2' : 'c-error'">{{ record.result }}</span>
           <span v-else-if="column.key === 'time' || column.key === 'ip'" class="num">{{ record[column.dataIndex as 'time'] }}</span>
@@ -139,15 +147,16 @@ const columns = fitColumns([
 
 <style scoped>
 .al { flex: 1; min-height: 0; min-width: 0; }
-.al-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; min-height: 64px; padding: 16px 24px; flex: none; }
-.al-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; flex: 1; min-width: 0; }
-.al-export { margin-left: auto; flex: none; }
+.al-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:24px; border-bottom:var(--border); }.al-heading h2 { margin:0; }
+.al-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 20px 24px 24px; flex: none; }
+.al-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 20px; flex: 1; min-width: 0; }
+.al-filter { display:flex; flex-direction:column; gap:8px; min-width:0; }
 .al-table { flex: 1; min-height: 0; padding: 0 24px; }
 .al-pager { min-height: 56px; padding: 8px 24px; border-top: var(--border); flex-wrap: wrap; }
 .al-w120 { width: 120px; }
 .al-w96 { width: 96px; }
 .al-w200 { width: 220px; }
-.al-range { width: 320px; }
+.al-range { width: 380px; }
 .al-search { display: flex; width: 316px; flex: none; }
 .al-w160 { width: 160px; }
 @media (max-width: 900px) {

@@ -117,7 +117,7 @@ watch(() => nc.obj, () => { nc.field = ''; if (!availableKinds.value.includes(nc
 watch(contextKey, () => { ncOpen.value = false; editingCheck.value = undefined; ++mutationSeq; busy.value = false; Object.assign(nc, ncBlank()); ncBase.value = JSON.stringify(nc); });
 const ncDirty = computed(() => ncOpen.value && JSON.stringify(nc) !== ncBase.value); useUnsavedGuard(ncDirty);
 function openNew() { if (readonly.value) return; editingCheck.value = undefined; retiring.value = false; Object.assign(nc, ncBlank()); if (!availableKinds.value.includes(nc.kind)) nc.kind = availableKinds.value[0] ?? '新鲜度'; ncBase.value = JSON.stringify(nc); ncOpen.value = true; }
-async function closeNew() { if (ncDirty.value && !(await confirmDiscard())) return; ncOpen.value = false; }
+async function closeNew() { if (busy.value) return; if (ncDirty.value && !(await confirmDiscard())) return; ncOpen.value = false; }
 const ncOk = computed(() => !!nc.name.trim() && !!nc.obj && !!nc.threshold.trim() && availableKinds.value.includes(nc.kind) && (!availableFields.value.length || availableFields.value.includes(nc.field)));
 function openEdit(check: QualityCheck) {
   if (readonly.value || busy.value || check.retired || check.pending && check.pending.status !== '草稿') return;
@@ -177,7 +177,7 @@ async function saveDefinition() {
       <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || busy || (real && !totalCount)" @click="runNow(true)">全部运行</a-button></a-tooltip>
     </a-space>
   </Teleport>
-  <a-drawer :open="ncOpen && !readonly" :width="480" :title="editingCheck ? '编辑检查' : '新建检查'" @close="closeNew">
+  <a-drawer :open="ncOpen && !readonly" :width="'min(480px, 100vw)'" :title="editingCheck ? '编辑检查' : '新建检查'" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" @close="closeNew">
     <a-form layout="vertical" :model="nc">
       <a-form-item label="名称" required><a-input v-model:value="nc.name" placeholder="如：订单 · 新鲜度" /></a-form-item>
       <a-form-item label="对象" required><a-select v-model:value="nc.obj" :options="objects.map((t) => ({ value: t.key, label: `${t.name}${t.kinds.length ? '' : '（不可用）'}`, disabled: !t.kinds.length }))" /></a-form-item>
@@ -189,14 +189,14 @@ async function saveDefinition() {
       <a-form-item label="调度" :extra="real ? `保存后启用（${schedulingTimezone || '业务时区'}）；错过的时段只合并检查当前数据，不补造历史结果。` : undefined"><a-select :disabled="busy || (real && !automaticScheduling)" v-model:value="nc.schedule" :options="['手动', '每 2 小时', '每天 23:30', '每周一 06:00'].map((v) => ({ value: v, label: v }))" /></a-form-item>
     </a-form>
     <template #footer>
-      <div style="display: flex; justify-content: flex-end; gap: 8px">
-        <a-button @click="closeNew">取消</a-button>
+      <div class="ui-drawer-foot">
+        <a-button :disabled="busy" @click="closeNew">取消</a-button>
         <a-button type="primary" :disabled="!ncOk || busy" @click="saveNew">{{ real ? '保存并生效' : '新建' }}</a-button>
       </div>
     </template>
   </a-drawer>
   <div class="dq">
-    <div v-if="state.error" role="alert">加载失败：{{ state.error }} <a @click="loadList">重试</a></div>
+    <div v-if="state.error" role="alert">加载失败：{{ state.error }} <button type="button" class="ui-text-btn" @click="loadList">重试</button></div>
     <div class="dq-sum">
       <div class="panel dq-kpi"><div class="t-14 c-2">{{ real ? '生效检查项' : '检查项' }}<InfoTip v-if="!real" :text="`覆盖 ${objects.length} 个对象类型`" /></div><div class="t-kpi fw-600 num c-1">{{ totalCount }}</div></div>
       <div class="panel dq-kpi"><div class="t-14 c-2">通过</div><div class="dq-kv"><span class="t-kpi fw-600 num c-1">{{ passedCount }}</span><span class="t-14 c-2 num">{{ passRate }}{{ totalCount ? '%' : '' }}</span></div></div>
@@ -230,11 +230,11 @@ async function saveDefinition() {
                 <a-button type="link" size="small" :disabled="readonly || busy || record.retired || record.hasPublished === false || !!record.pending && record.pending.status !== '草稿'" @click="deleteCheck(record)">删除</a-button>
               </a-space>
               <span v-else-if="column.key === 'type'">
-                <a v-if="record.result === '失败'" @click.stop="openType(record.typeKey)">{{ record.typeName }}</a>
+                <button v-if="record.result === '失败'" type="button" class="ui-text-btn" @click.stop="openType(record.typeKey)">{{ record.typeName }}</button>
                 <span v-else class="c-1">{{ record.typeName }}</span>
               </span>
               <a-tooltip v-else-if="column.key === 'actual'" :title="record.actual"><span :class="record.result === '失败' ? 'tl-failed' : 'c-2'">{{ record.actual }}</span></a-tooltip>
-              <span v-else-if="column.key === 'result'" class="dq-res" :class="tl(record.result)"><span class="dq-dot" />{{ record.result }}</span>
+              <span v-else-if="column.key === 'result'" class="dq-res" :class="tl(record.result)"><span class="dq-dot" aria-hidden="true" />{{ record.result }}</span>
               <span v-else-if="column.key === 'lastRun'" class="num c-2">{{ record.lastRun.slice(5) }}</span>
             </template>
           </a-table>
@@ -250,10 +250,10 @@ async function saveDefinition() {
         <div class="dq-hhead">
           <div class="dq-htitle">
             <span class="num c-3 t-12">{{ selected.id }}</span>
-            <a v-if="selected.result === '失败'" class="t-14 fw-600" @click="openType(selected.typeKey)">{{ selected.typeName }}</a>
+            <button v-if="selected.result === '失败'" type="button" class="ui-text-btn t-14 fw-600" @click="openType(selected.typeKey)">{{ selected.typeName }}</button>
             <span v-else class="t-14 fw-600 c-1">{{ selected.typeName }}</span>
             <span class="t-14 fw-600 c-1">· {{ selected.kind }}</span>
-            <span class="dq-res t-12" :class="tl(selected.result)"><span class="dq-dot" />{{ selected.result }}</span>
+            <span class="dq-res t-12" :class="tl(selected.result)"><span class="dq-dot" aria-hidden="true" />{{ selected.result }}</span>
             <InfoTip :text="`规则：${selected.rule} · 阈值 ${selected.threshold}${selected.note ? '。说明：' + selected.note : ''}。当前页运行记录失败 ${histFails} 次${selected.failSince ? '，自 ' + selected.failSince + ' 起持续失败' : ''}`" />
             <span class="t-14 c-2 dq-hfail">本页失败 <span class="num">{{ histFails }}</span> 次</span>
           </div>
@@ -263,7 +263,7 @@ async function saveDefinition() {
           <div v-for="r in hist.items" :key="r.id ?? r.time" class="dq-hrow">
             <span class="num c-2 dq-htime">{{ r.time }}</span>
             <a-tooltip v-if="r.trigger === 'scheduled'" :title="`计划时点：${r.scheduledAt ?? '—'}`"><span class="t-12 c-3">定时</span></a-tooltip>
-            <span class="dq-res dq-hres" :class="tl(r.result)"><span class="dq-dot" />{{ r.result }}</span>
+            <span class="dq-res dq-hres" :class="tl(r.result)"><span class="dq-dot" aria-hidden="true" />{{ r.result }}</span>
             <a-tooltip :title="r.actual"><span class="dq-ellip" :class="r.result === '失败' ? 'tl-failed' : 'c-2'">{{ r.actual }}</span></a-tooltip>
             <span class="num c-3 dq-hms">{{ (r.ms / 1000).toFixed(1) }} 秒</span>
           </div>

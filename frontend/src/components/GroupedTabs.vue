@@ -18,11 +18,12 @@ const model = defineModel<string>({ required: true });
 </template>
 
 <style scoped>
-.gt { display: flex; align-items: stretch; height: 44px; border-bottom: var(--border); padding: 0 16px; flex: none; }
-.gt-group { display: flex; align-items: stretch; }
+.gt { display: flex; flex-wrap: wrap; align-items: stretch; row-gap: 2px; min-height: 44px; border-bottom: var(--border); padding: 0 16px; flex: none; }
+.gt-group { display: flex; flex-wrap: wrap; align-items: stretch; }
 .gt-group + .gt-group { margin-left: 16px; padding-left: 16px; border-left: var(--border); }
-.gt-label { align-self: center; margin-right: 8px; }
-.gt-tab { background: none; border: 0; border-bottom: 2px solid transparent; margin: 0 8px; padding: 0 4px; color: var(--g9); cursor: pointer; font-family: inherit; }
+.gt-label { align-self: center; margin-right: 8px; white-space: nowrap; flex: none; }
+.gt-tab { min-height: 40px; flex: none; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; margin: 0 8px; padding: 0 4px; color: var(--g9); cursor: pointer; font-family: inherit; }
+.gt-tab:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 4px; }
 .gt-tab:hover { color: var(--brand); }
 .gt-tab.active { color: var(--brand); border-bottom-color: var(--brand); }
 </style>

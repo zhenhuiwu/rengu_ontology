@@ -74,7 +74,7 @@ function editRole(member: WorkspaceMember, value: WorkspaceRole) {
 }
 function changePage(value: number) { void guard(() => { discardChanges(); page.value = value; }); }
 function changeSize(value: number) { void guard(() => { discardChanges(); page.value = 1; size.value = value; }); }
-function close() { void guard(() => emit('close')); }
+function close() { if (!saving.value) void guard(() => emit('close')); }
 async function saveMember(memberId: string, nextRole: WorkspaceRole, name: string) {
   if (readonly.value || saving.value) return;
   const key = identity(), workspaceId = props.workspace.id;
@@ -113,7 +113,7 @@ const columns = [{ title: '成员', dataIndex: 'name' }, { title: '用户编号'
 </script>
 
 <template>
-  <a-drawer :open="true" :width="760" :title="`${workspace.name} · 成员管理`" :body-style="{ display: 'flex', flexDirection: 'column', minHeight: 0 }" @close="close">
+  <a-drawer :open="true" :width="'min(760px, 100vw)'" :title="`${workspace.name} · 成员管理`" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" :body-style="{ display: 'flex', flexDirection: 'column', minHeight: 0 }" @close="close">
     <a-alert v-if="reason" :message="reason" type="info" show-icon class="wm-notice" />
     <a-tabs v-model:active-key="tab" class="wm-tabs"><a-tab-pane key="members" tab="成员" /><a-tab-pane key="objects" tab="对象权限" /></a-tabs>
     <template v-if="tab === 'members'">

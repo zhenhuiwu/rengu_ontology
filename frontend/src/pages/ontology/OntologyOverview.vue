@@ -186,7 +186,7 @@ function focusGraph(hoverId?: string) {
       const active = !focused || relatedEdges.some((relation) => relation.id === edge.id);
       edge.attr('line/opacity', active ? 1 : 0.12);
       edge.attr('line/strokeWidth', focused && active ? 1.8 : 1);
-      edge.attr('line/stroke', focused && active ? GRAY.g10 : GRAY.g7);
+      edge.attr('line/stroke', focused && active ? GRAY.g10 : (GRAY.g8 ?? GRAY.g7));
       const label = edge.getLabelAt(0);
       const opacity = active ? 1 : 0.18;
       if (label) edge.setLabelAt(0, { ...label, attrs: { ...label.attrs,
@@ -203,9 +203,9 @@ function addCells(g: Graph) {
       const p = positions.get(o.id)!;
       const failed = !live.value && failedByType.has(o.id);
       return {
-        id: o.id, shape: 'circle', x: p.x, y: p.y, width: p.width, height: p.height, zIndex: 1, label: o.name,
+        id: o.id, shape: 'circle', x: p.x, y: p.y, width: p.width, height: p.height, zIndex: 1, label: failed ? `${o.name}\n[异常]` : o.name,
         attrs: {
-          body: { fill: relationshipColor(o.group || o.api || o.id, chrome.value === 'navy', graphGroups.value), stroke: failed ? STATUS.error : GRAY.g7, strokeWidth: 1.5, strokeDasharray: o.draft ? '4 3' : '', cursor: 'grab' },
+          body: { fill: relationshipColor(o.group || o.api || o.id, chrome.value === 'navy', graphGroups.value), stroke: failed ? (STATUS.error ?? 'var(--error)') : (GRAY.g8 ?? GRAY.g7), strokeWidth: failed ? 2.5 : 1.5, strokeDasharray: o.draft ? '4 3' : failed ? '2 2' : '', cursor: 'grab' },
           label: { fill: GRAY.g10, fontSize: 14, fontWeight: 600, title: o.name, textWrap: { width: 58, height: 54, ellipsis: true, breakWord: true }, cursor: 'grab' },
         },
       };
@@ -219,7 +219,7 @@ function addCells(g: Graph) {
       return [{
         id: l.id,
         ...route, zIndex: 0, relationship: true,
-        attrs: { line: { title: label, stroke: GRAY.g7, strokeWidth: 1, strokeDasharray: l.status === '已发布' ? '' : '4 3', targetMarker: { name: 'classic', width: 7, height: 6 }, cursor: 'pointer' }, wrap: { strokeWidth: 14, cursor: 'pointer' } },
+        attrs: { line: { title: label, stroke: GRAY.g8 ?? GRAY.g7, strokeWidth: 1, strokeDasharray: l.status === '已发布' ? '' : '4 3', targetMarker: { name: 'classic', width: 7, height: 6 }, cursor: 'pointer' }, wrap: { strokeWidth: 14, cursor: 'pointer' } },
         labels: [{ position: route.labelPosition, attrs: { label: { text: label, title: label, fontSize: 14, fill: GRAY.g9, cursor: 'pointer' }, body: { fill: GRAY.g2, stroke: GRAY.g2, strokeWidth: 6, rx: 2, ry: 2, cursor: 'pointer' } } }],
       }];
   });
@@ -282,8 +282,8 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
       <template #action><a-button size="small" @click="loadGraph(); loadTodos()">重试</a-button></template>
     </a-alert>
     <div class="oo-cards">
-      <div v-for="c in cards" :key="c.key" class="panel oo-card" role="link" @click="router.push(c.path)">
-        <div class="oo-card-top"><span class="t-14 c-2">{{ c.title }}<InfoTip :text="healthTip(c.health)" /></span><RightOutlined class="t-12 c-3" /></div>
+      <div v-for="c in cards" :key="c.key" class="panel oo-card">
+        <div class="oo-card-top"><span class="t-14 c-2 oo-card-head"><router-link :to="c.path" class="oo-card-link">{{ c.title }}</router-link><span class="oo-card-tip"><InfoTip :text="healthTip(c.health)" /></span></span><RightOutlined class="t-12 c-3 oo-card-arrow" aria-hidden="true" /></div>
         <div class="oo-count">
           <span class="t-kpi fw-600 num" :class="c.count ? 'c-1' : 'c-3'">{{ c.count }}</span><span class="t-14 c-2"> {{ c.unit }}</span>
           <span v-if="alerts(c.health).length" class="t-12 oo-alert" :class="alerts(c.health).some(h => h.tone === 'failed') ? 'tl-failed' : 'tl-attention'">需关注</span>
@@ -297,9 +297,9 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
           <span class="t-16 fw-600 c-1">对象关系</span><span class="oo-grow" />
           <span class="oo-legend t-12 c-3">
             <span>{{ nodeCount }} 个对象 · {{ edgeCount }} 条关系</span>
-            <span><i class="lg lg-solid" />已发布</span>
-            <span><i class="lg lg-dash" />草稿</span>
-            <span v-if="!live"><i class="lg lg-fail" />数据质量失败</span>
+            <span><i class="lg lg-solid" aria-hidden="true" />已发布</span>
+            <span><i class="lg lg-dash" aria-hidden="true" />草稿</span>
+            <span v-if="!live"><i class="lg lg-fail" aria-hidden="true" />数据质量失败</span>
           </span>
           <InfoTip text="拖动对象调整位置；点击对象聚焦关联，点击空白恢复全部。选中后可查看定义；虚线为草稿。" />
         </div>
@@ -313,7 +313,7 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
             <a-button v-if="selectedDefinition" size="small" type="primary" @click="router.push(selectedDefinition)">查看定义</a-button>
           </template>
           <template v-else>
-            <span v-for="group in graphGroups" :key="group" class="oo-group t-12 c-2"><i :style="{ background: relationshipColor(group, chrome === 'navy', graphGroups) }" />{{ group }}</span>
+            <span v-for="group in graphGroups" :key="group" class="oo-group t-12 c-2"><i aria-hidden="true" :style="{ background: relationshipColor(group, chrome === 'navy', graphGroups) }" />{{ group }}</span>
           </template>
         </div>
       </div>
@@ -329,24 +329,24 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
           <div v-if="histVer" class="oo-hist"><a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" description="查看历史版本时不显示待处理" /></div>
           <div v-show="!histVer" ref="listEl" class="oo-list">
             <a-empty v-if="live && !pageRows.length" :image="Empty.PRESENTED_IMAGE_SIMPLE" :description="filterKind === '数据质量' ? '暂无待处理的质量检查' : '暂无待处理事项'" />
-            <div v-for="t in pageRows" :key="t.id" class="oo-row" role="link" @click="t.go()">
-              <div class="oo-row-main"><span class="t-12 c-3 oo-kind">{{ t.kind }}</span><span class="t-12 num c-2 oo-id">{{ t.id }}</span><span class="t-14 c-1 oo-ell oo-title" :title="t.title">{{ t.title }}</span></div>
-              <div class="oo-row-meta"><span class="t-12 c-3 oo-ell oo-who" :title="t.who">{{ t.who }}</span><span class="t-12 c-3 num oo-time" :title="t.time">{{ t.time.slice(5) }}</span><span class="t-12 oo-st" :class="stCls(t.tone)"><i class="oo-dot" />{{ t.status }}</span></div>
-            </div>
+            <button v-for="t in pageRows" :key="t.id" type="button" class="oo-row" @click="t.go()">
+              <span class="oo-row-main"><span class="t-12 c-3 oo-kind">{{ t.kind }}</span><span class="t-12 num c-2 oo-id">{{ t.id }}</span><span class="t-14 c-1 oo-ell oo-title" :title="t.title">{{ t.title }}</span></span>
+              <span class="oo-row-meta"><span class="t-12 c-3 oo-ell oo-who" :title="t.who">{{ t.who }}</span><span class="t-12 c-3 num oo-time" :title="t.time">{{ t.time.slice(5) }}</span><span class="t-12 oo-st" :class="stCls(t.tone)"><i class="oo-dot" aria-hidden="true" />{{ t.status }}</span></span>
+            </button>
           </div>
           <AppPagination v-if="!histVer" v-model:page="page" variant="simple" :total="todoTotal" :size="size" :empty="false" unit="项" class="oo-pager" />
         </div>
 
         <div v-show="sideView === 'releases'" class="oo-side-content oo-rel">
           <div class="oo-side-toolbar">
-            <a class="t-12 c-2 oo-more" @click="router.push({ path: '/build/ontology/releases', query: { st: '已发布' } })">全部发布记录</a>
+            <router-link class="t-12 c-2 oo-more" :to="{ path: '/build/ontology/releases', query: { st: '已发布' } }">全部发布记录</router-link>
           </div>
           <div class="oo-release-list">
             <a-empty v-if="!releases.length" :image="Empty.PRESENTED_IMAGE_SIMPLE" description="暂无本体发布记录" />
-            <div v-for="r in releases" :key="r.ver" class="oo-rrow" role="link" @click="openRelease(r.ver)">
-              <div class="oo-row-main"><span class="t-14 num c-1 oo-ver">{{ r.ver }}</span><span class="t-14 c-2 oo-ell oo-note" :title="r.note">{{ r.note }}</span></div>
-              <div class="oo-row-meta"><span class="t-12 c-3 oo-ell oo-by" :title="r.by">{{ r.by }}</span><span class="t-12 c-3 num oo-time" :title="r.publishedAt">{{ r.publishedAt.slice(5) }}</span></div>
-            </div>
+            <button v-for="r in releases" :key="r.ver" type="button" class="oo-rrow" @click="openRelease(r.ver)">
+              <span class="oo-row-main"><span class="t-14 num c-1 oo-ver">{{ r.ver }}</span><span class="t-14 c-2 oo-ell oo-note" :title="r.note">{{ r.note }}</span></span>
+              <span class="oo-row-meta"><span class="t-12 c-3 oo-ell oo-by" :title="r.by">{{ r.by }}</span><span class="t-12 c-3 num oo-time" :title="r.publishedAt">{{ r.publishedAt.slice(5) }}</span></span>
+            </button>
           </div>
         </div>
       </div>
@@ -360,10 +360,16 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
 <style scoped>
 .oo { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
 .oo-cards { flex: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--gap); }
-.oo-card { padding: 12px 16px; gap: 2px; cursor: pointer; min-width: 0; }
+.oo-card { position: relative; padding: 12px 16px; gap: 2px; min-width: 0; }
+.oo-card-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
+.oo-card-link::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: var(--radius); }
+.oo-card-link:focus-visible { outline: none; }
+.oo-card-link:focus-visible::after, .oo-row:focus-visible, .oo-rrow:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .oo-card:hover { border-color: var(--g7); }
 .oo-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .oo-card-top > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oo-card-head { display: inline-flex; align-items: center; }
+.oo-card-tip { position: relative; z-index: 2; flex: none; }
 .oo-count { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; min-width: 0; }
 .oo-alert { margin-left: auto; white-space: nowrap; }
 .oo-grow { flex: 1; min-width: 8px; }
@@ -374,20 +380,20 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
 .oo-canvas { flex: 1; min-height: 0; position: relative; }
 .oo-graph-footer { flex: none; min-height: 48px; padding: 8px 16px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; border-top: var(--border); }
 .oo-group { display: inline-flex; gap: 6px; align-items: center; }
-.oo-group > i { width: 10px; height: 10px; border: 1px solid var(--g7); border-radius: 50%; }
+.oo-group > i { width: 10px; height: 10px; border: 1px solid var(--g8); border-radius: 50%; }
 .oo-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .oo-legend { margin-left: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 .oo-legend > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .lg { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--g1); }
-.lg-solid { border: 1px solid var(--g6); }
-.lg-dash { border: 1px dashed var(--g7); }
+.lg-solid { border: 1px solid var(--g8); }
+.lg-dash { border: 1px dashed var(--g8); }
 .lg-fail { border: 1px solid var(--error); }
 .oo-side { flex: 0 1 480px; min-width: 360px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .oo-side-content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .oo-side .panel-head { min-width: 0; gap: 8px; height: auto; min-height: 44px; }
 .oo-side-toolbar { flex: none; min-height: 44px; padding: 8px 12px; display: flex; align-items: center; justify-content: flex-end; border-bottom: var(--border); }
 .oo-list { flex: 1; min-height: 0; overflow: hidden; }
-.oo-row, .oo-rrow { display: flex; flex-direction: column; justify-content: center; gap: 4px; height: 64px; box-sizing: border-box; padding: 8px 12px; border-bottom: 1px solid var(--g4); cursor: pointer; min-width: 0; }
+.oo-row, .oo-rrow { width: 100%; border: 0; border-bottom: 1px solid var(--g4); background: transparent; color: inherit; font: inherit; text-align: left; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 4px; height: 64px; box-sizing: border-box; padding: 8px 12px; cursor: pointer; min-width: 0; }
 .oo-row:hover, .oo-rrow:hover { background: var(--g2); }
 .oo-row-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .oo-row-meta { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 12px; min-width: 0; }

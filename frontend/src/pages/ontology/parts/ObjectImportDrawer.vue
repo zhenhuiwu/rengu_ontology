@@ -103,7 +103,7 @@ async function commit() {
 }
 </script>
 <template>
-  <a-drawer :open="open" title="从数据源导入对象定义" :width="1040" :closable="!busy" :mask-closable="!busy" @close="close">
+  <a-drawer :open="open" title="从数据源导入对象定义" :width="'min(1040px, 100vw)'" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" @close="close">
     <a-alert type="info" message="只从真实只读内省生成定义；保存后立即生效，不会自动授予任意库表查询权限。" show-icon />
     <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
     <a-alert v-if="error" type="error" :message="error" show-icon />
@@ -113,7 +113,7 @@ async function commit() {
         <div v-if="datasource && !loading && !tables.length && !error" class="t-12 c-3 import-empty">{{ nativeSource ? '尚未获取索引，请先测试连接或刷新索引目录。' : '尚未获取库表，请先测试连接。' }}<a-button type="link" size="small" @click="goToSource">前往数据连接</a-button></div>
         <a-form-item :label="nativeSource ? '索引' : '库表（同一Schema）'" required><a-select v-model:value="selected" :disabled="!!preview" mode="multiple" :options="tableOptions" /></a-form-item>
         <a-button :disabled="!canPreview" :loading="busy" @click="buildPreview">{{ preview ? '重新生成规则预览' : '生成规则映射预览' }}</a-button>
-        <a-button v-if="preview" style="margin-left: 12px" @click="guard(resetPreview)">{{ nativeSource ? '重新选择索引' : '重新选择库表' }}</a-button>
+        <a-button v-if="preview" class="ui-ml-12" @click="guard(resetPreview)">{{ nativeSource ? '重新选择索引' : '重新选择库表' }}</a-button>
         <template v-if="preview">
           <div class="t-14 c-3 import-note">生成方式：{{ preview.generator }}<template v-if="nativeSource"> · {{ preview.tables.length }} 个真实索引，每个索引映射一个对象。</template><template v-else> · {{ preview.schema }} · {{ preview.tables.length }} 张真实表。以下对象全部加入当前导入；中间表按规则转换关系。</template></div>
           <a-alert v-for="warning in preview.warnings" :key="warning" type="warning" :message="warning" show-icon />

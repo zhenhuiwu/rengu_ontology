@@ -134,6 +134,6 @@ onMounted(async () => {
 <style scoped>
 .execution-form { padding-top: 12px; }
 .assignment { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(240px, 2fr) 48px; gap: 8px; align-items: start; margin-bottom: 12px; }
-.form-note { color: var(--text-3); font-size: 12px; line-height: 1.6; margin-bottom: 16px; }
+.form-note { color: var(--text-3); font-size: var(--fs-12); line-height: 1.6; margin-bottom: 16px; }
 @media (max-width: 680px) { .assignment { grid-template-columns: 1fr; } }
 </style>

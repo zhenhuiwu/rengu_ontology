@@ -109,7 +109,7 @@ async function save() {
 </script>
 
 <template>
-  <a-drawer :open="open" :width="960" :title="creating ? '新增人工评测用例' : `${id} · 配置评测期望`" :closable="!saving" @close="close">
+  <a-drawer :open="open" :width="'min(960px, 100vw)'" :title="creating ? '新增人工评测用例' : `${id} · 配置评测期望`" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" @close="close">
     <a-spin :spinning="loading">
       <div class="eval-editor">
         <template v-if="creating"><label>题目<a-textarea v-model:value="question" :maxlength="2000" :disabled="blocked" :auto-size="{minRows:2,maxRows:4}" /></label><label>分类（可留空）<a-select v-model:value="group" allow-clear :disabled="blocked" :options="meta.groups.map(value => ({value}))" /></label></template>
@@ -119,17 +119,17 @@ async function save() {
         <template v-if="form.kind === 'metric'">
           <label>指标<a-select v-model:value="form.metric" show-search option-filter-prop="label" :disabled="blocked" :options="meta.metrics.map(m => ({ value: m.key, label: `${m.name} · ${m.code}` }))" /></label>
           <label>维度<a-select v-model:value="form.dims" mode="tags" :disabled="blocked" :options="meta.dims.map(value => ({ value }))" placeholder="不选为汇总；指标层可用目录维度名" /></label>
-          <div class="eval-section"><strong>时间范围</strong><a-radio-group v-model:value="form.timeMode" :disabled="blocked"><a-radio value="all">不限时间</a-radio><a-radio value="range">指定范围</a-radio></a-radio-group></div>
+          <div class="eval-section"><span class="t-14 fw-600 c-1">时间范围</span><a-radio-group v-model:value="form.timeMode" :disabled="blocked"><a-radio value="all">不限时间</a-radio><a-radio value="range">指定范围</a-radio></a-radio-group></div>
           <div v-if="form.timeMode === 'range'" class="eval-row"><label>起始（含，可留空）<a-input v-model:value="form.start" :disabled="blocked" placeholder="YYYY-MM-DD 或 ISO 时间" /></label><label>结束（不含，可留空）<a-input v-model:value="form.end" :disabled="blocked" placeholder="YYYY-MM-DD 或 ISO 时间" /></label></div>
           <label>SQL 时间字段（指标计划留空）<a-input v-model:value="form.timeField" :disabled="blocked" placeholder="SQL 路径须填精确列名；复杂 SQL 会标为不可判定" /></label>
-          <div class="eval-section"><strong>过滤条件</strong><a-select v-model:value="form.filterMode" :disabled="blocked" :options="[{value:'exact',label:'精确集合（发现多余条件也失败）'},{value:'contains',label:'至少包含以下条件'}]" /></div>
+          <div class="eval-section"><span class="t-14 fw-600 c-1">过滤条件</span><a-select v-model:value="form.filterMode" :disabled="blocked" :options="[{value:'exact',label:'精确集合（发现多余条件也失败）'},{value:'contains',label:'至少包含以下条件'}]" /></div>
           <div v-for="(p, index) in form.filters" :key="index" class="eval-filter"><a-input v-model:value="p.field" :disabled="blocked" placeholder="指标层维度引用 / SQL 精确字段" aria-label="过滤字段" /><a-select v-model:value="p.op" :disabled="blocked" :options="operators.map(value => ({value}))" aria-label="比较操作符" @change="predicateOp(p)" /><AutomationValueEditor v-if="!unary(p.op)" v-model="p.value" :disabled="blocked" :fixed-type="['in','not in'].includes(p.op) ? 'array' : undefined" /><a-button :disabled="blocked" @click="form.filters.splice(index, 1)">移除</a-button></div>
           <div class="eval-section"><span v-if="!form.filters.length" class="c-3 t-12">已明确声明无业务过滤条件</span><a-button :disabled="blocked || form.filters.length >= 40" @click="form.filters.push({field:'',op:'=',value:''})">添加过滤</a-button></div>
         </template>
         <template v-else-if="form.kind === 'action'">
           <label>动作<a-select v-model:value="form.action" show-search option-filter-prop="label" :disabled="blocked" :options="meta.actions.map(a => ({value:a.id,label:`${a.name} · ${a.id}`}))" @change="chooseAction" /></label>
           <div class="eval-row"><label>目标对象类型<a-input :value="form.objKind" disabled placeholder="选择动作后按能力目录确定" /></label><label>真实对象编号<a-input v-model:value="form.objId" :disabled="blocked" /></label></div>
-          <strong>完整类型化参数</strong>
+          <span class="t-14 fw-600 c-1">完整类型化参数</span>
           <div v-for="p in action?.params ?? []" :key="p.api" class="eval-param"><a-checkbox :checked="p.api in form.params" :disabled="blocked || p.required" @change="setParam(p.api, $event.target.checked, p.type)">{{ p.name }} · {{ p.api }}{{ p.required ? '（必填）' : '' }}</a-checkbox><AutomationValueEditor v-if="p.api in form.params" v-model="form.params[p.api]" :fixed-type="paramType(p.type)" :disabled="blocked" /></div>
           <div v-for="key in Object.keys(form.params).filter(key => !action?.params.some(p => p.api === key))" :key="key" class="eval-param"><span>目录外旧参数：{{ key }}</span><AutomationValueEditor v-model="form.params[key]" :disabled="blocked" /><a-button :disabled="blocked" @click="delete form.params[key]">移除</a-button></div>
           <p v-if="action && !action.params.length" class="t-12 c-3">该动作无参数；以空对象严格核对。</p>
@@ -140,14 +140,14 @@ async function save() {
           <p class="t-12 c-3">结果字段使用实际返回列键，例如 c0。rows 核对行数、类型和数值，set 模式按多重集合比较。聚合值使用单行结果。</p>
           <label>复杂查询固定 SQL 期望（可选，须配置结果期望）<a-textarea v-model:value="form.expectedSql" :disabled="blocked" :auto-size="{ minRows: 3, maxRows: 8 }" placeholder="比较实际执行 SQL 的结构" /></label>
         </template>
-        <div class="eval-section"><strong>同会话多轮场景</strong><span class="t-12 c-3">以上配置为首轮。每条续问沿用同一真实隔离会话，分别核对完整期望。</span></div>
+        <div class="eval-section"><span class="t-14 fw-600 c-1">同会话多轮场景</span><span class="t-12 c-3">以上配置为首轮。每条续问沿用同一真实隔离会话，分别核对完整期望。</span></div>
         <div v-for="(turn, index) in form.scenario" :key="index" class="eval-editor">
           <div class="eval-row"><a-input v-model:value="turn.question" :disabled="blocked" :maxlength="500" :placeholder="`第 ${index + 2} 轮续问`" /><a-button :disabled="blocked" @click="form.scenario.splice(index, 1)">移除</a-button></div>
           <label>本轮完整期望 JSON<a-textarea v-model:value="turn.expectedText" :disabled="blocked" :auto-size="{ minRows: 5, maxRows: 14 }" /></label>
         </div>
         <a-button :disabled="blocked || form.scenario.length >= 10" @click="addTurn">添加续问轮次</a-button>
         <p v-for="issue in issues" :key="issue" class="eval-error t-12">{{ issue }}</p>
-        <p v-if="error" class="eval-error">{{ error }} <a @click="reread">重新读取期望</a></p>
+        <p v-if="error" class="eval-error">{{ error }} <button type="button" class="ui-text-btn" @click="reread">重新读取期望</button></p>
       </div>
     </a-spin>
     <template #footer><div class="eval-footer"><a-button :disabled="saving" @click="close">取消</a-button><a-button type="primary" :loading="saving" :disabled="blocked || !!issues.length || !original" @click="save">保存期望</a-button></div></template>
@@ -157,7 +157,7 @@ async function save() {
 <style scoped>
 .eval-editor { display: grid; gap: 16px; min-width: 0; }
 .eval-editor p { margin: 0; }
-.eval-editor > label, .eval-row > label { display: grid; gap: 8px; min-width: 0; font-size: 12px; color: var(--g9); }
+.eval-editor > label, .eval-row > label { display: grid; gap: 8px; min-width: 0; font-size: var(--fs-12); color: var(--g9); }
 .eval-editor label > :deep(.ant-select) { width: 100%; }
 .eval-row, .eval-section, .eval-param, .eval-filter { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .eval-row > label, .eval-row > :deep(.ant-input) { flex: 1; }
@@ -168,7 +168,7 @@ async function save() {
 .eval-filter > :deep(.ant-select) { width: 110px; }
 .eval-param { padding: 12px 0; border-bottom: var(--border); }
 .eval-param > :deep(.ant-checkbox-wrapper) { width: 260px; flex-shrink: 0; }
-.eval-error { color: var(--error, #cf1322); }
+.eval-error { color: var(--error); }
 .eval-footer { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 760px) { .eval-param, .eval-row { flex-wrap: wrap; } .eval-param > :deep(.ant-checkbox-wrapper) { width: 100%; } }
 </style>

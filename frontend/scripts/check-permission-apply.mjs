@@ -12,7 +12,7 @@ function load(path, imports, names, globals = {}) {
   const exports = {};
   runInNewContext(outputText, { exports, console, ...globals, require: (key) => {
     if (key in imports) return imports[key];
-    if (key.endsWith('.vue')) return {};
+    if (key.endsWith('.vue') || key.startsWith('@/')) return {};
     throw new Error(`Missing dependency: ${key}`);
   } });
   return exports;
@@ -32,10 +32,11 @@ const ro = vue.ref(false);
 const requests = [];
 let staged = 0;
 const details = [];
-const session = { real: true, live: vue.ref(true), detail: vue.ref({ id: 'S-1', title: '真实会话', turns: [{ id: 'T-080', kind: 'denied', code: 'OUT_OF_SCOPE' }] }),
+const session = { real: true, live: vue.ref(true), detail: vue.ref({ id: 'S-1', title: '真实会话', turns: [{ id: 'T-080', kind: 'denied', code: 'NO_PERMISSION' }] }),
   activeId: vue.ref('S-1'), sessions: vue.ref([]), isNew: vue.ref(false), activeTurns: vue.ref([]), draft: vue.ref(''), sending: vue.ref(false), loading: vue.ref(false), loadDetail: async (id) => details.push(id) };
 const imports = {
   '@/pages/ops/actionReview': actionReview,
+  '@/pages/ops/localEffects': { actionDispatching() { return false; }, actionPhaseText() { return ''; }, canQueryReceipt() { return false; } },
   vue: { ...vue, watch() {}, onMounted() {} },
   'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({ replace() {}, push() {} }) },
   'ant-design-vue': { message: { success() {}, error() {}, warning() {} } }, '@ant-design/icons-vue': {},
@@ -55,7 +56,7 @@ ro.value = true; await page.onApplied({ scope: 'x', object: 'y', reason: 'z', du
 const conversation = load('pages/qa/components/QaConversation.vue', {
   ...imports, '../useQaSession': { useQaSession: () => session }, '@/stores/app': { useAppStore: () => ({ user: { name: 'User' } }) }, '@/api/qaPages': {},
 }, 'canApply', { defineProps: () => ({ tips: [], applied: false }), defineEmits: () => () => {} });
-assert.equal(conversation.canApply({ code: 'OUT_OF_SCOPE' }), true);
+assert.equal(conversation.canApply({ code: 'OUT_OF_SCOPE' }), false);
 assert.equal(conversation.canApply({ code: 'NO_PERMISSION' }), true);
 assert.equal(conversation.canApply({ code: 'QA_LLM_UNAVAILABLE' }), false);
-console.log('Permission apply checks passed (OUT_OF_SCOPE, real targets, source ownership context, readonly/busy guards, no demo action staging).');
+console.log('Permission apply checks passed (scope refusals stay closed, real targets, source ownership context, readonly/busy guards, no demo action staging).');

@@ -198,18 +198,18 @@ const openDetail = (r: objApi.ExploreRow) => router.push({ path: '/use/objects/d
   <div class="os">
     <div class="panel os-side">
       <div class="panel-head"><span class="os-side-title"><span class="t-16 fw-600">筛选</span><LockOutlined class="c-3" /><InfoTip :title="scopeText" /></span>
-        <a v-if="conds.length" class="t-12" @click="clearAll">清除全部</a></div>
+        <button v-if="conds.length" type="button" class="ui-text-btn t-12" @click="clearAll">清除全部</button></div>
       <div class="os-side-body">
         <div v-for="f in facets" :key="f.key" class="os-facet">
           <div class="os-facet-head"><span class="fw-600">{{ prop(f.key)!.name }}</span>
-            <a v-if="filters[f.key]" class="t-12" @click="setFilter(f.key, null)">清除</a></div>
+            <button v-if="filters[f.key]" type="button" class="ui-text-btn t-12" @click="setFilter(f.key, null)">清除</button></div>
           <template v-if="f.kind === 'enum'">
             <label v-for="x in facetVals(f)" :key="x.value" class="os-opt" :class="{ off: !x.count && !enumSel(f.key).includes(x.value) }">
               <a-checkbox :checked="enumSel(f.key).includes(x.value)" :disabled="!x.count && !enumSel(f.key).includes(x.value)"
                 @change="(e: any) => toggle(f.key, x.value, e.target.checked)">{{ x.value }}</a-checkbox>
               <span class="num c-3">{{ fmtInt(x.count) }}</span>
             </label>
-            <a v-if="f.values.length > FACET_TOP" class="t-12" @click="showAll[f.key] = !showAll[f.key]">{{ showAll[f.key] ? '收起' : `更多（${f.values.length}）` }}</a>
+            <button v-if="f.values.length > FACET_TOP" type="button" class="ui-text-btn t-12" @click="showAll[f.key] = !showAll[f.key]">{{ showAll[f.key] ? '收起' : `更多（${f.values.length}）` }}</button>
             <div v-if="!f.values.length" class="c-3 t-12">没有可选值</div>
           </template>
           <template v-else>
@@ -230,10 +230,10 @@ const openDetail = (r: objApi.ExploreRow) => router.push({ path: '/use/objects/d
     <div class="panel os-main">
       <div class="panel-head">
         <div class="os-q">
-          <a-select v-model:value="typeKey" style="width: 128px" :options="groupTypes(types)" placeholder="对象类型" show-search option-filter-prop="label" />
-          <a-input-search v-model:value="kwInput" allow-clear :placeholder="kwPlaceholder" style="width: 280px" @search="doSearch" />
+          <a-select v-model:value="typeKey" class="os-type-sel" :options="groupTypes(types)" placeholder="对象类型" show-search option-filter-prop="label" />
+          <a-input-search v-model:value="kwInput" allow-clear :placeholder="kwPlaceholder" class="os-kw-input" @search="doSearch" />
           <span v-if="currentApiContext().ver" class="c-3 t-12" title="按该版本定义查询当前数据">当前实例</span>
-          <span v-if="selKeys.length" class="c-2">已选 {{ selKeys.length }} 条 <a class="os-unsel" @click="selKeys = []">取消选择</a></span>
+          <span v-if="selKeys.length" class="c-2">已选 {{ selKeys.length }} 条 <button type="button" class="ui-text-btn os-unsel" @click="selKeys = []">取消选择</button></span>
           <span v-else-if="conds.length" class="c-3 os-conds">{{ conds.join('、') }}</span>
         </div>
         <a-space :size="8">
@@ -286,6 +286,8 @@ const openDetail = (r: objApi.ExploreRow) => router.push({ path: '/use/objects/d
 .os-num :deep(.ant-input-number) { flex: 1; min-width: 0; }
 .os-main { flex: 1; min-width: 0; }
 .os-q { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.os-type-sel { width: 128px; }
+.os-kw-input { width: 280px; }
 .os-conds { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 560px; }
 .os-unsel { margin-left: 8px; }
 .os-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 0 12px; }

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
+import { createDefinitionCode } from '@/utils/definitionCode';
+
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
@@ -49,7 +52,7 @@ const label = computed(() => props.kind === 'action' ? '动作类型' : '事件�
 const validContext = computed(() => loadedKey.value === actionContextKey());
 const platformActionEvent = computed(() => props.kind === 'event' && form.api === 'ActionExecuted' && form.source === '动作');
 const fields = computed<Field[]>(() => [
-  { k: 'name', label: '名称', required: true }, { k: 'api', label: 'API 名', required: true },
+  { k: 'name', label: '名称', required: true }, { k: 'api', label: '系统编码', required: true },
   ...(props.kind === 'action' ? [
     { k: 'group', label: '分组' }, { k: 'targetKind', label: '关联对象', kind: 'select', required: true },
   ] : [
@@ -102,7 +105,7 @@ async function load() {
   for (const section of Object.keys(baseline)) delete baseline[section];
   owners.value = []; objects.value = []; rules.value = []; crId.value = ''; version.value = undefined;
   for (const k of Object.keys(form)) delete form[k];
-  Object.assign(form, { name: '', api: '', group: '', targetKind: null, objKind: null, owner: '', desc: '', source: '外部系统', sourceRef: '', ruleId: null, retention: '30 天', runners: '', approval: '免审', dedupKey: '', dedupWindow: '24 小时', delivery: '', ordering: '' });
+  Object.assign(form, { name: '', api: createDefinitionCode(props.kind), group: '', targetKind: null, objKind: null, owner: '', desc: '', source: '外部系统', sourceRef: '', ruleId: null, retention: '30 天', runners: '', approval: '免审', dedupKey: '', dedupWindow: '24 小时', delivery: '', ordering: '' });
   for (const section of Object.keys(props.rowForms)) rows[section] = [];
   const options = { readonlyParams: false, headers: { 'X-Demo-As': ctx.demoAs ?? '', 'X-Ontology-Id': ctx.ontologyId ?? '' }, query: { ver: ctx.ver, previewAs: ctx.previewAs } };
   try {
@@ -223,7 +226,7 @@ async function close() {
 </script>
 
 <template>
-  <a-drawer :open="open" :title="`新建${label}`" :width="800" :closable="!busy" :mask-closable="false" :keyboard="!busy" :body-style="{ overflow: 'auto' }" @close="close">
+  <a-drawer :open="open" :title="`新建${label}`" :width="'min(800px, 100vw)'" :closable="!busy" :mask-closable="false" :keyboard="!busy" :body-style="{ overflow: 'auto' }" @close="close">
     <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
     <a-alert v-if="saveError" type="error" :message="saveError" show-icon />
     <a-alert v-if="error" type="error" :message="error" show-icon /><a-button v-if="error" @click="load">重新读取</a-button>
@@ -232,8 +235,9 @@ async function close() {
       <a-tabs v-model:active-key="activeTab">
         <a-tab-pane key="def" tab="基本信息">
           <a-form layout="vertical" :disabled="readonly || busy || loading || !validContext" class="nt-grid">
-            <a-form-item v-for="f in fields" :key="f.k" :label="f.label" :required="f.required" :class="{ 'nt-wide': f.kind === 'textarea' }">
-              <a-select v-if="f.kind === 'select'" v-model:value="form[f.k]" :options="choices(f)" allow-clear show-search option-filter-prop="label" />
+            <a-form-item v-for="f in fields" :key="f.k" :label="f.label" :required="f.required && f.k !== 'api'" :class="{ 'nt-wide': f.kind === 'textarea' }">
+              <DefinitionCodeInput v-if="f.k === 'api'" v-model:value="form[f.k]" :disabled="!!crId || readonly || busy || loading || !validContext" />
+              <a-select v-else-if="f.kind === 'select'" v-model:value="form[f.k]" :options="choices(f)" allow-clear show-search option-filter-prop="label" />
               <a-textarea v-else-if="f.kind === 'textarea'" v-model:value="form[f.k]" :rows="3" :maxlength="4000" />
               <a-input v-else v-model:value="form[f.k]" :maxlength="['name', 'api'].includes(f.k) ? 64 : f.k === 'group' ? 32 : 64" :disabled="f.k === 'api' && !!crId" :placeholder="f.k === 'api' ? '英文字母、数字和下划线，以字母或下划线开头' : undefined" />
             </a-form-item>
@@ -241,11 +245,12 @@ async function close() {
         </a-tab-pane>
         <a-tab-pane v-for="(spec, section) in rowForms" :key="section" :tab="spec.title">
           <div v-for="(row, index) in rows[section]" :key="index" class="nt-row">
-            <div class="nt-row-head t-14 fw-600"><span>{{ spec.title }} {{ index + 1 }}</span><a-button size="small" :disabled="readonly || busy" @click="remove(String(section), index)">删除</a-button></div>
+            <div class="nt-row-head t-14 fw-600"><span>{{ spec.title }} {{ index + 1 }}</span><a-button type="text" danger :disabled="readonly || busy" @click="remove(String(section), index)">移除</a-button></div>
             <ActionExecutionEditor v-if="kind === 'action' && (section === 'edits' || section === 'effects')" ref="executionEditors" v-model="rows[section][index]" :section="section" :action="newAction" :params="(rows.params ?? []) as ActionParam[]" />
             <a-form v-else layout="vertical" class="nt-grid" :disabled="readonly || busy || loading || !validContext">
-              <a-form-item v-for="f in spec.fields()" :key="f.k" :label="f.label" :required="f.required">
+              <a-form-item v-for="f in spec.fields()" :key="f.k" :label="f.label" :required="f.required && f.k !== 'api'">
                 <HttpEndpointSelect v-if="kind === 'action' && section === 'config' && f.k === 'endpoint'" v-model="rows[section][index]" />
+                <DefinitionCodeInput v-else-if="f.k === 'api'" v-model:value="row[f.k]" :disabled="readonly || busy || loading || !validContext" />
                 <a-select v-else-if="f.kind === 'select'" v-model:value="row[f.k]" :options="rowChoices(section, f)" />
                 <a-switch v-else-if="f.kind === 'switch'" v-model:checked="row[f.k]" />
                 <a-textarea v-else-if="f.kind === 'textarea'" v-model:value="row[f.k]" :rows="2" />
@@ -254,20 +259,22 @@ async function close() {
             </a-form>
             <PayloadSchemaEditor v-if="kind === 'event' && section === 'payload'" :node="row" :disabled="readonly || busy || loading || !validContext" />
           </div>
-          <a-button :disabled="readonly || busy || loading || (section === 'config' && rows[section]?.length > 0)" @click="rows[section].push(section === 'config' ? { sysId: null, endpoint: '—', idemKey: '' } : spec.blank())">添加{{ spec.title }}</a-button>
+          <a-button type="dashed" block :disabled="readonly || busy || loading || (section === 'config' && rows[section]?.length > 0)" @click="rows[section].push(section === 'config' ? { sysId: null, endpoint: '—', idemKey: '' } : spec.blank())"><PlusOutlined />添加{{ spec.title }}</a-button>
         </a-tab-pane>
       </a-tabs>
     </a-spin>
     <template #footer>
-      <div class="nt-footer"><span class="t-12 c-3">保存后生效</span><a-space><a-button @click="close">关闭</a-button><a-button type="primary" :loading="busy" :disabled="!canSave" @click="save">保存</a-button></a-space></div>
+      <div class="nt-footer"><a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" :disabled="!canSave" @click="save">保存</a-button></div>
     </template>
   </a-drawer>
 </template>
 
 <style scoped>
-.nt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.nt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; }
 .nt-wide { grid-column: 1 / -1; }
-.nt-row { padding: 12px; margin-bottom: 12px; border: var(--border); border-radius: var(--radius); }
+.nt-row { padding: 20px; margin-bottom: 16px; border: var(--border); border-radius: var(--radius); }
 .nt-row-head, .nt-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .nt-row-head { margin-bottom: 12px; }
+.nt-footer { justify-content: flex-end; }
+@media (max-width: 600px) { .nt-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

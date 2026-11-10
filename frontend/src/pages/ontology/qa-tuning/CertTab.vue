@@ -75,15 +75,15 @@ const paged = computed(() => (live.value ? remote.value : paginate(rows.value, {
 const fail = (e: unknown) => message.error((e as Error).message);
 
 const cols = fitColumns([
-  { title: '编号', dataIndex: 'id', key: 'id', width: 80 },
-  { title: '问题', key: 'question', width: 240, ellipsis: true },
-  { title: '绑定指标', key: 'metric', width: 230 },
-  { title: '语义计划摘要', key: 'plan', width: 240, ellipsis: true },
-  { title: '状态', key: 'status', width: 210 },
-  { title: '认证人', dataIndex: 'certifier', key: 'certifier', width: 80 },
-  { title: '认证时间', key: 'at', width: 120 },
-  { title: '近 30 天命中', key: 'hits', width: 100, align: 'right' },
-  { title: '操作', key: 'op', width: 130 },
+  { title: '编号', dataIndex: 'id', key: 'id', width: 78 },
+  { title: '问题', key: 'question', width: 170, ellipsis: true },
+  { title: '绑定指标', key: 'metric', width: 125 },
+  { title: '语义计划摘要', key: 'plan', width: 155, ellipsis: true },
+  { title: '状态', key: 'status', width: 145 },
+  { title: '认证人', dataIndex: 'certifier', key: 'certifier', width: 76 },
+  { title: '认证时间', key: 'at', width: 95 },
+  { title: '近 30 天命中', key: 'hits', width: 76, align: 'right' },
+  { title: '操作', key: 'op', width: 124 },
 ]);
 const stCls = (s: CertStatus) => (s === '待重新认证' ? 'c-1' : s === '已停用' ? 'c-3' : s === '待认证' ? 'c-2' : 'c-1');
 const planShort = (c: CertQa) => planText(c.plan).replace(`${metricLabel(c.plan.metric)} · `, '');
@@ -155,7 +155,7 @@ async function removeVariant(c: CertQa, v: string) {
     <a-select v-model:value="mF" allow-clear placeholder="绑定指标" class="qt-sel2" :options="metricOptions.map((m) => ({ value: m.key, label: m.name }))" />
     <span class="t-12 c-3 qt-hint">{{ real ? '已保存认证记录与语义计划，执行链路尚未直接消费认证记录' : '回答由本体查询模块按语义计划生成，问数不写 SQL' }}</span>
   </div>
-  <div class="qt-table" :class="{ 'paged-scroll': pq.overflow.value }">
+  <div class="qt-table paged-scroll">
     <a-table :locale="{ emptyText: '没有符合条件的认证问答' }" size="small" row-key="id" :columns="cols" :data-source="paged.items" :loading="listLoading" :pagination="false" :custom-row="rowProps">
       <template #bodyCell="{ column, record }">
         <span v-if="column.key === 'id'" class="num c-3">{{ record.id }}</span>
@@ -174,7 +174,7 @@ async function removeVariant(c: CertQa, v: string) {
   </div>
   <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" unit="条认证问答" :empty="false" class="qt-pager" />
 
-  <a-drawer :open="!!cur" :width="640" :title="cur ? `${cur.id} ${cur.question}` : ''" @close="setQuery({ cq: undefined })">
+  <a-drawer :open="!!cur" :width="'min(640px, 100vw)'" :title="cur ? `${cur.id} ${cur.question}` : ''" @close="setQuery({ cq: undefined })">
     <template #extra>
       <a-space v-if="cur">
         <a-tooltip :title="reason"><a-button v-if="cur.status === '待重新认证' || cur.status === '待认证'" type="primary" :disabled="readonly" @click="certify(cur)">{{ cur.status === '待认证' ? '认证' : '重新认证' }}</a-button></a-tooltip>

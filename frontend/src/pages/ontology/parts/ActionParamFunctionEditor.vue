@@ -30,7 +30,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <a-form-item label="参数取值"><a-switch :checked="enabled" checked-children="函数计算" un-checked-children="手工填写" @change="toggle" /></a-form-item>
+  <a-form-item label="参数取值"><span class="switch-field"><a-switch :checked="enabled" @change="toggle" /><span class="t-14">{{ enabled ? '函数计算' : '手工填写' }}</span></span></a-form-item>
   <a-spin v-if="enabled" :spinning="loading">
     <a-alert v-if="validationError" type="error" :message="validationError" show-icon role="alert" />
     <a-alert v-if="error" type="error" :message="error" show-icon />

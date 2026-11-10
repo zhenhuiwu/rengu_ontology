@@ -12,8 +12,15 @@ import { loadMyProfile } from '@/api/profile';
 import { fetchCurrentRelease, fetchReleasePage, loadReleases, type ReleaseDto } from '@/api/releases';
 import { fetchCurrentAfterWrite, publishFormalRelease } from '@/api/static';
 import { useAppStore } from '@/stores/app';
+import ReleaseBranchesPanel from './parts/ReleaseBranchesPanel.vue';
 
 const route = useRoute(), router = useRouter(), app = useAppStore();
+const releaseTab = computed({
+  get: () => (route.query.tab === 'branches' ? 'branches' : 'history'),
+  set: (value: string) => {
+    void router.replace({ query: { ...route.query, tab: value === 'branches' ? 'branches' : undefined } });
+  },
+});
 const contextKey = () => JSON.stringify(currentApiContext());
 const { readonly, reason } = useReadonly();
 const search = ref(''), keyword = useDebouncedRef(search);
@@ -112,41 +119,51 @@ const columns = [
 
 <template>
   <section class="panel release-history">
-    <div class="release-toolbar">
-      <span class="t-16 fw-600">发布记录</span>
-      <div class="release-tools">
-        <a-input-search v-model:value="search" allow-clear placeholder="搜索版本或发布说明" aria-label="搜索版本或发布说明" />
-        <a-button :loading="loading" @click="reload">刷新</a-button>
-        <a-tooltip :title="readonly ? reason : !mayPublish ? '当前账号没有发布权限' : ''">
-          <a-button type="primary" :disabled="publishDisabled" @click="openPublish">发布本体</a-button>
-        </a-tooltip>
+    <div class="release-nav-head">
+      <a-tabs v-model:active-key="releaseTab" class="release-tabs">
+        <a-tab-pane key="history" tab="发布记录" />
+        <a-tab-pane key="branches" tab="定义分支" />
+      </a-tabs>
+    </div>
+
+    <template v-if="releaseTab === 'history'">
+      <div class="release-toolbar">
+        <span class="t-16 fw-600">发布记录</span>
+        <div class="release-tools">
+          <a-input-search v-model:value="search" allow-clear placeholder="搜索版本或发布说明" aria-label="搜索版本或发布说明" />
+          <a-button :loading="loading" @click="reload">刷新</a-button>
+          <a-tooltip :title="readonly ? reason : !mayPublish ? '当前账号没有发布权限' : ''">
+            <a-button type="primary" :disabled="publishDisabled" @click="openPublish">发布本体</a-button>
+          </a-tooltip>
+        </div>
       </div>
-    </div>
-    <a-alert v-if="error" type="error" show-icon :message="error" class="release-error">
-      <template #action><a-button size="small" @click="reload">重试</a-button></template>
-    </a-alert>
-    <div ref="tableBox" class="release-table">
-      <a-table row-key="ver" size="middle" :columns="columns" :data-source="records" :pagination="false"
-        :loading="loading" :scroll="{ x: 960 }" table-layout="fixed"
-        :locale="{ emptyText: error ? '发布记录暂不可用' : keyword ? '没有符合条件的发布记录' : '暂无本体发布记录' }">
-        <template #bodyCell="{ column, record }">
-          <span v-if="column.key === 'version'" class="release-version">
-            <span class="num fw-600">{{ record.ver }}</span><a-tag v-if="record.ver === current" color="blue">当前发布</a-tag>
-          </span>
-          <span v-else-if="column.key === 'note'" :title="record.note">{{ record.note || '—' }}</span>
-          <a-button v-else-if="column.key === 'action'" type="link" @click="viewVersion(record)">查看本体</a-button>
-        </template>
-      </a-table>
-    </div>
-    <div class="release-footer">
-      <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" v-model:mode="pq.mode.value"
-        :total="total" :empty="false" />
-    </div>
+      <a-alert v-if="error" type="error" show-icon :message="error" class="release-error">
+        <template #action><a-button size="small" @click="reload">重试</a-button></template>
+      </a-alert>
+      <div ref="tableBox" class="release-table">
+        <a-table row-key="ver" size="middle" :columns="columns" :data-source="records" :pagination="false"
+          :loading="loading" :scroll="{ x: 960 }" table-layout="fixed"
+          :locale="{ emptyText: error ? '发布记录暂不可用' : keyword ? '没有符合条件的发布记录' : '暂无本体发布记录' }">
+          <template #bodyCell="{ column, record }">
+            <span v-if="column.key === 'version'" class="release-version">
+              <span class="num fw-600">{{ record.ver }}</span><a-tag v-if="record.ver === current" color="blue">当前发布</a-tag>
+            </span>
+            <span v-else-if="column.key === 'note'" :title="record.note">{{ record.note || '—' }}</span>
+            <a-button v-else-if="column.key === 'action'" type="link" @click="viewVersion(record)">查看本体</a-button>
+          </template>
+        </a-table>
+      </div>
+      <div class="release-footer">
+        <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" v-model:mode="pq.mode.value"
+          :total="total" :empty="false" />
+      </div>
+    </template>
+    <ReleaseBranchesPanel v-else />
   </section>
-  <a-modal :open="publishOpen" title="发布本体" ok-text="发布" :confirm-loading="publishing"
-    :closable="!publishing" :mask-closable="!publishing" :keyboard="!publishing"
-    @cancel="publishOpen = false" @ok="publish">
-    <a-form layout="vertical">
+  <a-modal :open="publishOpen" title="发布本体" ok-text="发布" :width="'min(520px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="publishing"
+    :closable="!publishing" :mask-closable="!publishing" :keyboard="!publishing" :cancel-button-props="{ disabled: publishing }"
+    @cancel="!publishing && (publishOpen = false)" @ok="publish">
+    <a-form layout="vertical" :disabled="publishing">
       <a-form-item label="发布说明"><a-textarea v-model:value="note" :rows="3" :maxlength="500" placeholder="填写本次本体发布的内容（可选）" /></a-form-item>
     </a-form>
     <a-alert v-if="issues.length" type="error" show-icon message="发布校验未通过">
@@ -157,7 +174,10 @@ const columns = [
 
 <style scoped>
 .release-history { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.release-toolbar { flex: none; min-height: 72px; padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: var(--border); }
+.release-nav-head { flex: none; padding: 0 20px; border-bottom: var(--border); }
+.release-tabs :deep(.ant-tabs-nav) { margin: 0; }
+.release-tabs :deep(.ant-tabs-nav::before) { border-bottom: 0; }
+.release-toolbar { flex: none; min-height: 64px; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: var(--border); }
 .release-tools { display: flex; align-items: center; gap: 12px; }
 .release-tools :deep(.ant-input-search) { width: 320px; }
 .release-error { flex: none; margin: 16px 20px 0; }

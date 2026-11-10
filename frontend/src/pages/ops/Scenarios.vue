@@ -471,13 +471,15 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
         <div v-if="listLoading" class="sc-empty"><a-spin size="small" /></div>
         <div v-for="s in paged.items" :key="s.id" class="sc-item"
           :class="{ 'sc-item-on': mode === 'one' ? s.id === current?.id : cmpIds.includes(s.id), 'sc-item-off': mode === 'cmp' && !!cmpTip(s) }"
-          :data-id="s.id" @click="pick(s)">
+          :data-id="s.id">
           <a-tooltip v-if="mode === 'cmp'" :title="cmpTip(s)" placement="right">
-            <a-checkbox :checked="cmpIds.includes(s.id)" :disabled="!!cmpTip(s)" class="sc-ck" @click.stop="toggleCmp(s)" />
+            <a-checkbox :checked="cmpIds.includes(s.id)" :disabled="!!cmpTip(s)" class="sc-ck" @change="toggleCmp(s)" />
           </a-tooltip>
-          <div class="sc-item-name" :title="`${s.id} · ${s.owner} · ${s.createdAt.slice(5, 16)}${s.staged.length ? ` · 已暂存 ${s.staged.length} 条` : ''}`">{{ s.name }}</div>
-          <span class="sc-item-owner t-12">{{ s.owner }}</span>
-          <span class="sc-item-st"><a-badge :status="badge(s.status)" /><span class="t-12 c-2">{{ s.status }}</span></span>
+          <button type="button" class="sc-item-btn" @click="pick(s)">
+            <span class="sc-item-name" :title="`${s.id} · ${s.owner} · ${s.createdAt.slice(5, 16)}${s.staged.length ? ` · 已暂存 ${s.staged.length} 条` : ''}`">{{ s.name }}</span>
+            <span class="sc-item-owner t-12">{{ s.owner }}</span>
+            <span class="sc-item-st"><a-badge :status="badge(s.status)" /><span class="t-12 c-2">{{ s.status }}</span></span>
+          </button>
         </div>
       </div>
       <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="simple" class="sc-pager"
@@ -641,7 +643,7 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
     </div>
 
     <!-- 转为暂存动作：预览 -->
-    <a-modal v-model:open="planOpen" :width="920" ok-text="下一步" cancel-text="取消" @ok="doStage">
+    <a-modal v-model:open="planOpen" :width="'min(920px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="下一步" cancel-text="取消" @ok="doStage">
       <template #title>转为暂存动作 <span class="t-12 c-2 fw-400">· 方案 <span class="num">{{ target?.id }}</span>「{{ target?.name }}」</span>
         <InfoTip text="按方案的驱动生成以下动作，勾选要暂存的条目。暂存后在动作中心“待确认”，不会自动提交或执行。" /></template>
       <a-table :columns="planCols" :data-source="plan" row-key="key" size="small" :pagination="false"
@@ -665,10 +667,13 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
 .sc-kw { flex: 1; }
 .sc-cmp-hint { margin-left: auto; margin-right: 8px; white-space: nowrap; }
 .sc-items { flex: 1; min-height: 0; padding: 4px 8px; }
-.sc-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius); cursor: pointer; }
+.sc-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius); }
 .sc-item:hover { background: var(--g2); }
 .sc-item-on, .sc-item-on:hover { background: var(--brand-bg); }
 .sc-item-off { cursor: default; }
+.sc-item-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sc-item-off .sc-item-btn { cursor: default; }
+.sc-item-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
 .sc-item-off .sc-item-name { color: var(--g8); }
 .sc-item-name { flex: 1; min-width: 0; }
 .sc-item-owner { flex: none; color: var(--g10); }

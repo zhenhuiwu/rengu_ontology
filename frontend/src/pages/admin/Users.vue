@@ -38,7 +38,7 @@ watch(() => JSON.stringify(currentApiContext()), reload, { immediate: true });
 <template>
   <section class="panel account-panel">
     <div class="panel-head account-toolbar">
-      <span class="t-16 fw-600">账号信息</span>
+      <span class="t-16 fw-600">个人资料</span>
       <a-button :loading="loading" @click="reload">刷新</a-button>
     </div>
     <div class="account-body">
@@ -46,8 +46,9 @@ watch(() => JSON.stringify(currentApiContext()), reload, { immediate: true });
       <a-spin :spinning="loading">
         <template v-if="account">
           <div class="account-heading">
-            <h2 class="t-20 fw-600 c-1">{{ account.name }}</h2>
-            <a-tag color="green">{{ account.status }}</a-tag>
+            <div class="account-avatar" aria-hidden="true">{{ (account.name || account.account).slice(0, 1).toUpperCase() }}</div>
+            <div class="account-identity"><h2 class="t-20 fw-600 c-1">{{ account.name }}</h2><span class="t-14 c-2">{{ account.account }}</span></div>
+            <a-badge :status="account.status === '启用' ? 'success' : 'default'" :text="account.status" />
           </div>
           <dl class="account-fields">
             <div><dt class="t-12 c-3">用户名</dt><dd class="t-14 c-1">{{ account.account }}</dd></div>
@@ -64,14 +65,16 @@ watch(() => JSON.stringify(currentApiContext()), reload, { immediate: true });
 </template>
 
 <style scoped>
-.account-panel { flex: none; width: 100%; max-width: 1120px; min-width: 0; min-height: 0; overflow: auto; }
+.account-panel { flex: none; width: 100%; max-width: 1080px; min-width: 0; min-height: 0; overflow: auto; }
 .account-toolbar { height: auto; min-height: 64px; padding: 12px 24px; gap: 16px; }
-.account-body { padding: 24px; }
-.account-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+.account-body { padding: 32px; }
+.account-heading { display: flex; align-items: center; gap: 20px; padding-bottom: 32px; }
+.account-avatar { width: 64px; height: 64px; border-radius: 16px; background: var(--brand-bg); color: var(--brand); display: grid; place-items: center; font-size: 28px; font-weight: 600; flex: none; }
+.account-identity { display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .account-heading h2 { margin: 0; }
 .account-heading :deep(.ant-tag) { margin: 0; }
 .account-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; margin: 0; }
-.account-fields > div { min-width: 0; padding: 16px 0; border-top: var(--border); }
+.account-fields > div { min-width: 0; padding: 22px 0; border-top: var(--border); }
 .account-fields dt { margin-bottom: 8px; }
 .account-fields dd { margin: 0; overflow-wrap: anywhere; }
 .account-body :deep(.ant-alert) { margin-bottom: 16px; }

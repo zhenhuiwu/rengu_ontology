@@ -28,7 +28,7 @@ import { useStaticCr, draftFields, draftRows } from './parts/useStaticCr';
 import { useStaticPage } from './parts/useStaticPage';
 import { applyModelChange, deleteDimension, dimensionDeleteVersions, fetchCurrentAfterWrite, fetchStaticDetail, matchDimension, type CRItemIn, type DimensionMatchResult, staticContextKey, isStaticReal } from '@/api/static';
 
-const definitionOpen = ref(false), newDefinition = ref(false);
+const definitionOpen = ref(false), newDefinition = ref(false), definitionKind = shallowRef<'维度' | '码表'>('维度'), checksOpen = shallowRef(false), levelsOpen = shallowRef(false);
 const deleting = ref(false);
 let deleteNavigation = 0, deleteMounted = true;
 onBeforeRouteLeave(() => { deleteNavigation++; deleting.value = false; });
@@ -56,10 +56,10 @@ async function deleteCurrent() {
   } catch (e) { if (current()) message.error(e instanceof Error ? e.message : String(e)); }
   finally { if (current()) deleting.value = false; }
 }
-function openDefinition(isNew = false) { if (readonly.value || !isStaticReal()) return; newDefinition.value = isNew; definitionOpen.value = true; }
+function openDefinition(isNew = false, kindType?: '维度' | '码表') { if (readonly.value || !isStaticReal()) return; newDefinition.value = isNew; definitionKind.value = kindType ?? (cur.value?.kind === '码表' ? '码表' : '维度'); definitionOpen.value = true; }
 const assistantDraft = ref<Record<string, unknown>>();
 watch(definitionOpen, open => { if (!open) assistantDraft.value = undefined; });
-useAssistantDraft(['dimension', 'dictionary'], () => readonly.value || definitionOpen.value, (draft, target) => { assistantDraft.value = { ...draft, ...(target === 'dictionary' ? { kind: '码表' } : {}) }; openDefinition(true); });
+useAssistantDraft(['dimension', 'dictionary'], () => readonly.value || definitionOpen.value, (draft, target) => { assistantDraft.value = { ...draft, ...(target === 'dictionary' ? { kind: '码表' } : {}) }; openDefinition(true, target === 'dictionary' ? '码表' : '维度'); });
 async function definitionSaved(result: { id: string; crId: string; published?: boolean }) { if (result.published) { await router.replace({ query: { ...route.query, dim: result.id, view: undefined } }); await dimensionPage.reload(); await loadDefinition(); await valuesPage.reload(); return; } const key = staticContextKey(); await loadDraftState(true); if (key !== staticContextKey()) return; await router.replace({ query: { ...route.query, dim: result.id, view: 'draft' } }); await cr.reload(); }
 const route = useRoute();
 const router = useRouter();
@@ -98,7 +98,7 @@ const GROUP_OPTIONS = computed(() => {
     ...raw.filter(Boolean).map((g) => ({ value: g, label: GROUP_LABELS[g] ?? g })),
   ];
 });
-const KIND_OPTIONS = [{ label: '全部', value: 'all' }, { label: '维度', value: '维度' }, { label: '码表', value: '码表' }];
+const KIND_OPTIONS = [{ label: '全部', value: 'all' }, { label: '维度', value: '维度' }, { label: '字典', value: '码表' }];
 const filtered = computed(() => visible.value.filter((d) =>
   (kind.value === 'all' || d.kind === kind.value) && (!grp.value || d.group === grp.value)
   && (!kw.value || d.name.includes(kw.value) || d.api.includes(kw.value) || d.objectName.includes(kw.value)
@@ -124,6 +124,9 @@ const tab = computed({
 });
 const pick = (id: string) => guard(() => {
   editing.value = false;
+  checksOpen.value = false;
+  levelsOpen.value = false;
+  tryOpen.value = false;
   router.replace({ query: { ...route.query, dim: id, view: undefined, lv: undefined, vq: undefined, vs: undefined, vp: undefined, conf: undefined, drawer: undefined, drawer2: undefined } });
 });
 
@@ -131,7 +134,6 @@ const pick = (id: string) => guard(() => {
 const targetId = () => isStaticReal() ? selectedId.value : cur.value?.id ?? '';
 const dv = useDraftView('dimension', targetId);
 const { draft, isDraft: draftIsDraft, setView } = dv;
-const editTip = computed(() => dv.editTip.value);
 const changeOpen = ref(false);
 const openChange = () => { if (!readonly.value) changeOpen.value = true; };
 // real 模式先写库（发起 / 加入、取值 / 说法 / 问数设置保存、提交、放弃），见 parts/useStaticCr.ts
@@ -201,7 +203,8 @@ const valueCols = computed(() => [
 interface VForm { code: string; name: string; level: string; parent: string; synonyms: string[]; status: ValueStatus; note: string }
 const vOpen = ref(false);
 const directEdit = computed(() => isStaticReal() && !readonly.value && !isDraft.value);
-const valueLock = ref<number>(), mapLock = ref<number>();
+const editTip = computed(() => directEdit.value ? '' : dv.editTip.value);
+const valueLock = ref<number>(), mapLock = ref<number>(), qaLock = ref<number>();
 const valueContext = ref(''), mapContext = ref('');
 const vSaving = ref(false), mSaving = ref(false);
 async function captureVersion() {
@@ -230,7 +233,7 @@ const vErr = computed(() => {
   const code = vForm.code.trim() || (needsValueCode.value ? '' : name);
   if (!name || (needsValueCode.value && !vForm.code.trim())) return needsValueCode.value ? '编码和名称必填' : '名称必填';
   if (code.length > 64) return '名称最多 64 字';
-  const dup = (cur.value?.values ?? []).find((v) => v !== vEdit.value && live(v, null) && inView(v.draft) && v.level === vForm.level && (v.code === code || v.name === name));
+  const dup = (cur.value?.values ?? []).find((v) => v.key !== vEdit.value?.key && live(v, null) && inView(v.draft) && v.level === vForm.level && (v.code === code || v.name === name));
   return dup ? `已有取值 ${dup.name}${needsValueCode.value ? `（${dup.code}）` : ''}，名称需唯一` : '';
 });
 const parentLevel = computed(() => { const i = levels.value.findIndex((l) => l.name === vForm.level); return i > 0 ? levels.value[i - 1].name : ''; });
@@ -287,7 +290,7 @@ async function toggleValue(r: Row) {
   const off = v.status === '启用';
   const used = off ? usageRows.value.length : 0;
   const ok = await confirm.ask({
-    title: off ? '停用取值' : '启用取值', target: `${cur.value?.name} · ${v.name}（${v.code}）`, tag: `草稿 ${draft.value?.id}`,
+    title: off ? '停用取值' : '启用取值', target: `${cur.value?.name} · ${v.name}（${v.code}）`, tag: draft.value?.id ? `草稿 ${draft.value.id}` : '',
     fields: [{ label: '当前状态', value: v.status }, { label: cur.value?.countLabel ?? '记录数', value: v.count != null ? fmtInt(v.count) : '--' }],
     impact: isStaticReal() ? (off ? '停用后不再参与问数匹配，历史数据保留；使用影响将在发布评审中核对。' : cur.value?.object ? '启用后可以参与问数筛选和拆分。' : '启用后可参与码表取值与说法匹配。') : off ? `停用后问数不再把它当作筛选候选，同义词随之失效；历史数据仍按原取值统计。本${cur.value?.kind}有 ${used} 项使用，发布前会出现在影响分析里。` : '启用后问数可以按它筛选和拆分。',
     okText: off ? '停用' : '启用', danger: off,
@@ -362,8 +365,9 @@ const mapCols = [
 ];
 
 // 试一试：输入问句里的词，看会匹配到哪些取值
+const tryOpen = shallowRef(Boolean(q('try')));
 const tryText = ref(q('try'));
-watch(() => route.query.try, (v) => { tryText.value = (v as string) || ''; });
+watch(() => route.query.try, (v) => { tryText.value = (v as string) || ''; if (v) tryOpen.value = true; });
 const tryAll = computed({ get: () => q('all') === '1', set: (v) => setQ({ all: v ? '1' : undefined }) });
 const mockTryResult = computed(() => {
   const p = tryText.value.trim();
@@ -452,7 +456,17 @@ async function saveMap() {
 const editing = ref(false);
 const form = reactive<DimQa & { desc: string }>({ defaultLevel: '', unspecified: '', nullAs: '', sort: '', note: '', desc: '' });
 const snap = ref('');
-function beginEdit() { if (!cur.value) return; Object.assign(form, { ...cur.value.qa, desc: cur.value.desc }); snap.value = JSON.stringify(form); editing.value = true; }
+async function beginEdit() {
+  if (!cur.value) return;
+  if (directEdit.value) { qaLock.value = await captureVersion(); if (qaLock.value === undefined) return; }
+  const blank: DimQa & { desc: string } = { defaultLevel: '', unspecified: '', nullAs: '', sort: '', note: '', desc: '' };
+  const qa = cur.value.qa ?? {};
+  (Object.keys(blank) as (keyof typeof blank)[]).forEach((k) => {
+    const v = k === 'desc' ? cur.value!.desc : qa[k as keyof DimQa];
+    form[k] = typeof v === 'string' ? v : '';
+  });
+  snap.value = JSON.stringify(form); editing.value = true;
+}
 const dirty = computed(() => editing.value && JSON.stringify(form) !== snap.value);
 const guard = useUnsavedGuard(dirty);
 /** 问数设置字段 → 改动列表「字段」列 */
@@ -461,8 +475,9 @@ async function save() {
   const was = JSON.parse(snap.value) as typeof form;
   const changes = (Object.keys(QA_LABEL) as (keyof typeof form)[])
     .filter((k) => form[k] !== was[k])
-    .map((k) => ({ key: k, before: was[k], after: form[k], type: '问数设置', field: QA_LABEL[k] }));
-  if (!(await cr.save('qa', changes))) return;
+    .map((k) => ({ key: k, op: 'update' as const, before: was[k], after: form[k], type: '问数设置', field: QA_LABEL[k] }));
+  if (directEdit.value) { if (!(await applyDimension('qa', changes, qaLock.value))) return; }
+  else if (!(await cr.save('qa', changes))) return;
   if (!isStaticReal()) {
     const { desc, ...rest } = form;
     Object.assign(cur.value!.qa, rest);
@@ -470,7 +485,7 @@ async function save() {
   }
   editing.value = false;
   if (!isStaticReal()) touch();
-  message.success(`已保存到草稿 ${draft.value?.id ?? ''}`);
+  message.success(directEdit.value ? '已保存并生效' : `已保存到草稿 ${draft.value?.id ?? ''}`);
 }
 const cancelEdit = () => guard(() => { editing.value = false; });
 const LEVEL_OPTIONS = computed(() => levels.value.map((l) => ({ value: l.name, label: l.name })));
@@ -493,8 +508,8 @@ const CHECKS = computed(() => {
   const vals = valueRows.value;
   const dupCode = vals.find((v, i) => vals.findIndex((x) => x.level === v.level && x.code === v.code) !== i);
   rows.push(dupCode ? { code: 'V5', name: '取值唯一', result: '阻断', note: `编码 ${dupCode.code} 重复` } : { code: 'V5', name: '取值唯一', result: '通过', note: `${vals.length} 个取值，同一层级编码和名称不重复` });
-  rows.push(isStaticReal() && !cur.value?.object
-    ? { code: 'V6', name: '默认层级', result: '通过', note: '独立码表按取值和说法匹配' }
+  rows.push(cur.value?.kind === '码表' || (isStaticReal() && !cur.value?.object)
+    ? { code: 'V6', name: '默认层级', result: '通过', note: '枚举字典按取值和说法匹配，无需默认层级' }
     : !levels.value.length
       ? { code: 'V6', name: '默认层级', result: '通过', note: '单层维度，无需默认层级' }
       : levels.value.some((l) => l.name === qa.value.defaultLevel)
@@ -506,6 +521,13 @@ const CHECKS = computed(() => {
   return rows;
 });
 const checkClass = (r: string) => (r === '阻断' ? 'c-error' : r === '警告' ? 'c-warning' : 'c-3');
+const checksSummary = computed(() => {
+  const blocked = CHECKS.value.filter((c) => c.result === '阻断').length;
+  const warned = CHECKS.value.filter((c) => c.result === '警告').length;
+  if (blocked) return { text: `${blocked} 项阻断${warned ? ` · ${warned} 项警告` : ''}`, cls: 'c-error' };
+  if (warned) return { text: `${warned} 项提示`, cls: 'c-warning' };
+  return { text: `全部通过 (${CHECKS.value.length})`, cls: 'c-2' };
+});
 
 // —— 使用情况 ——
 const up = ref(1);
@@ -578,8 +600,11 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-tooltip :title="readonly ? reason : '新维度需要先在对象类型里有对应属性'">
-      <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true)">新建维度</a-button>
+    <a-tooltip :title="readonly ? reason : '枚举字典可关联对象属性或独立维护'">
+      <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '码表')">新建枚举字典</a-button>
+    </a-tooltip>
+    <a-tooltip :title="readonly ? reason : '分析维度需先在对象类型里有对应属性'">
+      <a-button type="primary" :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '维度')">新建分析维度</a-button>
     </a-tooltip>
   </Teleport>
 
@@ -593,18 +618,19 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
         </div>
       </div>
       <a-alert v-if="dimensionPage.error.value || definitionError" type="error" :message="dimensionPage.error.value || definitionError" show-icon />
-      <div v-if="dimensionPage.loading.value" style="text-align: center; padding: 8px"><a-spin size="small" /></div>
       <ul class="dm-items side-list-items" :aria-busy="dimensionPage.loading.value">
-        <li v-for="d in list" :key="d.id" class="side-list-item" :class="{ active: d.id === cur?.id }" :title="`${d.name} · ${d.kind === '维度' ? levelText(d) : d.attr} · ${isStaticReal() ? (d as any).valueCount ?? '—' : d.values.filter((v) => live(v, ver) && !v.draft).length} 个取值`" @click="pick(d.id)">
-          <div class="dm-row side-list-row">
-            <span class="t-14 dm-name dm-ell side-list-name">{{ d.name }}</span>
-            <span v-if="hasDraft(d)" class="t-12 c-3 side-list-meta">有草稿</span>
-            <span v-else class="t-12 c-3 side-list-meta">{{ d.id === 'time' ? '按时间派生' : isStaticReal() ? `${(d as any).valueCount ?? 0} 个取值` : `${d.values.filter((v) => live(v, ver) && !v.draft).length} 个取值` }}</span>
-          </div>
+        <li v-for="d in list" :key="d.id" class="side-list-li">
+          <button type="button" class="side-list-item" :class="{ active: d.id === cur?.id }" :title="`${d.name} · ${d.kind === '维度' ? levelText(d) : d.attr} · ${isStaticReal() ? (d as any).valueCount ?? '—' : d.values.filter((v) => live(v, ver) && !v.draft).length} 个取值`" @click="pick(d.id)">
+            <span class="dm-row side-list-row">
+              <span class="t-14 dm-name dm-ell side-list-name">{{ d.name }}</span>
+              <span v-if="hasDraft(d)" class="t-12 c-3 side-list-meta">有草稿</span>
+              <span v-else class="t-12 c-3 side-list-meta">{{ d.id === 'time' ? '按时间派生' : isStaticReal() ? `${(d as any).valueCount ?? 0} 个取值` : `${d.values.filter((v) => live(v, ver) && !v.draft).length} 个取值` }}</span>
+            </span>
+          </button>
         </li>
       </ul>
       <div class="dm-foot side-list-foot">
-        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="LPAGE" unit="项" class="dm-pager" empty-text="没有匹配的维度或码表" />
+        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="LPAGE" unit="项" class="dm-pager" :empty="!dimensionPage.loading.value" empty-text="没有匹配的维度或码表" />
       </div>
     </div>
 
@@ -614,10 +640,10 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
       <div class="dm-head">
         <span class="t-16 fw-600 c-1">{{ cur.name }}</span>
         <span class="t-14 c-3 num">{{ cur.api }}</span>
-        <a-tag>{{ cur.kind }}</a-tag>
+        <a-tag>{{ cur.kind === '码表' ? '枚举字典' : '分析维度' }}</a-tag>
         <span class="t-14 c-2">
           <template v-if="cur.object"><ObjRef kind="object-type" :id="cur.object">{{ cur.objectName }}</ObjRef><span v-if="curAttr" class="c-3"> · {{ curAttr }}</span></template>
-          <span v-else>独立码表</span>
+          <span v-else>{{ cur.kind === '码表' ? '独立枚举字典' : '未绑定对象' }}</span>
         </span>
         <a-segmented v-if="draft && !readonly && !newTarget" size="small" :value="isDraft ? 'draft' : 'published'"
           :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
@@ -640,58 +666,58 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
             <a-descriptions-item label="API 名"><span class="num">{{ cur.api }}</span></a-descriptions-item>
             <a-descriptions-item label="来源对象">
               <ObjRef v-if="cur.object" kind="object-type" :id="cur.object">{{ cur.objectName }}</ObjRef>
-              <span v-else>独立码表</span>
+              <span v-else>{{ cur.kind === '码表' ? '独立枚举字典' : '未绑定对象' }}</span>
             </a-descriptions-item>
-            <a-descriptions-item label="来源属性">{{ curAttr }}</a-descriptions-item>
+            <a-descriptions-item v-if="cur.kind !== '码表' || curAttr" label="来源属性">{{ curAttr || '--' }}</a-descriptions-item>
             <a-descriptions-item v-for="d in DEF_ITEMS" :key="d.k" :label="d.k"><span :class="{ num: d.num }">{{ d.v }}</span></a-descriptions-item>
-            <a-descriptions-item label="说明">{{ curDesc }}</a-descriptions-item>
+            <a-descriptions-item label="说明">{{ curDesc || '--' }}</a-descriptions-item>
           </a-descriptions>
-          <div class="dm-sec t-14 fw-600 dm-sec-row">
-            <span>层级</span>
-            <span class="t-12 c-3 fw-400">{{ levels.length > 1 ? `从上到下逐级下钻：${levels.map((l) => l.name).join(' › ')}` : '单层' }}{{ before ? `（${before.ver} 起改为 ${cur.levels.map((l) => l.name).join(' › ')}）` : '' }}</span>
-          </div>
-          <a-table v-if="levels.length" :columns="levelCols" :data-source="levels" :pagination="false" size="small" row-key="api">
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'name'">
-                <span class="dm-nowrap"><span class="c-1">{{ record.name }}</span><a-tag v-if="record.name === qa.defaultLevel" class="dm-tag-gap">问数默认</a-tag></span>
-              </template>
-              <template v-else-if="column.key === 'count'"><span class="num">{{ fmtInt(record.count) }}</span></template>
-              <template v-else-if="column.key === 'note'"><span class="c-3">{{ record.note || '--' }}</span></template>
-            </template>
-          </a-table>
-          <div v-if="before?.footnote" class="t-12 c-3">{{ before.footnote }}</div>
-          <div v-else-if="cur.id === 'org'" class="t-12 c-3">门店的“区域”（华东一区—五区）见“运营片区”；按行政省份统计见“行政区域”。</div>
+          <template v-if="cur.kind !== '码表'">
+            <div class="dm-check-trigger">
+              <div class="dm-check-summary">
+                <span class="t-14 fw-600 c-1 dm-nowrap">层级结构</span>
+                <span class="t-12 c-2 dm-ell" :title="levels.length ? levels.map((l) => l.name).join(' › ') : '单层'">
+                  {{ levels.length ? levels.map((l) => l.name).join(' › ') : '单层' }}
+                </span>
+                <a-tag v-if="levels.length > 1">{{ levels.length }} 级</a-tag>
+              </div>
+              <a-button v-if="levels.length" size="small" @click="levelsOpen = true">层级明细</a-button>
+            </div>
+            <div v-if="before?.footnote" class="t-12 c-3">{{ before.footnote }}</div>
+            <div v-else-if="cur.id === 'org'" class="t-12 c-3">门店的“区域”（华东一区—五区）见“运营片区”；按行政省份统计见“行政区域”。</div>
+          </template>
+          <div v-else class="t-12 c-3 dm-dict-note">枚举字典按扁平取值与同义词映射维护，无层级下钻关系。</div>
         </div>
         <div class="dm-def-right">
           <div class="dm-sec t-14 fw-600 dm-sec-row">
             <span>{{ isStaticReal() && !cur.object ? '匹配设置' : '问数设置' }}</span>
             <a-space v-if="editing">
               <a-button size="small" @click="cancelEdit">取消</a-button>
-              <a-button size="small" :disabled="!dirty" @click="save">保存到草稿</a-button>
+              <a-button size="small" :disabled="!dirty" @click="save">{{ directEdit ? '保存并生效' : '保存到草稿' }}</a-button>
             </a-space>
-            <a-space v-else><a-tooltip :title="editTip"><a-button size="small" :disabled="!canEdit" @click="beginEdit">{{ isStaticReal() && !cur.object ? '编辑匹配设置' : '编辑问数设置' }}</a-button></a-tooltip><a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''"><a-button size="small" :disabled="readonly" @click="openDefinition()">编辑定义</a-button></a-tooltip></a-space>
+            <a-space v-else><a-tooltip :title="editTip"><a-button size="small" :disabled="!(directEdit || canEdit)" @click="beginEdit">{{ isStaticReal() && !cur.object ? '编辑匹配设置' : '编辑问数设置' }}</a-button></a-tooltip><a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''"><a-button size="small" :disabled="readonly" @click="openDefinition()">编辑定义</a-button></a-tooltip></a-space>
           </div>
           <a-descriptions v-if="!editing" :column="1" bordered size="small" class="dm-desc">
-            <a-descriptions-item label="默认层级">{{ qa.defaultLevel }}</a-descriptions-item>
-            <a-descriptions-item label="未指明层级">{{ qa.unspecified }}</a-descriptions-item>
-            <a-descriptions-item label="空值显示为">{{ qa.nullAs }}</a-descriptions-item>
-            <a-descriptions-item label="排序">{{ qa.sort }}</a-descriptions-item>
+            <a-descriptions-item v-if="cur.kind !== '码表'" label="默认层级">{{ qa.defaultLevel || '--' }}</a-descriptions-item>
+            <a-descriptions-item v-if="cur.kind !== '码表'" label="未指明层级">{{ qa.unspecified || '--' }}</a-descriptions-item>
+            <a-descriptions-item label="空值显示为">{{ qa.nullAs || '--' }}</a-descriptions-item>
+            <a-descriptions-item label="排序">{{ qa.sort || '--' }}</a-descriptions-item>
             <a-descriptions-item label="补充说明">{{ qa.note || '--' }}</a-descriptions-item>
           </a-descriptions>
           <a-form v-else layout="horizontal" :label-col="{ style: { width: '96px' } }" class="dm-form">
-            <a-form-item label="默认层级"><a-select v-model:value="form.defaultLevel" :options="LEVEL_OPTIONS" /></a-form-item>
-            <a-form-item label="未指明层级"><a-input v-model:value="form.unspecified" /></a-form-item>
+            <a-form-item v-if="cur.kind !== '码表'" label="默认层级"><a-select v-model:value="form.defaultLevel" :options="LEVEL_OPTIONS" /></a-form-item>
+            <a-form-item v-if="cur.kind !== '码表'" label="未指明层级"><a-input v-model:value="form.unspecified" /></a-form-item>
             <a-form-item label="空值显示为"><a-input v-model:value="form.nullAs" /></a-form-item>
             <a-form-item label="排序"><a-input v-model:value="form.sort" /></a-form-item>
             <a-form-item label="补充说明"><a-textarea v-model:value="form.note" :rows="2" /></a-form-item>
             <a-form-item label="说明"><a-textarea v-model:value="form.desc" :rows="2" /></a-form-item>
           </a-form>
-          <div class="dm-sec t-14 fw-600">发布校验</div>
-          <div v-for="c in CHECKS" :key="c.code" class="dm-check">
-            <span class="t-12 c-3 num dm-check-code">{{ c.code }}</span>
-            <span class="t-14 c-1 dm-check-name">{{ c.name }}</span>
-            <span class="t-12" :class="checkClass(c.result)">{{ c.result }}</span>
-            <span class="t-12 c-3 dm-check-note">{{ c.note }}</span>
+          <div class="dm-check-trigger">
+            <div class="dm-check-summary">
+              <span class="t-14 fw-600 c-1">发布校验</span>
+              <span class="t-12" :class="checksSummary.cls">{{ checksSummary.text }}</span>
+            </div>
+            <a-button size="small" @click="checksOpen = true">查看详情</a-button>
           </div>
           <div class="t-12 c-3">{{ isStaticReal() ? '定义保存后立即生效；正式发布记录完整本体快照，历史快照只读。' : `维度和码表只随本体整版发布生效；问数始终使用已发布版本 ${app.ontologyVersion}。` }}</div>
         </div>
@@ -728,8 +754,8 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
             <template v-else-if="column.key === 'op'">
               <a-tooltip :title="editTip">
                 <a-space :size="12">
-                  <a :class="{ 'dm-off': !(directEdit || (!isStaticReal() && canEdit)) }" @click="(directEdit || (!isStaticReal() && canEdit)) && openValue(record)">编辑</a>
-                  <a :class="{ 'dm-off': !(directEdit || (!isStaticReal() && canEdit)) }" @click="(directEdit || (!isStaticReal() && canEdit)) && toggleValue(record)">{{ record.status === '启用' ? '停用' : '启用' }}</a>
+                  <button type="button" class="ui-text-btn" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="(directEdit || (!isStaticReal() && canEdit)) && openValue(record)">编辑</button>
+                  <button type="button" class="ui-text-btn" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="(directEdit || (!isStaticReal() && canEdit)) && toggleValue(record)">{{ record.status === '启用' ? '停用' : '启用' }}</button>
                 </a-space>
               </a-tooltip>
             </template>
@@ -743,30 +769,12 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
       <!-- 同义词与问数映射 -->
       <div v-else-if="tab === 'synonyms'" class="dm-body">
         <a-alert v-if="mapsPage.error.value" type="error" :message="mapsPage.error.value" show-icon />
-        <div class="dm-try">
-          <span class="t-14 fw-600 c-1">试一试</span>
-          <a-input-search v-model:value="tryText" placeholder="输入问句里的说法，例如 华东、前置仓、已发货" size="small" class="dm-try-input" @search="runTry"><template #enterButton><a-button size="small">匹配</a-button></template></a-input-search>
-          <a-checkbox v-model:checked="tryAll" class="t-12">在全部维度中匹配</a-checkbox>
-          <span class="dm-try-res">
-            <span v-if="isStaticReal() && trialBusy" class="t-12 c-3">正在匹配已保存定义…</span>
-            <span v-else-if="isStaticReal() && trialError" class="t-12 c-1">匹配失败：{{ trialError }}</span>
-            <template v-else-if="tryResult">
-              <span v-if="!tryResult.exact.length && !tryResult.contains.length" class="t-12 c-1">{{ tryAll ? '没有匹配到取值，问数会追问用户' : `“${cur.name}”里没有匹配到，可勾选“在全部维度中匹配”` }}</span>
-              <span v-else-if="tryResult.crossDim" class="t-12 c-1 dm-ell1 dm-try-amb" :title="tryResult.groups.join('；')">歧义：命中 {{ tryResult.groups.length }} 个维度，{{ isStaticReal() ? '请明确所需维度' : '默认按“组织”解析，写明维度时按写明的' }} · {{ tryResult.groups.join('；') }}</span>
-              <template v-else>
-                <span v-if="tryResult.exact.length" class="t-12 c-2">精确：{{ tryResult.exact.map((h) => `${h.itemName} · ${h.value}`).join('、') }}</span>
-                <span v-if="tryResult.contains.length" class="t-12 c-3">包含：{{ tryResult.contains.map((h) => `${h.itemName} · ${h.value}`).join('、') }}{{ tryResult.more ? ` 等 ${tryResult.contains.length + tryResult.more} 个` : '' }}</span>
-                <span v-if="tryResult.exact.length + tryResult.contains.length > 1" class="t-12 c-1">有歧义{{ tryResult.rule?.resolve ? `：${tryResult.rule.resolve}` : '，精确命中优先，仍有多个时追问' }}</span>
-              </template>
-            </template>
-            <span v-else class="t-12 c-3">{{ tryAll ? `在全部 ${visible.length} 个维度和码表里按名称、同义词和映射匹配` : `只在“${cur.name}”里按名称、同义词和映射匹配` }}</span>
-          </span>
-        </div>
         <div class="dm-bar">
-          <span class="t-12 c-2">共 {{ mapRows.length }} 个说法</span>
-          <span v-if="conflictCount" class="t-12 c-1" title="同一说法对应多个取值，按处理方式回答，没有处理方式时追问用户">{{ conflictCount }} 个有歧义</span>
+          <span class="t-12 c-2">共 {{ isStaticReal() ? mapsPage.total.value : mapRows.length }} 个说法</span>
+          <span v-if="conflictCount" class="t-12 c-warning" title="同一说法对应多个取值，按处理方式回答，没有处理方式时追问用户">{{ conflictCount }} 个有歧义</span>
           <a-checkbox v-model:checked="conf" class="t-12">只看有歧义的</a-checkbox>
           <span class="dm-sp" />
+          <a-button size="small" @click="tryOpen = true">问数匹配试测</a-button>
           <a-tooltip :title="editTip"><a-button size="small" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openMap">新增说法</a-button></a-tooltip>
         </div>
         <a-table :columns="mapCols" :data-source="isStaticReal() ? mapPageRows : shownMaps.slice((vp - 1) * mapSize, vp * mapSize)" :loading="mapsPage.loading.value" :pagination="false" size="small" row-key="key" table-layout="fixed" class="dm-table">
@@ -815,9 +823,9 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 
   <StartChangeModal v-model:open="changeOpen" :target-name="cur ? `${cur.name}（${cur.api}）` : ''" @ok="start" />
 
-  <DefinitionEditor :assistant-draft="newDefinition ? assistantDraft : undefined" v-model:open="definitionOpen" kind="dimension" :target-id="newDefinition ? undefined : cur?.id" :cr-id="newDefinition || !isDraft ? undefined : draft?.id" :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'dimension' && t.id === cur?.id)?.isNew" @saved="definitionSaved" />
-  <a-modal v-model:open="vOpen" :title="vEdit ? `编辑取值 · ${vEdit.name}` : `新增取值 · ${cur?.name}`" :width="560" ok-text="保存" :confirm-loading="vSaving" :ok-button-props="{ disabled: !!vErr }" @ok="saveValue">
-    <a-form layout="horizontal" :label-col="{ style: { width: '80px' } }" class="dm-form">
+  <DefinitionEditor :assistant-draft="newDefinition ? assistantDraft : undefined" v-model:open="definitionOpen" kind="dimension" :initial-kind="definitionKind" :target-id="newDefinition ? undefined : cur?.id" :cr-id="newDefinition || !isDraft ? undefined : draft?.id" :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'dimension' && t.id === cur?.id)?.isNew" @saved="definitionSaved" />
+  <a-modal v-model:open="vOpen" :title="vEdit ? `编辑取值 · ${vEdit.name}` : `新增取值 · ${cur?.name}`" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="保存" :confirm-loading="vSaving" :closable="!vSaving" :mask-closable="false" :keyboard="!vSaving" :cancel-button-props="{ disabled: vSaving }" :ok-button-props="{ disabled: !!vErr }" @ok="saveValue">
+    <a-form layout="horizontal" :label-col="{ style: { width: '80px' } }" :disabled="vSaving" class="dm-form">
       <a-form-item v-if="levels.length > 1" label="层级" required><a-select v-model:value="vForm.level" :options="LEVEL_OPTIONS" :disabled="!!vEdit" /></a-form-item>
       <a-form-item v-if="parentLevel" label="上级"><a-select v-model:value="vForm.parent" :options="PARENT_OPTIONS" show-search allow-clear :placeholder="`选择${parentLevel}`" /></a-form-item>
       <a-form-item v-if="needsValueCode" label="编码" required><a-tooltip :title="vEdit ? '已发布取值的编码不可修改（V7）' : ''"><a-input v-model:value="vForm.code" :disabled="!!vEdit" placeholder="与源列中的取值一致" /></a-tooltip></a-form-item>
@@ -831,9 +839,9 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
     <div v-for="c in synConflicts" :key="c" class="t-12 c-1">{{ c }}，问数会出现歧义</div>
   </a-modal>
 
-  <a-modal v-model:open="mOpen" :title="`新增说法 · ${cur?.name}`" :width="560" ok-text="保存" :confirm-loading="mSaving" :ok-button-props="{ disabled: !mForm.phrase.trim() || !mForm.targets.length }" @ok="saveMap">
+  <a-modal v-model:open="mOpen" :title="`新增说法 · ${cur?.name}`" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="保存" :confirm-loading="mSaving" :closable="!mSaving" :mask-closable="false" :keyboard="!mSaving" :cancel-button-props="{ disabled: mSaving }" :ok-button-props="{ disabled: !mForm.phrase.trim() || !mForm.targets.length }" @ok="saveMap">
     <a-alert v-if="inputMatchError" type="warning" :message="inputMatchError" show-icon />
-    <a-form layout="horizontal" :label-col="{ style: { width: '80px' } }" class="dm-form">
+    <a-form layout="horizontal" :label-col="{ style: { width: '80px' } }" :disabled="mSaving" class="dm-form">
       <a-form-item label="说法" required><a-input v-model:value="mForm.phrase" placeholder="用户在问题里的说法" /></a-form-item>
       <a-form-item label="匹配到" required><a-select v-model:value="mForm.targets" mode="multiple" :options="TARGET_OPTIONS" option-filter-prop="label" placeholder="可选多个取值" /></a-form-item>
       <a-form-item label="匹配方式"><a-radio-group v-model:value="mForm.match"><a-radio value="精确">精确</a-radio><a-radio value="包含">包含</a-radio></a-radio-group></a-form-item>
@@ -842,6 +850,59 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
     <div v-if="mHits.length" class="t-12 c-1">“{{ mForm.phrase.trim() }}”已对应 {{ mHits.map((h) => `${h.itemName} · ${h.value}`).join('、') }}，保存后会标为有歧义，建议写明处理方式</div>
     <div v-else-if="mForm.phrase.trim()" class="t-12 c-3">没有重名的说法</div>
   </a-modal>
+
+  <a-drawer v-model:open="checksOpen" :title="cur ? `发布校验 · ${cur.name}` : '发布校验'" :width="'min(600px, 100vw)'">
+    <div class="dm-check-list">
+      <div v-for="c in CHECKS" :key="c.code" class="dm-check-row">
+        <span class="t-12 c-3 num dm-check-code">{{ c.code }}</span>
+        <span class="t-14 fw-600 c-1 dm-check-name">{{ c.name }}</span>
+        <span class="t-12" :class="checkClass(c.result)">{{ c.result }}</span>
+        <span class="t-12 c-3 dm-check-note">{{ c.note }}</span>
+      </div>
+    </div>
+  </a-drawer>
+
+  <a-drawer v-model:open="levelsOpen" :title="cur ? `层级明细 · ${cur.name}` : '层级明细'" :width="'min(720px, 100vw)'">
+    <div class="dm-try-box">
+      <div class="t-12 c-3">{{ levels.length > 1 ? `从上到下逐级下钻：${levels.map((l) => l.name).join(' › ')}` : '单层' }}{{ before ? `（${before.ver} 起改为 ${cur?.levels.map((l) => l.name).join(' › ')}）` : '' }}</div>
+      <a-table :columns="levelCols" :data-source="levels" :pagination="false" size="small" row-key="api">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'">
+            <span class="dm-nowrap"><span class="c-1">{{ record.name }}</span><a-tag v-if="record.name === qa.defaultLevel" class="dm-tag-gap">问数默认</a-tag></span>
+          </template>
+          <template v-else-if="column.key === 'count'"><span class="num">{{ fmtInt(record.count) }}</span></template>
+          <template v-else-if="column.key === 'note'"><span class="c-3">{{ record.note || '--' }}</span></template>
+        </template>
+      </a-table>
+    </div>
+  </a-drawer>
+
+  <a-drawer v-model:open="tryOpen" :title="cur ? `问数匹配试测 · ${cur.name}` : '问数匹配试测'" :width="'min(640px, 100vw)'" @close="tryAll && setQ({ try: undefined, all: undefined })">
+    <div class="dm-try-box">
+      <a-input-search v-model:value="tryText" placeholder="输入问句里的说法，例如 华东、前置仓、已发货" @search="runTry">
+        <template #enterButton><a-button>匹配</a-button></template>
+      </a-input-search>
+      <a-checkbox v-model:checked="tryAll" class="t-12">在全部维度与字典中匹配</a-checkbox>
+      <div class="dm-try-panel">
+        <span v-if="isStaticReal() && trialBusy" class="t-12 c-3">正在匹配已保存定义…</span>
+        <a-alert v-else-if="isStaticReal() && trialError" type="warning" show-icon :message="`匹配失败：${trialError}`" />
+        <template v-else-if="tryResult">
+          <div v-if="!tryResult.exact.length && !tryResult.contains.length" class="t-14 c-1">
+            {{ tryAll ? '没有匹配到取值，问数会追问用户。' : `“${cur?.name}”里没有匹配到，可勾选“在全部维度与字典中匹配”。` }}
+          </div>
+          <div v-else-if="tryResult.crossDim" class="t-14 c-1">
+            歧义：命中 {{ tryResult.groups.length }} 个维度，{{ isStaticReal() ? '请明确所需维度' : '默认按“组织”解析，写明维度时按写明的' }} · {{ tryResult.groups.join('；') }}
+          </div>
+          <div v-else class="dm-try-hits">
+            <div v-if="tryResult.exact.length" class="t-14 c-1">精确命中：{{ tryResult.exact.map((h) => `${h.itemName} · ${h.value}`).join('、') }}</div>
+            <div v-if="tryResult.contains.length" class="t-14 c-2">包含命中：{{ tryResult.contains.map((h) => `${h.itemName} · ${h.value}`).join('、') }}{{ tryResult.more ? ` 等 ${tryResult.contains.length + tryResult.more} 个` : '' }}</div>
+            <div v-if="tryResult.exact.length + tryResult.contains.length > 1" class="t-12 c-warning">有歧义{{ tryResult.rule?.resolve ? `：${tryResult.rule.resolve}` : '，精确命中优先，仍有多个时追问' }}</div>
+          </div>
+        </template>
+        <div v-else class="t-12 c-3">{{ tryAll ? `在全部 ${visible.length} 个维度与字典里按名称、同义词和映射匹配。` : `只在“${cur?.name}”里按名称、同义词和映射匹配。` }}</div>
+      </div>
+    </div>
+  </a-drawer>
 </template>
 
 <style scoped>
@@ -863,14 +924,23 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 .dm-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
 .dm-def { flex-direction: row; gap: 16px; }
 .dm-def-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.dm-def-right { width: 440px; flex: none; display: flex; flex-direction: column; gap: 8px; padding-left: 16px; border-left: var(--border); }
+.dm-def-right { width: clamp(310px, 36%, 440px); flex: none; display: flex; flex-direction: column; gap: 8px; padding-left: 16px; border-left: var(--border); }
 .dm-sec { margin-top: 4px; }
-.dm-sec-row { display: flex; justify-content: space-between; align-items: baseline; }
+.dm-sec-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .dm-desc :deep(.ant-descriptions-item-label) { width: 112px; }
+@media (max-width: 1440px) {
+  .dm-desc :deep(.ant-descriptions-item-label) { width: 92px; }
+  .dm-desc :deep(.ant-descriptions-item-label),
+  .dm-desc :deep(.ant-descriptions-item-content) { padding: 6px 10px; }
+}
 .dm-form :deep(.ant-form-item) { margin-bottom: 12px; }
-.dm-check { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; border-bottom: var(--border); }
-.dm-check-code { width: 32px; flex: none; }
-.dm-check-name { width: 88px; flex: none; }
+.dm-dict-note { padding: 8px 12px; border: var(--border); border-radius: var(--radius); background: var(--g2); }
+.dm-check-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: var(--border); border-radius: var(--radius); background: var(--g2); margin-top: 4px; }
+.dm-check-summary { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.dm-check-list { display: flex; flex-direction: column; }
+.dm-check-row { display: flex; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: var(--border); }
+.dm-check-code { width: 36px; flex: none; }
+.dm-check-name { width: 96px; flex: none; }
 .dm-check-note { flex: 1; min-width: 0; text-align: right; }
 .dm-bar { display: flex; align-items: center; gap: 12px; flex: none; }
 .dm-bar-sel { width: 120px; }
@@ -879,12 +949,13 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 .dm-table :deep(.ant-table-cell) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dm-tag-gap { margin-left: 8px; }
 .dm-nowrap { white-space: nowrap; }
-.dm-off { color: var(--g6); cursor: not-allowed; }
-.dm-try { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: var(--border); border-radius: var(--radius); background: var(--g2); flex: none; min-width: 0; }
-.dm-try-input { width: 360px; flex: none; }
-.dm-try-res { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; overflow: hidden; white-space: nowrap; }
-.dm-try-amb { flex: 1; min-width: 0; }
+
+.dm-try-box { display: flex; flex-direction: column; gap: 12px; }
+.dm-try-panel { padding: 12px; border: var(--border); border-radius: var(--radius); background: var(--g2); }
+.dm-try-hits { display: flex; flex-direction: column; gap: 8px; }
 
 .dm-ell { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-ft { flex-shrink: 0; }
+button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
+button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
 </style>

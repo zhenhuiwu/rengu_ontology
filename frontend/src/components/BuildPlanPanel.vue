@@ -175,18 +175,18 @@ onBeforeUnmount(() => generation++);
 .plan-controls, .plan-buttons, .step-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .plan-controls :deep(.ant-select) { flex: 1; min-width: 220px; }
 .plan-create, .plan-steps, .step-review { display: flex; flex-direction: column; gap: 12px; }
-.plan-help, small { margin: 0; color: var(--g8); font-size: 12px; }
-h3 { margin: 0; font-size: 16px; color: var(--g10); }
-h3 small { margin-left: 8px; font-weight: 400; }
+.plan-help, small { margin: 0; color: var(--g8); font-size: var(--fs-12); }
+h3 { margin: 0; font-size: var(--fs-16); font-weight: var(--fw-strong); color: var(--g10); }
+h3 small { margin-left: 8px; font-weight: var(--fw-regular); }
 .plan-step { border: var(--border); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .step-title { justify-content: space-between; }
 details { border: var(--border); border-radius: 6px; padding: 8px; }
 summary { cursor: pointer; color: var(--g9); }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; font-size: 12px; max-height: 260px; overflow: auto; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; font-size: var(--fs-12); max-height: 260px; overflow: auto; }
 .diff-row { padding: 8px 0; border-top: var(--border); }
 .diff-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .diff-values > div { background: var(--g2); padding: 8px; border-radius: 4px; }
-.plan-receipt { margin: 0; color: var(--success, #237804); overflow-wrap: anywhere; }
-.plan-issues { margin: 0; padding-left: 20px; color: var(--g9); font-size: 12px; overflow-wrap: anywhere; }
+.plan-receipt { margin: 0; color: var(--success); overflow-wrap: anywhere; }
+.plan-issues { margin: 0; padding-left: 20px; color: var(--g9); font-size: var(--fs-12); overflow-wrap: anywhere; }
 @media (max-width: 640px) { .diff-values { grid-template-columns: 1fr; } }
 </style>

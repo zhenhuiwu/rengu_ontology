@@ -61,15 +61,15 @@ onBeforeUnmount(() => { ++listSeq; });
 const paged = computed(() => (live.value ? remote.value : paginate(rows.value, { page: pq.page.value, size: pq.size.value })));
 
 const cols = fitColumns([
-  { title: '排名', key: 'rank', width: 60, align: 'right' },
-  { title: '问题', key: 'question', width: 260, ellipsis: true },
-  { title: '命中次数', key: 'hits', width: 90, align: 'right' },
-  { title: '提问人数', key: 'users', width: 90, align: 'right' },
-  { title: '当前理解 · 指标', key: 'metric', width: 230 },
-  { title: '语义计划摘要', key: 'plan', width: 220, ellipsis: true },
-  { title: '回答一致率', key: 'cons', width: 100, align: 'right' },
-  { title: '最近提问', key: 'last', width: 110 },
-  { title: '认证', key: 'cert', width: 160 },
+  { title: '排名', key: 'rank', width: 58, align: 'right' },
+  { title: '问题', key: 'question', width: 210, ellipsis: true },
+  { title: '命中次数', key: 'hits', width: 96, align: 'right' },
+  { title: '提问人数', key: 'users', width: 96, align: 'right' },
+  { title: '当前理解 · 指标', key: 'metric', width: 180 },
+  { title: '语义计划摘要', key: 'plan', width: 170, ellipsis: true },
+  { title: '回答一致率', key: 'cons', width: 108, align: 'right' },
+  { title: '最近提问', key: 'last', width: 98 },
+  { title: '认证', key: 'cert', width: 150 },
 ]);
 const certOf = (f: FreqQ) => (live.value ? (f.certId ? { status: (f as QaFreq).certStatus ?? '' } : undefined) : tuning.certs.find((c) => c.id === f.certId));
 const openCert = (id: string) => setQuery({ tab: 'cert', cq: id });
@@ -120,7 +120,7 @@ async function certify(f: FreqQ) {
     <a-select v-model:value="cF" allow-clear placeholder="认证" class="qt-sel" :options="['未认证', '已认证'].map((s) => ({ value: s, label: s }))" />
     <span class="t-12 c-3 qt-hint">一致率 = 同一问题各次回答语义计划一致的比例</span>
   </div>
-  <div class="qt-table" :class="{ 'paged-scroll': pq.overflow.value }">
+  <div class="qt-table paged-scroll">
     <a-table :locale="{ emptyText: '没有符合条件的问题' }" size="small" row-key="id" :columns="cols" :data-source="paged.items" :loading="listLoading" :pagination="false">
       <template #bodyCell="{ column, record }">
         <span v-if="column.key === 'rank'" class="num c-3">{{ rankOf(record) }}</span>
@@ -132,7 +132,7 @@ async function certify(f: FreqQ) {
         <span v-else-if="column.key === 'cons'" class="num" :class="record.consistency < 0.7 ? 'c-1 fw-600' : 'c-2'">{{ (record.consistency * 100).toFixed(0) }}%</span>
         <span v-else-if="column.key === 'last'" class="num c-2">{{ record.lastAsked.slice(5) }}</span>
         <span v-else-if="column.key === 'cert'">
-          <a v-if="certOf(record)" class="c-2" @click="openCert(record.certId)">{{ certOf(record)!.status }} <span class="num">{{ record.certId }}</span></a>
+          <button v-if="certOf(record)" type="button" class="ui-text-btn c-2" @click="openCert(record.certId)">{{ certOf(record)!.status }} <span class="num">{{ record.certId }}</span></button>
           <a-tooltip v-else :title="reason"><a-button type="link" size="small" class="fq-btn" :disabled="readonly || !!busyId" :loading="busyId === record.id" @click="certify(record)">设为认证问答</a-button></a-tooltip>
         </span>
       </template>

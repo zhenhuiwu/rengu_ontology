@@ -6,7 +6,7 @@
  */
 import { computed, onScopeDispose, provide, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
-import { LeftOutlined } from '@ant-design/icons-vue';
+import { CloseOutlined, LeftOutlined } from '@ant-design/icons-vue';
 import { DRAWER_LEVEL, useDrawer, type DrawerLevel, type DrawerRef } from '@/composables/useDrawer';
 import { useConfirmStore } from '@/stores/confirm';
 import { resolveObject, checkObject, type ObjKpi } from './objectRegistry';
@@ -42,6 +42,28 @@ const relPage = ref(1);
 const tlPage = ref(1);
 const relPaged = computed(() => paginate(view.value?.related ?? [], { page: relPage.value, size: REL_SIZE }));
 const tlPaged = computed(() => paginate(view.value?.timeline ?? [], { page: tlPage.value, size: TL_SIZE }));
+
+// 当从其他已开启的 L1 模态框 / 抽屉内部打开详情抽屉时，提升层级避免被 L1 遮挡，仍低于 L3 确认框(1100)
+const drawerZ = ref(props.level === 2 ? 1060 : 1000);
+function computeDrawerZ(): number {
+  if (props.level === 2) return 1060;
+  if (typeof document === 'undefined') return 1000;
+  const overlays = document.querySelectorAll('.ant-modal-wrap, .ant-drawer.ant-drawer-open');
+  let maxZ = 0;
+  for (const el of overlays) {
+    if (el.closest('.dd-panel')) continue;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') continue;
+    const z = Number.parseInt(style.zIndex || '1000', 10);
+    if (Number.isFinite(z) && z < 1090 && z > maxZ) maxZ = z;
+  }
+  return maxZ >= 1000 ? Math.min(Math.max(1050, maxZ + 10), 1080) : 1000;
+}
+
+watch(() => props.target, (next, prev) => {
+  if (next && !prev) drawerZ.value = computeDrawerZ();
+}, { flush: 'sync', immediate: true });
+
 watch(() => `${props.target?.kind}:${props.target?.id}`, () => { tab.value = 'props'; relPage.value = 1; tlPage.value = 1; });
 // 开发环境：关联对象里有解析不到的（点开会是空抽屉）就警告
 if (import.meta.env.DEV) {
@@ -81,14 +103,16 @@ async function resend() {
 <template>
   <a-drawer
     :open="!!target"
-    :width="640"
+    root-class-name="dd-panel"
+    :z-index="drawerZ"
+    :width="'min(640px, 100vw)'"
     :closable="false"
     :body-style="{ padding: '0 24px 16px' }"
     @close="onClose"
   >
     <template #title>
       <div class="dd-title">
-        <a-button v-if="level === 2" size="small" type="text" class="dd-back" :title="parentTitle ? `返回 ${parentTitle}` : '返回'" @click="back">
+        <a-button v-if="level === 2" size="small" type="text" class="dd-back" :title="parentTitle ? `返回 ${parentTitle}` : '返回'" aria-label="返回上一层" @click="back">
           <LeftOutlined />
         </a-button>
         <template v-if="view">
@@ -102,7 +126,7 @@ async function resend() {
     <template #extra>
       <a-space>
         <a-button v-if="resendOrder" size="small" @click="resend">补发出库单</a-button>
-        <a-button size="small" type="text" title="关闭全部" @click="close"><CloseOutlined /></a-button>
+        <a-button size="small" type="text" title="关闭全部" aria-label="关闭抽屉" @click="close"><CloseOutlined /></a-button>
       </a-space>
     </template>
 
@@ -152,7 +176,7 @@ async function resend() {
             :columns="[{ title: '对象', dataIndex: 'label', key: 'label' }, { title: '说明', dataIndex: 'note', key: 'note' }]"
           >
             <template #bodyCell="{ column, record }">
-              <a v-if="column.key === 'label'" @click="open(record.kind, record.id, { level: 2 })">{{ record.label }}</a>
+              <button v-if="column.key === 'label'" type="button" class="ui-text-btn" @click="open(record.kind, record.id, { level: 2 })">{{ record.label }}</button>
               <span v-else class="num">{{ record.note }}</span>
             </template>
           </a-table>

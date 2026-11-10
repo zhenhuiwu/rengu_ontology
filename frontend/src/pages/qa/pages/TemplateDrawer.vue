@@ -18,7 +18,7 @@ const calibers = computed(() => [...new Set((props.tpl?.cards ?? []).map((c) => 
 </script>
 
 <template>
-  <a-drawer :open="!!tpl" :width="760" @close="emit('close')">
+  <a-drawer :open="!!tpl" :width="'min(760px, 100vw)'" @close="emit('close')">
     <template #title>
       <span v-if="tpl" class="td-title"><span class="td-title-text" :title="tpl.name">模板预览 · {{ tpl.name }}</span><InfoTip :title="`${tpl.desc}。模板只含卡片结构和口径，不含数据；新建后按当前身份的数据权限取数。`" /></span>
     </template>

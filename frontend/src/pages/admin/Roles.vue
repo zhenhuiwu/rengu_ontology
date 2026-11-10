@@ -182,7 +182,7 @@ const select = (id: string) => guard(() => setQuery({ role: id, form: undefined,
 
 // 功能权限：按区分三列
 const areas = computed(() => ['使用', '构建', '管理'].map((a) => ({ area: a, pages: FUNC_PAGES.filter((p) => p.area === a) })));
-const funcStat = (lv: FuncLevel) => FUNC_PAGES.filter((p) => draft.func[p.key] === lv).length;
+const permissionArea = ref('使用');
 const LEVELS = [{ value: 'none', label: '无' }, { value: 'view', label: '查看' }, { value: 'manage', label: '管理' }];
 const objActions = (name: string) => permObjects.value.find((o) => o.name === name)?.actions ?? [];
 const actionRefs = (name: string) => realRoles ? permObjects.value.find((o) => o.name === name)?.actionRefs ?? [] : objActions(name).map((value) => ({ id: value, api: value, name: value }));
@@ -442,19 +442,19 @@ async function saveNewRole() {
 </script>
 
 <template>
-  <a-drawer :open="nrOpen && !readonly" :width="480" title="新建角色" @close="closeNewRole">
-    <a-form layout="vertical" :model="nr">
-      <a-form-item label="名称" required><a-input v-model:value="nr.name" :maxlength="20" /></a-form-item>
-      <a-form-item label="说明"><a-textarea v-model:value="nr.desc" :rows="3" /></a-form-item>
+  <a-modal :open="nrOpen && !readonly" :width="600" centered title="新建角色" @cancel="closeNewRole">
+    <a-form layout="vertical" :model="nr" class="rl-create-form">
+      <a-form-item label="名称" required><a-input v-model:value="nr.name" :maxlength="20" placeholder="输入角色名称" /></a-form-item>
+      <a-form-item label="说明"><a-textarea v-model:value="nr.desc" :rows="3" placeholder="填写该角色的职责" /></a-form-item>
       <a-form-item label="权限"><a-checkbox-group v-model:value="nr.perms" :options="NR_PERMS" /></a-form-item>
     </a-form>
     <template #footer>
-      <div style="display: flex; justify-content: flex-end; gap: 8px">
+      <div class="ui-drawer-foot">
         <a-button @click="closeNewRole">取消</a-button>
         <a-button type="primary" :disabled="readonly || !nr.name.trim()" @click="saveNewRole">新建</a-button>
       </div>
     </template>
-  </a-drawer>
+  </a-modal>
   <div class="rl">
     <div class="panel rl-list">
       <div class="panel-head rl-list-head">
@@ -497,17 +497,15 @@ async function saveNewRole() {
       </a-tabs>
 
       <div v-if="tab === 'func'" class="rl-body">
-        <div class="t-12 c-2 rl-tip">
-          可管理 <span class="num c-1">{{ funcStat('manage') }}</span> · 可查看 <span class="num c-1">{{ funcStat('view') }}</span> · 无权限 <span class="num c-1">{{ funcStat('none') }}</span> 个页面。“管理”包含新建、编辑、发布；“查看”只读。
-          <span v-if="lockReason" class="c-3">（{{ lockReason }}）</span>
-        </div>
+        <div class="rl-permission-toolbar"><a-segmented v-model:value="permissionArea" :options="['使用', '构建', '管理']" aria-label="功能区域" /><span v-if="lockReason" class="t-12 c-3">{{ lockReason }}</span></div>
         <div class="rl-areas">
-          <div v-for="a in areas" :key="a.area" class="rl-area">
-            <div class="t-14 fw-600 c-1 rl-ah">{{ a.area }}<span class="t-12 c-3 fw-400">{{ a.pages.length }} 个页面</span></div>
+          <div v-for="a in areas.filter(a => a.area === permissionArea)" :key="a.area" class="rl-area">
+            <div class="t-14 fw-600 c-1 rl-ah">页面权限<span class="t-12 c-3 fw-400">无权限 / 只读查看 / 管理</span></div>
+            <div class="rl-permission-grid">
             <div v-for="p in a.pages" :key="p.key" class="rl-fp">
-              <span class="t-12 c-3 rl-mod">{{ p.module }}</span>
-              <span class="c-1 rl-ellip">{{ p.title }}</span>
+              <div class="rl-page-name"><span class="c-1 rl-ellip">{{ p.title }}</span><span class="t-12 c-3">{{ p.module }}</span></div>
               <a-radio-group v-model:value="draft.func[p.key]" size="small" :disabled="locked" class="rl-lv" :options="LEVELS" option-type="button" />
+            </div>
             </div>
           </div>
         </div>
@@ -541,7 +539,7 @@ async function saveNewRole() {
         <a-table class="rl-scope-table" size="small" row-key="id" :scroll="{ x: 700 }" :columns="scols" :data-source="role.scopes" :pagination="false" :locale="{ emptyText: role.defaultDeny ? '没有行级范围：所有对象默认不可见' : '没有行级范围：可见对象的全部行' }">
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'cond'" class="c-1">{{ record.prop }} <span class="num">{{ record.op }}</span> {{ record.values.join('、') }}</span>
-            <a-tooltip v-else-if="column.key === 'op'" :title="lockReason"><a :class="{ 'rl-dis': locked || !scopeMetaReady }" @click="!locked && scopeMetaReady && removeScope(record)">删除范围</a></a-tooltip>
+            <a-tooltip v-else-if="column.key === 'op'" :title="lockReason"><span class="rl-tip-wrap"><button type="button" class="ui-text-btn" :disabled="locked || !scopeMetaReady" @click="!locked && scopeMetaReady && removeScope(record)">删除范围</button></span></a-tooltip>
           </template>
         </a-table>
         <div class="t-14 fw-600 c-1 rl-h">可用的权限依据属性</div>
@@ -568,7 +566,7 @@ async function saveNewRole() {
               <a-badge v-else-if="column.key === 'status'" :status="badge(record.status)" :text="record.status" />
               <span v-else-if="column.key === 'lastLogin'" class="num">{{ record.lastLogin ?? EMPTY }}</span>
               <a-space v-else-if="column.key === 'op'" :size="12">
-                <a-tooltip :title="reason"><a :class="{ 'rl-dis': readonly }" @click="!readonly && removeMember(record)">移出</a></a-tooltip>
+                <a-tooltip :title="reason"><span class="rl-tip-wrap"><button type="button" class="ui-text-btn" :disabled="readonly" @click="!readonly && removeMember(record)">移出</button></span></a-tooltip>
               </a-space>
             </template>
           </a-table>
@@ -590,7 +588,7 @@ async function saveNewRole() {
     <div v-else class="panel rl-detail"><a-empty :description="loading ? '正在读取数据库角色…' : loadError ? '角色加载失败，请重试' : '暂无角色，可新建角色'" /></div>
   </div>
 
-  <a-drawer v-if="role" :open="formOpen" :width="520" :title="`编辑角色 · ${role.name}`" @close="closeForm">
+  <a-drawer v-if="role" :open="formOpen" :width="'min(520px, 100vw)'" :title="`编辑角色 · ${role.name}`" @close="closeForm">
     <a-form layout="vertical" :model="form">
       <a-form-item label="角色名" required><a-input v-model:value="form.name" :maxlength="20" show-count /></a-form-item>
       <a-form-item label="说明"><a-textarea v-model:value="form.desc" :rows="3" :maxlength="80" show-count /></a-form-item>
@@ -601,7 +599,7 @@ async function saveNewRole() {
     </template>
   </a-drawer>
 
-  <a-drawer v-if="role" :open="q('form') === 'scope'" :width="520" :title="`添加行级范围 · ${role.name}`" @close="closeScope">
+  <a-drawer v-if="role" :open="q('form') === 'scope'" :width="'min(520px, 100vw)'" :title="`添加行级范围 · ${role.name}`" @close="closeScope">
     <a-alert v-if="scopeMetaError" type="error" show-icon :message="scopeMetaError"><template #action><a-button size="small" @click="loadScopeMeta">重试</a-button></template></a-alert>
     <a-spin v-else-if="!scopeMetaReady" tip="正在加载权限依据属性与取值" />
     <a-form v-if="scopeMetaReady" layout="vertical">
@@ -618,7 +616,7 @@ async function saveNewRole() {
     </template>
   </a-drawer>
 
-  <a-drawer v-if="role" :open="q('form') === 'members'" :width="520" :title="`添加成员 · ${role.name}`" @close="closeAdd">
+  <a-drawer v-if="role" :open="q('form') === 'members'" :width="'min(520px, 100vw)'" :title="`添加成员 · ${role.name}`" @close="closeAdd">
     <a-form layout="vertical">
       <a-form-item label="用户"><a-select v-model:value="addIds" mode="multiple" show-search option-filter-prop="label" :options="addOpts" placeholder="搜索姓名 / 部门 / ID" /></a-form-item>
     </a-form>
@@ -632,17 +630,17 @@ async function saveNewRole() {
 
 <style scoped>
 .rl { flex: 1; min-width: 0; min-height: 0; display: flex; gap: var(--gap); }
-.rl-list { width: 256px; flex: none; }
+.rl-list { width: 288px; flex: none; }
 .rl-list-head { height: auto; min-height: 64px; padding: 12px 16px; gap: 8px; }
 .rl-list-title { display: flex; align-items: baseline; gap: 8px; }
 .rl-search { padding: 0 12px 12px; border-bottom: var(--border); }
 .rl-search-empty { padding: 24px 16px; }
 .rl-items { flex: 1; min-height: 0; overflow: auto; }
-.rl-item { display: block; width: 100%; padding: 14px 16px; border: 0; border-bottom: var(--border); border-left: 3px solid transparent; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rl-item { display: block; width: 100%; padding: 16px; border: 0; border-bottom: var(--border); border-left: 3px solid transparent; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .rl-item:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .rl-item:hover { background: var(--g2); }
 .rl-item.on { background: var(--brand-bg); border-left-color: var(--brand); }
-.rl-l1 { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 2px; }
+.rl-l1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rl-tag { margin: 0; }
 .rl-n { margin-left: auto; flex: none; }
 .rl-ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; display: block; }
@@ -655,15 +653,19 @@ async function saveNewRole() {
 .rl-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 16px 24px 20px; display: flex; flex-direction: column; gap: 16px; }
 .rl-tip { flex: none; }
 .rl-rule { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; margin-bottom: 12px; background: var(--g2); border-radius: var(--radius); }
-.rl-areas { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; gap: 16px; }
-.rl-area { min-width: 0; border: var(--border); border-radius: var(--radius); padding: 16px; }
+.rl-permission-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.rl-areas { flex: none; width: 100%; }
+.rl-area { min-width: 0; }
+.rl-permission-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+.rl-page-name { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rl-ah { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 12px; margin-bottom: 4px; border-bottom: var(--border); }
-.rl-fp { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 44px; padding: 8px 0; border-bottom: var(--border); }
+.rl-fp { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 72px; padding: 14px 0; border-bottom: var(--border); }
 .rl-fp:last-child { border-bottom: 0; }
-.rl-mod { width: 56px; flex: none; }
+.rl-create-form :deep(.ant-checkbox-group) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.rl-create-form :deep(.ant-checkbox-wrapper) { margin:0; }
 .rl-lv { flex: none; white-space: nowrap; }
 .rl-lv :deep(.ant-radio-button-wrapper-disabled) { color: var(--g8); background: var(--g2); }
-.rl-lv :deep(.ant-radio-button-wrapper-disabled.ant-radio-button-wrapper-checked) { color: var(--g10); background: var(--brand-bg); border-color: var(--g7); font-weight: 600; }
+.rl-lv :deep(.ant-radio-button-wrapper-disabled.ant-radio-button-wrapper-checked) { color: var(--g10); background: var(--brand-bg); border-color: var(--g7); font-weight: var(--fw-strong); }
 .rl-rowhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex: none; }
 .rl-h { margin-top: 8px; }
 .rl-props { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -672,12 +674,13 @@ async function saveNewRole() {
 .rl-mtable { flex: 1; min-height: 0; }
 .rl-pager { padding: 4px 0 8px; }
 .rl-w220 { width: 220px; }
-.rl-dis { color: var(--g6); cursor: not-allowed; }
+.rl-tip-wrap { display: inline-flex; }
 .rl-savebar { flex: none; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 24px; border-top: var(--border); background: var(--g1); }
 .rl-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .rl-fnote { margin-right: auto; }
 .rl-preview { background: var(--g2); border: var(--border); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 8px; }
 .rl-desc :deep(.ant-descriptions-item-label) { width: 80px; }
 @media (max-width: 1000px) { .rl-list { width: 220px; } .rl-props { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1350px) { .rl-permission-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .rl { flex-direction: column; overflow: auto; } .rl-list { width: 100%; max-height: 220px; } .rl-detail { min-height: 460px; flex: none; } .rl-rowhead { flex-wrap: wrap; } }
 </style>

@@ -3,9 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f5f5f5" />
     <title>本体智能平台</title>
     <script>
-      try { if (localStorage.getItem('ui-vue:chrome') === 'navy') document.documentElement.dataset.chrome = 'navy'; } catch (e) {}
+      try {
+        if (localStorage.getItem('ui-vue:chrome') === 'navy') {
+          document.documentElement.dataset.chrome = 'navy';
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', '#19233C');
+        }
+      } catch (e) {}
     </script>
   </head>
   <body>

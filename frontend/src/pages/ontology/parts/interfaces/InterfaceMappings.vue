@@ -56,15 +56,15 @@ function close() { if (busy.value) return; sequence++; open.value = false; loadi
         </a-table>
       </section>
     </div>
-    <a-drawer :open="open" title="管理实现对象" :width="760" :mask-closable="!busy" :closable="!busy" @close="close">
+    <a-drawer :open="open" title="管理实现对象" :width="'min(760px, 100vw)'" :mask-closable="!busy" :closable="!busy" :keyboard="!busy" @close="close">
       <a-alert v-if="error" type="error" show-icon :message="error" class="drawer-error" />
-      <a-space class="mapping-add"><a-select v-model:value="selected" show-search option-filter-prop="label" :options="options" :disabled="loading || busy" placeholder="选择对象类型" style="width:400px" /><a-button :disabled="!selected || busy" :loading="loading" @click="add">添加对象</a-button></a-space>
+      <a-space class="mapping-add"><a-select v-model:value="selected" show-search option-filter-prop="label" :options="options" :disabled="loading || busy" placeholder="选择对象类型" class="mapping-select" /><a-button :disabled="!selected || busy" :loading="loading" @click="add">添加对象</a-button></a-space>
       <a-empty v-if="!rows.length && !loading" description="选择对象并配置属性映射" />
       <section v-for="(row,index) in rows" :key="row.objectType" class="mapping-section">
         <div class="mapping-title"><strong>{{row.name || row.objectType}}</strong><a-button type="text" danger :disabled="busy || loading" @click="rows.splice(index,1)">移除对象</a-button></div>
         <div v-for="p in definition.resolvedProperties" :key="p.id" class="mapping-field"><span>{{p.name}}<span v-if="p.required" class="c-error"> *</span><span class="c-3 t-12"> · {{propertyTypeLabel(p.type)}} {{p.unit}}</span></span><a-select v-model:value="row.mapping[p.id]" allow-clear show-search option-filter-prop="label" :disabled="busy || loading" :options="candidates(row,p).map(c=>({value:c.api,label:`${c.name} · ${c.api}`}))" placeholder="选择类型、单位兼容的对象属性" /></div>
       </section>
-      <template #footer><a-space style="display:flex;justify-content:flex-end"><a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" :disabled="readonly || loading" @click="save">保存映射</a-button></a-space></template>
+      <template #footer><div class="ui-drawer-foot"><a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" :disabled="readonly || loading" @click="save">保存映射</a-button></div></template>
     </a-drawer>
   </div>
 </template>
@@ -77,6 +77,7 @@ function close() { if (busy.value) return; sequence++; open.value = false; loadi
 .mapping-title { padding-bottom:12px; }
 .mapping-field { display:grid;grid-template-columns:minmax(160px,1fr) minmax(240px,1fr);gap:16px;align-items:center;padding:8px 0; }
 .mapping-add { margin-bottom:24px; }
+.mapping-select { width: min(400px, 100%); }
 .drawer-error { margin-bottom:16px; }
 @media(max-width:700px) {.mapping-field {grid-template-columns:1fr;gap:8px;} }
 </style>

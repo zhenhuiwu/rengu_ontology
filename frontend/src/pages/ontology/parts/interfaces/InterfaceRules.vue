@@ -53,7 +53,7 @@ const targetName=(id:string)=>props.definition.implementations.find(i=>i.objectT
         <a-table size="small" :pagination="false" :data-source="row.compiledRules || []" row-key="ruleId" :columns="[{title:'实现对象',key:'object'},{title:'对象规则',dataIndex:'name'},{title:'规则编号',dataIndex:'ruleId'},{title:'操作',key:'action',width:160}]"><template #bodyCell="{column,record}"><span v-if="column.key==='object'">{{targetName(record.objectType)}}<span class="c-3 t-12"> · {{record.objectType}}</span></span><router-link v-else-if="column.key==='action'" :to="{name:'rules',query:{...$route.query,rule:record.ruleId,tab:'replay',view:undefined}}">查看与试跑</router-link></template></a-table>
       </section>
     </a-spin>
-    <a-drawer :open="open" :title="edit?'编辑通用规则':'新建通用规则'" :width="800" :mask-closable="!busy" :closable="!busy" @close="close">
+    <a-drawer :open="open" :title="edit?'编辑通用规则':'新建通用规则'" :width="'min(800px, 100vw)'" :mask-closable="!busy" :closable="!busy" :keyboard="!busy" @close="close">
       <a-alert v-if="formError" type="error" show-icon :message="formError" class="form-error" />
       <a-form layout="vertical" :disabled="busy || readonly">
         <div class="form-grid"><a-form-item label="规则编号" required><a-input v-model:value="form.id" :disabled="edit" :maxlength="64" placeholder="字母、数字、下划线或连字符" /></a-form-item><a-form-item label="规则名称" required><a-input v-model:value="form.name" :maxlength="120" /></a-form-item></div>
@@ -67,7 +67,7 @@ const targetName=(id:string)=>props.definition.implementations.find(i=>i.objectT
         <template v-if="form.output==='通知'"><a-alert v-if="metaError" type="error" :message="metaError" show-icon class="form-error"><template #action><a-button type="link" size="small" @click="loadMeta">重试</a-button></template></a-alert><a-form-item label="通知收件人" extra="投递时复核收件人的规则与对象权限。未指定时按生成规则负责人唯一匹配。"><a-select :value="form.trigger.notification?.recipientUserId" :loading="metaLoading" :options="(metadata?.notificationRecipients || []).map(p=>({value:p.id,label:`${p.name} · ${p.id}`}))" show-search option-filter-prop="label" placeholder="选择当前本体的在用成员" @change="(v: string)=>form.trigger.notification={recipientUserId:v}" /></a-form-item></template>
         <a-form-item v-if="form.trigger.kind!=='手动'" label="启用触发"><a-switch v-model:checked="form.enabled" /></a-form-item>
       </a-form>
-      <template #footer><a-space style="display:flex;justify-content:flex-end"><a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" :disabled="readonly || !valid || metaLoading" @click="save">保存规则</a-button></a-space></template>
+      <template #footer><div class="ui-drawer-foot"><a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" :disabled="readonly || !valid || metaLoading" @click="save">保存规则</a-button></div></template>
     </a-drawer>
   </div>
 </template>

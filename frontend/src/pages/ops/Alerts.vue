@@ -270,13 +270,13 @@ const levelClass = (l: Alert['level']) => (l === '高' ? 'c-1 fw-600' : 'c-2');
 
 const columns = fitColumns([
   { title: '级别', key: 'level', width: 64 },
-  { title: '告警编号', dataIndex: 'id', key: 'id', width: 176 },
-  { title: '规则', key: 'rule', width: 172 },
-  { title: '对象', key: 'obj', width: 180, ellipsis: true },
-  { title: '触发值 / 阈值', key: 'value', width: 200 },
-  { title: '触发时间', dataIndex: 'triggeredAt', key: 'triggeredAt', width: 172 },
-  { title: '状态', key: 'status', width: 92 },
-  { title: '处理人', key: 'assignee', width: 88 },
+  { title: '告警编号', dataIndex: 'id', key: 'id', width: 160, ellipsis: true },
+  { title: '规则', key: 'rule', width: 148, ellipsis: true },
+  { title: '对象', key: 'obj', width: 152, ellipsis: true },
+  { title: '触发值 / 阈值', key: 'value', width: 160, ellipsis: true },
+  { title: '触发时间', dataIndex: 'triggeredAt', key: 'triggeredAt', width: 164 },
+  { title: '状态', key: 'status', width: 84 },
+  { title: '处理人', key: 'assignee', width: 76, ellipsis: true },
 ]);
 
 function claimRow(a: Row, who = ME.value) {
@@ -378,11 +378,13 @@ async function doBatchClose() {
 }
 watch(tab, () => { selectedKeys.value = []; pinned.value = undefined; });
 const actionOpen = ref(false);
-const actionParamsText = ref('{}');
+const actionParamsText = ref('{}'); const actionBusy = ref(false);
 async function runAction() {
   const ctx = dynamicContextKey();
   const a = current.value; const r = rule.value;
-  if (!a || !r?.action) return;
+  if (actionBusy.value || !a || !r?.action) return;
+  actionBusy.value = true;
+  try {
   let params: Record<string, unknown> = {};
   let review: ActionReview = {};
   if (live.value) {
@@ -418,6 +420,7 @@ async function runAction() {
   a.actionStatus = '执行中';
   a.log.push({ time: now(), text: `演示动作「${r.action}」已确认，未调用外部系统`, who: ME.value });
   message.success(`已提交：${r.action}`);
+  } finally { actionBusy.value = false; }
 }
 /** AI 处置建议：只读决策记录；采用 = 规则绑定动作就预填参数走本页发起动作确认，其它动作带参数去动作中心发起 */
 const decision = ref<DecisionDto | null>(null), decisionLoading = ref(false);
@@ -499,12 +502,12 @@ watch(transferOpen, open => {
           <a-button size="small" type="text" @click="selectedKeys = []">取消选择</a-button>
         </div>
         <div v-else class="al-filters">
-          <a-select v-model:value="level" size="small" style="width: 112px" :options="levelOptions" />
-          <a-select v-model:value="ruleId" size="small" style="width: 180px" :options="ruleSelectOptions" />
-          <a-select v-if="live && (facets?.objKind.length ?? 0) > 1" v-model:value="objKind" size="small" style="width: 140px" :options="kindOptions" />
+          <a-select v-model:value="level" size="small" class="al-sel-level" :options="levelOptions" />
+          <a-select v-model:value="ruleId" size="small" class="al-sel-rule" :options="ruleSelectOptions" />
+          <a-select v-if="live && (facets?.objKind.length ?? 0) > 1" v-model:value="objKind" size="small" class="al-sel-kind" :options="kindOptions" />
           <a-select v-if="live && facets?.dims.length" v-model:value="dimSel" mode="multiple" size="small" allow-clear
-            :max-tag-count="1" placeholder="按维度筛选" style="width: 200px" :options="dimOptions" />
-          <a-input-search v-model:value="kw" size="small" placeholder="告警编号 / 对象" style="width: 200px" />
+            :max-tag-count="1" placeholder="按维度筛选" class="al-sel-dim" :options="dimOptions" />
+          <a-input-search v-model:value="kw" size="small" placeholder="告警编号 / 对象" class="al-kw" />
         </div>
       </div>
       <div class="al-table paged-scroll">
@@ -622,19 +625,26 @@ watch(transferOpen, open => {
         <span v-else class="t-14 c-3">已关闭，处理人 {{ current.assignee }}</span>
       </div>
     </div>
-    <a-modal v-model:open="actionOpen" :title="rule?.action || '发起动作'" ok-text="确认参数" @ok="runAction">
+    <a-modal :open="actionOpen" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :title="rule?.action || '发起动作'" ok-text="确认参数" :confirm-loading="actionBusy" :closable="!actionBusy" :mask-closable="!actionBusy" :keyboard="!actionBusy" :cancel-button-props="{ disabled: actionBusy }" @ok="runAction" @cancel="!actionBusy && (actionOpen = false)">
       <a-descriptions size="small" :column="1">
         <a-descriptions-item v-for="p in remote.detail?.actionParams" :key="p.api" :label="`${p.name} (${p.api})`">{{ p.type }}{{ p.required ? ' · 必填' : '' }}<span v-if="p.rule"> · {{ p.rule }}</span></a-descriptions-item>
       </a-descriptions>
-      <a-form layout="vertical"><a-form-item label="参数 JSON"><a-textarea v-model:value="actionParamsText" :rows="8" spellcheck="false" /></a-form-item></a-form>
+      <a-form layout="vertical" :disabled="actionBusy"><a-form-item label="参数 JSON"><a-textarea v-model:value="actionParamsText" :rows="8" spellcheck="false" /></a-form-item></a-form>
     </a-modal>
   </div>
 </template>
 
 <style scoped>
-.al { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.al-list { flex: 1; }
-.al-filters { display: flex; gap: 8px; }
+.al { flex: 1; min-width: 0; min-height: 0; display: flex; gap: var(--gap); }
+.al-list { flex: 1; min-width: 0; overflow: hidden; }
+.al-list > .panel-head { height: auto; min-height: 44px; padding-top: 8px; padding-bottom: 8px; flex-wrap: wrap; gap: 8px; }
+.al-list > .panel-head > :deep(.ant-radio-group) { flex: none; white-space: nowrap; }
+.al-filters { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
+.al-filters > * { flex-shrink: 0; }
+.al-sel-level { width: 112px; }
+.al-sel-rule { width: 180px; }
+.al-sel-kind { width: 140px; }
+.al-sel-dim, .al-kw { width: 200px; }
 .al-table { flex: 1; min-height: 0; padding: 0 16px; }
 .al-pager { flex: none; padding: 8px 16px 12px; }
 .al-table :deep(.ant-table-row) { cursor: pointer; }
@@ -655,4 +665,10 @@ watch(transferOpen, open => {
 .al-ai { margin-top: 8px; padding: 8px 12px; border: var(--border); border-radius: 6px; display: flex; flex-direction: column; gap: 2px; }
 .al-ai-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .al-ai-list { margin: 2px 0; padding-left: 16px; }
+@media (max-width: 1380px) {
+  .al { flex-direction: column; overflow: auto; }
+  .al-list, .al-detail { flex: none; width: 100%; }
+  .al-table { flex: none; overflow: visible; }
+  .al-body { flex: none; overflow: visible; }
+}
 </style>

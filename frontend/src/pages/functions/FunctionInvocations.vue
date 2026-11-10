@@ -28,39 +28,84 @@ async function load() {
   } catch (e) { if (alive && request === sequence && key === context()) { error.value = e instanceof Error ? e.message : '调用记录读取失败'; total.value = 0; } }
   finally { if (alive && request === sequence) loading.value = false; }
 }
-const columns = [{ title: '调用编号', dataIndex: 'id', key: 'id', width: 210, ellipsis: true }, { title: '执行方式', key: 'runtime', width: 150 }, { title: '来源', key: 'origin', width: 170 }, { title: '开始时间', dataIndex: 'startedAt', width: 172 }, { title: '状态', key: 'status', width: 96 }, { title: '次数 / 耗时', key: 'count', width: 130 }, { title: '结果', key: 'result', ellipsis: true }];
+const columns = [{ title: '调用', key: 'id', width: 230 }, { title: '来源', key: 'origin', width: 190 }, { title: '开始时间', dataIndex: 'startedAt', width: 180 }, { title: '状态', key: 'status', width: 110 }, { title: '次数 / 耗时', key: 'count', width: 130 }, { title: '结果', key: 'result', width: 190 }];
 </script>
 <template>
   <div class="function-invocations">
-    <div class="invocation-toolbar"><a-space>
-      <a-select v-model:value="kind" style="width:160px" :options="[{value:'',label:'全部来源'}, ...['api','action','rule','automation','test','trial','internal'].map(value => ({value,label:labels[value]}))]" />
-      <a-select v-model:value="status" style="width:140px" :options="[{value:'',label:'全部状态'}, ...['running','succeeded','failed','unknown'].map(value => ({value,label:labels[value]}))]" />
-    </a-space><a-button :loading="loading" @click="load">刷新</a-button></div>
+    <div class="invocation-toolbar">
+      <div class="invocation-filters">
+        <a-select v-model:value="kind" aria-label="调用来源" class="invocation-kind" :options="[{value:'',label:'全部来源'}, ...['api','action','rule','automation','test','trial','internal'].map(value => ({value,label:labels[value]}))]" />
+        <a-select v-model:value="status" aria-label="调用状态" class="invocation-status" :options="[{value:'',label:'全部状态'}, ...['running','succeeded','failed','unknown'].map(value => ({value,label:labels[value]}))]" />
+      </div>
+      <a-button :loading="loading" @click="load">刷新</a-button>
+    </div>
     <a-alert v-if="error" type="error" show-icon :message="error" />
-    <div class="invocation-table"><a-table size="small" row-key="id" :loading="loading" :columns="columns" :data-source="rows" :pagination="false" :scroll="{x:1000}">
+    <div class="invocation-table paged-scroll"><a-table size="small" row-key="id" :loading="loading" :columns="columns" :data-source="rows" :pagination="false" :scroll="{x:1030}" table-layout="fixed">
       <template #bodyCell="{column,record}">
-        <a v-if="column.key === 'id'" class="num" @click="selected = record">{{ record.id }}</a>
-        <span v-else-if="column.key === 'runtime'">{{ record.runtimeMode === 'remote_job' ? '远程异步任务' : record.runtimeMode === 'remote_http' ? '受控远程' : '本地计算' }}</span>
-        <span v-else-if="column.key === 'origin'">{{ labels[record.kind] ?? record.kind }}<small class="num">{{ record.origin.runId || record.origin.ruleId || record.origin.actionId || '独立调用' }}</small></span>
+        <div v-if="column.key === 'id'" class="record-cell">
+          <a-button type="link" class="record-link num" :title="record.id" @click="selected = record">{{ record.id }}</a-button>
+          <small class="t-12">{{ record.runtimeMode === 'remote_job' ? '远程异步任务' : record.runtimeMode === 'remote_http' ? '受控远程' : '本地计算' }}</small>
+        </div>
+        <div v-else-if="column.key === 'origin'" class="record-cell">{{ labels[record.kind] ?? record.kind }}<small class="t-12 num record-ellipsis" :title="record.origin.runId || record.origin.ruleId || record.origin.actionId">{{ record.origin.runId || record.origin.ruleId || record.origin.actionId || '独立调用' }}</small></div>
         <a-tag v-else-if="column.key === 'status'" :color="colors[record.status as keyof typeof colors]">{{ labels[record.status] }}</a-tag>
-        <span v-else-if="column.key === 'count'">{{ record.countFinal ? '' : '至少 ' }}{{ record.callCount }} 次<small>{{ record.elapsedMs === null ? '—' : `${record.elapsedMs} ms` }}</small></span>
-        <span v-else-if="column.key === 'result'">{{ record.errorCode || (record.status === 'succeeded' ? `${record.successCount} 次成功` : '尚无完成证据') }}</span>
+        <span v-else-if="column.key === 'count'" class="num">{{ record.countFinal ? '' : '至少 ' }}{{ record.callCount }} 次<small class="t-12">{{ record.elapsedMs === null ? '—' : `${record.elapsedMs} ms` }}</small></span>
+        <span v-else-if="column.key === 'result'" class="record-ellipsis" :title="record.errorCode || undefined" :class="{'c-error':record.errorCode}">{{ record.errorCode || (record.status === 'succeeded' ? `${record.successCount} 次成功` : '尚无完成证据') }}</span>
       </template>
     </a-table></div>
-    <p class="t-12 c-3">规则批量按函数调用合同及同一来源合并记录，显示实际尝试与完成次数，整轮上限 40,004 次。测试与预检不计生产统计。</p>
-    <AppPagination v-model:page="page" variant="simple" :total="total" :size="SIZE" unit="条记录" />
-    <a-drawer :open="!!selected" title="函数调用记录" :width="600" @close="selected = undefined"><template v-if="selected">
-      <a-descriptions :column="1" bordered size="small"><a-descriptions-item label="编号">{{ selected.id }}</a-descriptions-item><a-descriptions-item label="函数">{{ selected.functionId }}</a-descriptions-item><a-descriptions-item label="状态">{{ labels[selected.status] }}</a-descriptions-item><a-descriptions-item label="开始 / 完成">{{ selected.startedAt }} / {{ selected.finishedAt || '—' }}</a-descriptions-item><a-descriptions-item label="实际次数">尝试 {{ selected.callCount }} · 成功 {{ selected.successCount }} · 失败 {{ selected.failureCount }}</a-descriptions-item><a-descriptions-item v-if="selected.errorCode" label="安全错误码">{{ selected.errorCode }}</a-descriptions-item></a-descriptions>
-      <a-button style="margin-top:16px" @click="runtimeRecord = selected">查看运行血缘</a-button>
-      <h4>调用来源</h4><pre>{{ JSON.stringify(selected.origin, null, 2) }}</pre><h4>输入结构摘要</h4><pre>{{ JSON.stringify(selected.inputSummary, null, 2) }}</pre><h4>结果结构摘要</h4><pre>{{ JSON.stringify(selected.resultSummary, null, 2) }}</pre>
-    </template></a-drawer>
-    <a-drawer :open="!!runtimeRecord" title="运行血缘" :width="1280" @close="runtimeRecord = undefined"><div v-if="runtimeRecord" style="height:calc(100vh - 120px);display:flex"><RuntimeLineage :runtime-root="{kind:'function',runId:runtimeRecord.id}" /></div></a-drawer>
+    <AppPagination v-model:page="page" variant="simple" :total="total" :size="SIZE" :empty="false" unit="条记录" />
+    <a-drawer :open="!!selected" title="函数调用记录" :z-index="1000" :width="'min(760px, 100vw)'" @close="selected = undefined">
+      <div v-if="selected" class="invocation-detail">
+        <div class="detail-heading"><a-tag :color="colors[selected.status]">{{ labels[selected.status] }}</a-tag><a-button @click="runtimeRecord = selected">查看运行血缘</a-button></div>
+        <a-alert v-if="selected.status === 'unknown'" type="warning" show-icon message="结果未知" description="请核对原调用及受理记录，确认最终状态后再进行后续操作。" />
+        <a-alert v-if="selected.errorCode" type="error" show-icon :message="selected.errorCode" />
+        <section class="detail-section">
+          <h4 class="t-14">调用信息</h4>
+          <a-descriptions :column="{xs:1,sm:2}" size="small">
+            <a-descriptions-item label="调用编号" :span="2"><span class="detail-value num">{{ selected.id }}</span></a-descriptions-item>
+            <a-descriptions-item label="函数"><span class="detail-value">{{ selected.functionId }}</span></a-descriptions-item>
+            <a-descriptions-item label="版本">{{ selected.version }}</a-descriptions-item>
+            <a-descriptions-item label="开始时间">{{ selected.startedAt }}</a-descriptions-item>
+            <a-descriptions-item label="完成时间">{{ selected.finishedAt || '—' }}</a-descriptions-item>
+            <a-descriptions-item label="调用来源">{{ labels[selected.kind] ?? selected.kind }}</a-descriptions-item>
+            <a-descriptions-item label="耗时">{{ selected.elapsedMs === null ? '—' : `${selected.elapsedMs} ms` }}</a-descriptions-item>
+            <a-descriptions-item label="调用次数" :span="2">{{ selected.countFinal ? '' : '至少 ' }}{{ selected.callCount }} 次 · 成功 {{ selected.successCount }} · 失败 {{ selected.failureCount }}</a-descriptions-item>
+          </a-descriptions>
+        </section>
+        <section class="detail-section"><h4 class="t-14">调用来源</h4><pre class="t-12">{{ JSON.stringify(selected.origin, null, 2) }}</pre></section>
+        <section class="detail-section"><h4 class="t-14">输入摘要</h4><pre class="t-12">{{ JSON.stringify(selected.inputSummary, null, 2) }}</pre></section>
+        <section class="detail-section"><h4 class="t-14">结果摘要</h4><pre class="t-12">{{ JSON.stringify(selected.resultSummary, null, 2) }}</pre></section>
+        <details class="record-note t-12 c-3"><summary>统计口径与限制</summary><p>规则批量按函数调用合同及同一来源合并记录，显示实际尝试与完成次数，整轮上限 40,004 次。测试与预检不计生产统计。</p></details>
+      </div>
+    </a-drawer>
+    <a-drawer :open="!!runtimeRecord" title="运行血缘" :z-index="1050" :width="'min(1280px, 100vw)'" @close="runtimeRecord = undefined"><div v-if="runtimeRecord" class="invocation-lineage"><RuntimeLineage :runtime-root="{kind:'function',runId:runtimeRecord.id}" /></div></a-drawer>
   </div>
 </template>
 <style scoped>
-.function-invocations { flex:1; min-height:0; display:flex; flex-direction:column; gap:12px; }
-.invocation-toolbar { display:flex; justify-content:space-between; gap:12px; }
-.invocation-table { flex:1; min-height:0; overflow:auto; }
-small { display:block; color:var(--g6); font-size:12px; }
-pre { background:var(--g2); border:var(--border); border-radius:4px; padding:12px; overflow-wrap:anywhere; white-space:pre-wrap; }
+.function-invocations { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; gap:16px; }
+.invocation-toolbar { display:flex; flex:none; align-items:center; justify-content:space-between; gap:16px; }
+.invocation-filters { display:flex; min-width:0; align-items:center; gap:12px; }
+.invocation-kind { width:152px; }
+.invocation-status { width:132px; }
+.invocation-toolbar :deep(.ant-btn), .invocation-detail :deep(.ant-btn) { height:36px; padding-inline:16px; }
+.invocation-toolbar :deep(.ant-select-selector) { height:36px; align-items:center; }
+.invocation-table :deep(.ant-table-cell) { padding:12px 16px; }
+.invocation-table :deep(.ant-table-thead > tr > th) { color:var(--g8); font-weight:400; }
+.record-cell { min-width:0; line-height:22px; }
+.record-link { display:block; max-width:100%; height:auto; padding:0; text-align:left; }
+.record-link :deep(span), .record-ellipsis { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.record-link :deep(span) { max-width:100%; }
+.record-cell small { margin-top:2px; }
+.invocation-detail { display:flex; flex-direction:column; gap:24px; }
+.detail-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.detail-heading :deep(.ant-tag) { margin:0; }
+.detail-section h4 { margin:0 0 12px; font-weight:600; }
+.detail-section :deep(.ant-descriptions-item-label) { color:var(--g8); }
+.detail-value { overflow-wrap:anywhere; }
+.record-note { border-top:var(--border); padding-top:16px; }
+.record-note summary { cursor:pointer; }
+.record-note p { margin:8px 0 0; }
+.invocation-lineage { height: calc(100vh - 120px); display: flex; }
+small { display:block; color:var(--g8); }
+pre { margin:0; max-height:320px; overflow:auto; background:var(--g2); border:var(--border); border-radius:var(--radius); padding:16px; overflow-wrap:anywhere; white-space:pre-wrap; }
+@media (max-width:520px) { .invocation-filters { flex:1; gap:8px; } .invocation-kind,.invocation-status { width:auto; min-width:0; flex:1; } .invocation-toolbar { gap:8px; } }
 </style>

@@ -133,7 +133,7 @@ function highlight(hoverId?: string) {
       const active = !focused || edges.some(e => e.id === edge.id);
       edge.attr('line/opacity', active ? 1 : 0.12);
       edge.attr('line/strokeWidth', focused && active ? 1.8 : 1);
-      edge.attr('line/stroke', focused && active ? GRAY.g10 : GRAY.g7);
+      edge.attr('line/stroke', focused && active ? GRAY.g10 : (GRAY.g8 ?? GRAY.g7));
       const label = edge.getLabelAt(0);
       const opacity = active ? 1 : 0.18;
       if (label) edge.setLabelAt(0, { ...label, attrs: { ...label.attrs,
@@ -148,10 +148,14 @@ function draw() {
   const routes = relationshipRoutes(visible.value.nodes.map(n => ({ id: n.id, ...positions.get(n.id)! })), relationships.value);
   const nodes = visible.value.nodes.map(n => {
       const sourcePath = n.code.split('.');
-      const label = n.kind === 'source' && !runtime.value ? `${sourcePath[sourcePath.length - 1]}\n${sourcePath[sourcePath.length - 2] ?? ''}` : `${n.name}${n.status ? `\n${statusLabel[n.status] ?? n.status}` : ''}`;
+      const rawStatus = n.status ? ((typeof statusLabel !== 'undefined' ? statusLabel[n.status] : undefined) ?? n.status) : '';
+      const isFailed = n.status === 'failed' || n.status === 'query_failed';
+      const isUnknown = n.status === 'unknown' || n.status === 'query_unknown';
+      const statePrefix = isFailed ? '✕ ' : isUnknown ? '? ' : '';
+      const label = n.kind === 'source' && !runtime.value ? `${sourcePath[sourcePath.length - 1]}\n${sourcePath[sourcePath.length - 2] ?? ''}` : `${n.name}${rawStatus ? `\n${statePrefix}${rawStatus}` : ''}`;
       return { id: n.id, shape: 'circle', ...positions.get(n.id)!, zIndex: 1, label,
         attrs: {
-          body: { fill: relationshipColor(kinds[n.kind] ?? n.kind, chrome.value === 'navy', groups.value), stroke: GRAY.g7, strokeWidth: 1.5, cursor: 'grab' },
+          body: { fill: relationshipColor(kinds[n.kind] ?? n.kind, chrome.value === 'navy', groups.value), stroke: isFailed ? 'var(--error)' : isUnknown ? 'var(--warning)' : (GRAY.g8 ?? GRAY.g7), strokeWidth: isFailed || isUnknown ? 2 : 1.5, strokeDasharray: isFailed ? '4 2' : isUnknown ? '2 2' : '', cursor: 'grab' },
           label: { fill: GRAY.g10, fontSize: 14, fontWeight: 600, title: n.name, textWrap: { width: 58, height: 54, ellipsis: true, breakWord: true }, cursor: 'grab' },
         } };
   });
@@ -159,7 +163,7 @@ function draw() {
       const route = routes.get(e.id);
       if (!route) return [];
       return [{ id: e.id, ...route, zIndex: 0, relationship: true,
-        attrs: { line: { title: e.name, stroke: GRAY.g7, strokeWidth: 1, targetMarker: { name: 'classic', width: 7, height: 6 }, cursor: 'pointer' }, wrap: { strokeWidth: 14, cursor: 'pointer' } },
+        attrs: { line: { title: e.name, stroke: GRAY.g8 ?? GRAY.g7, strokeWidth: 1, targetMarker: { name: 'classic', width: 7, height: 6 }, cursor: 'pointer' }, wrap: { strokeWidth: 14, cursor: 'pointer' } },
         labels: [{ position: route.labelPosition, attrs: { label: { text: e.name, title: e.name, fontSize: 14, fill: GRAY.g9, cursor: 'pointer' }, body: { fill: GRAY.g2, stroke: GRAY.g2, strokeWidth: 6, rx: 2, ry: 2, cursor: 'pointer' } } }],
       }];
   });
@@ -199,11 +203,11 @@ watch([visible, chrome], draw);
 <template>
   <section class="lineage">
     <a-alert v-if="error || recordsError" :message="error || recordsError" type="error" show-icon><template #action><a-button v-if="recordsError && !recordsUnavailable" size="small" @click="loadRecords(!runtimeId)">重试</a-button></template></a-alert>
-    <p v-if="runtime && data?.notes[0]" class="t-12 c-3" style="margin:0">{{ data.notes[0] }}</p>
+    <p v-if="runtime && data?.notes[0]" class="t-12 c-3 ui-m-0">{{ data.notes[0] }}</p>
     <div v-if="!runtimeRoot" class="lineage-tools">
       <a-radio-group v-model:value="mode" button-style="solid"><a-radio-button value="current">定义血缘</a-radio-button><a-radio-button value="runtime">运行血缘</a-radio-button></a-radio-group>
       <template v-if="runtime">
-        <a-select v-model:value="runtimeKind" aria-label="运行类型" style="width:150px" :options="['automation','function','function_job','action','event','rule','query'].map(value => ({value,label:kinds[value]}))" />
+        <a-select v-model:value="runtimeKind" aria-label="运行类型" class="lineage-runtime-kind" :options="['automation','function','function_job','action','event','rule','query'].map(value => ({value,label:kinds[value]}))" />
         <a-select :value="pickerValue" :search-value="recordsSearch" label-in-value show-search :virtual="false" :filter-option="false" :options="recordOptions" :loading="recordsLoading" :disabled="recordsUnavailable" class="lineage-record-picker" aria-label="选择运行记录" placeholder="搜索名称或编号，选择运行记录" @search="searchRecords" @change="selectRecord($event.value)">
           <template #option="{ record }"><div class="lineage-record-option"><strong>{{ record.name }}</strong><span>{{ statusLabel[record.status] ?? record.status }}<template v-if="record.at"> · {{ record.at }}</template></span><small>{{ record.runId }}</small></div></template>
           <template #notFoundContent><span class="t-12 c-3">{{ recordsLoading ? '正在读取运行记录' : recordsError ? '运行记录读取失败' : recordsKw ? `未找到匹配的${kinds[runtimeKind]}` : `暂无${kinds[runtimeKind]}记录` }}</span></template>
@@ -222,7 +226,7 @@ watch([visible, chrome], draw);
     <div class="lineage-body" :aria-busy="loading">
       <div class="lineage-graph">
         <div class="lineage-canvas"><GraphCanvas relationship @ready="ready"><template #empty><span v-if="!visible.nodes.length">{{ loading ? (runtime ? '正在读取运行血缘' : '正在读取可见定义') : recordsLoading ? '正在读取运行记录' : runtime && !runtimeRoot && !runtimeId ? runtimeEmpty : '当前没有可展示的血缘' }}</span></template></GraphCanvas></div>
-        <div class="lineage-legend"><span v-for="group in groups" :key="group" class="t-12 c-2"><i :style="{ background: relationshipColor(group, chrome === 'navy', groups) }" />{{ group }}</span></div>
+        <div class="lineage-legend"><span v-for="group in groups" :key="group" class="t-12 c-2"><i aria-hidden="true" :style="{ background: relationshipColor(group, chrome === 'navy', groups) }" />{{ group }}</span></div>
       </div>
       <aside class="lineage-detail">
         <template v-if="currentEdge">
@@ -254,11 +258,12 @@ watch([visible, chrome], draw);
 <style scoped>
 .lineage { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
 .lineage-tools { flex: none; min-width: 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lineage-runtime-kind { width: 150px; }
 .lineage-record-picker { width: min(580px, 100%); min-width: 260px; }
 .lineage-record-option { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
-.lineage-record-option strong { font-size: 14px; font-weight: 600; color: var(--g10); }
-.lineage-record-option span, .lineage-record-option small { font-size: 12px; color: var(--g8); }
-.lineage-record-option small { color: var(--g7); }
+.lineage-record-option strong { font-size: var(--fs-14); font-weight: var(--fw-strong); color: var(--g10); }
+.lineage-record-option span, .lineage-record-option small { font-size: var(--fs-12); color: var(--g8); }
+.lineage-record-option small { color: var(--g8); }
 .lineage-record-pages { padding: 0 12px; border-top: var(--border); }
 .lineage-detail h2 { margin: 0 0 8px; }
 .lineage-select { flex: 1; min-width: 220px; max-width: 540px; }
@@ -267,7 +272,7 @@ watch([visible, chrome], draw);
 .lineage-canvas { flex: 1; min-width: 0; min-height: 0; position: relative; }
 .lineage-legend { flex: none; min-height: 48px; padding: 8px 16px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; border-top: var(--border); background: var(--g1); }
 .lineage-legend > span { display: inline-flex; align-items: center; gap: 6px; }
-.lineage-legend i { width: 10px; height: 10px; border: 1px solid var(--g7); border-radius: 50%; }
+.lineage-legend i { width: 10px; height: 10px; border: 1px solid var(--g8); border-radius: 50%; }
 .lineage-detail { min-height: 0; min-width: 0; padding: 16px; overflow: auto; border-left: var(--border); background: var(--g1); overflow-wrap: anywhere; }
 .lineage-direction { margin: 12px 0; }
 .lineage-detail h3 { margin: 24px 0 12px; }

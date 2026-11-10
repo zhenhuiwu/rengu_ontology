@@ -466,7 +466,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
                     <span :class="record.trId ? '' : 'tl-attention'" class="lc-nowrap">{{ record.from }} → {{ record.to }}</span>
                   </template>
                   <template v-else-if="column.key === 'rule'">
-                    <a v-if="record.trId" @click="setSel(`t:${record.trId}`)">迁移 {{ record.trId }}</a>
+                    <button v-if="record.trId" type="button" class="ui-text-btn" @click="setSel(`t:${record.trId}`)">迁移 {{ record.trId }}</button>
                     <span v-else-if="record.verification === 'unverified'" class="tl-attention">待核验 · 请查看变更来源</span>
                     <span v-else class="tl-attention">非法迁移<template v-if="base.ruleId"> · {{ base.ruleId }}</template>
                       <template v-if="record.alertId"> · <RouterLink :to="{ path: '/use/ops/alerts', query: { alert: record.alertId } }">{{ record.alertId }}</RouterLink></template>
@@ -487,7 +487,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
             <div class="lc-side-head">
               <span class="t-16 fw-600 c-1">{{ selState.name }}</span>
               <span class="t-12 c-3">状态 · {{ selState.kind }}<template v-if="selState.mark"> · {{ selState.mark }}</template></span>
-              <span class="lc-sp" /><a class="t-14" @click="setSel('')">返回概要</a>
+              <span class="lc-sp" /><button type="button" class="ui-text-btn t-14" @click="setSel('')">返回概要</button>
             </div>
             <a-descriptions :column="1" size="small" bordered class="lc-desc">
               <a-descriptions-item label="说明">{{ selState.desc }}</a-descriptions-item>
@@ -496,12 +496,12 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
             </a-descriptions>
             <div class="t-14 fw-600 c-1">进入（{{ trsOf(selState.key, 'in').length }}）</div>
             <ul class="lc-ul">
-              <li v-for="t in trsOf(selState.key, 'in')" :key="t.id"><a @click="setSel(`t:${t.id}`)">{{ t.id }} {{ trName(t) }}</a><span class="t-12 c-3">{{ t.trigger }} · {{ short(t.by) }}</span></li>
+              <li v-for="t in trsOf(selState.key, 'in')" :key="t.id"><button type="button" class="ui-text-btn" @click="setSel(`t:${t.id}`)">{{ t.id }} {{ trName(t) }}</button><span class="t-12 c-3">{{ t.trigger }} · {{ short(t.by) }}</span></li>
               <li v-if="!trsOf(selState.key, 'in').length" class="t-14 c-3">{{ selState.kind === '初始' ? '初始状态，创建时进入' : '无' }}</li>
             </ul>
             <div class="t-14 fw-600 c-1">离开（{{ trsOf(selState.key, 'out').length }}）</div>
             <ul class="lc-ul">
-              <li v-for="t in trsOf(selState.key, 'out')" :key="t.id"><a @click="setSel(`t:${t.id}`)">{{ t.id }} {{ trName(t) }}</a><span class="t-12 c-3">{{ t.trigger }} · {{ short(t.by) }}</span></li>
+              <li v-for="t in trsOf(selState.key, 'out')" :key="t.id"><button type="button" class="ui-text-btn" @click="setSel(`t:${t.id}`)">{{ t.id }} {{ trName(t) }}</button><span class="t-12 c-3">{{ t.trigger }} · {{ short(t.by) }}</span></li>
               <li v-if="!trsOf(selState.key, 'out').length" class="t-14 c-3">{{ selState.kind === '终态' ? '终态，不再变化' : '无' }}</li>
             </ul>
             <div v-for="w in warnings.filter((x) => x.includes(`“${selState!.name}”`))" :key="w" class="t-12 tl-attention">校验：{{ w }}</div>
@@ -517,7 +517,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
               <span class="t-16 fw-600 c-1">{{ trName(selTr) }}</span>
               <span class="t-12 c-3 num">迁移 {{ selTr.id }}<template v-if="selTr.mark"> · {{ selTr.mark }}</template></span>
               <InfoTip v-if="selTr.actionId" text="经动作执行的迁移：动作在动作中心确认、外部系统返回成功后才改状态；结果未知时状态不变，待对账。" />
-              <span class="lc-sp" /><a class="t-14" @click="setSel('')">返回概要</a>
+              <span class="lc-sp" /><button type="button" class="ui-text-btn t-14" @click="setSel('')">返回概要</button>
             </div>
             <a-descriptions :column="1" size="small" bordered class="lc-desc">
               <a-descriptions-item label="触发方式">{{ selTr.trigger }}</a-descriptions-item>
@@ -539,7 +539,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
               <span class="t-16 fw-600 tl-attention">{{ selIll.from }} → {{ selIll.to }}</span>
               <span class="t-12 c-3">非法迁移</span>
               <InfoTip text="不在迁移定义里的状态变化。规则产生告警，并在动作中心暂存“订单状态修正”待确认；若确属合法业务，请在草稿里补这条迁移。" />
-              <span class="lc-sp" /><a class="t-14" @click="setSel('')">返回概要</a>
+              <span class="lc-sp" /><button type="button" class="ui-text-btn t-14" @click="setSel('')">返回概要</button>
             </div>
             <a-descriptions :column="1" size="small" bordered class="lc-desc">
               <a-descriptions-item label="近 7 天"><span class="num">{{ selIll.count }}</span> 次</a-descriptions-item>
@@ -559,7 +559,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
             <template v-if="isDraft">
               <div class="t-14 fw-600 c-1">草稿改动（{{ draft?.id }}）</div>
               <ul class="lc-ul">
-                <li v-for="c in changeList" :key="c.key"><span><span class="t-12 c-3 lc-mark">{{ c.mark }}</span>{{ c.text }}</span><a v-if="editable" class="t-12" @click="c.undo()">撤销</a></li>
+                <li v-for="c in changeList" :key="c.key"><span><span class="t-12 c-3 lc-mark">{{ c.mark }}</span>{{ c.text }}</span><button v-if="editable" type="button" class="ui-text-btn t-12" @click="c.undo()">撤销</button></li>
                 <li v-if="!changeList.length" class="t-14 c-3">还没有改动。可新增状态、新增迁移，或选中迁移后修改、删除。</li>
               </ul>
             </template>
@@ -575,7 +575,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
                 <RouterLink class="t-12 fw-400 lc-rl" :to="{ path: '/build/ontology/rules', query: { rule: base.ruleId } }">{{ base.ruleId }}</RouterLink></div>
               <ul class="lc-ul">
                 <li v-for="x in illegal" :key="`${x.from}→${x.to}`">
-                  <a @click="setSel(`x:${x.from}→${x.to}`)">{{ x.from }} → {{ x.to }}</a><span class="num tl-attention">{{ x.count }} 次</span>
+                  <button type="button" class="ui-text-btn" @click="setSel(`x:${x.from}→${x.to}`)">{{ x.from }} → {{ x.to }}</button><span class="num tl-attention">{{ x.count }} 次</span>
                 </li>
               </ul>
             </template>
@@ -593,7 +593,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
 
     <LifecycleEditor v-if="REAL_API" v-model:open="editorOpen" :object-id="objectId" :lifecycle="remote.lc" :readonly="!editable" @saved="lifecycleSaved" />
 
-    <a-modal :open="stOpen" title="新增状态" @cancel="closeSt" :ok-button-props="{ disabled: !!stErr }" ok-text="加入草稿" @ok="saveState">
+    <a-modal :open="stOpen" title="新增状态" :width="'min(480px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" @cancel="closeSt" :ok-button-props="{ disabled: !!stErr }" ok-text="加入草稿" @ok="saveState">
       <a-form layout="vertical">
         <a-form-item label="状态名" required :help="stForm.name ? stErr : ''" :validate-status="stForm.name && stErr ? 'error' : ''"><a-input v-model:value="stForm.name" placeholder="如：装修中" /></a-form-item>
         <a-form-item label="类型"><a-radio-group v-model:value="stForm.kind"><a-radio value="中间">中间状态</a-radio><a-radio value="终态">终态</a-radio></a-radio-group></a-form-item>
@@ -601,7 +601,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
         <a-form-item label="时限（可选）"><a-input v-model:value="stForm.sla" placeholder="如：最长 60 天" /></a-form-item>
       </a-form>
     </a-modal>
-    <a-modal :open="trOpen" @cancel="closeTr" :title="trEditId ? `修改迁移 ${trEditId}` : '新增迁移'" :ok-button-props="{ disabled: !!trErr }" ok-text="加入草稿" @ok="saveTr">
+    <a-modal :open="trOpen" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" @cancel="closeTr" :title="trEditId ? `修改迁移 ${trEditId}` : '新增迁移'" :ok-button-props="{ disabled: !!trErr }" ok-text="加入草稿" @ok="saveTr">
       <a-form layout="vertical">
         <div class="lc-form-row">
           <a-form-item label="原状态" required class="lc-f"><a-select v-model:value="trForm.from" :disabled="!!trEditId" :options="states.filter((s) => s.kind !== '终态').map((s) => ({ value: s.key, label: s.name }))" /></a-form-item>

@@ -51,11 +51,13 @@ function onKey(e: KeyboardEvent) {
 </template>
 
 <style scoped>
-.qa-composer { flex: none; padding: 10px 20px 12px; background: var(--g1); border-top: var(--border); }
-.qa-cp-input { border: 1px solid var(--g6); border-radius: var(--radius); padding: 8px 12px; }
-.qa-cp-input :deep(textarea) { padding: 0; }
-.qa-cp-bar { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.qa-composer { flex: none; padding: 16px 24px; background: var(--g1); border-top: var(--border); }
+.qa-cp-input { border: 1px solid var(--g6); border-radius: var(--radius); padding: 12px 16px; }
+.qa-cp-input:focus-within { border-color: var(--brand); outline: 1px solid var(--brand); }
+.qa-cp-input :deep(textarea) { padding: 0; line-height: 24px; }
+.qa-cp-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .qa-cp-actions { margin-left: auto; }
 .qa-cp-sel { width: 150px; }
 .qa-cp-sel-wide { width: 180px; }
+@media (max-width: 1200px) { .qa-composer { padding: 12px 16px; } }
 </style>

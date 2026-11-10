@@ -19,11 +19,10 @@ function exit() {
     <a-tooltip :title="`角色：${pv.session.roles.join('、') || '无'} · ${pv.session.startedAt} 开始 · 已记入审计日志`">
       <span class="c-1">正在以 {{ pv.session.user.name }}（{{ pv.session.roles.join('、') || '无角色' }}）的权限预览 · 只读 ·</span>
     </a-tooltip>
-    <a class="pvb-exit" @click="exit">退出预览</a>
+    <button type="button" class="ui-text-btn" @click="exit">退出预览</button>
   </div>
 </template>
 
 <style scoped>
 .pvb { height: var(--banner-h); flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--warning-bg); border-bottom: var(--border); }
-.pvb-exit { color: var(--brand); }
 </style>

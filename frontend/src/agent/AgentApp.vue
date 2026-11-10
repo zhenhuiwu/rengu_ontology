@@ -12,8 +12,9 @@ watch(navy, (value) => {
 }, { immediate: true });
 const activeTheme = computed(() => ({
   algorithm: navy.value ? theme.darkAlgorithm : theme.defaultAlgorithm,
-  token: { colorPrimary: navy.value ? '#3B82F6' : '#1f5fd1', borderRadius: 4, fontSize: 14,
-    colorBgContainer: navy.value ? '#212D4B' : '#ffffff', colorBgElevated: navy.value ? '#2C3B5C' : '#ffffff',
+  token: { colorPrimary: navy.value ? '#2563EB' : '#1f5fd1', borderRadius: 4, fontSize: 14, wireframe: false,
+    ...(navy.value ? { colorLink: '#93C5FD', colorBgLayout: '#19233C', colorErrorText: '#FCA5A5', colorSuccessText: '#4ADE80', colorWarningText: '#FBBF24' } : {}),
+    colorBgContainer: navy.value ? '#212D4B' : '#ffffff', colorBgElevated: navy.value ? '#2B395D' : '#ffffff',
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif' },
 }));
 </script>

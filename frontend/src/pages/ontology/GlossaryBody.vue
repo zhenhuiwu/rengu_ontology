@@ -85,18 +85,35 @@ const filtered = computed(() => visible.value.filter((e) =>
   (!ktype.value || e.type === ktype.value) && (!st.value || shownStatus(e) === st.value)
   && (!kw.value || e.name.includes(kw.value) || e.id.includes(kw.value) || e.synonyms.some((s) => s.includes(kw.value)))));
 const LPAGE = 19;
+const listEl = shallowRef<HTMLElement | null>(null);
+const listSize = shallowRef(LPAGE);
+const fitListSize = () => {
+  const h = listEl.value?.clientHeight ?? 0;
+  if (h > 0) {
+    const next = Math.max(5, Math.min(28, Math.floor((h - 16) / 38)));
+    if (next !== listSize.value) listSize.value = next;
+  }
+};
+watch(listEl, (el, _prev, onCleanup) => {
+  if (!el) return;
+  fitListSize();
+  if (typeof ResizeObserver === 'undefined') return;
+  const ro = new ResizeObserver(fitListSize);
+  ro.observe(el);
+  onCleanup(() => ro.disconnect());
+}, { flush: 'post', immediate: true });
 const lpage = ref(1);
 watch([kw, ktype, st], () => { lpage.value = 1; });
-const knowledgePage = useStaticPage<KEntry>(() => '/knowledge', () => ({ q: kw.value, type: ktype.value, st: st.value }), lpage, LPAGE);
+const knowledgePage = useStaticPage<KEntry>(() => '/knowledge', () => ({ q: kw.value, type: ktype.value, st: st.value }), lpage, listSize);
 watch(knowledgePage.items, (rows) => { if (isStaticReal() && !firstId.value && rows.length) firstId.value = rows[0].id; });
-const list = computed(() => isStaticReal() ? knowledgePage.items.value : filtered.value.slice((lpage.value - 1) * LPAGE, lpage.value * LPAGE));
+const list = computed(() => isStaticReal() ? knowledgePage.items.value : filtered.value.slice((lpage.value - 1) * listSize.value, lpage.value * listSize.value));
 const listTotal = computed(() => isStaticReal() ? knowledgePage.total.value : filtered.value.length);
 
 const cur = computed(() => isStaticReal() ? entries.find((e) => e.id === selectedId.value) : visible.value.find((e) => e.id === route.query.k) ?? visible.value[0]);
 watch(() => cur.value?.id, (id) => {
   if (isStaticReal()) return;
   const i = filtered.value.findIndex((e) => e.id === id);
-  if (i >= 0) lpage.value = Math.floor(i / LPAGE) + 1;
+  if (i >= 0) lpage.value = Math.floor(i / listSize.value) + 1;
 }, { immediate: true });
 
 const tab = computed({
@@ -105,6 +122,7 @@ const tab = computed({
 });
 const pick = (id: string) => guard(() => {
   editing.value = false;
+  tryOpen.value = false;
   router.replace({ query: { ...route.query, k: id, view: undefined, drawer: undefined, drawer2: undefined } });
 });
 
@@ -367,6 +385,7 @@ const conflictRows = computed(() => words.value.filter(isConflict).map((w) => ({
 const nameOf = (id: string) => entries.find((e) => e.id === id)?.name ?? id;
 const filterCols = [{ title: '字段', dataIndex: 'field', width: 220 }, { title: '条件', dataIndex: 'cond', width: 260 }, { title: '说明', dataIndex: 'note' }];
 
+const tryOpen = ref(false);
 const tryQ = ref('');
 const tried = ref('');
 watch(() => cur.value?.id, () => { tryQ.value = isStaticReal() ? '' : cur.value?.tries[0] ?? ''; tried.value = tryQ.value; }, { immediate: true });
@@ -480,6 +499,7 @@ watch(knowledgeDetailKey, async () => {
     baseline.value = [...baseline.value.filter((e) => e.id !== id), { ...data, refs: [] }];
   } catch (e) { if (n === definitionSeq && key === staticContextKey() && id === selectedId.value && !cr.head.value?.targets.some((t) => t.kind === 'knowledge' && t.id === id && t.isNew)) definitionError.value = e instanceof Error ? e.message : String(e); }
 }, { immediate: true });
+watch([() => cur.value?.id, staticContextKey], () => { tryOpen.value = false; });
 onBeforeUnmount(() => { ++definitionSeq; ++ruleSeq; ++candidateSeq; });
 
 const deletion = useDefinitionDelete('knowledge', {
@@ -516,18 +536,19 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
         </div>
       </div>
       <a-alert v-if="deletion.error.value || knowledgePage.error.value || definitionError" type="error" :message="deletion.error.value || knowledgePage.error.value || definitionError" show-icon />
-      <div v-if="knowledgePage.loading.value" style="text-align: center; padding: 8px"><a-spin size="small" /></div>
-      <ul class="gl-items side-list-items" :aria-busy="knowledgePage.loading.value">
-        <li v-for="e in list" :key="e.id" class="side-list-item" :class="{ active: e.id === cur?.id }" :title="`${e.name} · ${e.type}${e.synonyms.length ? ` · ${e.synonyms.slice(0, 3).join('、')}` : ''} · ${e.id}`" @click="pick(e.id)">
-          <div class="gl-row side-list-row">
-            <span class="t-14 gl-name gl-ell side-list-name">{{ e.name }}</span>
-            <span class="t-12 c-3 gl-ft side-list-meta">{{ e.type }}</span>
-            <span v-if="shownStatus(e) !== '已发布'" class="t-12 num side-list-meta" :class="shownClass(shownStatus(e))">{{ shownStatus(e) }}{{ crOf(e) && shownStatus(e) !== '已停用' ? ` · ${crOf(e)}` : '' }}</span>
-          </div>
+      <ul ref="listEl" class="gl-items side-list-items" :aria-busy="knowledgePage.loading.value">
+        <li v-for="e in list" :key="e.id" class="side-list-li">
+          <button type="button" class="side-list-item" :class="{ active: e.id === cur?.id }" :title="`${e.name} · ${e.type}${e.synonyms.length ? ` · ${e.synonyms.slice(0, 3).join('、')}` : ''} · ${e.id}`" @click="pick(e.id)">
+            <span class="gl-row side-list-row">
+              <span class="t-14 gl-name gl-ell side-list-name">{{ e.name }}</span>
+              <span class="t-12 c-3 gl-ft side-list-meta">{{ e.type }}</span>
+              <span v-if="shownStatus(e) !== '已发布'" class="t-12 num side-list-meta" :class="shownClass(shownStatus(e))">{{ shownStatus(e) }}{{ crOf(e) && shownStatus(e) !== '已停用' ? ` · ${crOf(e)}` : '' }}</span>
+            </span>
+          </button>
         </li>
       </ul>
       <div class="gl-foot side-list-foot">
-        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="LPAGE" unit="条" class="gl-pager" empty-text="没有匹配的业务知识" />
+        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="listSize" unit="条" class="gl-pager" :empty="!knowledgePage.loading.value" empty-text="没有匹配的业务知识" />
       </div>
     </div>
 
@@ -570,7 +591,7 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
             </a-space>
             <a-tooltip v-else :title="editTip"><a-button size="small" :disabled="!canEdit" @click="beginEdit">编辑内容</a-button></a-tooltip>
           </div>
-          <a-descriptions v-if="!editing" :column="2" bordered size="small" class="gl-desc">
+          <a-descriptions v-if="!editing" :column="{ xs: 1, sm: 1, md: 2 }" bordered size="small" class="gl-desc">
             <a-descriptions-item label="名称">{{ view.name }}<a-tag v-if="mark('name')" class="gl-diff">{{ mark('name') }}</a-tag></a-descriptions-item>
             <a-descriptions-item label="类型">{{ view.type }}<a-tag v-if="mark('type')" class="gl-diff">{{ mark('type') }}</a-tag></a-descriptions-item>
             <a-descriptions-item label="定义" :span="2">
@@ -579,7 +600,7 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
             </a-descriptions-item>
             <a-descriptions-item v-if="view.calc" label="计算说明" :span="2">
               <div v-if="mark('calc') === '修改'" class="c-3 num gl-del">{{ before('calc') }}</div>
-              <span class="num gl-ell" :title="view.calc">{{ view.calc }}</span><a-tag v-if="mark('calc')" class="gl-diff">{{ mark('calc') }}</a-tag>
+              <span class="num gl-calc" :title="view.calc">{{ view.calc }}</span><a-tag v-if="mark('calc')" class="gl-diff">{{ mark('calc') }}</a-tag>
             </a-descriptions-item>
             <a-descriptions-item label="同义词" :span="2">
               <template v-if="view.synonyms.length">
@@ -602,7 +623,7 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
                 </div>
               </div>
             </a-descriptions-item>
-            <a-descriptions-item label="生效期">{{ view.period || '--' }}<a-tag v-if="mark('period')" class="gl-diff">{{ mark('period') }}</a-tag></a-descriptions-item>
+            <a-descriptions-item v-if="view.type === '财务日历' || !!view.period || !!mark('period')" label="生效期">{{ view.period || '--' }}<a-tag v-if="mark('period')" class="gl-diff">{{ mark('period') }}</a-tag></a-descriptions-item>
             <a-descriptions-item label="负责人">{{ view.owner }}<a-tag v-if="mark('owner')" class="gl-diff">{{ mark('owner') }}</a-tag></a-descriptions-item>
             <a-descriptions-item label="状态">
               <span :class="view.status === '已停用' ? 'c-3' : 'c-1'">{{ view.status }}</span><a-tag v-if="mark('status')" class="gl-diff">{{ mark('status') }}</a-tag>
@@ -615,11 +636,12 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
               <a-form-item label="类型"><a-select v-model:value="form.type" :options="K_TYPES.map((t) => ({ value: t, label: t }))" /></a-form-item>
             </div>
             <a-form-item label="定义"><a-textarea v-model:value="form.definition" :rows="3" placeholder="用业务语言写清楚这个说法指什么" /></a-form-item>
+            <a-form-item v-if="form.type === '业务规则' || form.type === '口径说明' || !!form.calc" label="计算说明"><a-textarea v-model:value="form.calc" :rows="2" placeholder="可选：补充计算方式或口径条件" /></a-form-item>
             <a-form-item label="同义词"><a-select v-model:value="form.synonyms" mode="tags" :open="false" placeholder="输入口头说法后按回车，例如：效能计算" /></a-form-item>
             <div class="t-12 c-3">数怎么算写在指标口径的公式里。这里只记录人会怎么说。</div>
             <a-form-item label="适用于"><a-alert v-if="candidateError" type="error" :message="candidateError" show-icon><template #action><a-button size="small" @click="loadCandidates">重试</a-button></template></a-alert><a-select v-model:value="form.applies" :loading="candidateLoading" :disabled="candidateLoading || !!candidateError" mode="multiple" :options="APPLY_OPTIONS" option-filter-prop="label" placeholder="选择对象类型或指标" /><div v-for="a in unavailableApplies" :key="`${a.kind}:${a.id}`" class="t-12 c-warning">{{ a.name || a.id }}（已失效或无权限；保留到显式移除）<a-button type="link" size="small" @click="form.applies = form.applies.filter((k) => k !== `${a.kind}:${a.id}`)">移除引用</a-button></div></a-form-item>
             <div class="gl-form-grid">
-              <a-form-item label="生效期"><a-input v-model:value="form.period" /></a-form-item>
+              <a-form-item v-if="form.type === '财务日历' || !!form.period" label="生效期"><a-input v-model:value="form.period" /></a-form-item>
               <a-form-item label="负责人"><a-input v-model:value="form.owner" /></a-form-item>
             </div>
           </a-form>
@@ -632,52 +654,32 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
       </div>
 
       <!-- 问数中的作用 -->
-      <div v-else-if="tab === 'qa'" class="gl-body gl-two">
+      <div v-else-if="tab === 'qa'" class="gl-body">
         <div class="gl-left">
-          <div class="gl-sec t-14 fw-600">术语识别</div>
+          <div class="gl-sec t-14 fw-600 gl-sec-row"><span>术语识别</span><a-button size="small" @click="tryOpen = true">问数解析试测</a-button></div>
           <a-descriptions :column="1" bordered size="small" class="gl-desc">
             <a-descriptions-item label="识别词">
               <a-tag v-for="w in words" :key="w" :title="isConflict(w) ? '与其他知识冲突' : undefined">{{ w }}</a-tag>
             </a-descriptions-item>
             <a-descriptions-item label="映射为">{{ view.maps || '--' }}</a-descriptions-item>
-            <a-descriptions-item v-if="view.calc" label="计算说明"><span class="num gl-ell" :title="view.calc">{{ view.calc }}</span></a-descriptions-item>
+            <a-descriptions-item v-if="view.calc" label="计算说明"><span class="num gl-calc" :title="view.calc">{{ view.calc }}</span></a-descriptions-item>
           </a-descriptions>
           <div class="gl-sec t-14 fw-600 gl-sec-row"><span>默认过滤</span><span class="t-12 c-3 fw-400">问题里没写时自动加上，回答里注明</span></div>
           <a-table v-if="view.filters.length" :columns="filterCols" :data-source="view.filters" :pagination="false" size="small" row-key="field" />
           <div v-else class="t-14 c-3">没有默认过滤条件</div>
           <div class="gl-sec t-14 fw-600 gl-sec-row">
             <span>同义词冲突</span>
-            <span class="t-12 fw-400" :class="conflictRows.length ? 'c-1' : 'c-3'">{{ conflictRows.length ? `${conflictRows.length} 个词同时指向其他知识（V9）` : '没有冲突' }}</span>
+            <span class="t-12 fw-400" :class="conflictRows.length ? 'c-1' : 'c-3'">{{ conflictRows.length ? `${conflictRows.length} 个词同时指向其他知识` : '没有冲突' }}</span>
           </div>
           <a-alert v-if="ruleError" type="warning" :message="`冲突配置未提供：${ruleError}`" show-icon />
           <div v-for="c in conflictRows" :key="c.word" class="gl-conflict">
             <span class="t-14 c-1 fw-600 gl-cw">“{{ c.word }}”</span>
             <span class="t-14 c-2">同时指向
-              <template v-for="(o, i) in c.others" :key="o.id"><a @click="pick(o.id)">{{ o.name }}</a><span class="c-3 num">（{{ o.id }}）</span>{{ i < c.others.length - 1 ? '、' : '' }}</template>
+              <template v-for="(o, i) in c.others" :key="o.id"><button type="button" class="ui-text-btn" @click="pick(o.id)">{{ o.name }}</button><span class="c-3 num">（{{ o.id }}）</span>{{ i < c.others.length - 1 ? '、' : '' }}</template>
             </span>
             <span class="gl-sp" />
             <span class="t-12" :class="c.rule ? 'c-3' : 'c-1'">{{ c.rule ?? (isStaticReal() ? '未提供冲突处理配置' : '未设置默认，问数会先追问用户') }}</span>
           </div>
-        </div>
-        <div class="gl-right gl-try">
-          <div class="gl-sec t-14 fw-600 gl-sec-row"><span>试一试</span><span v-if="!isStaticReal()" class="t-12 c-3 fw-400">按{{ isDraft ? `草稿 ${draft?.id}` : `已发布版本 ${app.ontologyVersion}` }}解析，不会真的查询</span></div>
-          <a-alert v-if="isStaticReal() && trialError" type="error" :message="trialError" />
-          <span v-if="isStaticReal()" class="t-12 c-3">按已保存定义预览词义与时间，不执行数据查询。</span>
-          <div class="gl-try-in">
-            <a-input v-model:value="tryQ" placeholder="输入一个问题，看问数怎么理解" @press-enter="runTry()" />
-            <a-button :loading="trialBusy" @click="runTry()">解析</a-button>
-          </div>
-          <div v-if="!isStaticReal()" class="gl-try-ex">
-            <span class="t-12 c-3">示例</span>
-            <a v-for="s in cur.tries" :key="s" class="t-12" @click="runTry(s)">{{ s }}</a>
-          </div>
-          <div v-if="tryRows.length" class="gl-try-out">
-            <div v-for="(r, i) in tryRows" :key="i" class="gl-try-row">
-              <span class="t-12 c-3 gl-try-k">{{ r.k }}</span>
-              <span class="t-14" :class="r.cls ?? 'c-1'">{{ r.v }}</span>
-            </div>
-          </div>
-          <div v-else class="t-14 c-3">输入问题后点“解析”</div>
         </div>
       </div>
 
@@ -703,19 +705,46 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
 
     </div>
   </div>
-  <a-modal v-model:open="newOpen" title="新建业务知识" ok-text="保存" :confirm-loading="saving" :mask-closable="!saving" @ok="saveNew">
-    <a-form layout="vertical">
+  <a-modal v-model:open="newOpen" title="新建业务知识" ok-text="保存" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="saving" :closable="!saving" :mask-closable="false" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" @ok="saveNew">
+    <a-form layout="vertical" :disabled="saving">
       <a-form-item label="名称" required><a-input v-model:value="form.name" /></a-form-item><a-form-item label="类型"><a-select v-model:value="form.type" :options="K_TYPES.map(t => ({ value: t, label: t }))" /></a-form-item>
-      <a-form-item label="定义"><a-textarea v-model:value="form.definition" placeholder="用业务语言写清楚这个说法指什么" /></a-form-item><a-form-item label="同义词"><a-select v-model:value="form.synonyms" mode="tags" :open="false" placeholder="输入口头说法后按回车，例如：效能计算" /></a-form-item><div class="t-12 c-3">数怎么算写在指标口径的公式里。这里只记录人会怎么说。</div>
+      <a-form-item label="定义"><a-textarea v-model:value="form.definition" placeholder="用业务语言写清楚这个说法指什么" /></a-form-item>
+      <a-form-item v-if="form.type === '业务规则' || form.type === '口径说明' || !!form.calc" label="计算说明"><a-textarea v-model:value="form.calc" :rows="2" placeholder="可选：补充计算方式或口径条件" /></a-form-item>
+      <a-form-item label="同义词"><a-select v-model:value="form.synonyms" mode="tags" :open="false" placeholder="输入口头说法后按回车，例如：效能计算" /></a-form-item><div class="t-12 c-3">数怎么算写在指标口径的公式里。这里只记录人会怎么说。</div>
       <a-form-item label="适用于"><a-select v-model:value="form.applies" mode="multiple" :options="APPLY_OPTIONS" :loading="candidateLoading" :disabled="candidateLoading || !!candidateError" /></a-form-item><a-alert v-if="candidateError" type="error" :message="candidateError" show-icon />
-      <a-form-item label="生效期"><a-input v-model:value="form.period" /></a-form-item><a-form-item label="负责人"><a-input v-model:value="form.owner" /></a-form-item>
+      <a-form-item v-if="form.type === '财务日历' || !!form.period" label="生效期"><a-input v-model:value="form.period" /></a-form-item><a-form-item label="负责人"><a-input v-model:value="form.owner" /></a-form-item>
     </a-form>
   </a-modal>
+  <a-drawer v-if="cur" v-model:open="tryOpen" title="问数解析试测" :width="'min(640px, 100vw)'" :z-index="1000">
+    <div class="gl-try">
+      <div class="gl-sec t-14 fw-600 gl-sec-row">
+        <span>试一试</span>
+        <span v-if="!isStaticReal()" class="t-12 c-3 fw-400">按{{ isDraft ? `草稿 ${draft?.id}` : `已发布版本 ${app.ontologyVersion}` }}解析，不会真的查询</span>
+      </div>
+      <a-alert v-if="isStaticReal() && trialError" type="error" :message="trialError" />
+      <span v-if="isStaticReal()" class="t-12 c-3">按已保存定义预览词义与时间，不执行数据查询。</span>
+      <div class="gl-try-in">
+        <a-input v-model:value="tryQ" placeholder="输入一个问题，看问数怎么理解" @press-enter="runTry()" />
+        <a-button :loading="trialBusy" @click="runTry()">解析</a-button>
+      </div>
+      <div v-if="!isStaticReal()" class="gl-try-ex">
+        <span class="t-12 c-3">示例</span>
+        <button v-for="s in cur.tries" :key="s" type="button" class="ui-text-btn t-12" @click="runTry(s)">{{ s }}</button>
+      </div>
+      <div v-if="tryRows.length" class="gl-try-out">
+        <div v-for="(r, i) in tryRows" :key="i" class="gl-try-row">
+          <span class="t-12 c-3 gl-try-k">{{ r.k }}</span>
+          <span class="t-14" :class="r.cls ?? 'c-1'">{{ r.v }}</span>
+        </div>
+      </div>
+      <div v-else class="t-14 c-3">输入问题后点“解析”</div>
+    </div>
+  </a-drawer>
   <StartChangeModal v-model:open="changeOpen" :target-name="pendingNewCr && creating ? `${changeTarget}（重试保留草稿 ${pendingNewCr}）` : changeTarget" :title-placeholder="creating ? '例如：新增术语“前置仓”' : undefined" @ok="start" />
 </template>
 
 <style scoped>
-.gl-ell { display: inline-block; max-width: calc(100% - 48px); vertical-align: bottom; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gl-calc { display: inline; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .gl { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
 .gl-list { flex: none; }
 .gl-filter { padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 8px; flex: none; }
@@ -726,26 +755,26 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
 .gl-syn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .gl-pager { flex: 1; min-height: 0; }
 .gl-detail { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.gl-head { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; flex: none; }
+.gl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px; flex: none; }
 .gl-head :deep(.ant-tag) { margin-inline-end: 0; }
 .gl-sp { flex: 1; }
 .gl-tabs { padding: 0 16px; flex: none; }
 .gl-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
 .gl-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
-.gl-two { flex-direction: row; gap: 16px; }
 .gl-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.gl-right { width: 520px; flex: none; display: flex; flex-direction: column; gap: 8px; padding-left: 16px; border-left: var(--border); }
+.gl-try { display: flex; flex-direction: column; gap: 12px; }
 .gl-sec { margin-top: 4px; }
 .gl-sec-row { display: flex; justify-content: space-between; align-items: baseline; }
 .gl-desc :deep(.ant-descriptions-item-label) { width: 104px; white-space: nowrap; }
-.gl-desc :deep(table) { table-layout: fixed; }
+.gl-desc :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
+.gl-desc :deep(.ant-descriptions-item-content) { overflow-wrap: anywhere; }
 .gl-diff { margin-inline: 8px 0; }
 .gl-del { text-decoration: line-through; }
-.gl-form-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+.gl-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); column-gap: 16px; }
 .gl-form :deep(.ant-form-item) { margin-bottom: 12px; }
 .gl-apply-list { display: flex; flex-direction: column; gap: 8px; }
 .gl-apply { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; overflow-wrap: anywhere; }
-.gl-conflict { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: var(--border); border-radius: var(--radius); }
+.gl-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 12px; border: var(--border); border-radius: var(--radius); }
 .gl-cw { flex: none; }
 .gl-try-in { display: flex; gap: 8px; }
 .gl-try-ex { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
@@ -757,4 +786,6 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
 
 .gl-ell { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gl-ft { flex-shrink: 0; }
+button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
+button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
 </style>

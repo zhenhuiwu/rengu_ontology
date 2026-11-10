@@ -13,7 +13,7 @@ export type AreaKey = NavArea['key'];
 
 /**
  * 演示用户（mock）。permissions 决定能进入哪些区（使用 / 构建 / 管理）：
- * 没有权限的区，左侧切换按钮隐藏，直接访问该区路由会被重定向回首页。
+ * 没有权限的区，顶部切换按钮隐藏，直接访问该区路由会被重定向回首页。
  * 旧演示身份仅保留兼容字段；真实身份由登录会话决定，URL 参数不能切换身份。
  */
 export const PERSONAS = {
@@ -58,6 +58,8 @@ export const useAppStore = defineStore('app', {
       permissions: [] as AreaKey[],
       /** 每个区上次访问的完整路由（不含抽屉参数），切换区时回到这里 */
       lastRoute: loadLastRoute(workspaceId()),
+      /** 构建助手面板打开状态（由顶栏按钮控制，切离构建区或切换工作空间自动关闭） */
+      assistantOpen: false,
     };
   },
   getters: {
@@ -71,6 +73,7 @@ export const useAppStore = defineStore('app', {
       this.viewVersion = null; this.ontologyVersion = '—'; this.ontologyPublishedAt = '—'; this.ontologyNextVersion = '';
       this.lastRoute = loadLastRoute(id); this.workspaceEpoch++;
       this.notificationUnread = 0;
+      this.assistantOpen = false;
       if (workspace) { this.workspaceSelectionSaved = true; try { sessionStorage.setItem(WORKSPACE_KEY, id); } catch { /* private mode */ } }
     },
     clearWorkspace() {
@@ -90,6 +93,12 @@ export const useAppStore = defineStore('app', {
     rememberRoute(area: AreaKey, fullPath: string) {
       this.lastRoute[area] = fullPath;
       try { localStorage.setItem(lastRouteKey(this.ontologyId), JSON.stringify(this.lastRoute)); } catch { /* 隐私模式 */ }
+    },
+    setAssistantOpen(open: boolean) {
+      this.assistantOpen = open;
+    },
+    toggleAssistant() {
+      this.assistantOpen = !this.assistantOpen;
     },
   },
 });

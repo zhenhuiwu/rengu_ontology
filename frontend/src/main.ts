@@ -23,7 +23,7 @@ setupApi(pinia);
 setUnauthorizedHandler(() => useAuthStore(pinia).expire());
 function start() {
   app.use(pinia).use(router).use(Antd);
-  // 全局提示：同时只显示 1 条；顶栏高度以 tokens.css 的 --topbar-h（48px）为准，提示放在顶栏下沿再往下 8px（= 56px），不挡顶栏搜索框
+  // 提示跟随顶栏高度，下沿再留 8px，避免遮挡导航。
   // 有模块走真接口时不限条数，启动时的多条接口提示不会互相吞掉；全 mock 时和原来一样只显示 1 条
   message.config({ top: 'calc(var(--topbar-h) + 8px)', ...(anyReal() ? {} : { maxCount: 1 }) });
   // 常用图标全局注册；其余图标在组件里按需 import

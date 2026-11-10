@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
+import { createDefinitionCode } from '@/utils/definitionCode';
+
 /**
  * 对象类型：左侧对象类型列表（简洁分页），右侧详情按 v5 分三组页签（定义 / 行为 / 使用与治理）。
  * 选中类型写进 ?type=，页签写进 ?tab=。属性、概览、映射都按对象类型各自取数（src/mock/objectProps.ts 的 OBJECT_PROPS / objectMeta，
@@ -8,10 +11,9 @@ import InfoTip from '@/components/InfoTip.vue';
 import { useAppStore } from '@/stores/app';
 import { useDefinitionVersion } from '@/composables/useDefinitionVersion';
 import { currentApiContext } from '@/api/http';
-import { computed, reactive, ref, watch, onBeforeUnmount, type Component } from 'vue';
+import { computed, reactive, ref, shallowRef, watch, onBeforeUnmount, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import GroupedTabs from '@/components/GroupedTabs.vue';
-import HoverCard from '@/components/HoverCard.vue';
 import DraftBanner from './parts/DraftBanner.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
 import DefinitionEditor from './parts/DefinitionEditor.vue';
@@ -23,13 +25,10 @@ import { useDraftView, draftOf } from './parts/useDraftView';
 import { useStaticCr, useRealCrRecords, draftRows, draftFields } from './parts/useStaticCr';
 import { message } from 'ant-design-vue';
 import { useConfirmStore } from '@/stores/confirm';
-import { LINKS as ALL_LINKS, LINK_OBJECTS, PATH_GROUPS, defaultLabel, objName } from '@/mock/links';
+import { LINKS as ALL_LINKS, LINK_OBJECTS, defaultLabel, objName } from '@/mock/links';
 import { OBJECT_PROPS, draftPropDiff, objectMeta, dbOf, ORDER_MAP_ROWS as MAP_ROWS, type ObjProp, type PropDiff } from '@/mock/objectProps';
 import { qObjType, QUALITY_CHECKS } from '@/mock/quality';
-import { PERM_OBJECTS } from '@/mock/roles';
-import { RULE_DEFS } from '@/mock/rules';
 import { legacyRevs } from '@/mock/objectHistory';
-import { fetchObjectOverviewRuntime, type ObjectOverviewRuntime } from '@/api/objectOverview';
 import { definitionDetail, type DefinitionValues } from '@/api/definitionForms';
 import { applyModelChange, fetchCurrentAfterWrite, staticContextKey, isStaticReal, fetchStaticDetail, deleteObjectType, objectDeleteVersions } from '@/api/static';
 import { useStaticPage } from './parts/useStaticPage';
@@ -37,7 +36,7 @@ import MetricsTab from './parts/object/MetricsTab.vue';
 import ViewsTab from './parts/object/ViewsTab.vue';
 import PermissionsTab from './parts/object/PermissionsTab.vue';
 import AppPagination from '@/components/AppPagination.vue';
-import { crsOf, metricsOf } from './parts/object/objectGov';
+import { crsOf } from './parts/object/objectGov';
 import ObjBehaviorLifecycle from './parts/object/ObjBehaviorLifecycle.vue';
 import ObjBehaviorActions from './parts/object/ObjBehaviorActions.vue';
 import ObjBehaviorAutomation from './parts/object/ObjBehaviorAutomation.vue';
@@ -148,6 +147,10 @@ const cr = useStaticCr('object', () => ({ id: isStaticReal() ? selected.value : 
 const newTarget = computed(() => !!cr.head.value?.targets.find((t) => t.kind === 'object' && t.id === selected.value)?.isNew);
 const isDraft = computed(() => draftIsDraft.value || (isStaticReal() && !readonly.value && !!draft.value && newTarget.value));
 const current = computed(() => isStaticReal() && isDraft.value ? { ...publishedCurrent.value, id: selected.value, ...draftFields(cr.items.value, 'def') } as (typeof TYPES)[number] : publishedCurrent.value);
+const shownCount = computed(() => {
+  const value = String(current.value.count ?? '');
+  return value && value !== '--' && value !== '—' ? value : '';
+});
 const canEdit = computed(() => isDraft.value && (!isStaticReal() || cr.head.value?.status === '草稿' && !cr.loading.value && !cr.error.value));
 const start = (opts: { join?: string; title?: string }) => cr.start(opts);
 const changeOpen = ref(false);
@@ -157,6 +160,23 @@ const openChange = (name: string) => { changeTarget.value = name; changeOpen.val
 // 左侧列表：搜索 + 简洁分页
 const kw = ref('');
 const LPAGE = 22;
+const listEl = shallowRef<HTMLElement | null>(null);
+const listSize = shallowRef(LPAGE);
+const fitListSize = () => {
+  const h = listEl.value?.clientHeight ?? 0;
+  if (h > 0) {
+    const next = Math.max(5, Math.min(28, Math.floor((h - 16) / 38)));
+    if (next !== listSize.value) listSize.value = next;
+  }
+};
+watch(listEl, (el, _prev, onCleanup) => {
+  if (!el) return;
+  fitListSize();
+  if (typeof ResizeObserver === 'undefined') return;
+  const ro = new ResizeObserver(fitListSize);
+  ro.observe(el);
+  onCleanup(() => ro.disconnect());
+}, { flush: 'post', immediate: true });
 const lpage = ref(1);
 watch(kw, () => { lpage.value = 1; });
 const visibleTypes = computed(() => {
@@ -164,13 +184,13 @@ const visibleTypes = computed(() => {
   return [...TYPES, ...added.map((t) => ({ id: t.id, name: t.id === selected.value ? current.value.name || t.name || '' : t.name || t.id, api: t.id === selected.value ? current.value.api || t.id : t.id, group: t.id === selected.value ? current.value.group : '', props: t.id === selected.value ? PROPS.value.length : 0, count: '—', status: '草稿' }))];
 });
 const filtered = computed(() => visibleTypes.value.filter((t) => !kw.value || t.name.includes(kw.value) || t.api.toLowerCase().includes(kw.value.toLowerCase())));
-const objectPage = useStaticPage<(typeof MOCK_TYPES)[number]>(() => '/object-types', () => ({ kw: kw.value }), lpage, LPAGE);
+const objectPage = useStaticPage<(typeof MOCK_TYPES)[number]>(() => '/object-types', () => ({ kw: kw.value }), lpage, listSize);
 watch(objectPage.items, (rows) => {
   if (!isStaticReal()) return;
   for (const row of rows) { const i = TYPES.findIndex((t) => t.id === row.id); if (i >= 0) TYPES[i] = row; else TYPES.push(row); }
   if (!firstId.value && rows.length) firstId.value = rows[0].id;
 });
-const list = computed(() => isStaticReal() ? objectPage.items.value : filtered.value.slice((lpage.value - 1) * LPAGE, lpage.value * LPAGE));
+const list = computed(() => isStaticReal() ? objectPage.items.value : filtered.value.slice((lpage.value - 1) * listSize.value, lpage.value * listSize.value));
 const listTotal = computed(() => isStaticReal() ? objectPage.total.value : filtered.value.length);
 
 // —— 属性（每个对象类型各一份，src/mock/objectProps.ts）——
@@ -216,14 +236,15 @@ const addLock = ref<number>(), addSaving = ref(false);
 const addContext = ref('');
 const directPropertyEdit = computed(() => isStaticReal() && !readonly.value && !isDraft.value);
 const addForm = reactive({ name: '', api: '', type: 'string', required: false });
-const addErr = computed(() => (!addForm.name.trim() || !addForm.api.trim() ? '请填写名称和 API 名' : !/^[a-z][a-z0-9_]*$/.test(addForm.api.trim()) ? 'API 名只能用小写字母、数字和下划线，字母开头' : PROPS.value.some((p) => p.api === addForm.api.trim()) ? 'API 名已存在' : ''));
+const addCodeErr = computed(() => !addForm.api.trim() ? '请填写系统编码' : !/^[a-z][a-z0-9_]*$/.test(addForm.api.trim()) ? '系统编码只能用小写字母、数字和下划线，字母开头' : PROPS.value.some(p => p.api === addForm.api.trim()) ? '系统编码已存在' : '');
+const addErr = computed(() => !addForm.name.trim() ? '请填写名称' : addCodeErr.value);
 async function openAdd() {
   if (directPropertyEdit.value) {
     const key = staticContextKey(), id = current.value.id;
     try { const version = await fetchCurrentAfterWrite(); if (key !== staticContextKey() || id !== current.value.id) return; addLock.value = version.lockVersion; }
     catch (e) { message.error(e instanceof Error ? e.message : String(e)); return; }
   }
-  Object.assign(addForm, { name: '', api: '', type: 'string', required: false }); addContext.value = JSON.stringify([staticContextKey(), current.value.id]); addOpen.value = true;
+  Object.assign(addForm, { name: '', api: createDefinitionCode('field'), type: 'string', required: false }); addContext.value = JSON.stringify([staticContextKey(), current.value.id]); addOpen.value = true;
 }
 async function saveAdd() {
   if (addErr.value || addSaving.value) return;
@@ -260,7 +281,7 @@ const prows = computed(() => isStaticReal() ? propPage.items.value : pfiltered.v
 // 批量编辑（仅 real 草稿可编辑时）：勾选当前页属性，统一改展示层级 / 浏览标记，整批写入 properties 段（op 由 crSave 推断）
 const bulkOn = computed(() => isStaticReal() && canEdit.value);
 const bulkKeys = ref<string[]>([]);
-const bulkOpen = ref(false);
+const bulkOpen = ref(false), bulkSaving = ref(false);
 type Tri = '' | 'yes' | 'no';
 const BULK_FLAGS = [['searchable', '可搜索'], ['filterable', '可筛选'], ['sortable', '可排序'], ['listed', '列表显示'], ['sensitive', '敏感']] as const;
 const bulkForm = reactive<{ visibility: string } & Record<(typeof BULK_FLAGS)[number][0], Tri>>({ visibility: '', searchable: '', filterable: '', sortable: '', listed: '', sensitive: '' });
@@ -268,7 +289,7 @@ const bulkDirty = computed(() => !!bulkForm.visibility || BULK_FLAGS.some(([k]) 
 watch(() => [current.value.id, isDraft.value, ppage.value, pkw.value, bulkOn.value], () => { bulkKeys.value = []; });
 function openBulk() { Object.assign(bulkForm, { visibility: '', searchable: '', filterable: '', sortable: '', listed: '', sensitive: '' }); bulkOpen.value = true; }
 async function saveBulk() {
-  if (!bulkDirty.value || !bulkKeys.value.length) return;
+  if (!bulkDirty.value || !bulkKeys.value.length || bulkSaving.value) return;
   const picked = (prows.value as (P & Record<string, unknown>)[]).filter((p) => bulkKeys.value.includes(p.api));
   const changes: Record<string, unknown> = bulkForm.visibility ? { visibility: bulkForm.visibility } : {};
   for (const [k] of BULK_FLAGS) if (bulkForm[k]) changes[k] = bulkForm[k] === 'yes';
@@ -280,17 +301,20 @@ async function saveBulk() {
     if (after.type === 'long_text') Object.assign(after, { filterable: false, sortable: false });
     return { key: p.api, before: p, after, type: '属性', field: `${p.name} ${p.api}`, afterText: `批量编辑：${Object.keys(changes).join('、')}` };
   });
-  if (!await cr.save('properties', rows)) return;
+  bulkSaving.value = true;
+  try {
+    if (!await cr.save('properties', rows)) return;
+  } finally { bulkSaving.value = false; }
   bulkOpen.value = false; bulkKeys.value = [];
   message.success(`已批量修改 ${rows.length} 个属性，保存到草稿 ${draft.value?.id ?? ''}`);
 }
 const propCols = [
-  { title: '显示名', key: 'name', width: 200 },
-  { title: 'API 名', dataIndex: 'api', width: 180 },
-  { title: '类型', key: 'type', width: 140 },
+  { title: '显示名', key: 'name', width: 200, ellipsis: true },
+  { title: 'API 名', dataIndex: 'api', width: 180, ellipsis: true },
+  { title: '类型', key: 'type', width: 140, ellipsis: true },
   { title: '分组', dataIndex: 'group', width: 72 },
   { title: '标记', key: 'flags', width: 200 },
-  { title: '源字段', dataIndex: 'source', width: 150 },
+  { title: '源字段', dataIndex: 'source', width: 150, ellipsis: true },
   { title: '说明', key: 'desc', dataIndex: 'desc', ellipsis: true },
 ];
 
@@ -317,29 +341,21 @@ const LINKS = computed(() => (isStaticReal() ? realLinks.value : ALL_LINKS).filt
   key: l.card === 'N : M' ? `通过 ${l.via || '中间对象'} 关联` : l.fromProp && l.toProp ? `${current.value.name} · ${relationProperties.value[l.from]?.find(p => p.api === l.fromProp)?.name || l.fromProp} 等于 ${(l as { toName?: string }).toName || objName(l.to)} · ${relationProperties.value[l.to]?.find(p => p.api === l.toProp)?.name || l.toProp}` : '未配置关联属性',
   reverse: l.reverse, isDefault: defaultLabel(l.id) !== '需用户指明',
 })));
-const linkTip = computed(() => {
-  const gs = PATH_GROUPS.filter((g) => g.from === current.value.id);
-  if (!gs.length) return '';
-  return gs.map((g) => {
-    const d = g.paths.find((p) => p.isDefault)!;
-    return `${objName(g.from)}到${objName(g.to)}有 ${g.paths.length} 条路径，默认按“${d.links.map((x) => ALL_LINKS.find((l) => l.id === x)?.name).join(' → ')}”`;
-  }).join('；') + '，其余需在问题里指明（发布校验 V13）';
-});
 const linkCols = [
-  { title: '关系名', dataIndex: 'name', width: 140 },
-  { title: '目标对象', dataIndex: 'target', width: 120 },
+  { title: '关系名', dataIndex: 'name', width: 140, ellipsis: true },
+  { title: '目标对象', dataIndex: 'target', width: 120, ellipsis: true },
   { title: '基数', dataIndex: 'card', width: 80 },
-  { title: '关联条件', dataIndex: 'key' },
-  { title: '反向名称', dataIndex: 'reverse', width: 120 },
+  { title: '关联条件', dataIndex: 'key', ellipsis: true },
+  { title: '反向名称', dataIndex: 'reverse', width: 120, ellipsis: true },
   { title: '问数默认路径', key: 'def', width: 120 },
 ];
 
 // —— 数据源与映射 ——
 const MAP_COLS = [
-  { title: '属性', dataIndex: 'prop', width: 180 },
-  { title: '源字段', dataIndex: 'col', width: 170 },
-  { title: '源类型', dataIndex: 'srcType', width: 140 },
-  { title: '转换', dataIndex: 'transform' },
+  { title: '属性', dataIndex: 'prop', width: 180, ellipsis: true },
+  { title: '源字段', dataIndex: 'col', width: 170, ellipsis: true },
+  { title: '源类型', dataIndex: 'srcType', width: 140, ellipsis: true },
+  { title: '转换', dataIndex: 'transform', ellipsis: true },
 ];
 const SRC_TYPE: Record<string, string> = { string: 'VARCHAR2(64)', enum: 'NUMBER(2)', timestamp: 'DATE', decimal: 'NUMBER(14,2)', integer: 'NUMBER(6)', boolean: 'CHAR(1)', json: 'CLOB' };
 const OVERRIDE = Object.fromEntries(MAP_ROWS.map((r) => [r.prop, r]));
@@ -349,13 +365,12 @@ const MAP_ALL = computed(() => PROPS.value.map((p) => (!isStaticReal() && curren
 // —— 概览（按对象类型取数）——
 const realDetail = ref<Partial<DefinitionValues>>({});
 const detailError = ref('');
-const runtime = ref<ObjectOverviewRuntime | null>(null);
 let detailSeq = 0;
 const objectDetailKey = () => JSON.stringify([selected.value, staticContextKey(), app.ontologyVersion, route.query.view,
   route.query.view === 'draft' || newTarget.value ? workflow.loading.value : false,
   draft.value?.id, cr.loading.value, cr.error.value, newTarget.value]);
 watch(objectDetailKey, async () => {
-  const my = ++detailSeq, id = selected.value, key = staticContextKey(); realDetail.value = {}; detailError.value = ''; runtime.value = null;
+  const my = ++detailSeq, id = selected.value, key = staticContextKey(); realDetail.value = {}; detailError.value = '';
   if (!isStaticReal() || !selected.value || newTarget.value || (route.query.view === 'draft' && workflow.loading.value)
     || (draft.value && (cr.loading.value || !cr.head.value || cr.error.value))) return;
   try { const result = await definitionDetail('object', id); if (my !== detailSeq || id !== selected.value || key !== staticContextKey()) return; realDetail.value = result.fields;
@@ -367,13 +382,6 @@ watch(objectDetailKey, async () => {
     if (i >= 0) TYPES[i] = head; else TYPES.push(head);
   }
   catch (e) { if (my === detailSeq && id === selected.value && key === staticContextKey() && !newTarget.value) detailError.value = e instanceof Error ? e.message : String(e); }
-}, { immediate: true });
-let runtimeSeq = 0;
-watch(() => JSON.stringify([selected.value, realDetail.value.name, tab.value, staticContextKey()]), async () => {
-  const n = ++runtimeSeq, id = selected.value, key = staticContextKey();
-  if (!isStaticReal() || tab.value !== 'overview' || !id || !realDetail.value.name) return;
-  try { const data = await fetchObjectOverviewRuntime(id, String(realDetail.value.name), String(realDetail.value.api)); if (n === runtimeSeq && key === staticContextKey() && id === selected.value) runtime.value = data; }
-  catch (e) { if (n === runtimeSeq && key === staticContextKey() && id === selected.value) detailError.value = e instanceof Error ? e.message : String(e); }
 }, { immediate: true });
 const meta = computed(() => isStaticReal() ? { domain: '', desc: '', conflict: '', lifecycle: '', sync: '', qs: [], cards: 0, qa30: 0, unused: 0, ...realDetail.value, ...(isDraft.value ? draftFields(cr.items.value, 'def') : {}) } as ReturnType<typeof objectMeta> : objectMeta(current.value.id, current.value.name, current.value.group));
 const qo = computed(() => {
@@ -388,6 +396,23 @@ const sourceSummary = computed(() => {
   return !sourceDb.value || ['—', '--'].includes(sourceDb.value) ? source : `${source}（${sourceDb.value}）`;
 });
 const titleProp = computed(() => PROPS.value.find((p) => p.title));
+const overviewFields = computed(() => [
+  ['显示名', current.value.name], ['系统编码', current.value.api],
+  ['业务域', meta.value.domain || current.value.group || '未设置'], ['负责人', qo.value?.owner || '—'],
+  ['主键', pkProp.value ? `${pkProp.value.name}（${pkProp.value.api}）` : '—'], ['标题属性', titleProp.value?.name || '—'],
+  ['数据源', sourceSummary.value], ['同步方式', meta.value.sync || '未设置'],
+  ['冲突策略', meta.value.conflict || '未设置'], ['生命周期', meta.value.lifecycle || '未设置'],
+  ['生效状态', newTarget.value ? '草稿待发布' : currentVersionText.value],
+  ...(!isStaticReal() ? [['最近修改', `${lastRev.value.by} · ${lastRev.value.time}`]] : []),
+]);
+const sourceFields = computed(() => [
+  ['数据源', !qo.value?.source || ['—', '--'].includes(qo.value.source) ? '未设置' : qo.value.source],
+  ['数据库', !sourceDb.value || ['—', '--'].includes(sourceDb.value) ? '未设置' : sourceDb.value],
+  ['源表', srcTable.value], ['主键映射', pkProp.value ? `${pkProp.value.source || '—'} → ${pkProp.value.name}` : '—'],
+  ['同步方式', meta.value.sync || '未设置'], ['增量字段', isStaticReal() ? '—' : fullSync.value ? '—' : 'update_time'],
+  ['最近同步', freshFail.value ? `${lastSync.value} · 延迟（${freshFail.value.actual}）` : isStaticReal() ? '暂无记录' : `${lastSync.value} · 成功`],
+  ['数据截至', qo.value?.cutoff || '—'],
+]);
 /** 演示数据的最近修订；真实工作修订与正式发布分别展示。 */
 const lastRev = computed(() => {
   const cr = crsOf(current.value.id).find((u) => u.cr.release)?.cr;
@@ -397,19 +422,15 @@ const lastRev = computed(() => {
 });
 const definitionVersion = useDefinitionVersion(() => isDraft.value);
 const currentVersionText = computed(() => isStaticReal() ? definitionVersion.value : '已生效');
-const usedMetrics = computed(() => isStaticReal() ? runtime.value?.metrics ?? [] : metricsOf(current.value.id).map((u) => u.m));
-const actionCount = computed(() => isStaticReal() ? runtime.value?.actions ?? null : PERM_OBJECTS.find((o) => o.name === current.value.name)?.actions.length ?? 0);
-const ruleCount = computed(() => isStaticReal() ? runtime.value?.rules ?? null : RULE_DEFS.filter((r) => r.objKind === current.value.id).length);
-const checks = computed(() => isStaticReal() ? runtime.value?.checks ?? [] : QUALITY_CHECKS.filter((c) => c.typeKey === current.value.id));
 const fullSync = computed(() => meta.value.sync.includes('全量'));
-const freshFail = computed(() => checks.value.find((c) => c.kind === '新鲜度' && c.result === '失败'));
+const freshFail = computed(() => isStaticReal() ? undefined : QUALITY_CHECKS.find((c) => c.typeKey === current.value.id && c.kind === '新鲜度' && c.result === '失败'));
 const lastSync = computed(() => (fullSync.value ? '2026-10-25 02:00' : '2026-10-25 15:00'));
 const mpage = ref(1);
 const MPAGE = 12;
 const mappingPage = useStaticPage<(typeof MAP_ALL.value)[number]>(() => selected.value ? `/object-types/${encodeURIComponent(selected.value)}/mappings` : '', () => isDraft.value && draft.value ? { crId: draft.value.id } : {}, mpage, MPAGE, () => tab.value === 'mapping');
 const mrows = computed(() => isStaticReal() ? mappingPage.items.value : MAP_ALL.value.slice((mpage.value - 1) * MPAGE, mpage.value * MPAGE));
 watch(cr.items, () => { if (isStaticReal()) { void propPage.reload(); void mappingPage.reload(); } });
-onBeforeUnmount(() => { ++detailSeq; ++runtimeSeq; ++linksSeq; });
+onBeforeUnmount(() => { ++detailSeq; ++linksSeq; });
 useAssistantCurrentDefinition('object', () => selected.value, () => readonly.value || definitionOpen.value || importOpen.value || addOpen.value || bulkOpen.value || isDraft.value);
 </script>
 
@@ -423,18 +444,19 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
     <div class="panel ot-list side-list">
       <div class="ot-search"><a-input-search v-model:value="kw" placeholder="搜索名称或 API 名" /></div>
       <a-alert v-if="objectPage.error.value || detailError" type="error" :message="objectPage.error.value || detailError" show-icon />
-      <div v-if="objectPage.loading.value" style="text-align: center; padding: 8px"><a-spin size="small" /></div>
-      <ul class="ot-items side-list-items" :aria-busy="objectPage.loading.value">
-        <li v-for="t in list" :key="t.id" class="side-list-item" :class="{ active: t.id === current.id }" :title="`${t.name} · ${t.api} · ${t.group}`" @click="pick(t.id)">
-          <div class="ot-row side-list-row">
-            <span class="t-14 ot-name side-list-name">{{ t.name }}</span>
-            <span class="t-12 c-3 ot-grp side-list-meta">{{ t.group }}</span>
-            <span v-if="shownStatus(t) !== '已发布'" class="t-12 num side-list-meta" :class="shownStatus(t) === '审核中' ? 'c-warning' : 'c-3'">{{ shownStatus(t) }}</span>
-          </div>
+      <ul ref="listEl" class="ot-items side-list-items" :aria-busy="objectPage.loading.value">
+        <li v-for="t in list" :key="t.id" class="side-list-li">
+          <button type="button" class="side-list-item" :class="{ active: t.id === current.id }" :title="`${t.name} · ${t.api} · ${t.group}`" @click="pick(t.id)">
+            <span class="ot-row side-list-row">
+              <span class="t-14 ot-name side-list-name">{{ t.name }}</span>
+              <span v-if="t.group && t.group !== '未分组'" class="t-12 c-3 ot-grp side-list-meta">{{ t.group }}</span>
+              <span v-if="shownStatus(t) !== '已发布'" class="t-12 num side-list-meta" :class="shownStatus(t) === '审核中' ? 'c-warning' : 'c-3'">{{ shownStatus(t) }}</span>
+            </span>
+          </button>
         </li>
       </ul>
       <div class="ot-foot side-list-foot">
-        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="LPAGE" unit="条" />
+        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="listSize" unit="条" :empty="!objectPage.loading.value" />
       </div>
     </div>
 
@@ -442,16 +464,26 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
       <DraftBanner v-if="isDraft && draft && (!isStaticReal() || cr.head.value?.status === '草稿')" :draft="draft"
         @submit="cr.submit" @discard="discardDraft" />
       <div class="ot-head">
-        <span class="t-16 fw-600 c-1">{{ current.name }}</span><a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''"><a-button size="small" :disabled="readonly" @click="openDefinition()">编辑定义</a-button></a-tooltip>
-        <a-button v-if="isStaticReal() && !newTarget" size="small" danger :disabled="readonly || deletingObject" :loading="deletingObject" @click="deleteCurrentObject">删除</a-button>
-        <span class="t-14 c-3 num">{{ current.api }} · {{ PROPS.length }} 个属性 · {{ current.count }} 条</span>
-        <a-tag v-if="!(shownStatus(current) === '草稿中' && draft && !readonly)" :color="statusColor(current)">{{ shownStatus(current) }}</a-tag>
-        <a-segmented v-if="draft && !readonly && !newTarget" size="small" :value="isDraft ? 'draft' : 'published'"
-          :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
-          @change="(v: any) => setView(v)" />
-        <span class="ot-sp" />
-        <span class="t-12 c-3">数据截至 {{ qo?.cutoff ?? '--' }}</span>
-        <a-tooltip title="暂未开放"><a-button disabled>预览数据</a-button></a-tooltip>
+        <div class="ot-heading">
+          <div class="ot-heading-main">
+            <span class="t-20 fw-600 c-1 ot-title">{{ current.name }}</span>
+            <a-tag v-if="!(shownStatus(current) === '草稿中' && draft && !readonly)" :color="statusColor(current)">{{ shownStatus(current) }}</a-tag>
+            <a-segmented v-if="draft && !readonly && !newTarget" size="small" :value="isDraft ? 'draft' : 'published'"
+              :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
+              @change="(v: any) => setView(v)" />
+          </div>
+          <span class="t-12 c-3 num">{{ current.api }} · {{ PROPS.length }} 个属性<template v-if="shownCount"> · {{ shownCount }} 条</template></span>
+        </div>
+        <div class="ot-head-actions">
+          <template v-if="tab === 'properties'">
+            <a-input-search v-model:value="pkw" placeholder="搜索属性名或编码" aria-label="搜索属性" class="ot-tool-search" />
+            <a-tooltip v-if="bulkOn" :title="!bulkKeys.length ? '先勾选要修改的属性' : ''"><a-button :disabled="!bulkKeys.length" @click="openBulk">批量编辑{{ bulkKeys.length ? `（${bulkKeys.length}）` : '' }}</a-button></a-tooltip>
+            <a-tooltip :title="directPropertyEdit ? '' : editTip"><a-button :type="directPropertyEdit || (!isStaticReal() && canEdit) ? 'primary' : 'default'" :disabled="!(directPropertyEdit || (!isStaticReal() && canEdit))" @click="openAdd">新增属性</a-button></a-tooltip>
+          </template>
+          <a-tooltip v-if="tab === 'links'" :title="readonly ? reason : ''"><a-button type="primary" :disabled="readonly" @click="router.push({ path: '/build/ontology/link-types', query: { ontology: route.query.ontology, form: 'new', from: current.id } })">新增关系</a-button></a-tooltip>
+          <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''"><a-button :disabled="readonly" @click="openDefinition()">编辑定义</a-button></a-tooltip>
+          <a-button v-if="isStaticReal() && !newTarget" danger :disabled="readonly || deletingObject" :loading="deletingObject" @click="deleteCurrentObject">删除</a-button>
+        </div>
       </div>
       <GroupedTabs v-model="tab" :groups="TAB_GROUPS" />
 
@@ -461,76 +493,17 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
       <!-- 概览 -->
       <div v-else-if="tab === 'overview'" class="ot-body ot-ov">
         <a-alert v-if="detailError" type="error" :message="detailError" show-icon />
-        <div class="ot-ov-left">
-          <a-descriptions :column="2" bordered size="small">
-            <a-descriptions-item label="显示名">{{ current.name }}</a-descriptions-item>
-            <a-descriptions-item label="API 名"><span class="num">{{ current.api }}</span></a-descriptions-item>
-            <a-descriptions-item label="业务域">{{ meta.domain }}</a-descriptions-item>
-            <a-descriptions-item label="负责人">{{ qo?.owner ?? '--' }}</a-descriptions-item>
-            <a-descriptions-item label="主键">{{ pkProp ? `${pkProp.name}（${pkProp.api}）` : '--' }}</a-descriptions-item>
-            <a-descriptions-item label="标题属性">{{ titleProp?.name ?? '--' }}</a-descriptions-item>
-            <a-descriptions-item label="数据源">{{ sourceSummary }}</a-descriptions-item>
-            <a-descriptions-item label="同步方式">{{ meta.sync || '未设置' }}</a-descriptions-item>
-            <a-descriptions-item label="冲突策略">{{ meta.conflict }}</a-descriptions-item>
-            <a-descriptions-item label="生命周期">{{ meta.lifecycle }}</a-descriptions-item>
-            <a-descriptions-item label="生效状态" :span="isStaticReal() ? 2 : 1"><span v-if="newTarget">草稿待发布</span><span v-else>{{ currentVersionText }}</span></a-descriptions-item>
-            <a-descriptions-item v-if="!isStaticReal()" label="最近修改">{{ lastRev.by }} · <span class="num">{{ lastRev.time }}</span></a-descriptions-item>
-            <a-descriptions-item label="描述" :span="2">{{ meta.desc }}</a-descriptions-item>
-          </a-descriptions>
-          <div class="t-14 fw-600">问数示例问题</div>
-          <ul class="ot-qs t-14 c-2">
-            <li v-for="q in meta.qs" :key="q.q">
-              <span>{{ q.q }}</span>
-              <a-popover v-if="q.cert" placement="right">
-                <template #content><pre class="ot-sq t-12">{{ q.query }}</pre></template>
-                <a-tag class="ot-cert">已认证</a-tag>
-              </a-popover>
-              <span v-else class="t-12 c-3">未认证</span>
-            </li>
-          </ul>
-        </div>
-        <div class="ot-ov-right">
-          <a-alert v-if="runtime?.errors.length" type="warning" :message="runtime.errors.join('；')" show-icon />
-          <div class="t-14 fw-600">使用情况</div>
-          <dl class="ot-stat">
-            <dt class="t-14 c-3">关系</dt><dd class="t-14 num">{{ isStaticReal() ? realDetail.relationCount ?? '—' : LINKS.length }} 条</dd>
-            <dt class="t-14 c-3">引用的指标</dt><dd class="t-14 num">
-              <template v-if="usedMetrics.length">
-                <template v-for="(m, i) in usedMetrics.slice(0, 2)" :key="m.id"><template v-if="i">、</template><HoverCard kind="metric" :id="m.id">{{ m.name }}</HoverCard></template>
-                <template v-if="usedMetrics.length > 2"> 等 {{ usedMetrics.length }} 个</template>
-              </template>
-              <span v-else class="c-3">{{ isStaticReal() && !runtime?.metrics ? '未提供' : '无' }}</span></dd>
-            <dt class="t-14 c-3">动作类型</dt><dd class="t-14 num">{{ actionCount ?? '—' }} 个<span v-if="!isStaticReal() && actionCount" class="c-3">（暂未启用）</span></dd>
-            <dt class="t-14 c-3">规则{{ isStaticReal() && currentApiContext().ver ? '（历史未提供）' : '' }}</dt><dd class="t-14 num">{{ ruleCount ?? '—' }} 条</dd>
-            <dt class="t-14 c-3">看板卡片</dt><dd class="t-14 num">{{ meta.cards }} 张</dd>
-            <dt class="t-14 c-3">近 30 天问数</dt><dd class="t-14 num">{{ meta.qa30.toLocaleString('zh-CN') }} 次</dd>
-          </dl>
-          <div class="t-14 fw-600">数据质量</div><span v-if="isStaticReal()" class="t-12 c-3">{{ !runtime?.checks ? '尚未加载当前用户可见检查' : !runtime.checks.length ? '当前用户未配置本对象检查' : '当前用户可见检查的最新结果' }}；运行结果为当前数据。</span>
-          <dl class="ot-stat">
-            <template v-for="c in checks" :key="c.id">
-              <dt class="t-14 c-3">{{ c.kind }}</dt>
-              <dd class="t-14" :class="c.result === '失败' ? 'c-error' : 'c-2'">
-                <a-tooltip :title="`${c.rule} · 阈值 ${c.threshold} · 最近检查 ${c.lastRun}`">
-                  {{ c.result }}<span v-if="c.result === '失败'"> · {{ c.actual }}</span>
-                </a-tooltip>
-              </dd>
-            </template>
-            <dt class="t-14 c-3">数据截至</dt><dd class="t-14 num c-2">{{ qo?.cutoff ?? '--' }}</dd>
-          </dl>
-        </div>
+        <dl class="ot-facts">
+          <div v-for="[label, value] in overviewFields" :key="label" class="ot-fact">
+            <dt>{{ label }}</dt><dd :title="value">{{ value }}</dd>
+          </div>
+          <div class="ot-fact ot-fact-wide"><dt>描述</dt><dd class="ot-fact-description">{{ meta.desc || '—' }}</dd></div>
+        </dl>
       </div>
 
       <!-- 属性 -->
       <div v-else-if="tab === 'properties'" class="ot-body">
         <a-alert v-if="propPage.error.value" type="error" :message="propPage.error.value" show-icon />
-        <div class="ot-tool">
-          <a-input-search v-model:value="pkw" placeholder="搜索属性名或 API 名" class="ot-tool-search" />
-          <InfoTip :text="`主键 1 · 维度 ${srcProps.filter((p) => p.dim).length} · 敏感 ${srcProps.filter((p) => p.sensitive).length}`" />
-          <span v-if="isDraft && draft && (!isStaticReal() || cr.head.value?.status === '草稿')" class="t-12 c-3">草稿 {{ draft.id }}：属性改动 {{ Object.keys(DIFF).length }} 处<template v-if="draftDiff.other">，其余 {{ draftDiff.other }} 处（对象类型、关系、映射、指标等）见<router-link :to="`/build/ontology/releases?cr=${draft.id}`">变更单</router-link></template></span>
-          <span class="ot-sp" />
-          <a-tooltip :title="!canEdit ? editTip : !isStaticReal() ? '演示模式不支持批量编辑' : !bulkKeys.length ? '先勾选要修改的属性' : ''"><a-button :disabled="!bulkOn || !bulkKeys.length" @click="openBulk">批量编辑{{ bulkKeys.length ? `（${bulkKeys.length}）` : '' }}</a-button></a-tooltip>
-          <a-tooltip :title="directPropertyEdit ? '' : editTip"><a-button :type="directPropertyEdit || (!isStaticReal() && canEdit) ? 'primary' : 'default'" :disabled="!(directPropertyEdit || (!isStaticReal() && canEdit))" @click="openAdd">新增属性</a-button></a-tooltip>
-        </div>
         <a-table :columns="propCols" :data-source="prows" :loading="propPage.loading.value" :pagination="false" size="small" row-key="api" :row-selection="bulkOn ? { selectedRowKeys: bulkKeys, onChange: (keys: (string | number)[]) => { bulkKeys = keys.map(String); } } : undefined">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'name'">
@@ -561,12 +534,7 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
 
       <!-- 关系 -->
       <div v-else-if="tab === 'links'" class="ot-body">
-        <div class="ot-tool">
-          <InfoTip v-if="linkTip" :text="linkTip" />
-          <span class="ot-sp" />
-          <a-tooltip :title="editTip"><a-button :type="canEdit ? 'primary' : 'default'" :disabled="!canEdit" @click="router.push({ path: '/build/ontology/link-types', query: { from: current.id } })">新增关系</a-button></a-tooltip>
-        </div>
-        <a-table :columns="linkCols" :data-source="LINKS" :pagination="false" size="middle" row-key="name">
+        <a-table :columns="linkCols" :data-source="LINKS" :pagination="false" size="small" row-key="name">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'def'">
               <template v-if="LINKS.filter((l) => l.target === record.target).length > 1">{{ record.isDefault ? '默认' : '需用户指明' }}</template>
@@ -579,19 +547,11 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
       <!-- 数据源与映射 -->
       <div v-else-if="tab === 'mapping'" class="ot-body">
         <a-alert v-if="mappingPage.error.value" type="error" :message="mappingPage.error.value" show-icon />
-        <a-descriptions :column="4" bordered size="small">
-          <a-descriptions-item label="数据源">{{ !qo?.source || ['—', '--'].includes(qo.source) ? '未设置' : qo.source }}</a-descriptions-item>
-          <a-descriptions-item label="数据库">{{ !sourceDb || ['—', '--'].includes(sourceDb) ? '未设置' : sourceDb }}</a-descriptions-item>
-          <a-descriptions-item label="源表">{{ srcTable }}</a-descriptions-item>
-          <a-descriptions-item label="主键映射">{{ pkProp ? `${pkProp.source} → ${pkProp.name}` : '--' }}</a-descriptions-item>
-          <a-descriptions-item label="同步方式">{{ meta.sync || '未设置' }}</a-descriptions-item>
-          <a-descriptions-item label="增量字段">{{ isStaticReal() ? '—' : fullSync ? '--（全量同步）' : 'update_time' }}</a-descriptions-item>
-          <a-descriptions-item label="最近同步">
-            <span v-if="freshFail" class="c-error">{{ lastSync }} · 延迟（{{ freshFail.actual }}）</span>
-            <span v-else class="num">{{ isStaticReal() ? '未提供同步运行记录' : `${lastSync} · 成功` }}</span>
-          </a-descriptions-item>
-          <a-descriptions-item label="数据截至"><span class="num">{{ qo?.cutoff ?? '--' }}</span></a-descriptions-item>
-        </a-descriptions>
+        <dl class="ot-facts ot-source-facts">
+          <div v-for="[label, value] in sourceFields" :key="label" class="ot-fact">
+            <dt>{{ label }}</dt><dd :title="value" :class="{ 'c-error': label === '最近同步' && freshFail }">{{ value }}</dd>
+          </div>
+        </dl>
         <div class="ot-tool">
           <span class="t-14 fw-600">字段映射<InfoTip :text="`已映射 ${MAP_ALL.length} / 源表 ${MAP_ALL.length + meta.unused} 个字段，${meta.unused} 个未使用`" /></span>
           <span class="ot-sp" />
@@ -611,26 +571,25 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
   </div>
   <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="start" />
   <ObjectImportDrawer v-model:open="importOpen" @saved="definitionSaved" />
-  <a-modal v-model:open="metadataOpen" title="源表元数据差异" :footer="null" :width="640">
+  <a-modal v-model:open="metadataOpen" title="源表元数据差异" :footer="null" :width="'min(640px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }">
     <template v-if="metadataDiff">
-      <p class="t-14">{{ metadataDiff.schema }}.{{ metadataDiff.table }} · 仅比较已发布映射，定义修改仍需通过变更单。</p>
+      <p class="t-14 ot-desc" :title="`${metadataDiff.schema}.${metadataDiff.table}`">{{ metadataDiff.schema }}.{{ metadataDiff.table }}</p>
       <a-table size="small" :pagination="{ pageSize: 8, hideOnSinglePage: true }" row-key="name" :columns="[{ title: '变化', dataIndex: 'change' }, { title: '源列', dataIndex: 'name' }, { title: '源类型', dataIndex: 'type' }]" :data-source="[...metadataDiff.added.map(c => ({ ...c, change: '新增列' })), ...metadataDiff.deleted.map(name => ({ name, type: '—', change: '删除列' }))]" />
     </template>
   </a-modal>
   <DefinitionEditor :assistant-draft="newDefinition ? assistantDraft : undefined" v-model:open="definitionOpen" kind="object" :target-id="newDefinition ? undefined : current.id" :cr-id="newDefinition || !isDraft ? undefined : draft?.id" :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'object' && t.id === current.id)?.isNew" @saved="definitionSaved" />
-  <a-modal v-model:open="addOpen" :title="`新增属性 · ${current.name}`" ok-text="保存" :confirm-loading="addSaving" :ok-button-props="{ disabled: !!addErr }" :width="480" @ok="saveAdd">
-    <a-form layout="vertical">
+  <a-modal v-model:open="addOpen" :title="`新增属性 · ${current.name}`" ok-text="保存" :width="'min(480px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="addSaving" :closable="!addSaving" :mask-closable="false" :keyboard="!addSaving" :cancel-button-props="{ disabled: addSaving }" :ok-button-props="{ disabled: !!addErr }" @ok="saveAdd">
+    <a-form layout="vertical" :disabled="addSaving">
       <a-form-item label="名称" required><a-input v-model:value="addForm.name" placeholder="如：配送方式" /></a-form-item>
-      <a-form-item label="API 名" required :help="addForm.api && addErr ? addErr : undefined" :validate-status="addForm.api && addErr ? 'error' : undefined"><a-input v-model:value="addForm.api" placeholder="如：delivery_mode" class="num" /></a-form-item>
+      <a-form-item label="系统编码" :help="addCodeErr || undefined" :validate-status="addCodeErr ? 'error' : undefined"><DefinitionCodeInput v-model:value="addForm.api" :disabled="addSaving || readonly" /></a-form-item>
       <a-form-item label="类型"><a-select v-model:value="addForm.type" :options="['string', 'long_text', 'int', 'decimal', 'date', 'timestamp', 'boolean', 'enum'].map((v) => ({ value: v, label: v }))" /></a-form-item>
       <a-checkbox v-model:checked="addForm.required">必填</a-checkbox>
     </a-form>
   </a-modal>
-  <a-modal v-model:open="bulkOpen" :title="`批量编辑属性 · ${current.name}（${bulkKeys.length} 个）`" ok-text="保存到草稿" :ok-button-props="{ disabled: !bulkDirty }" :width="480" @ok="saveBulk">
-    <a-form layout="vertical">
+  <a-modal v-model:open="bulkOpen" :title="`批量编辑属性 · ${current.name}（${bulkKeys.length} 个）`" ok-text="保存到草稿" :width="'min(480px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="bulkSaving" :closable="!bulkSaving" :mask-closable="false" :keyboard="!bulkSaving" :cancel-button-props="{ disabled: bulkSaving }" :ok-button-props="{ disabled: !bulkDirty }" @ok="saveBulk">
+    <a-form layout="vertical" :disabled="bulkSaving">
       <a-form-item label="展示层级"><a-select v-model:value="bulkForm.visibility" :options="[{ value: '', label: '不改' }, { value: 'prominent', label: '突出' }, { value: 'normal', label: '普通' }, { value: 'hidden', label: '隐藏' }]" /></a-form-item>
       <a-form-item v-for="[k, label] in BULK_FLAGS" :key="k" :label="label"><a-radio-group v-model:value="bulkForm[k]" :options="[{ value: '', label: '不改' }, { value: 'yes', label: '是' }, { value: 'no', label: '否' }]" /></a-form-item>
-      <a-alert type="info" message="隐藏属性不可筛选/排序/列表显示，敏感属性不可筛选，长文本不可筛选/排序；保存时自动修正。整版发布后生效。" />
     </a-form>
   </a-modal>
 </template>
@@ -644,25 +603,41 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
 .ot-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ot-grp { flex-shrink: 0; }
 .ot-detail { flex: 1; }
-.ot-head { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; flex: none; }
+.ot-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 20px; flex: none; }
+.ot-heading { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ot-heading-main, .ot-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ot-head-actions { margin-left: auto; }
+.ot-head-actions :deep(.ant-btn) { white-space: nowrap; }
+.ot-title { overflow-wrap: anywhere; }
+.ot-detail > :deep(.gt) { padding-inline: 20px; }
+.ot-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; column-gap: 32px; margin: 0; flex: none; }
+.ot-source-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ot-fact { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: baseline; column-gap: 16px; min-width: 0; padding: 12px 0; border-bottom: var(--border); }
+.ot-fact dt { margin: 0; color: var(--g8); line-height: 22px; }
+.ot-fact dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 22px; }
+.ot-fact-wide { grid-column: 1 / -1; }
+.ot-fact .ot-fact-description { white-space: normal; overflow-wrap: anywhere; }
 .ot-sp { flex: 1; }
-.ot-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ot-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+.ot-body > .ant-table-wrapper { flex: none; }
 .ot-empty { align-items: center; justify-content: center; }
-.ot-ov { flex-direction: row; gap: 16px; }
-.ot-ov-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.ot-ov-right { width: 400px; flex: none; display: flex; flex-direction: column; gap: 8px; padding-left: 16px; border-left: var(--border); }
-.ot-qs { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
-.ot-stat { display: grid; grid-template-columns: 96px 1fr; gap: 8px 12px; margin: 0 0 8px; }
-.ot-stat dd { margin: 0; }
-.ot-stat dt { font-weight: var(--fw-regular); }
+@media (max-width: 1440px) {
+  .ot-source-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1200px) {
+  .ot-head, .ot-body { padding: 16px; }
+  .ot-detail > :deep(.gt) { padding-inline: 16px; }
+  .ot-facts { grid-template-columns: minmax(0, 1fr); }
+  .ot-head-actions { min-width: 0; }
+}
 .ot-tool { display: flex; align-items: center; gap: 12px; flex: none; }
-.ot-tool-search { width: 280px; }
+.ot-tool-search { width: 240px; max-width: 100%; }
+.ot-tool-search :deep(.ant-input), .ot-tool-search :deep(.ant-input-search-button) { height: 36px; }
 .ot-flags :deep(.ant-tag) { margin-inline-end: 4px; }
-.ot-qs li { display: flex; align-items: center; gap: 8px; }
-.ot-cert { margin-inline-end: 0; cursor: default; }
-.ot-sq { margin: 0; font-family: Menlo, Consolas, monospace; }
 .ot-diff { margin-inline: 8px 0; }
 .ot-desc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ot-del { text-decoration: line-through; margin-right: 8px; }
 .ot-pager { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
+button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
 </style>

@@ -57,10 +57,10 @@ async function save() {
 }
 </script>
 <template>
-  <a-modal :open="open" title="修改对象来源映射" :width="640" :body-style="{ maxHeight: '65vh', overflowY: 'auto' }" :closable="!busy" :mask-closable="!busy" :confirm-loading="busy" ok-text="保存" :ok-button-props="{ disabled: !canSave }" @cancel="close" @ok="save">
+  <a-modal :open="open" title="修改对象来源映射" :width="'min(640px, 94vw)'" :body-style="{ maxHeight: '65vh', overflowY: 'auto' }" :closable="!busy" :mask-closable="false" :keyboard="!busy" :confirm-loading="busy" :cancel-button-props="{ disabled: busy }" ok-text="保存" :ok-button-props="{ disabled: !canSave }" @cancel="close" @ok="save">
     <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
     <a-alert v-if="error || detailError" type="error" :message="error || detailError" show-icon><template #action><a-button size="small" @click="error ? load() : loadObject()">重试加载</a-button></template></a-alert>
-    <a-form layout="vertical" :disabled="readonly || busy || loading" style="margin-top:16px">
+    <a-form layout="vertical" :disabled="readonly || busy || loading" class="ui-mt-16">
       <a-form-item :label="nativeSource ? '目标索引' : '目标源表'"><span class="t-14 mapping-source" :title="`${datasourceName} · ${nativeSource ? table : `${schema}.${table}`}`">{{ datasourceName }} · {{ nativeSource ? table : `${schema}.${table}` }}</span></a-form-item>
       <a-form-item label="映射对象类型" required><a-select v-model:value="objectId" :loading="loading" show-search option-filter-prop="label" :options="options.map((o) => ({ value: o.id, label: `${o.name}（${o.api}）` }))" /></a-form-item>
       <a-form-item label="对象当前已发布映射"><a-spin v-if="detailLoading" /><span v-else class="t-14 mapping-source">{{ current ? `${current.source} · ${nativeSource ? current.table.replace(/^elasticsearch\./, '') : current.table}` : '请选择真实对象' }}</span></a-form-item>

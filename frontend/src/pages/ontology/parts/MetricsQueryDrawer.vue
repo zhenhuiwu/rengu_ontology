@@ -88,16 +88,16 @@ watch([page, pageSize], ([, size], [, previousSize]) => {
 </script>
 
 <template>
-  <a-drawer :open="open" :title="`${name} · 查询`" :width="900" @close="open = false">
+  <a-drawer :open="open" :title="`${name} · 查询`" :width="'min(900px, 100vw)'" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" @close="!busy && (open = false)">
     <div class="metric-query">
       <div class="mq-grid"><a-form-item label="执行数据"><a-select v-model:value="inputMode" aria-label="执行数据" :options="[{ value: 'current', label: '当前授权数据' }, { value: 'history', label: '历史平台快照' }, { value: 'execution', label: '固定执行输入重放' }]" /></a-form-item><a-form-item v-if="inputMode === 'execution'" label="已捕获执行"><a-select v-model:value="executionId" show-search option-filter-prop="label" placeholder="选择真实执行快照" :options="executions.map(e => ({ value: e.executionId, label: `${e.capturedAt} · ${e.executionId.slice(0, 8)}` }))" /></a-form-item><a-form-item v-if="inputMode === 'history'" label="历史数据时点"><a-date-picker v-model:value="historyTime" aria-label="历史数据时点" show-time format="YYYY-MM-DD HH:mm:ss" placeholder="选择历史时点" /></a-form-item></div>
       <a-alert v-if="inputMode === 'execution'" type="info" message="按原始参数从持久输入重新计算。旧执行没有捕获输入时无法重建历史业务状态。" show-icon />
       <a-alert v-if="executionsError" type="warning" :message="executionsError" show-icon />
       <a-form v-if="inputMode !== 'execution'" layout="vertical">
-        <div class="mq-grid"><a-form-item label="数据范围"><a-select v-model:value="scopeMode" :options="[{ value: 'snapshot', label: '全部数据' }, { value: 'range', label: '最近若干天' }]" /></a-form-item><a-form-item label="查询截止时间（可选）"><a-input v-model:value="at" type="datetime-local" :disabled="snapshot" /></a-form-item></div>
+        <div class="mq-grid"><a-form-item label="数据范围"><a-select v-model:value="scopeMode" :options="[{ value: 'snapshot', label: '全部数据' }, { value: 'range', label: '最近若干天' }]" /></a-form-item><a-form-item label="查询截止时间（可选）"><a-date-picker :value="at || undefined" aria-label="查询截止时间" value-format="YYYY-MM-DDTHH:mm" show-time format="YYYY-MM-DD HH:mm" :disabled="snapshot" placeholder="默认当前" @update:value="(v: any) => (at = typeof v === 'string' ? v : '')" /></a-form-item></div>
         <div v-if="!snapshot" class="mq-grid"><a-form-item label="天数"><a-input-number v-model:value="days" :min="1" :max="93" :precision="0" /></a-form-item><a-form-item label="时间粒度"><a-select v-model:value="period" :options="[{ value: 'none', label: '期间合计' }, { value: 'day', label: '按天' }, { value: 'week', label: '按周' }, { value: 'month', label: '按月' }]" /></a-form-item></div>
         <a-form-item label="分组"><a-select v-model:value="groupBy" mode="multiple" :options="dimensionOptions" :disabled="!dimensions.length" placeholder="选择口径允许的分组字段" /></a-form-item>
-        <div class="mq-heading"><strong>筛选条件</strong><a-button size="small" :disabled="!dimensions.length" @click="filters.push({ dimension: '', type: 'text', value: '' })">添加筛选</a-button></div>
+        <div class="mq-heading"><span class="t-14 fw-600">筛选条件</span><a-button size="small" :disabled="!dimensions.length" @click="filters.push({ dimension: '', type: 'text', value: '' })">添加筛选</a-button></div>
         <div v-for="(filter, i) in filters" :key="i" class="mq-filter">
           <a-select v-model:value="filter.dimension" aria-label="筛选字段" :options="dimensionOptions" placeholder="筛选字段" />
           <a-select v-model:value="filter.type" aria-label="筛选值类型" :options="[{ value: 'text', label: '文本' }, { value: 'number', label: '数值' }, { value: 'boolean', label: '是否' }, { value: 'null', label: '空值' }]" @change="filter.value = filter.type === 'boolean' ? 'true' : ''" />

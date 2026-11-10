@@ -30,28 +30,28 @@ const LIGHT = {
   g5: '#e5e6e8',
   g6: '#d9d9d9',
   g7: '#bfbfbf',
-  g8: '#8c8c8c',
+  g8: '#6E6E6E',
   g9: '#595959',
   g10: '#262626',
   warningBg: '#fff7e6',
 } as const;
 
-/** 海军蓝界面：页面、顶栏、侧栏、面板都是 #212D4B，只用边框和抬起一层区分。 */
+/** 海军蓝界面：保留 #212D4B 主面板，建立画布(#19233C) < 次表面(#1D2845) < 面板(#212D4B) < 浮层(#2B395D)层级。 */
 const NAVY = {
-  brand: '#3B82F6',
+  brand: '#2563EB',
   brandBg: '#243A66',
   mark: '#ffffff',
   g1: '#212D4B',
-  g2: '#1A2542',
-  g3: '#212D4B',
-  g4: '#2C3B5C',
+  g2: '#1D2845',
+  g3: '#19233C',
+  g4: '#2B395D',
   g5: '#3A4C70',
-  g6: '#4A5E86',
+  g6: '#4E638D',
   g7: '#8EA0C0',
   g8: '#B7C4DA',
   g9: '#D5DEEE',
   g10: '#F4F7FC',
-  warningBg: '#3A311C',
+  warningBg: '#332917',
 } as const;
 
 export const BRAND = LIGHT.brand;
@@ -62,6 +62,8 @@ export const GRAY = colors;
 
 /** 状态色，只用于状态（标签、圆点、告警），不做装饰 */
 export const STATUS = { success: '#389e0d', warning: '#d46b08', error: '#cf1322', info: BRAND } as const;
+export const NAVY_STATUS = { success: '#4ADE80', warning: '#FBBF24', error: '#FCA5A5', info: '#93C5FD' } as const;
+export const statusColors = reactive({ ...STATUS });
 
 /**
  * 时间线 / 状态节点语义色（全站统一，只有三种状态色 + 选中蓝）：
@@ -101,7 +103,7 @@ const typeTokens = {
   borderRadiusSM: 2,
   borderRadiusXS: 2,
   borderRadiusOuter: 4,
-  wireframe: true,
+  wireframe: false,
   boxShadow: OVERLAY_SHADOW,
   boxShadowSecondary: OVERLAY_SHADOW,
   boxShadowTertiary: 'none' as const,
@@ -110,6 +112,7 @@ const typeTokens = {
 };
 
 const sharedComponents = {
+  Button: { controlHeight: 36, controlHeightSM: 28, defaultShadow: 'none', primaryShadow: 'none', dangerShadow: 'none' } as Record<string, unknown>,
   Table: { borderRadius: 0, borderRadiusLG: 0 } as Record<string, unknown>,
   Card: { boxShadowTertiary: 'none' } as Record<string, unknown>,
   Tag: { fontSizeSM: 14 } as Record<string, unknown>,
@@ -151,15 +154,26 @@ export const navyTheme: ThemeConfig = {
   token: {
     colorPrimary: NAVY.brand,
     colorInfo: NAVY.brand,
-    colorLink: '#A9C9FF',
-    colorSuccess: '#49aa19',
-    colorWarning: '#d89614',
-    colorError: '#dc4446',
+    colorLink: '#93C5FD',
+    colorLinkHover: '#BFDBFE',
+    colorLinkActive: '#60A5FA',
+    colorPrimaryBg: NAVY.brandBg,
+    colorTextPlaceholder: '#9FB0CE',
+    colorInfoText: '#93C5FD',
+    colorSuccess: '#16A34A',
+    colorSuccessText: NAVY_STATUS.success,
+    colorWarning: '#D97706',
+    colorWarningText: NAVY_STATUS.warning,
+    colorError: '#DC2626',
+    colorErrorText: NAVY_STATUS.error,
     colorTextBase: NAVY.g10,
+    colorText: NAVY.g10,
+    colorTextSecondary: NAVY.g9,
+    colorTextTertiary: NAVY.g8,
     colorBgBase: NAVY.g1,
     colorBgLayout: NAVY.g3,
     colorBgContainer: NAVY.g1,
-    colorBgElevated: '#2C3C62',
+    colorBgElevated: NAVY.g4,
     colorBorder: NAVY.g5,
     colorBorderSecondary: NAVY.g4,
     colorSplit: NAVY.g4,
@@ -168,6 +182,7 @@ export const navyTheme: ThemeConfig = {
   components: {
     ...sharedComponents,
     Layout: { colorBgHeader: NAVY.g1, colorBgBody: NAVY.g3 },
+    Modal: { contentBg: NAVY.g4, headerBg: NAVY.g4, footerBg: NAVY.g4 } as Record<string, unknown>,
     Menu: {
       colorItemBg: NAVY.g1,
       colorItemBgSelected: NAVY.brandBg,
@@ -197,9 +212,14 @@ function readChrome(): Chrome {
 export function applyChrome(next: Chrome) {
   const palette = next === 'navy' ? NAVY : LIGHT;
   Object.assign(colors, palette);
+  Object.assign(statusColors, next === 'navy' ? NAVY_STATUS : STATUS);
   chrome.value = next;
-  if (next === 'navy') document.documentElement.dataset.chrome = 'navy';
-  else delete document.documentElement.dataset.chrome;
+  if (typeof document !== 'undefined') {
+    if (next === 'navy') document.documentElement.dataset.chrome = 'navy';
+    else delete document.documentElement.dataset.chrome;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', palette.g3);
+  }
   try { localStorage.setItem(CHROME_KEY, next); } catch { /* 隐私模式 */ }
 }
 

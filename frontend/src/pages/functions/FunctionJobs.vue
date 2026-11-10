@@ -6,7 +6,7 @@ import { useReadonly } from '@/composables/useReadonly';
 import AppPagination from '@/components/AppPagination.vue';
 import RuntimeLineage from '@/pages/ontology/Lineage.vue';
 
-const props = defineProps<{ functionId?: string; jobId?: string; refreshKey?: string }>();
+const props = defineProps<{ functionId?: string; jobId?: string; refreshKey?: string; drawerZIndex?: number }>();
 const emit = defineEmits<{ select: [id: string] }>();
 const { readonly, reason } = useReadonly();
 const rows = ref<FunctionJob[]>([]), total = ref(0), page = ref(1), status = ref('');
@@ -73,43 +73,80 @@ watch(() => JSON.stringify([context(), props.functionId, props.jobId]), () => {
   if (props.jobId) void loadDetail(); else schedule();
 }, { immediate: true, flush: 'sync' });
 onBeforeUnmount(() => { alive = false; listSeq++; detailSeq++; operationSeq++; stopPoll(); });
-const columns = [{ title: '任务编号', key: 'id', dataIndex: 'id', width: 210 }, { title: '部署目标', key: 'target', width: 210 }, { title: '状态 / 进度', key: 'status', width: 170 }, { title: '开始时间', dataIndex: 'startedAt', width: 172 }, { title: '任务期限', dataIndex: 'deadlineAt', width: 172 }];
+const columns = [{ title: '任务编号', key: 'id', width: 230 }, { title: '部署目标', key: 'target', width: 260 }, { title: '状态 / 进度', key: 'status', width: 150 }, { title: '开始时间', dataIndex: 'startedAt', width: 180 }, { title: '任务期限', dataIndex: 'deadlineAt', width: 180 }];
 </script>
 
 <template>
   <div v-if="functionId" class="function-jobs">
-    <div class="job-toolbar"><a-select v-model:value="status" aria-label="任务状态" style="width:160px" :options="[{value:'',label:'全部状态'}, ...Object.entries(labels).map(([value,label]) => ({value,label}))]" /><a-button :loading="loading" @click="loadList">刷新任务</a-button></div>
+    <div class="job-toolbar"><a-select v-model:value="status" aria-label="任务状态" class="job-status" :options="[{value:'',label:'全部状态'}, ...Object.entries(labels).map(([value,label]) => ({value,label}))]" /><a-button :loading="loading" @click="loadList">刷新</a-button></div>
     <a-alert v-if="error" type="error" :message="error" show-icon />
-    <div class="job-table"><a-table size="small" row-key="id" :loading="loading" :data-source="rows" :columns="columns" :pagination="false" :scroll="{x:950}"><template #bodyCell="{column,record}">
-      <a-button v-if="column.key==='id'" type="link" size="small" @click="emit('select',record.id)">{{record.id}}</a-button>
-      <span v-else-if="column.key==='target'">{{record.targetKey}}<small>{{record.revision}} <template v-for="label in record.resourceLabels" :key="label"> · {{label}}</template></small></span>
-      <span v-else-if="column.key==='status'"><a-tag :color="color(record.status)">{{labels[record.status]}}</a-tag><small v-if="record.progress!=null">{{record.progress}}%</small></span>
+    <div class="job-table paged-scroll"><a-table size="small" row-key="id" :loading="loading" :data-source="rows" :columns="columns" :pagination="false" :scroll="{x:1000}" table-layout="fixed"><template #bodyCell="{column,record}">
+      <a-button v-if="column.key==='id'" type="link" class="job-link num" :title="record.id" @click="emit('select',record.id)">{{record.id}}</a-button>
+      <div v-else-if="column.key==='target'" class="job-cell"><span class="job-ellipsis" :title="record.targetKey">{{record.targetKey}}</span><small class="t-12 job-ellipsis" :title="[record.revision,...record.resourceLabels].join(' · ')">{{[record.revision,...record.resourceLabels].join(' · ')}}</small></div>
+      <div v-else-if="column.key==='status'" class="job-cell"><a-tag :color="color(record.status)">{{labels[record.status]}}</a-tag><small v-if="record.progress!=null" class="t-12 num">{{record.progress}}%</small></div>
     </template></a-table></div>
-    <AppPagination v-model:page="page" variant="simple" :total="total" :size="10" unit="个任务" />
+    <AppPagination v-model:page="page" variant="simple" :total="total" :size="10" :empty="false" unit="个任务" />
   </div>
-  <a-drawer :open="!!jobId" title="异步函数任务" :width="720" @close="emit('select','')">
-    <a-spin v-if="detailLoading" /><a-alert v-if="detailError" type="error" :message="detailError" show-icon />
-    <template v-if="job">
-      <div class="job-toolbar"><a-tag :color="color(job.status)">{{labels[job.status]}}</a-tag><a-button :disabled="busy" @click="loadDetail()">刷新平台状态</a-button></div>
-      <a-progress v-if="progress!==undefined" :percent="progress" :status="job.status==='failed'?'exception':job.status==='succeeded'?'success':'normal'" />
-      <a-descriptions :column="1" size="small" bordered><a-descriptions-item label="任务编号">{{job.id}}</a-descriptions-item><a-descriptions-item label="函数">{{job.functionId}}</a-descriptions-item><a-descriptions-item label="部署目标">{{job.targetKey}} · {{job.revision}}<a-tag v-for="label in job.resourceLabels" :key="label">{{label}}</a-tag></a-descriptions-item><a-descriptions-item label="远程任务">{{job.remoteJobId||'尚未取得远程编号'}}</a-descriptions-item><a-descriptions-item label="开始 / 完成">{{job.startedAt}} / {{job.finishedAt||'—'}}</a-descriptions-item><a-descriptions-item label="任务期限">{{job.deadlineAt}}</a-descriptions-item><a-descriptions-item v-if="job.errorCode" label="错误码">{{job.errorCode}}</a-descriptions-item></a-descriptions>
-      <p v-if="job.errorMessage" class="c-error">{{job.errorMessage}}</p>
-      <p v-if="job.status==='unknown'" class="t-12 c-2">结果未知，请查询原任务并核对受理记录。原提交不会自动重发。</p>
-      <p v-if="job.status==='cancel_requested'" class="t-12 c-2">取消意图已保存，正在等待远程服务确认。</p>
-      <a-space wrap class="job-actions"><a-tooltip :title="reason"><a-button v-if="can('query')" :disabled="readonly||busy" :loading="busy" @click="operate('query')">查询原远程任务</a-button></a-tooltip><a-popconfirm v-if="can('cancel')" title="向原远程任务请求取消，并等待服务确认？" @confirm="operate('cancel')"><a-button danger :disabled="readonly||busy">请求取消</a-button></a-popconfirm><a-popconfirm v-if="can('resume')" title="服务端已证明任务从未外发，恢复原任务派发？" @confirm="operate('resume')"><a-button :disabled="readonly||busy">恢复原任务</a-button></a-popconfirm><a-button v-if="job.invocationId" @click="lineage=true">运行血缘</a-button></a-space>
-      <a-alert v-if="job.resultUnavailable" type="warning" message="结果暂不可读取" :description="job.resultUnavailable" show-icon />
-      <template v-if="job.status==='succeeded'&&!job.resultUnavailable"><h4>计算结果</h4><pre>{{JSON.stringify(job.result,null,2)}}</pre></template>
-    </template>
+  <a-drawer :open="!!jobId" title="异步函数任务" :z-index="props.drawerZIndex ?? 1000" :width="'min(760px, 100vw)'" @close="emit('select','')">
+    <div class="job-detail">
+      <a-spin v-if="detailLoading" /><a-alert v-if="detailError" type="error" :message="detailError" show-icon />
+      <template v-if="job">
+        <div class="job-toolbar"><a-tag :color="color(job.status)">{{labels[job.status]}}</a-tag><a-button :disabled="busy" @click="loadDetail()">刷新状态</a-button></div>
+        <a-progress v-if="progress!==undefined" :percent="progress" :status="job.status==='failed'?'exception':job.status==='succeeded'?'success':'normal'" />
+        <a-alert v-if="job.status==='unknown'" type="warning" message="结果未知" description="请查询原任务并核对受理记录。原提交不会自动重发。" show-icon />
+        <a-alert v-if="job.status==='cancel_requested'" type="warning" message="取消待确认" description="取消意图已保存，正在等待远程服务确认。" show-icon />
+        <a-alert v-if="job.errorCode||job.errorMessage" type="error" :message="job.errorCode||'任务执行异常'" :description="job.errorMessage" show-icon />
+        <section class="job-section">
+          <h4 class="t-14">任务信息</h4>
+          <a-descriptions :column="{xs:1,sm:2}" size="small">
+            <a-descriptions-item label="任务编号" :span="2"><span class="job-value num">{{job.id}}</span></a-descriptions-item>
+            <a-descriptions-item label="函数"><span class="job-value">{{job.functionId}}</span></a-descriptions-item>
+            <a-descriptions-item label="函数版本">{{job.version}}</a-descriptions-item>
+            <a-descriptions-item label="开始时间">{{job.startedAt}}</a-descriptions-item>
+            <a-descriptions-item label="完成时间">{{job.finishedAt||'—'}}</a-descriptions-item>
+            <a-descriptions-item label="任务期限" :span="2">{{job.deadlineAt}}</a-descriptions-item>
+          </a-descriptions>
+        </section>
+        <section class="job-section">
+          <h4 class="t-14">部署与受理</h4>
+          <a-descriptions :column="{xs:1,sm:2}" size="small">
+            <a-descriptions-item label="部署目标"><span class="job-value">{{job.targetKey}}</span></a-descriptions-item>
+            <a-descriptions-item label="部署版本"><span class="job-value">{{job.revision}}</span></a-descriptions-item>
+            <a-descriptions-item v-if="job.resourceLabels.length" label="资源标签" :span="2"><div class="job-labels"><a-tag v-for="label in job.resourceLabels" :key="label">{{label}}</a-tag></div></a-descriptions-item>
+            <a-descriptions-item label="远程任务" :span="2"><span class="job-value num">{{job.remoteJobId||'尚未取得远程编号'}}</span></a-descriptions-item>
+          </a-descriptions>
+        </section>
+        <a-space wrap class="job-actions"><a-tooltip :title="reason"><a-button v-if="can('query')" :disabled="readonly||busy" :loading="busy" @click="operate('query')">查询原远程任务</a-button></a-tooltip><a-popconfirm v-if="can('cancel')" title="向原远程任务请求取消，并等待服务确认？" @confirm="operate('cancel')"><a-button danger :disabled="readonly||busy">请求取消</a-button></a-popconfirm><a-popconfirm v-if="can('resume')" title="服务端已证明任务从未外发，恢复原任务派发？" @confirm="operate('resume')"><a-button :disabled="readonly||busy">恢复原任务</a-button></a-popconfirm><a-button v-if="job.invocationId" @click="lineage=true">运行血缘</a-button></a-space>
+        <a-alert v-if="job.resultUnavailable" type="warning" message="结果暂不可读取" :description="job.resultUnavailable" show-icon />
+        <section v-if="job.status==='succeeded'&&!job.resultUnavailable" class="job-section"><h4 class="t-14">计算结果</h4><pre class="t-12">{{JSON.stringify(job.result,null,2)}}</pre></section>
+      </template>
+    </div>
   </a-drawer>
-  <a-drawer :open="lineage&&!!job" title="运行血缘" :width="1280" @close="lineage=false"><div v-if="job&&lineage" class="job-lineage"><RuntimeLineage :runtime-root="{kind:'function',runId:job.invocationId}" /></div></a-drawer>
+  <a-drawer :open="lineage&&!!job" title="运行血缘" :z-index="props.drawerZIndex ? props.drawerZIndex + 10 : 1050" :width="'min(1280px, 100vw)'" @close="lineage=false"><div v-if="job&&lineage" class="job-lineage"><RuntimeLineage :runtime-root="{kind:'function',runId:job.invocationId}" /></div></a-drawer>
 </template>
 
 <style scoped>
-.function-jobs { flex:1;min-height:0;display:flex;flex-direction:column;gap:12px; }
-.job-toolbar { display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px; }
-.job-table { flex:1;min-height:0;overflow:auto; }
-.job-actions { margin-top:16px; }
-small { display:block;color:var(--g6);font-size:12px; }
-pre { background:var(--g2);border:var(--border);border-radius:4px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere; }
+.function-jobs { flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:16px; }
+.job-toolbar { display:flex;flex:none;justify-content:space-between;align-items:center;gap:16px; }
+.job-toolbar :deep(.ant-btn),.job-detail :deep(.ant-btn) { height:36px;padding-inline:16px; }
+.job-toolbar :deep(.ant-select-selector) { height:36px;align-items:center; }
+.job-toolbar :deep(.ant-tag) { margin:0; }
+.job-table :deep(.ant-table-cell) { padding:12px 16px; }
+.job-table :deep(.ant-table-thead > tr > th) { color:var(--g8);font-weight:400; }
+.job-link { display:block;max-width:100%;height:auto;padding:0;text-align:left; }
+.job-link :deep(span),.job-ellipsis { display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.job-link :deep(span) { max-width:100%; }
+.job-cell { min-width:0;line-height:22px; }
+.job-cell small { margin-top:2px; }
+.job-status { width:152px; }
+.job-detail { display:flex;flex-direction:column;gap:24px; }
+.job-section h4 { margin:0 0 12px;font-weight:600; }
+.job-section :deep(.ant-descriptions-item-label) { color:var(--g8); }
+.job-value { overflow-wrap:anywhere; }
+.job-labels { display:flex;flex-wrap:wrap;gap:6px; }
+.job-labels :deep(.ant-tag) { margin:0;max-width:100%;white-space:normal;overflow-wrap:anywhere; }
+.job-actions { padding-top:16px;border-top:var(--border); }
+small { display:block;color:var(--g8); }
+pre { margin:0;max-height:360px;overflow:auto;background:var(--g2);border:var(--border);border-radius:var(--radius);padding:16px;white-space:pre-wrap;overflow-wrap:anywhere; }
 .job-lineage { height:calc(100vh - 120px);display:flex; }
 </style>

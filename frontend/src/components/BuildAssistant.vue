@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { CloseOutlined, MessageOutlined, SendOutlined, FullscreenOutlined, FullscreenExitOutlined } from '@ant-design/icons-vue';
+import { CloseOutlined, SendOutlined, FullscreenOutlined, FullscreenExitOutlined } from '@ant-design/icons-vue';
 import { useAppStore } from '@/stores/app';
 import { message } from 'ant-design-vue';
 import { assistantVersionReady, assistantCurrentDefinition, getAssistantEditBase, applyAssistantEdit, clearAssistantPrefill, generateAssistantDraft, putAssistantPrefill, type AssistantDraft, type AssistantTarget, type AssistantEditBase } from '@/api/assistant';
@@ -29,7 +29,16 @@ const choices: { value: AssistantTarget; label: string; route: string }[] = [
   { value: 'event', label: '事件类型', route: 'event-types' },
   { value: 'rule', label: '规则', route: 'rules' },
 ];
-const open = ref(false);
+const localOpen = ref(false);
+const open = computed({
+  get: () => (typeof (app as { assistantOpen?: boolean }).assistantOpen === 'boolean' ? (app as { assistantOpen: boolean }).assistantOpen : localOpen.value),
+  set: (value: boolean) => {
+    localOpen.value = value;
+    const store = app as { assistantOpen?: boolean; setAssistantOpen?: (open: boolean) => void };
+    if (typeof store.setAssistantOpen === 'function') store.setAssistantOpen(value);
+    else if ('assistantOpen' in store) store.assistantOpen = value;
+  },
+});
 const planMode = ref(false);
 const maximized = ref(false);
 const target = ref<AssistantTarget | 'auto'>('auto');
@@ -150,19 +159,44 @@ function restoreDefinitionSession(selected:{target:AssistantTarget;targetId:stri
   rememberEdit();saveSession();
   return true;
 }
-async function openAssistant() {
-  open.value=true;
-  if(editing.value||loading.value||restoring.value||saving.value)return;
-  const selected=assistantCurrentDefinition();
-  if(selected?.targetId)try{restoreDefinitionSession(selected);}catch{error.value='浏览器未能恢复历史对话；请重新读取原定义。';}
+function syncDefinitionOnOpen() {
+  if (editing.value || loading.value || restoring.value || saving.value) return;
+  const selected = assistantCurrentDefinition();
+  if (selected?.targetId) try { restoreDefinitionSession(selected); } catch { error.value = '浏览器未能恢复历史对话；请重新读取原定义。'; }
 }
+async function openAssistant() {
+  open.value = true;
+  syncDefinitionOnOpen();
+
+
+
+
+}
+function closeAssistant() {
+  if (saving.value) return;
+  open.value = false;
+}
+function onGlobalKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !open.value || saving.value || loading.value || restoring.value) return;
+  if (typeof document !== 'undefined' && document.querySelector('.ant-popover:not(.ant-popover-hidden), .ant-select-dropdown:not(.ant-select-dropdown-hidden), .ant-modal-wrap, .ant-drawer.ant-drawer-open')) return;
+  closeAssistant();
+}
+watch(open, async (isOpen) => {
+  if (!isOpen) return;
+  syncDefinitionOnOpen();
+  await nextTick();
+  if (typeof document !== 'undefined' && !planMode.value) {
+    const input = document.getElementById('assistant-prompt');
+    if (input instanceof HTMLElement) input.focus();
+  }
+});
 async function editFunction(event: Event) {
   const value = (event as CustomEvent).detail;
   if (!value || route.name !== 'functions' || value.targetId !== route.query.fn || currentApiContext().ver || currentApiContext().previewAs) return;
   await startEdit();
 }
-onMounted(() => window.addEventListener('assistant-edit-function', editFunction));
-onBeforeUnmount(() => { requestId++; window.removeEventListener('assistant-edit-function', editFunction); });
+onMounted(() => { window.addEventListener('assistant-edit-function', editFunction); window.addEventListener('keydown', onGlobalKeydown); });
+onBeforeUnmount(() => { requestId++; window.removeEventListener('assistant-edit-function', editFunction); window.removeEventListener('keydown', onGlobalKeydown); });
 function sessionContent() {
   const editSnapshot=editing.value?{...editing.value,base:Object.fromEntries(Object.keys(result.value?.draft??{}).filter(key=>Object.prototype.hasOwnProperty.call(editing.value!.base,key)).map(key=>[key,editing.value!.base[key]]))}:null;
   return { v: 2, scope: activeKey, prompt: prompt.value, history: history.value, result: result.value, resultScope: resultScope.value, editSnapshot, historyStart: historyStart.value, receipt: receipt.value };
@@ -427,10 +461,10 @@ function toggleField(key: string, checked: boolean) {
 </script>
 
 <template>
-  <div class="assistant">
-    <button v-if="!open" class="assistant-launch" type="button" aria-label="打开构建助手" @click="openAssistant"><MessageOutlined /> <span>构建助手</span></button>
-    <section v-else class="assistant-panel" :class="{ maximized }" aria-label="构建助手">
-      <header class="assistant-header"><strong>构建助手<span v-if="editing"> · 修改 {{ editing.name }}</span></strong><div class="assistant-header-actions"><button v-if="choices.some(choice => choice.route === route.name)" type="button" class="assistant-clear" :disabled="loading || restoring || saving" @click="startEdit(!!editing || !!restoreBlocked)">{{ editing || restoreBlocked ? '重新读取原定义' : '修改当前定义' }}</button><a-popconfirm title="清空当前页面的对话和未发送内容？" ok-text="清空" cancel-text="取消" @confirm="clearConversation"><button type="button" class="assistant-clear" :disabled="saving">新建对话</button></a-popconfirm><button type="button" class="assistant-close" :aria-label="maximized ? '恢复窗口' : '放大窗口'" @click="maximized = !maximized"><FullscreenExitOutlined v-if="maximized" /><FullscreenOutlined v-else /></button><button type="button" class="assistant-close" aria-label="关闭助手" :disabled="saving" @click="open = false"><CloseOutlined /></button></div></header>
+  <div v-if="open" class="assistant">
+
+    <section class="assistant-panel" :class="{ maximized }" role="dialog" aria-modal="false" aria-label="构建助手">
+      <header class="assistant-header"><strong>构建助手<span v-if="editing"> · 修改 {{ editing.name }}</span></strong><div class="assistant-header-actions"><button v-if="choices.some(choice => choice.route === route.name)" type="button" class="assistant-clear" :disabled="loading || restoring || saving" @click="startEdit(!!editing || !!restoreBlocked)">{{ editing || restoreBlocked ? '重新读取原定义' : '修改当前定义' }}</button><a-popconfirm title="清空当前页面的对话和未发送内容？" ok-text="清空" cancel-text="取消" :overlay-style="{ zIndex: 1080 }" @confirm="clearConversation"><button type="button" class="assistant-clear" :disabled="saving">新建对话</button></a-popconfirm><button type="button" class="assistant-close" :aria-label="maximized ? '恢复窗口' : '放大窗口'" @click="maximized = !maximized"><FullscreenExitOutlined v-if="maximized" /><FullscreenOutlined v-else /></button><button type="button" class="assistant-close" aria-label="关闭助手" :disabled="saving" @click="closeAssistant"><CloseOutlined /></button></div></header>
       <nav class="assistant-mode" aria-label="构建模式"><a-radio-group v-model:value="planMode" button-style="solid" :disabled="loading || restoring || saving"><a-radio-button :value="false">单定义对话</a-radio-button><a-radio-button :value="true">跨模块构建计划</a-radio-button></a-radio-group></nav>
       <BuildPlanPanel v-if="planMode" />
       <div v-show="!planMode" ref="messages" class="assistant-body">
@@ -446,13 +480,13 @@ function toggleField(key: string, checked: boolean) {
         <div v-if="error" class="assistant-error" role="alert">{{ error }}</div>
         <a-button v-if="needsRebase" :disabled="saving" @click="startEdit(true)">重新读取并保留修改要求</a-button>
         <a-button v-if="refreshPending" :disabled="saving" @click="refreshDefinition">刷新当前定义</a-button>
-        <div v-if="storageNotice" class="assistant-error" role="status">{{ storageNotice }} <a-popconfirm v-if="storageFull" title="删除这个标签页里其他页面保存的构建对话？当前这段会保留。" ok-text="清理" cancel-text="取消" @confirm="forgetOtherSessions"><button type="button" class="assistant-clear">清理其他页面的对话</button></a-popconfirm></div>
+        <div v-if="storageNotice" class="assistant-error" role="status">{{ storageNotice }} <a-popconfirm v-if="storageFull" title="删除这个标签页里其他页面保存的构建对话？当前这段会保留。" ok-text="清理" cancel-text="取消" :overlay-style="{ zIndex: 1080 }" @confirm="forgetOtherSessions"><button type="button" class="assistant-clear">清理其他页面的对话</button></a-popconfirm></div>
         <div v-if="result" class="assistant-result">
           <div class="assistant-result-title">建议预览 · {{ result.edit ? `修改 ${editing?.name || result.edit.targetId}` : choices.find(c => c.value === result?.target)?.label || '待明确模块' }} <span>{{ historical ? (receipt?.baseVersion === result.edit?.version ? '已保存' : '历史建议 · 只读') : result.target === 'function' ? '待校验' : '待确认' }}</span></div>
           <p>{{ result.message }}</p>
           <dl><template v-for="(value, key) in result.draft" :key="key"><dt><a-checkbox v-if="result.edit" :disabled="historical || needsRebase" :checked="acceptedFields.includes(String(key))" @change="(e: any) => toggleField(String(key), e.target.checked)">{{ fieldLabel(key) }}</a-checkbox><template v-else>{{ fieldLabel(key) }}</template></dt><dd v-if="result.edit && editing">原值：{{ Object.prototype.hasOwnProperty.call(editing.base,String(key)) ? display(editing.base[String(key)]) : '原值未缓存（旧对话）' }}</dd><dd>{{ result.edit ? '建议：' : '' }}{{ display(value) }}</dd></template></dl>
           <ul v-if="result.warnings?.some(w => !w.includes('函数代码未经验证'))"><li v-for="warning in result.warnings.filter(w => !w.includes('函数代码未经验证'))" :key="warning">{{ warning }}</li></ul>
-          <p class="assistant-note">{{ result.edit ? '保存勾选字段，保存前核对原定义。' : '确认后进入表单检查和编辑。' }}</p>
+          <p class="assistant-note">{{ result.edit ? '保存勾选字段。' : '确认后进入表单。' }}</p>
           <p v-if="resultContextError" class="assistant-error" role="status">{{ resultContextError }}</p>
           <a-button v-if="result.target !== 'auto' && Object.keys(result.draft).length" type="primary" block :loading="saving" :disabled="loading || historical || needsRebase || !!resultContextError || !!result.edit && !acceptedFields.length" @click="apply">{{ result.edit ? '采用所选修改并保存' : '确认并进入表单' }}</a-button>
         </div>
@@ -469,45 +503,47 @@ function toggleField(key: string, checked: boolean) {
 </template>
 
 <style scoped>
-.assistant { position: fixed; right: 24px; bottom: 24px; z-index: 1000; }
-.assistant-launch { border: 0; border-radius: 24px; background: var(--brand); color: white; height: 48px; padding: 0 20px; font-weight: 600; box-shadow: 0 8px 24px #163b8d33; cursor: pointer; display: flex; align-items: center; gap: 8px; }
-.assistant-launch:hover { filter: brightness(0.92); }
-.assistant-panel { width: min(880px, calc(100vw - 32px)); height: min(82vh, calc(100vh - 48px)); height: min(82dvh, calc(100dvh - 48px)); display: flex; flex-direction: column; background: var(--g1); border: var(--border); border-radius: 16px; box-shadow: 0 16px 48px #172a4d2b; overflow: hidden; }
-.assistant-panel.maximized { width: calc(100vw - 48px); height: calc(100vh - 48px); height: calc(100dvh - 48px); }
+.assistant { position: fixed; top: calc(var(--topbar-h) + 8px); right: 16px; z-index: 1010; }
+
+
+.assistant-panel { width: min(880px, calc(100vw - 32px)); height: min(780px, calc(100vh - var(--topbar-h) - 24px)); height: min(780px, calc(100dvh - var(--topbar-h) - 24px)); display: flex; flex-direction: column; background: var(--g1); border: var(--border); border-radius: 16px; box-shadow: 0 16px 48px #172a4d2b; overflow: hidden; }
+.assistant-panel.maximized { position: fixed; top: 16px; right: 16px; width: calc(100vw - 32px); height: calc(100vh - 32px); height: calc(100dvh - 32px); }
 .assistant-mode { padding: 12px 20px; border-bottom: var(--border); flex-shrink: 0; }
 .assistant-header { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: var(--border); }
 .assistant-header-actions { display: flex; align-items: center; gap: 12px; }
 .assistant-header-actions :deep(.ant-select) { width: 150px; }
-.assistant-header strong { display: block; font-size: 16px; color: var(--g10); }
+.assistant-header strong { display: block; font-size: var(--fs-16); font-weight: var(--fw-strong); color: var(--g10); }
 .assistant-header small { display: block; margin-top: 4px; color: var(--g8); }
-.assistant-close { border: 0; background: transparent; color: var(--g8); padding: 5px; cursor: pointer; }
-.assistant-clear { border: 0; background: transparent; color: var(--g8); font-size: 13px; cursor: pointer; }
-.assistant-context { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; background: var(--g2); padding: 12px 20px; font-size: 12px; color: var(--g8); }
-.assistant-context strong { color: var(--g10); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-close { border: 0; border-radius: 4px; background: transparent; color: var(--g8); min-width: 28px; min-height: 28px; padding: 4px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.assistant-close:hover:not(:disabled) { background: var(--g3); color: var(--g10); }
+.assistant-clear { border: 0; border-radius: 4px; background: transparent; color: var(--g8); font-size: var(--fs-12); padding: 2px 6px; cursor: pointer; }
+.assistant-clear:hover:not(:disabled) { background: var(--g3); color: var(--g10); }
+.assistant-context { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; background: var(--g2); padding: 12px 20px; font-size: var(--fs-12); color: var(--g8); }
+.assistant-context strong { color: var(--g10); font-weight: var(--fw-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 20px 24px; }
 .assistant-empty { color: var(--g8); padding: 12px 0; }
-.assistant-empty strong { color: var(--g10); font-size: 16px; }
-.assistant-empty p { margin: 10px 0 0; font-size: 13px; }
+.assistant-empty strong { color: var(--g10); font-size: var(--fs-16); font-weight: var(--fw-strong); }
+.assistant-empty p { margin: 10px 0 0; font-size: var(--fs-14); }
 .assistant-history { display: flex; flex-direction: column; gap: 12px; }
-.assistant-turn { align-self: flex-end; max-width: 85%; min-width: 0; padding: 10px 14px; border-radius: 12px; background: var(--brand-bg); font-size: 13px; overflow-wrap: anywhere; }
+.assistant-turn { align-self: flex-end; max-width: 85%; min-width: 0; padding: 10px 14px; border-radius: 12px; background: var(--brand-bg); font-size: var(--fs-14); overflow-wrap: anywhere; }
 .assistant-turn.reply { align-self: flex-start; background: var(--g2); }
-.assistant-turn b { color: var(--g8); }
+.assistant-turn b { color: var(--g8); font-weight: var(--fw-strong); }
 .assistant-turn p { white-space: pre-wrap; margin: 4px 0 0; }
-.assistant-pending { margin-top: 12px; color: var(--g8); font-size: 13px; }
+.assistant-pending { margin-top: 12px; color: var(--g8); font-size: var(--fs-14); }
 .assistant-composer { flex-shrink: 0; padding: 12px 20px 18px; border-top: var(--border); background: var(--g1); }
 .assistant-input-box { border: var(--border); border-radius: 10px; padding: 4px 6px 6px; }
 .assistant-input-box:focus-within { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-bg); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 16%, transparent); }
 .assistant-composer :deep(textarea) { resize: none; border: 0; box-shadow: none; background: transparent; color: var(--g10); }
-.assistant-composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; color: var(--g8); font-size: 12px; }
+.assistant-composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; color: var(--g8); font-size: var(--fs-12); }
 .assistant-error { margin-top: 12px; color: var(--error); }
 .assistant-result { min-width: 0; overflow-x: auto; margin-top: 18px; border: var(--border); border-radius: 10px; padding: 14px; background: var(--g2); }
-.assistant-result-title { font-weight: 600; color: var(--g10); }
-.assistant-result-title span { float: right; color: var(--warning); font-size: 12px; font-weight: 400; }
+.assistant-result-title { font-weight: var(--fw-strong); color: var(--g10); }
+.assistant-result-title span { float: right; color: var(--warning); font-size: var(--fs-12); font-weight: var(--fw-regular); }
 .assistant-result p { margin: 10px 0; white-space: pre-wrap; }
-.assistant-result dl { margin: 0; font-size: 12px; }
+.assistant-result dl { margin: 0; font-size: var(--fs-12); }
 .assistant-result dt { color: var(--g8); margin-top: 9px; }
 .assistant-result dd { margin: 2px 0 0; color: var(--g9); overflow-wrap: anywhere; white-space: pre-wrap; }
 .assistant-result ul { padding-left: 18px; color: var(--warning); }
-.assistant-note { color: var(--g8); font-size: 12px; }
+.assistant-note { color: var(--g8); font-size: var(--fs-12); }
 button:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
 </style>

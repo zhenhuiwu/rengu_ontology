@@ -43,17 +43,17 @@ const runs = computed(() => tuning.runs.filter((r) => !trigF.value || r.trigger.
 const rq = usePagedQuery({ defaultSize: 15, filters: [trigF], prefix: 'e' });
 type Run = EvalRun | QaEvalRun;
 const rcols = fitColumns([
-  { title: '编号', key: 'id', width: 90 },
-  { title: '时间', key: 'time', width: 140 },
-  { title: '触发', key: 'trigger', width: 300 },
-  { title: '本体版本', key: 'version', width: 150 },
-  { title: '范围', dataIndex: 'scope', key: 'scope', width: 150 },
-  { title: '通过 / 题数', key: 'passed', width: 110, align: 'right' },
-  { title: '通过率', key: 'rate', width: 90, align: 'right' },
-  { title: '失败 / 不可判定', key: 'fails', width: 150, align: 'right' },
-  { title: '状态', key: 'status', width: 110 },
-  { title: '执行人', dataIndex: 'operator', key: 'operator', width: 80 },
-  { title: '说明', key: 'note', width: 180, ellipsis: true },
+  { title: '编号', key: 'id', width: 80 },
+  { title: '时间', key: 'time', width: 96 },
+  { title: '触发', key: 'trigger', width: 185 },
+  { title: '本体版本', key: 'version', width: 110 },
+  { title: '范围', dataIndex: 'scope', key: 'scope', width: 112 },
+  { title: '通过 / 题数', key: 'passed', width: 86, align: 'right' },
+  { title: '通过率', key: 'rate', width: 68, align: 'right' },
+  { title: '失败 / 不可判定', key: 'fails', width: 98, align: 'right' },
+  { title: '状态', key: 'status', width: 76 },
+  { title: '执行人', dataIndex: 'operator', key: 'operator', width: 75 },
+  { title: '说明', key: 'note', width: 120, ellipsis: true },
 ]);
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 const rate = (r: { total: number; passed: number }) => (r.total ? r.passed / r.total : 0);
@@ -159,16 +159,16 @@ const fpaged = computed<Rows<FailCase>>(() => {
 const curFails = computed(() => { const c = cur.value; return !c ? 0 : Array.isArray(c.fails) ? c.fails.length : c.fails.total; });
 const kinds = computed<[string, number][]>(() => {
   const c = cur.value;
-  if (c && 'kindStats' in c) return c.kindStats.map((k) => [k.kind, k.n]);
+  if (c && 'kindStats' in c && Array.isArray(c.kindStats)) return c.kindStats.map((k) => [k.kind, k.n]);
   const m = new Map<FailKind, number>();
-  ((c?.fails as FailCase[] | undefined) ?? []).forEach((f) => m.set(f.kind, (m.get(f.kind) ?? 0) + 1));
+  ((Array.isArray(c?.fails) ? c.fails : c?.fails?.items ?? []) as FailCase[]).forEach((f) => m.set(f.kind, (m.get(f.kind) ?? 0) + 1));
   return [...m.entries()];
 });
 /** 待运行的发布前回放：列出将要回放的题 */
 const crsOf = (r: Run) => r.crs ?? (r.cr ? [r.cr] : []);
 const replayQs = computed<(EvalQ | QaEvalQ)[]>(() => {
   const c = cur.value;
-  if (c && 'replayQuestions' in c) return c.replayQuestions;
+  if (c && 'replayQuestions' in c && Array.isArray(c.replayQuestions)) return c.replayQuestions;
   if (real) return [];
   const ids = cur.value?.status === '待运行' ? crsOf(cur.value) : [];
   return EVAL_QS.filter((x) => x.cr && ids.includes(x.cr));
@@ -197,7 +197,7 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
   </div>
 
   <template v-if="view === 'runs'">
-    <div class="qt-table" :class="{ 'paged-scroll': rq.overflow.value }">
+    <div class="qt-table paged-scroll">
       <a-table :locale="{ emptyText: '没有符合条件的运行记录' }" size="small" row-key="id" :columns="rcols" :data-source="rpaged.items" :loading="runsLoading" :pagination="false" :custom-row="rowProps">
         <template #bodyCell="{ column, record }">
           <span v-if="column.key === 'id'" class="num c-3">{{ record.id }}</span>
@@ -218,7 +218,7 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
     <AppPagination v-model:page="rq.page.value" v-model:size="rq.size.value" variant="full" :total="rpaged.total" :default-size="rq.defaultSize" unit="次运行" :empty="false" class="qt-pager" />
   </template>
   <template v-else>
-    <div class="qt-table" :class="{ 'paged-scroll': qq.overflow.value }">
+    <div class="qt-table paged-scroll">
       <a-table :locale="{ emptyText: '没有符合条件的题目' }" size="small" row-key="id" :columns="qcols" :data-source="qpaged.items" :loading="questionsLoading" :pagination="false">
         <template #bodyCell="{ column, record }">
           <span v-if="column.key === 'id'" class="num c-3">{{ record.id }}</span>
@@ -234,7 +234,7 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
     <AppPagination v-model:page="qq.page.value" v-model:size="qq.size.value" variant="full" :total="qpaged.total" :default-size="qq.defaultSize" unit="题" :empty="false" class="qt-pager" />
   </template>
 
-  <a-drawer :open="!!cur" :width="680" :title="cur ? `${cur.id} · ${cur.trigger}` : ''" @close="setQuery({ run: undefined })">
+  <a-drawer :open="!!cur" :width="'min(680px, 100vw)'" :title="cur ? `${cur.id} · ${cur.trigger}` : ''" @close="setQuery({ run: undefined })">
     <div v-if="cur" class="qd">
       <EvalRunTurns v-if="real" :id="cur.id" :status="cur.status" :readonly="readonly" :tick="poll + tuningTick" @changed="tuningTick++" />
       <div class="qd-meta">
@@ -287,5 +287,5 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
 
 <style scoped src="./qt.css"></style>
 <style scoped>
-.ev-trig { display: inline-flex; gap: 6px; align-items: center; }
+.ev-trig { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 </style>

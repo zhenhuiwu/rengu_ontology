@@ -34,11 +34,11 @@ async function copyCommand() {
 
 <template>
   <section class="eval-turns" aria-label="逐轮评测结果">
-    <div class="turns-head"><strong>逐轮执行结果</strong><a-button v-if="status === '运行中' || status === '待运行'" danger size="small" :disabled="readonly" :loading="busy" @click="change('cancel')">取消运行</a-button><a-button v-if="status === '失败'" size="small" :disabled="readonly" :loading="busy" @click="change('resume')">从已完成轮次恢复</a-button></div>
+    <div class="turns-head"><span class="t-14 fw-600 c-1">逐轮执行结果</span><a-button v-if="status === '运行中' || status === '待运行'" danger size="small" :disabled="readonly" :loading="busy" @click="change('cancel')">取消运行</a-button><a-button v-if="status === '失败'" size="small" :disabled="readonly" :loading="busy" @click="change('resume')">从已完成轮次恢复</a-button></div>
     <p v-if="error" role="alert" class="turns-error">{{ error }}</p>
     <template v-if="data">
       <div v-if="data.control?.selectedOnly" class="selected-control">
-        <div class="turns-head"><strong>限定运行 · 队列任务 {{ data.control.queueJobId }}</strong><a-button size="small" @click="copyCommand">复制执行命令</a-button></div>
+        <div class="turns-head"><span class="t-14 fw-600 c-1">限定运行 · 队列任务 {{ data.control.queueJobId }}</span><a-button size="small" @click="copyCommand">复制执行命令</a-button></div>
         <code>{{ data.control.cliCommand }}</code>
         <p class="c-3 t-12">在后端已配置环境中执行。本体后台须由所有者启用，命令只领取原任务。中断恢复后请复制新的任务号。</p>
       </div>
@@ -60,11 +60,11 @@ async function copyCommand() {
 .eval-turns { display: grid; gap: 12px; margin-top: 20px; }
 .turns-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .turn-case { display: grid; gap: 8px; padding: 12px; border: var(--border); border-radius: var(--radius); }
-summary { cursor: pointer; font-size: 12px; line-height: 24px; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 12px; background: var(--g3); max-height: 420px; overflow: auto; }
-dl { font-size: 12px; } dd { margin-left: 0; overflow-wrap: anywhere; color: var(--g8); } dt { margin-top: 8px; }
-.turns-error { color: var(--error, #cf1322); }
+summary { cursor: pointer; font-size: var(--fs-12); line-height: 24px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-12); padding: 12px; background: var(--g3); max-height: 420px; overflow: auto; }
+dl { font-size: var(--fs-12); } dd { margin-left: 0; overflow-wrap: anywhere; color: var(--g8); } dt { margin-top: 8px; font-weight: var(--fw-strong); }
+.turns-error { color: var(--error); }
 .selected-control { padding: 12px; background: var(--g3); display: grid; gap: 8px; }
-.selected-control code { overflow-wrap: anywhere; font-size: 12px; }
+.selected-control code { overflow-wrap: anywhere; font-size: var(--fs-12); }
 .selected-control p { margin: 0; }
 </style>

@@ -51,7 +51,7 @@ function selectPoint(value:string){exactAsOf.value=value;asOf.value=dayjs(value)
 </script>
 
 <template>
-  <a-drawer :open="open" title="历史数据" :width="1100" @close="emit('update:open', false)">
+  <a-drawer :open="open" title="历史数据" :z-index="1050" :width="'min(1100px, 100vw)'" @close="emit('update:open', false)">
     <div class="history-toolbar">
       <a-date-picker v-model:value="asOf" show-time format="YYYY-MM-DD HH:mm:ss" placeholder="选择历史时点" aria-label="历史查询时点" @change="exactAsOf=''" />
       <a-button type="primary" :loading="busy" :disabled="!asOf" @click="runQuery">查询</a-button>
@@ -74,5 +74,5 @@ function selectPoint(value:string){exactAsOf.value=value;asOf.value=dayjs(value)
   </a-drawer>
 </template>
 <style scoped>
-.history-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:20px}.history-toolbar>:last-child{margin-left:auto}.history-error{margin-bottom:16px}.history-source{color:var(--text-secondary);margin:0 0 16px}
+.history-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:20px}.history-toolbar>:last-child{margin-left:auto}.history-error{margin-bottom:16px}.history-source{color:var(--g8);margin:0 0 16px}
 </style>

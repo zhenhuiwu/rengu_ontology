@@ -179,7 +179,7 @@ async function onApplied(v: { scope: string; object: string; reason: string; dur
   if (readonly.value || applying.value) return;
   if (!sess.real) { apply.value = ''; applied.value = true; message.success('申请已提交，当前权限尚未变更'); return; }
   const d = sess.detail.value;
-  const tid = applyTurn.value || [...(d?.turns ?? [])].reverse().find((t) => t.kind === 'denied' && !t.applied && (!t.code || t.code === 'NO_PERMISSION' || t.code === 'OUT_OF_SCOPE'))?.id;
+  const tid = applyTurn.value || [...(d?.turns ?? [])].reverse().find((t) => t.kind === 'denied' && !t.applied && (!t.code || t.code === 'NO_PERMISSION'))?.id;
   const key = metaContextKey();
   applying.value = true;
   try {

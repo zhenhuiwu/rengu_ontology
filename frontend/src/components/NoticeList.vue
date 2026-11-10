@@ -85,7 +85,7 @@ async function readAll() {
     <ul class="nl-list">
       <li v-for="n in paged.items" :key="n.id">
         <button type="button" class="nl-item" :disabled="busy" @click="pick(n)">
-        <span class="nl-dot" :class="{ on: !n.read }" />
+        <span class="nl-dot" :class="{ on: !n.read }" aria-hidden="true" />
         <div class="nl-body">
           <div class="nl-row" :title="n.desc ? `${n.title}\n${n.desc}` : n.title"><span class="nl-ell" :class="n.read ? 'c-2' : 'c-1'">{{ n.title }}</span><span class="t-12 c-2 num nl-time">{{ n.time }}</span></div>
         </div>

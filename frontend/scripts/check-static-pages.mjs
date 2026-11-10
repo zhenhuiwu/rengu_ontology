@@ -76,7 +76,6 @@ const bodyImports = (route, selected, kind, draftFlag, cr) => ({
   '@/mock/objectProps': { OBJECT_PROPS: {}, ORDER_MAP_ROWS: [] }, '@/mock/quality': { QUALITY_CHECKS: [], Q_OBJECT_TYPES: [] }, '@/mock/roles': {}, '@/mock/rules': {}, '@/mock/objectHistory': {},
   '@/mock/metricCatalog': { METRIC_LIST: [], METRIC_DEF: [], METRIC_DIMS: [], METRIC_VERSIONS: [], METRIC_REFS: [] }, '@/mock/metrics': { METRICS: [] },
   '@/mock/dimensions': { DIM_ITEMS: [] }, '@/mock/knowledge': { KNOWLEDGE: [], K_TYPES: [], CONFLICT_RULE: {} }, '@/theme': { GRAY: {}, BRAND: '' },
-  '@/api/objectOverview': { fetchObjectOverviewRuntime: async () => ({ metrics: [] }) },
   '@/api/objectImport': { recollectObjectMetadata: async () => ({ added: [], deleted: [] }) },
   '@/api/definitionForms': { definitionDetail: async (_kind, id) => { details.push(`/object-types/${id}`); return { fields: { ...head('O', 1), table: 'actual' }, properties: Array.from({ length: 35 }, (_, i) => property(i+1)) }; } },
   './parts/object/objectGov': { crsOf: () => [], metricsOf: () => [] },
