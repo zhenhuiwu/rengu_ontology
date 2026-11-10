@@ -167,7 +167,9 @@ def _concept_names(obj, field, op):
     if field is None or op in ('count', 'countDistinct') and prop.get('pk'):
         names.extend([obj['name'], *_AGGREGATE_WORDS[op]])
     if field is None and op == 'count' and obj.get('countStar'):
-        names.extend(['记录数量', '记录数', '记录条数', '行数', '记录行数', 'record count', 'row count'])
+        names.extend(['记录数量', '记录数', '记录条数', '行数', '记录行数', 'record count', 'row count',
+                      '多少台', '多少个', '多少条', '多少条记录', '各区',
+                      '一共有多少台', '一共有多少个', '一共有多少条', '一共有多少条记录'])
     return names
 
 

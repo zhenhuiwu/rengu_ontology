@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import Column, MetaData, String, Table
+from sqlalchemy import Column, MetaData, String, Table, select
 
 from app.common import sql_guard
 from app.modules.qa import chain
@@ -134,7 +134,7 @@ def test_event_reads_compile_for_the_real_subscriber_and_enforce_child_sources(m
     from app.modules.event import delivery, exceptions
 
     reader, _mapping = fixture(monkeypatch)
-    user = SimpleNamespace(ontology_id=8)
+    user = SimpleNamespace(ontology_id=8, id="U010001")
     calls = []
 
     async def ensure(session):
@@ -166,6 +166,40 @@ def test_event_reads_compile_for_the_real_subscriber_and_enforce_child_sources(m
         event = SimpleNamespace(ontology_id=8, obj_kind="Device", object_id="one")
         asyncio.run(delivery.authorize_object(reader, user, event))
     assert calls == ["scope", "source_authorization"]
+
+
+def test_delivery_inbox_does_not_query_native_elasticsearch_tables(monkeypatch):
+    from sqlalchemy import literal
+    from sqlalchemy.dialects import postgresql
+
+    from app.modules.event import exceptions
+    from app.modules.governance import dynamic_guard
+
+    reader, _ = fixture(monkeypatch)
+    es = Table("rengu_ontology_es_check_c_5ac_8ce_4", MetaData(), Column("_id", String))
+    native = sql_guard.GovernedTable(
+        es, "rengu-ontology-es-check-c5ac8ce4", {"_id": es.c._id},
+        ontology_id=8, storage_kind="elasticsearch", projection=frozenset({"_id"}),
+    )
+    reader.info["governed_dynamic"][es.name] = native
+    user = SimpleNamespace(ontology_id=8, id="U010001", attrs={})
+
+    async def ensure(session):
+        session.info["composition_viewer"] = user
+
+    monkeypatch.setattr(sql_guard, "ensure_governed_tables", ensure)
+    monkeypatch.setattr("app.modules.data.object_composition.enforce_sources", AsyncMock())
+    monkeypatch.setattr(exceptions, "row_filter", AsyncMock(return_value=None))
+    monkeypatch.setattr("app.modules.governance.policy.plain_reference", AsyncMock(return_value=True))
+    monkeypatch.setattr(dynamic_guard, "context", AsyncMock(return_value={}))
+    monkeypatch.setattr(dynamic_guard, "predicate", lambda *args: literal(True))
+    references = select(literal("one").label("identity"), literal(1).label("row_id"))
+    monkeypatch.setattr(exceptions, "identity_rows", lambda *args, **kwargs: references)
+    monkeypatch.setattr(exceptions, "row_identity_column", lambda g, source: source.c.ID)
+    clause = asyncio.run(exceptions.visible_events(reader, user))
+    sql = str(clause.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    assert "rengu_ontology_es_check_c_5ac_8ce_4" not in sql
+    assert "rengu-ontology-es-check-c5ac8ce4" in sql
 
 
 def test_event_source_denial_blocks_before_row_read(monkeypatch):

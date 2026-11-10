@@ -192,6 +192,15 @@ def test_possessive_qualifier_preserves_field_meaning():
     assert not semantics._display_matches('维护设备的评分（温度）', ['温度'], obj, None)
 
 
+def test_acceptance_count_phrases_match_the_authorized_object_not_another_measure():
+    obj = {'id': 'device', 'name': 'ES验收设备', 'countStar': True, 'kind': 'elasticsearch', 'fields': {}}
+    names = semantics._concept_names(obj, None, 'count')
+    assert semantics._display_matches('ES验收设备一共有多少台', names, obj, 'count')
+    assert semantics._display_matches('一共有多少条记录', names, obj, 'count')
+    assert semantics._display_matches('各区ES验收设备数量', names, obj, 'count')
+    assert not semantics._display_matches('ES验收设备一共有多少台', semantics._concept_names(obj, 'score', 'sum'), obj, 'sum')
+
+
 @pytest.mark.parametrize('text', ['记录数量', '记录数', '记录条数', '行数', '记录行数', 'record count', 'row count'])
 def test_authorized_object_count_accepts_generic_record_counts_and_preserves_alias_checks(text):
     catalog = deepcopy(CATALOG)

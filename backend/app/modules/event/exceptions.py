@@ -109,6 +109,12 @@ async def visible_events(session, user):
         if is_deny_all(expr):
             continue
         await enforce_sources(session, user, [mapping.object_type])
+        if getattr(mapping, "storage_kind", None) == "elasticsearch":
+            from app.modules.governance.policy import plain_reference
+            # Native documents are not PostgreSQL rows. An unrestricted grant stays in the inbox.
+            if expr is None and await plain_reference(session, user, mapping.object_type):
+                scopes.append(and_(Event.is_test.is_(False), Event.obj_kind == mapping.object_type))
+            continue
         if expr is None and mapping.source_sql:
             # A complete object grant includes the inbox for missing mirror rows in this workspace.
             scopes.append(and_(Event.is_test.is_(False), Event.obj_kind == mapping.object_type))

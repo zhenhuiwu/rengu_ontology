@@ -177,8 +177,6 @@ async def change_workspace_deleted(session, user, ontology_id: int, request: Req
     if workspace is None:
         raise NotFound("本体工作空间不存在")
     await require_owner(session, ontology_id, user, include_deleted=True)
-    if workspace.is_default or workspace.id == DEFAULT_ONTOLOGY_ID:
-        raise Forbidden("默认工作空间不能删除")
     if restore and workspace.permanently_deleted_at is not None:
         raise Conflict("工作空间已永久删除，无法恢复", code="WORKSPACE_PERMANENTLY_DELETED")
     if restore == (workspace.deleted_at is None):
