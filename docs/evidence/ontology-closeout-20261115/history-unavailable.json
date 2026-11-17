@@ -1,0 +1,164 @@
+{
+  "id": "S0007",
+  "title": "2025年11月1日北京时间零点，办公设",
+  "date": "2026-11-15",
+  "scope": null,
+  "caliber": null,
+  "ownerId": "U010001",
+  "turns": [
+    {
+      "id": "S0007-T001",
+      "kind": "answer",
+      "time": "2026-11-15 00:31:39",
+      "question": "2025年11月1日北京时间零点，办公设备台账中有多少未归档设备？请按那个历史时点核验，不要用今天的数据代替。",
+      "answer": {
+        "card": "text",
+        "text": "无法给出该历史时点的数量：系统按北京时间 2025-11-01 00:00（即 UTC 2025-10-31T16:00:00Z）对“办公资产”做时点计数（条件 archived = false）时返回 HISTORY_NOT_CAPTURED，说明该时点尚未捕获完整数据、无法恢复历史，需要先建立历史基线。因此不能核验“未归档设备”数量，也不能用今天的数据替代。\n\n可确认的对象结构依据：办公资产对象（oa_795827e4）包含布尔字段“是否归档”（archived），本可用于未归档计数；但缺少该时点的历史快照，故本次无法得出数值。",
+        "basis": {
+          "scope": null,
+          "sessionCaliber": null
+        },
+        "canPin": false,
+        "evidence": [
+          {
+            "tool": "search_resources",
+            "index": 1,
+            "result": {
+              "items": [
+                {
+                  "id": "oa_795827e4",
+                  "kind": "objects",
+                  "name": "办公资产",
+                  "version": null,
+                  "resourceVersion": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd"
+                },
+                {
+                  "id": "ot_795827e4",
+                  "kind": "objects",
+                  "name": "维修工单",
+                  "version": null,
+                  "resourceVersion": "ea3088079c99512233905eb79d312f6f76f0d3ffc2f0ef2fb61ef290e5e359ea"
+                }
+              ],
+              "query": "办公设备台账",
+              "omitted": [],
+              "complete": true,
+              "nextCursor": null,
+              "visibility": "authorized"
+            }
+          },
+          {
+            "tool": "read_definition",
+            "index": 2,
+            "result": {
+              "id": "oa_795827e4",
+              "data": {
+                "id": "oa_795827e4",
+                "api": "oa_795827e4",
+                "name": "办公资产",
+                "group": "办公资产",
+                "rowAccess": "all",
+                "primaryKey": "code",
+                "properties": [
+                  {
+                    "pk": true,
+                    "api": "code",
+                    "name": "设备编号",
+                    "type": "string",
+                    "title": false,
+                    "sortable": true,
+                    "dimension": false,
+                    "filterable": true,
+                    "description": "",
+                    "bindingVersion": "75adc55e3d0e43647dbde264d4b4f4d8d46956306f3cb9d8ebbecb93a309c182"
+                  },
+                  {
+                    "pk": false,
+                    "api": "name",
+                    "name": "设备名称",
+                    "type": "string",
+                    "title": true,
+                    "sortable": true,
+                    "dimension": false,
+                    "filterable": true,
+                    "description": "",
+                    "bindingVersion": "e0501ffbef177ad803c555b3db38f0218a512ab0f27f65d32faa84fd72768850"
+                  },
+                  {
+                    "pk": false,
+                    "api": "kind",
+                    "name": "设备类别",
+                    "type": "string",
+                    "title": false,
+                    "sortable": true,
+                    "dimension": true,
+                    "filterable": true,
+                    "description": "",
+                    "bindingVersion": "91ca2feae3e12db494a7d6f72062c5740a37b0d50cc7727b7c7cf43ae36e8e72"
+                  },
+                  {
+                    "pk": false,
+                    "api": "location",
+                    "name": "办公位置",
+                    "type": "string",
+                    "title": false,
+                    "sortable": true,
+                    "dimension": false,
+                    "filterable": true,
+                    "description": "",
+                    "bindingVersion": "e4d897da9bb486dd085d9e9569adf20e1dfa6cf65c58257569c824d6619b88b5"
+                  },
+                  {
+                    "pk": false,
+                    "api": "health",
+                    "name": "设备状况",
+                    "type": "string",
+                    "title": false,
+                    "sortable": true,
+                    "dimension": true,
+                    "filterable": true,
+                    "description": "设备状况：unknown尚未确认、normal正常、fault故障",
+                    "bindingVersion": "e9eddc11529da52db5d0c03644db983d66b8e62600940102da56c27e9f838a23"
+                  },
+                  {
+                    "pk": false,
+                    "api": "archived",
+                    "name": "是否归档",
+                    "type": "boolean",
+                    "title": false,
+                    "sortable": true,
+                    "dimension": false,
+                    "filterable": true,
+                    "description": "",
+                    "bindingVersion": "9df6f0067bc8ae5582e8920bdebd95db336a8843d32aedb17948e4e61490b7b7"
+                  }
+                ],
+                "description": "读取本空间办公应用的实际业务记录；人工反馈仍由办公业务入口提交。",
+                "resourceKind": "objects",
+                "identityVersion": "70ee70c79e61fae91bc9120b3851f5cf73248b5d47c479e260db789b47dcc30c",
+                "resourceVersion": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd"
+              },
+              "path": [],
+              "total": 11,
+              "section": "objects",
+              "nextOffset": null,
+              "fingerprint": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd"
+            }
+          }
+        ],
+        "consistency": null,
+        "dataSources": [],
+        "sourceLabel": "本轮查询与定义证据",
+        "completeness": {
+          "total": null,
+          "complete": null,
+          "nextPage": null,
+          "truncated": false
+        },
+        "discoveryReads": [],
+        "queryExecution": null
+      },
+      "pinnable": false
+    }
+  ]
+}

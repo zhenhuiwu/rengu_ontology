@@ -1,0 +1,291 @@
+{
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "steps": [
+    {
+      "name": "create-property",
+      "status": 200,
+      "body": {
+        "id": "shared_reading_verify",
+        "name": "共享读数验收",
+        "type": "number",
+        "unit": "",
+        "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+        "lockVersion": 1,
+        "ver": "v2026.11.17"
+      }
+    },
+    {
+      "name": "create-property",
+      "status": 200,
+      "body": {
+        "id": "shared_state_verify",
+        "name": "共享状态验收",
+        "type": "string",
+        "unit": "",
+        "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+        "lockVersion": 1,
+        "ver": "v2026.11.18"
+      }
+    },
+    {
+      "name": "create-interface",
+      "status": 200,
+      "body": {
+        "id": "ReadableAssetVerify",
+        "name": "可读资产共享接口验收",
+        "description": "统一读取设备分数与ES温度，保留具体类型和身份，复用同一读数规则",
+        "properties": [
+          {
+            "propertyId": "shared_reading_verify",
+            "required": true
+          },
+          {
+            "propertyId": "shared_state_verify",
+            "required": false
+          }
+        ],
+        "resolvedProperties": [
+          {
+            "id": "shared_reading_verify",
+            "name": "共享读数验收",
+            "type": "number",
+            "unit": "",
+            "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+            "required": true
+          },
+          {
+            "id": "shared_state_verify",
+            "name": "共享状态验收",
+            "type": "string",
+            "unit": "",
+            "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+            "required": false
+          }
+        ],
+        "implementations": [],
+        "rules": [],
+        "lockVersion": 1,
+        "ver": "v2026.11.19"
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "baseline": {
+    "objects": [
+      {
+        "id": "ReliabilityDevice",
+        "properties": [
+          {
+            "api": "id",
+            "name": "Id",
+            "type": "integer",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "name",
+            "name": "Name",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "status",
+            "name": "Status",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "score",
+            "name": "Score",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          }
+        ]
+      },
+      {
+        "id": "ReliabilityDeviceView",
+        "properties": [
+          {
+            "api": "id",
+            "name": "Id",
+            "type": "integer",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "name",
+            "name": "Name",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "status",
+            "name": "Status",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "score",
+            "name": "Score",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          }
+        ]
+      },
+      {
+        "id": "MirrorDeviceObservation",
+        "properties": [
+          {
+            "api": "_id",
+            "name": "文档编号",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "active",
+            "name": "active",
+            "type": "boolean",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "device_id",
+            "name": "device_id",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "group_kind",
+            "name": "group_kind",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "nullable_text",
+            "name": "nullable_text",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "observed_at",
+            "name": "observed_at",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "record_id",
+            "name": "record_id",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "state",
+            "name": "state",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "temperature",
+            "name": "temperature",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          }
+        ]
+      }
+    ],
+    "release": {
+      "status": 200,
+      "data": {
+        "current": "v2026.11.16",
+        "next": "v2026.11.17",
+        "release": {
+          "ver": "v2026.11.16",
+          "scope": "working",
+          "publishedAt": "2026-11-07 00:59:11",
+          "by": "admin",
+          "byId": "U010001",
+          "note": "仅追加本轮查询技能合成语义验收定义，不修改业务源记录",
+          "parentVer": "v2026.11.15",
+          "kind": "发布",
+          "rollbackOf": null,
+          "changeOrderIds": [
+            "CR-0016"
+          ]
+        },
+        "lockVersion": 413,
+        "formalCurrent": null,
+        "formalRelease": null
+      }
+    }
+  },
+  "pageErrors": [],
+  "passed": true
+}

@@ -15,6 +15,7 @@ function load(source, imports) {
 const route = vue.reactive({ query: {} });
 const query = load(readFileSync(new URL('../src/composables/usePagedQuery.ts', import.meta.url), 'utf8'), {
   vue, 'vue-router': { useRoute: () => route, useRouter: () => ({ replace: ({ query }) => { route.query = query; } }) },
+  './useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
 }).usePagedQuery({ defaultSize: 16 });
 assert.equal(query.size.value, 10);
 query.page.value = 4;

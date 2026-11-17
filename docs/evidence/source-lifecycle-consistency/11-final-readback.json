@@ -1,0 +1,227 @@
+{
+  "backendTestsRun": false,
+  "checks": [
+    {
+      "url": "http://127.0.0.1:8000/healthz",
+      "status": 200
+    },
+    {
+      "url": "http://localhost:5280/",
+      "status": 200
+    }
+  ],
+  "apiMode": "api-only-original-config",
+  "object": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "id": "1",
+          "title": "fixture-device-1",
+          "values": {
+            "id": 1,
+            "name": "fixture-device-1",
+            "status": "ready",
+            "score": 10
+          }
+        },
+        {
+          "id": "2",
+          "title": "fixture-device-2",
+          "values": {
+            "id": 2,
+            "name": "fixture-device-2",
+            "status": "ready",
+            "score": 40
+          }
+        },
+        {
+          "id": "3",
+          "title": "fixture-device-3",
+          "values": {
+            "id": 3,
+            "name": "fixture-device-3",
+            "status": "standby",
+            "score": 45
+          }
+        }
+      ],
+      "total": 3,
+      "page": 1,
+      "size": 10,
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "id",
+        "name",
+        "status",
+        "score"
+      ],
+      "facets": [],
+      "canExport": false,
+      "dataVersion": "current",
+      "mirrorCompleteness": "full",
+      "dataSource": {
+        "objectType": "ReliabilityDeviceView",
+        "mode": "mirror",
+        "status": "succeeded",
+        "mirrorRunId": 38,
+        "dataVersion": 21,
+        "bindingSignature": "277bf941a45788fcdefc2a447e317ad1b8b0745db113b33288a91e5e18da9272",
+        "scanId": 38,
+        "baselinePending": false,
+        "mirrorCompleteness": "full",
+        "deletionsAligned": true,
+        "dataUpdatedAt": "2026-11-07 16:07:48",
+        "dataCheckedAt": "2026-11-07 16:07:48",
+        "dataPublishedAt": "2026-11-07 16:07:48"
+      },
+      "consistency": {
+        "mode": "shared_local_snapshot",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      }
+    }
+  },
+  "interfacePage": {
+    "status": 200,
+    "data": {
+      "interfaceId": "ReadableAssetVerify",
+      "interfaceVersion": 13,
+      "items": [
+        {
+          "objectType": "ReliabilityDeviceView",
+          "id": "3",
+          "values": {
+            "shared_reading_verify": 45,
+            "shared_state_verify": "standby"
+          }
+        }
+      ],
+      "total": 10,
+      "page": 4,
+      "size": 3,
+      "columns": [
+        {
+          "key": "shared_reading_verify",
+          "title": "共享读数验收",
+          "type": "number",
+          "filterable": true
+        },
+        {
+          "key": "shared_state_verify",
+          "title": "共享状态验收",
+          "type": "string",
+          "filterable": true
+        }
+      ],
+      "sources": [
+        {
+          "objectType": "MirrorDeviceObservation",
+          "mode": "native",
+          "readMode": "native",
+          "sourceType": "Elasticsearch",
+          "datasourceId": "DS-002",
+          "index": "rengu-es-multisource-mw5485sf"
+        },
+        {
+          "objectType": "ReliabilityDevice",
+          "mode": "mirror",
+          "status": "succeeded",
+          "mirrorRunId": 36,
+          "dataVersion": 18,
+          "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+          "scanId": 36,
+          "baselinePending": false,
+          "mirrorCompleteness": "full",
+          "deletionsAligned": true,
+          "dataUpdatedAt": "2026-11-06 04:53:41",
+          "dataCheckedAt": "2026-11-06 04:53:41",
+          "dataPublishedAt": "2026-11-06 04:53:41"
+        },
+        {
+          "objectType": "ReliabilityDeviceView",
+          "mode": "mirror",
+          "status": "succeeded",
+          "mirrorRunId": 38,
+          "dataVersion": 21,
+          "bindingSignature": "277bf941a45788fcdefc2a447e317ad1b8b0745db113b33288a91e5e18da9272",
+          "scanId": 38,
+          "baselinePending": false,
+          "mirrorCompleteness": "full",
+          "deletionsAligned": true,
+          "dataUpdatedAt": "2026-11-07 16:07:48",
+          "dataCheckedAt": "2026-11-07 16:07:48",
+          "dataPublishedAt": "2026-11-07 16:07:48"
+        }
+      ],
+      "consistency": {
+        "mode": "independent_source_snapshots",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      }
+    }
+  },
+  "localTestSystem": {
+    "id": "EXT-N03",
+    "status": "停用"
+  },
+  "callbackRun": {
+    "id": "ACT-20261107-0006",
+    "status": "已对账",
+    "httpLifecycle": {
+      "version": 1,
+      "concurrency": "state",
+      "outcome": "SUCCESS",
+      "contractDigest": "2582dbea11821bc0de2f363590b46acc4dfbdbf6faef33c4f48760d568a3cc0d"
+    },
+    "localEffectsState": "applied"
+  },
+  "dm": [
+    {
+      "code": "DepDeployPoint",
+      "enabled": true,
+      "captureSchemaVersion": 1,
+      "sameGeneration": true
+    },
+    {
+      "code": "EqpEquipment",
+      "enabled": true,
+      "captureSchemaVersion": 1,
+      "sameGeneration": true
+    },
+    {
+      "code": "EvalAssessment",
+      "enabled": true,
+      "captureSchemaVersion": 1,
+      "sameGeneration": true
+    },
+    {
+      "code": "ObjRelation",
+      "enabled": true,
+      "captureSchemaVersion": 1,
+      "sameGeneration": true
+    },
+    {
+      "code": "RelType",
+      "enabled": true,
+      "captureSchemaVersion": 1,
+      "sameGeneration": true
+    }
+  ],
+  "workspace": {
+    "status": 200,
+    "data": {
+      "workersPaused": true,
+      "id": 10,
+      "code": "flow-reliability-20261106",
+      "name": "流程可靠性合成验收",
+      "description": "验证待确认动作过期、问数确认取消及前端配置恢复；仅复用本机合成示例源。",
+      "domain": "合成办公设备",
+      "isDefault": false,
+      "role": "owner",
+      "directPublishEnabled": true
+    }
+  },
+  "passed": true
+}

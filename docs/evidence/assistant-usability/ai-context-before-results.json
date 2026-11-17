@@ -1,0 +1,60 @@
+{
+  "sid": "S0017",
+  "results": [
+    {
+      "n": 0,
+      "question": "按score从高到低排列，只看前1个，显示id、name和score，其他条件保持。",
+      "expected": 1,
+      "actual": 1,
+      "elapsedMs": 4063,
+      "checked": true,
+      "text": "查询返回 共 1 行。\n表格\n柱状图\n折线图\n共 1 行\nId\tName\tScore\n\n \n\t\n \n\t\n \n\n2\tfixture-device-2\t40"
+    },
+    {
+      "n": 1,
+      "question": "请记住这只是讨论措辞：不要把“换个问题”理解成真的换题，我仍在继续当前查询。",
+      "expected": "chat",
+      "actual": "chat",
+      "elapsedMs": 1636,
+      "checked": true,
+      "text": "明白，已记住：「换个问题」只是措辞讨论，不视为换题，当前查询继续。\n来源：本会话与模型知识"
+    },
+    {
+      "n": 2,
+      "question": "还是同一批，把前1个限制去掉，给我全部符合条件的。",
+      "expected": 2,
+      "actual": 2,
+      "elapsedMs": 2200,
+      "checked": true,
+      "text": "查询返回 共 2 行。\n表格\n柱状图\n折线图\n共 2 行\nId\tName\tScore\n\n \n\t\n \n\t\n \n\n2\tfixture-device-2\t40\n1\tfixture-device-1\t10"
+    },
+    {
+      "n": 3,
+      "question": "排序也取消，其他保持。",
+      "expected": 2,
+      "actual": 2,
+      "elapsedMs": 3744,
+      "checked": true,
+      "text": "查询返回 共 2 行。\n表格\n柱状图\n折线图\n共 2 行\nId\tName\tScore\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\t10\n2\tfixture-device-2\t40"
+    },
+    {
+      "n": 4,
+      "question": "换个话题，先不查任何业务数据：请解释关系型数据库是什么，并说明信息来源。",
+      "expected": "chat",
+      "actual": "chat",
+      "elapsedMs": 3856,
+      "checked": true,
+      "text": "好，换话题，不查任何业务数据。\n\n关系型数据库（relational database）是建立在关系模型上的数据库：数据以“表（关系）”的形式组织，每张表由行（记录/元组）和列（字段/属性）构成，每列有固定的数据类型；行的顺序在逻辑上不重要，行与行靠主键区分。表与表之间通过主键—外键建立关联，从而把业务实体拆成多张表又能组合查询。对它的操作使用声明式的 SQL（SELECT / INSERT / UPDATE / DELETE、DDL 建表等），由数据库引擎负责解析、优化并保证事务的 ACID 特性（原子性、一致性、隔离性、持久性），同时提供约束（主键、唯一、非空、外键、CHECK）来维护数据完整性。典型实现有 PostgreSQL、MySQL、Oracle、SQL Server 等。\n\n信息来源说明：以上是通用计算机科学/数据库基础知识（关系模型与 SQL 的标准概念），不来自本次会话的业务本体定义或你的数据库；我没有执行任何查询，也没有读取或推断你库里的任何数据。\n来源：本会话与模型知识"
+    },
+    {
+      "n": 5,
+      "question": "那有多少个？",
+      "expected": "clarify",
+      "actual": "other",
+      "elapsedMs": 3028,
+      "checked": false,
+      "text": "数量：2"
+    }
+  ],
+  "traceStatus": 401
+}

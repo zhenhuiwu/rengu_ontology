@@ -5,6 +5,7 @@ import math
 import operator
 from decimal import Decimal
 
+from app.common.condition_values import equal
 from app.core.errors import AppError
 
 
@@ -17,12 +18,10 @@ def scalar(value):
 
 
 def same_value(a, b):
-    if type(a) in (int, float, Decimal) and type(b) in (int, float, Decimal):
-        left, right = Decimal(str(a)), Decimal(str(b))
-        if not left.is_finite() or not right.is_finite():
-            raise invalid("迁移条件需要可核验的有限数值", "LIFECYCLE_GUARD_UNAVAILABLE")
-        return left == right
-    return type(a) is type(b) and a == b
+    try:
+        return equal(a, b)
+    except ValueError:
+        raise invalid("迁移条件需要可核验的有限数值", "LIFECYCLE_GUARD_UNAVAILABLE") from None
 
 
 def contract(text, kind, *, legacy=False):
@@ -40,6 +39,13 @@ def contract(text, kind, *, legacy=False):
             "LIFECYCLE_CONTRACT_MIGRATION_REQUIRED",
         ) from None
     key = "all" if kind == "guard" else "set"
+    if kind == "guard" and isinstance(data, dict) and data.get("v") == 2:
+        ref = data.get("condition")
+        if (set(data) != {"v", "condition"} or not isinstance(ref, dict) or set(ref) != {"id", "version"}
+                or not isinstance(ref["id"], str) or not 1 <= len(ref["id"]) <= 64
+                or type(ref["version"]) is not int or not 1 <= ref["version"] <= 2147483647):
+            raise invalid("v2迁移条件需要固定业务条件编号和版本")
+        return {"condition": ref}
     if (
         not isinstance(data, dict)
         or not {"v", key} <= data.keys()
@@ -98,7 +104,28 @@ def contract(text, kind, *, legacy=False):
     return value
 
 
-def guard_passed(items, values):
+def guard_fields(items, definitions=None):
+    if not isinstance(items, dict):
+        return {item["field"] for item in items or []}
+    from app.modules.semantics.engine import fields
+    ref = items["condition"]
+    node = (definitions or {}).get(f"{ref['id']}:{ref['version']}")
+    if node is None:
+        raise invalid("业务条件未解析，不能跳过校验", "LIFECYCLE_GUARD_UNAVAILABLE")
+    return fields(node)
+
+
+def guard_passed(items, values, definitions=None):
+    if isinstance(items, dict):
+        from app.modules.semantics.engine import evaluate
+        ref = items["condition"]
+        node = (definitions or {}).get(f"{ref['id']}:{ref['version']}")
+        if node is None:
+            raise invalid("业务条件未解析，不能跳过校验", "LIFECYCLE_GUARD_UNAVAILABLE")
+        result = evaluate(node, {name: {"status": "observed", "value": value} for name, value in values.items()})
+        if result["truth"] not in ("true", "false"):
+            raise invalid("业务条件缺少可核验的属性事实", "LIFECYCLE_GUARD_UNAVAILABLE")
+        return result["truth"] == "true"
     for item in items:
         field, op = item["field"], item["op"]
         if field not in values:
@@ -162,7 +189,7 @@ def evaluate_lifecycle(plan, before, after, *, params=None, action_code=None, tr
         )
     transition = matches[0]
     guards, effects = contract(transition.get("guard"), "guard"), contract(transition.get("effect"), "effect")
-    if not guard_passed(guards, before):
+    if not guard_passed(guards, before, plan.get("conditionDefinitions")):
         raise invalid("生命周期迁移条件未满足", "LIFECYCLE_GUARD_FAILED")
     result = {}
     for api, source in effects.items():

@@ -10,11 +10,11 @@ import io
 import re
 from copy import deepcopy
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Query, Response
-from pydantic import Field, model_validator
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from pydantic import ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select
 
 from app.common.audit import audit
@@ -906,3 +906,101 @@ async def export_page(pid: str, session: SessionDep, user: CurrentUserDep, ctx: 
 
 
 __all__ = ["card_from_turn", "next_run", "pages"]
+
+
+class TemplateCardEdit(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(min_length=1, max_length=32)
+    title: str = Field(min_length=1, max_length=60)
+
+
+TemplateId = Annotated[str, Path(min_length=1, max_length=64, pattern=r"^[^\x00]+$")]
+
+
+class TemplateEdit(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=60)
+    scene: str = Field(min_length=1, max_length=32)
+    desc: str = Field(max_length=5000)
+    lock_version: int = Field(ge=1, strict=True)
+    cards: list[TemplateCardEdit] | None = Field(default=None, max_length=100)
+
+    @model_validator(mode="after")
+    def valid_content(self):
+        from app.modules.static.schemas import ItemIn
+
+        self.name, self.scene = self.name.strip(), self.scene.strip()
+        if not self.name or not self.scene:
+            raise ValueError("模板名称和场景不能为空")
+        if self.cards is not None:
+            if len({card.key for card in self.cards}) != len(self.cards):
+                raise ValueError("模板卡片不能重复")
+            for card in self.cards:
+                card.title = card.title.strip()
+                if not card.title:
+                    raise ValueError("卡片标题不能为空")
+        ItemIn.jsonb_text(self.model_dump())
+        return self
+
+
+async def editable_template(session, user, tid, version):
+    from app.core.errors import Conflict
+
+    await get_adapter(session).xact_lock(session, "qa.template.code")
+    row = (await session.scalars(r.TemplateRepo(session).list_query(None, None).where(
+        QaTemplate.code == tid
+    ).with_for_update().execution_options(populate_existing=True))).first()
+    if row is None:
+        raise NotFound("模板不存在")
+    if not svc.can_manage_template(user, row):
+        raise Forbidden("仅模板创建者或本体所有者可维护此模板")
+    if row.lock_version != version:
+        raise Conflict("模板已修改，请刷新后重新编辑", code="VERSION_CONFLICT")
+    return row
+
+
+@pages.put("/templates/{tid}")
+async def update_template(
+    tid: TemplateId, body: TemplateEdit, session: SessionDep, user: CurrentUserDep, request: Request
+):
+    from app.modules.admin.repo import insert_audit
+
+    row = await editable_template(session, user, tid, body.lock_version)
+    if await session.scalar(
+        select(QaTemplate.id).where(QaTemplate.name == body.name, QaTemplate.id != row.id)
+    ):
+        raise DuplicateKey("已有同名模板")
+    if body.cards is not None:
+        existing = {card.card_key: card for card in row.cards}
+        if any(card.key not in existing for card in body.cards):
+            raise NotFound("模板卡片已变化，请刷新后编辑")
+        cards = []
+        for order, card in enumerate(body.cards):
+            saved = existing[card.key]
+            saved.title, saved.sort_order = card.title, order
+            cards.append(saved)
+        row.cards = cards
+        # Card-only changes also advance the parent version.
+        row.lock_version += 1
+    row.name, row.scene, row.description = body.name, body.scene, body.desc
+    await session.flush()
+    await insert_audit(session, actor=f"{user.name}（{user.id}）", action="编辑页面模板", target=tid,
+                       ip=request.client.host if request.client else "", created_by=user.id)
+    can_create, reason = await execution.template_capability(session, row)
+    from app.modules.qa.schemas import TemplateOut
+
+    return TemplateOut.model_validate({**svc.template_out(row), "can_manage": True,
+                                      "can_create": can_create, "unavailable_reason": reason})
+
+
+@pages.delete("/templates/{tid}", status_code=204)
+async def delete_template(tid: TemplateId, session: SessionDep, user: CurrentUserDep, request: Request,
+                          lock_version: int = Query(alias="lockVersion", ge=1)):
+    from app.modules.admin.repo import insert_audit
+
+    row = await editable_template(session, user, tid, lock_version)
+    await session.delete(row)
+    await session.flush()
+    await insert_audit(session, actor=f"{user.name}（{user.id}）", action="删除页面模板", target=tid,
+                       ip=request.client.host if request.client else "", created_by=user.id)
+    return Response(status_code=204)

@@ -238,6 +238,8 @@ class TemplateOut(ApiModel):
     desc: str
     can_create: bool = False
     unavailable_reason: str | None = None
+    can_manage: bool = False
+    lock_version: int = 1
 
 
 # ---------------------------------------------------------------- 对象类型

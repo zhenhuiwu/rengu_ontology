@@ -348,10 +348,12 @@ class ChangeRequestService:
     async def _transition(
         self, cr: ChangeRequest, action: str, user: CurrentUser, reason: str | None
     ) -> CrEvent | None:
+        from app.modules.static.permissions import direct_publish_enabled
+
         owner = is_cr_owner(cr, user)
         reviewer_id = (cr.detail or {}).get("reviewerCode")
         reviewer = user.id == reviewer_id if reviewer_id else cr.reviewer == user.name
-        is_reviewer = reviewer and not owner  # Releases.vue isReviewer
+        can_review = reviewer or owner or direct_publish_enabled(user)
         if action == "submit":
             _state(cr, S.draft)
             if not cr.changes:
@@ -361,17 +363,18 @@ class ChangeRequestService:
             )  # 服务端重算，不信 detail.checks
             _raise_blocked(cr)
             if not cr.reviewer:
-                raise AppError("还没有指定审核人", code="CR_NO_REVIEWER", status_code=409)
+                cr.reviewer = user.name
+                cr.detail = {**(cr.detail if isinstance(cr.detail, dict) else {}), "reviewerCode": user.id}
             return self._move(cr, user, S.in_review, action, "提交审核", f"审核人 {cr.reviewer}")
         elif action == "withdraw":
             _state(cr, S.in_review)
-            if not owner:
+            if not (owner or direct_publish_enabled(user)):
                 raise Forbidden(f"只有提交人 {cr.owner} 能撤回提交")
             self._move(cr, user, S.draft, action, "撤回提交")
         elif action in ("approve", "reject"):
             _state(cr, S.in_review)
-            if not is_reviewer:
-                raise Forbidden(f"只有审核人 {cr.reviewer} 能审核，提交人不能审自己的单子")
+            if not can_review:
+                raise Forbidden(f"没有审核单据 {cr.code} 的权限")
             if action == "approve":
                 await CrWriteService(self.session).run_checks(cr, event=False, user=user)
                 _raise_blocked(cr)

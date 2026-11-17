@@ -33,10 +33,16 @@ scope.run(() => runInNewContext(compiled, {
     if (name.endsWith('.vue')) return {};
     if (name === '@/api/http') return { currentApiContext: () => context };
     if (name === '@/composables/useReadonly') return { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) };
+    if (name === '@/composables/useAdaptivePageSize') return { useAdaptivePageSize: () => ({ size: vue.ref(10) }) };
+    if (name === '@/tableColumns') return { fitColumns: value => value };
+    if (name === '@/utils/definitionCode') return { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`, isGeneratedCode: () => false, functionCodeName: () => undefined };
+    if (name === '@/stores/auth') return { useAuthStore: () => ({ user: { functionPermissions: { functions: 'manage' } } }) };
+    if (name === '@/stores/app') return { useAppStore: () => ({ workspace: { role: 'owner' } }) };
     if (name === '@/api/functions') return {
       listFunctionJobs: (...args) => { const request = { args, ...deferred() }; lists.push(request); return request.promise; },
       getFunctionJob: (...args) => { const request = { args, ...deferred() }; details.push(request); return request.promise; },
       controlFunctionJob: (...args) => { const request = { args, ...deferred() }; operations.push(request); return request.promise; },
+      reviewFunctionJobNotAccepted: (...args) => { const request = { args, ...deferred() }; operations.push(request); return request.promise; },
     };
     throw new Error(`Missing dependency ${name}`);
   },
@@ -90,14 +96,18 @@ realScope.run(() => runInNewContext(ts.transpileModule(`${realScript}\nexport { 
     if (name.endsWith('.vue')) return {};
     if (name === 'vue-router') return { useRoute: () => route, useRouter: () => ({ replace: async ({ query }) => Object.assign(route.query, query) }) };
     if (name === 'ant-design-vue') return { message: { info() {}, error() {}, warning() {}, success() {} } };
+    if (name === '@ant-design/icons-vue') return {};
     if (name === '@/api/http') return { currentApiContext: () => context, isApiError: () => false };
-    if (name === '@/api/assistant') return { consumeAssistantPrefill: () => null };
+    if (name === '@/api/assistant') return { consumeAssistantPrefill: () => null, isAssistantPrefillCurrent: () => false };
     if (name === '@/api/static') return { invalidateStaticAfterWrite() {} };
     if (name === '@/stores/confirm') return { useConfirmStore: () => ({}) };
     if (name === '@/composables/useReadonly') return { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) };
     if (name === '@/composables/useUnsavedGuard') return { useUnsavedGuard: () => action => action(), confirmDiscard: async () => true };
     if (name === '@/composables/useDefinitionDelete') return { useDefinitionDelete: () => ({}) };
     if (name === '@/composables/useAssistantDraft') return { useAssistantCurrentDefinition() {} };
+    if (name === '@/utils/definitionCode') return { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`, isGeneratedCode: () => false, functionCodeName: () => undefined };
+    if (name === '@/tableColumns') return { fitColumns: columns => columns };
+    if (name === '@/composables/useAdaptivePageSize') return { useAdaptivePageSize: () => ({ size: vue.ref(10) }) };
     if (name === '@/api/functions') return {
       listFunctions: async () => ({ items: [], total: 0, page: 1 }),
       getFunction: async () => ({ id: 'fn', runtimeMode: 'remote_job', version: 'v1', sampleIn: {}, remote: {}, usedBy: [], inputs: [], output: {} }),

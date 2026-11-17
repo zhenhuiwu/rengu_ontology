@@ -1,0 +1,85 @@
+{
+  "flow": {
+    "total": 5,
+    "nodes": 18,
+    "errors": []
+  },
+  "rule": {
+    "status": 200,
+    "total": 20,
+    "items": [
+      {
+        "kind": "rule",
+        "runId": "RH-20fe7ee92081790337d2c1812ed7e62acd30a699bdc6e9fb3e1234766b66",
+        "name": "合成评分远程函数检查 · 规则命中",
+        "status": "告警",
+        "at": "2026-11-05 11:10:21"
+      },
+      {
+        "kind": "rule",
+        "runId": "RH-5c58ac8ac9748f5d1b8dc5d77c4f60a6319ad80334580369ff283ee1d487",
+        "name": "合成事件启动多步工单 · 规则命中",
+        "status": "告警",
+        "at": "2026-11-05 11:05:51"
+      },
+      {
+        "kind": "rule",
+        "runId": "RH-a7fd254cd7c5b00306037b3fb67d22e2e361d334fe0ad80c720279900bc1",
+        "name": "合成评分远程函数检查 · 规则命中",
+        "status": "告警",
+        "at": "2026-11-05 11:05:51"
+      },
+      {
+        "kind": "rule",
+        "runId": "RH-89373ae94150cd6b315cdaaf14e8fe1c92d1ecdc6eeb9439f7b1484001f8",
+        "name": "合成评分远程函数检查 · 规则命中",
+        "status": "已去重",
+        "at": "2026-11-05 10:05:31"
+      },
+      {
+        "kind": "rule",
+        "runId": "RH-030558aae7b62aa9a465c44b169bdead9b874a2257939e4a8fd2ea594f0d",
+        "name": "合成评分远程函数检查 · 规则命中",
+        "status": "告警",
+        "at": "2026-11-05 10:05:31"
+      },
+      {
+        "kind": "rule",
+        "runId": "RH-22f2d248ae50d6fd077245f7893c1bcd19527eeccec0a36a0fc8efd0fed0",
+        "name": "合成评分远程函数检查 · 规则命中",
+        "status": "告警",
+        "at": "2026-11-05 10:01:14"
+      },
+      {
+        "kind": "rule",
+        "runId": "RH-abbd79746be09002dded6d35473c2d677729a6453ef534c387681f0eaa71",
+        "name": "合成评分远程函数检查 · 规则命中",
+        "status": "告警",
+        "at": "2026-11-05 09:57:34"
+      },
+      {
+        "kind": "rule",
+        "runId": "RH-7915a3d67b92be484de754f4a1ba5fab3684d43abb566ac8cd3a3f4750d8",
+        "name": "合成评分变更自动工单 · 规则命中",
+        "status": "告警",
+        "at": "2026-11-05 09:57:33"
+      },
+      {
+        "kind": "rule",
+        "runId": "RH-e8f3611028498c32421bfbf2541215c53e18bf0ff1d3d093e7a0e48ace97",
+        "name": "合成评分远程函数检查 · 规则命中",
+        "status": "告警",
+        "at": "2026-11-05 04:56:44"
+      },
+      {
+        "kind": "rule",
+        "runId": "RH-f08e04a34fc5e7b471f90a89dab26f79e93cb2cc287249bfa4a95004ab37",
+        "name": "合成评分变更自动工单 · 规则命中",
+        "status": "告警",
+        "at": "2026-11-05 04:54:44"
+      }
+    ],
+    "nodes": 1,
+    "errors": []
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "date": "2026-11-11",
+  "scope": "M0-M4 bounded pilot; synthetic actions only",
+  "revision": "handoff-r6",
+  "git": {
+    "branch": "main",
+    "head": "484d94a",
+    "committed": false
+  },
+  "backendTests": {
+    "taskMetadataEvidenceAndCore": 160,
+    "machineSdkMcpCompatibility": 104,
+    "totalDistinct": 264,
+    "fullRepoSuite": false
+  },
+  "frontendChecks": {
+    "scripts": [
+      "check-qa-read-tasks",
+      "check-qa-inline-action",
+      "check-qa-session-context",
+      "check-rule-trigger-state"
+    ],
+    "typecheck": "passed",
+    "productionBuild": "passed",
+    "deployed": false
+  },
+  "realModel": {
+    "model": "qwen-flash",
+    "passed": 12,
+    "total": 12,
+    "firstAttemptPassed": 12,
+    "originalTaskRecoveries": 0,
+    "modelRequests": 36,
+    "toolDispatches": 27,
+    "logicalObjectReads": 81,
+    "userSupplements": 0,
+    "syntheticConfirmations": 3,
+    "states": {
+      "completed": 9,
+      "waiting_input": 3
+    },
+    "byScenario": {
+      "clean": {
+        "passed": 3,
+        "total": 3
+      },
+      "dirty": {
+        "passed": 3,
+        "total": 3
+      },
+      "missing": {
+        "passed": 3,
+        "total": 3
+      },
+      "action": {
+        "passed": 3,
+        "total": 3
+      }
+    },
+    "evidence": "2026-11-11-goal-model-final-release.json",
+    "developmentFailuresRetained": true
+  },
+  "migration": {
+    "existing0068RecordPreserved": true,
+    "head": "qa_0070_goal_read_budget",
+    "evidence": "2026-11-11-task-migration-preserved.json"
+  },
+  "pageVerification": {
+    "widths": [
+      1280,
+      1440,
+      1920
+    ],
+    "height": 900,
+    "narrowDrawerWidth": 900,
+    "horizontalOverflow": false,
+    "stablePollDraftAndFocus": true,
+    "escapeReturnsFocus": true,
+    "realWorkerRestartAtWaitingConfirmation": true,
+    "allGoalStatesRepeatedInUI": false
+  },
+  "cleanup": {
+    "testApiStopped": true,
+    "testViteStopped": true,
+    "taskWorkerStopped": true,
+    "testPostgresRemoved": true,
+    "temporaryCacheRetained": true,
+    "browserTestAccountLoggedOut": true,
+    "viewportReset": true,
+    "existingServicePids": {
+      "8000": 77600,
+      "5280": 11800
+    }
+  },
+  "notValidated": [
+    "production deployment/actions",
+    "real historical different-value read",
+    "real-service qa_ask 500 resolution",
+    "all legacy function actual returns",
+    "global prompt context budget",
+    "production scale and cross-source atomic snapshot",
+    "arbitrary-goal autonomous reliability or simulation"
+  ],
+  "sourceSha256": {
+    "backend/app/modules/qa/task_agent.py": "7e459f88295fd981cf2f0fc3b2d90847062c7914f6f61cc4428d952bf5ead1f4",
+    "backend/app/modules/qa/task_actions.py": "6b5946f1903ee1e1998781198d9750a4681af4d4f7e0ec8194653d912d2c3c16",
+    "backend/app/modules/qa/task_tools.py": "b4281e06e1ecc0626bd6de454dacb8a2f9b80f8f7def4b2721c63aa0818e1eb3",
+    "backend/app/modules/qa/task_models.py": "1181739d256ca324204d51425ea66787f09545d244bc43e37d76c5fd1c709920",
+    "backend/app/modules/qa/task_service.py": "389c102e58638452d076cef9170601555175c445f338dd9ef5a700b144c63f6a",
+    "backend/app/modules/qa/task_router.py": "291bba4f6f2a8cad71ae41a48b834b6f5155615f3a72fe2e30818b9ddc57ffb9",
+    "backend/app/modules/qa/task_worker.py": "e1d2c8d6b1bd022082d69a8afb54648e691764e298d77f2ba056a6c6e4d5f62d",
+    "backend/app/modules/qa/llm.py": "6c20ed2151e16e11d9403bf8542f2b8eabe488fc4e60533db1a98b92b79ba634",
+    "backend/app/modules/qa/explore_api.py": "42b5ce03678e28c332c51e94dbfbd48f7439f7b79ab562bb6b473dd845d0851a",
+    "backend/app/modules/dynamic/service.py": "1612491576e09d02199703b2d14a5d5f6888539d210148ec42c7013d880014f0",
+    "backend/app/modules/dynamic/row_scope.py": "ed947577ff1f88fad7baa162c344a8c92667e66ac99f4f68ce564c2dd04ac7b1",
+    "backend/app/modules/action/checker.py": "e1c55f251c376b05442f1118ffe750f9b30c5e580ae020ce32e2f51fc4a10a87",
+    "backend/app/modules/functions/executor.py": "997b86fba140e793186c96ad7295c32641ecb89857c574b488637bef2fafe940",
+    "backend/app/modules/integration/action_edits.py": "eeb6d911be0809ff20c8d88feb94bbcb679643834d2b3d1f15cea04602d216fb",
+    "backend/app/modules/integration/execution.py": "4f69ccea09d62be1a3c208897e66a9bdabaa398f8c405300e837702d70656840",
+    "backend/migrations/versions/qa_0069_goal_agent.py": "fc2d6f27ff20f39aed4a7cd2da76a4275cd12ac34324c9fbfaa344e430f72319",
+    "backend/migrations/versions/qa_0070_goal_read_budget.py": "0b781bffb5264022467329e04f27d9f590adb5a80dbb791d9b05a4314de7aa1b",
+    "backend/tests/test_qa_goal_agent.py": "1e17cabd9fd5df609fd99898ada72bc257c372a29e8578c235faaa01fedf7828",
+    "backend/tests/test_qa_task_actions.py": "ad3ae6fd143a8709dd1e5e2de01a49875797004a2b5d0a53a0236472a5e25062",
+    "backend/tests/test_qa_task_tools.py": "7dbfa7fe75e32bc5e043a8eee91ddcb1d0d675b6c4abd16da202890ffdfd700d",
+    "backend/tests/qa_goal_acceptance.py": "e38445a1c395289727cb0d5376287217671d64c62ef0993733f7934085e8e462",
+    "backend/tests/qa_task_action_support.py": "35fea4a9bec21d828bde68e951b27f1134b8692899bd981d0ae7d056bbeb68e4",
+    "frontend/src/api/qaTasks.ts": "3e64853cbd3fe2e25c09c42ab6c94dd2341dd1b841f1d478ffef7ce598ad438c",
+    "frontend/src/pages/qa/components/QaReadTaskPanel.vue": "278e0079e3e02db009fdf8235e0f96c3cec2b15ac7f6e88a7c7bf57c2d14af2a",
+    "frontend/src/pages/qa/components/QaTaskAction.vue": "ef5e1f6a0cddb0a4ce8ffcda57e677fea02e78be94b1b68f57fac6c6b51bb6fd",
+    "frontend/src/pages/qa/components/QaTaskList.vue": "792d976d892f8ed85407763a005bd21786aac744a31aec236cb3af6c352ac475",
+    "frontend/src/pages/qa/components/QaConversation.vue": "a5029df6d4afacd8ea2c520b86e79684e23d89f8bb951bf5509f71006052c4ed",
+    "frontend/src/pages/qa/Workbench.vue": "5095bfc8958965199f1b2fc73072e92a6f75977b59175f0d1b3a64d7b4e97b30",
+    "frontend/src/layouts/AppLayout.vue": "cad0976077d471736e7e97fecdd69f65278b2d37f0cd7460d16e7c350b66975c",
+    "frontend/scripts/check-qa-read-tasks.mjs": "75ddd9708795fed7185c1b4bf6938e2212fb67dc4f3193da54893be296b93712"
+  }
+}

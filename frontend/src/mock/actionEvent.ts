@@ -223,7 +223,7 @@ const GENERIC_CONDS = (a: ActionType): SubmitCond[] => [
 export const condsOf = (a: ActionType) => CONDS[a.id] ?? GENERIC_CONDS(a);
 
 /* 写回与副作用 */
-export interface OntologyEdit { op: '修改' | '新建' | '关联'; obj: string; field: string }
+export interface OntologyEdit { op: '修改' | '新建' | '删除' | '关联' | '解绑' | '函数'; obj: string; field: string }
 export interface SideEffect { kind: '通知' | '事件' | 'Webhook'; target: string; when: string; note: string }
 /** 结果未知时的处理（与外部系统页一致：超时不重试） */
 export const UNKNOWN_FOLLOWUP = '系统按幂等键自动查询，查不到再人工对账';

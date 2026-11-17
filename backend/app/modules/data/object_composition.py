@@ -180,12 +180,13 @@ def column_of(prop, main=None):
     )
 
 
-async def require_unique(session, table, key):
+async def require_unique(session, table, key, guards=None):
     """A declared 1:1 is a database invariant, not an optimistic sample."""
-    indexes = (
-        (
-            await session.execute(
-                text("""
+    if guards is None:
+        indexes = (
+            (
+                await session.execute(
+                    text("""
         SELECT array_agg(a.attname ORDER BY k.ord)
         FROM pg_index i JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace
         CROSS JOIN LATERAL unnest(i.indkey::smallint[]) WITH ORDINALITY AS k(attnum, ord)
@@ -194,12 +195,14 @@ async def require_unique(session, table, key):
           AND i.indisready AND i.indimmediate AND i.indpred IS NULL AND i.indexprs IS NULL
           AND k.ord <= i.indnkeyatts GROUP BY i.indexrelid
     """),
-                {"name": table.name},
+                    {"name": table.name},
+                )
             )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
-    )
+    else:
+        indexes = guards["indexes"].get(table.name, [])
     if not any(
         set(index) in ({key}, {"ontology_id", key}) and len(index) == len(set(index)) for index in indexes
     ):
@@ -228,7 +231,7 @@ def aggregate(column, operation):
     ](column)
 
 
-async def validate_composition(session, obj, main, reads, writes, spec, *, inspector=None):
+async def validate_composition(session, obj, main, reads, writes, spec, *, inspector=None, guards=None):
     if not isinstance(spec, dict) or set(spec) != {"version", "sources"} or spec["version"] != 2:
         raise invalid("对象组合配置版本无效")
     sources = spec["sources"]
@@ -245,7 +248,7 @@ async def validate_composition(session, obj, main, reads, writes, spec, *, inspe
         raise invalid("组合主对象业务主键须具备 NOT NULL 约束")
     if not master:
         await session.execute(select(main.c[column_of(primary)]).limit(0))
-        await require_unique(session, main, column_of(primary))
+        await require_unique(session, main, column_of(primary), guards)
     props = {p.api_name: p for p in obj.properties}
     seen, tables = set(), []
     mirrors = (
@@ -289,7 +292,7 @@ async def validate_composition(session, obj, main, reads, writes, spec, *, inspe
                     )
                 ):
                     raise invalid("补充本地表已有对象绑定，须使用其受控对象来源以继承治理")
-            table, _ = await inspect_table(session, name, inspector=inspector)
+            table, _ = await inspect_table(session, name, inspector=inspector, guards=guards)
         if (
             join_key not in table.c
             or main.c[main_key].type._type_affinity is not table.c[join_key].type._type_affinity
@@ -309,7 +312,7 @@ async def validate_composition(session, obj, main, reads, writes, spec, *, inspe
             if source_pk is None or source_pk.source_column != join_key:
                 raise invalid("一对一镜像来源必须通过已验证唯一的业务主键关联")
         elif source["cardinality"] == "one":
-            await require_unique(session, table, join_key)
+            await require_unique(session, table, join_key, guards)
         fields = source["fields"]
         if not isinstance(fields, dict) or not fields or len(fields) > 100:
             raise invalid("每个补充来源须配置 1 至 100 个字段")
@@ -382,24 +385,28 @@ async def validate_composition(session, obj, main, reads, writes, spec, *, inspe
         from app.db.session import get_qa_readonly_engine
         from app.modules.qa.readonly import scope_readonly_conn
 
-        try:
-            from app.common.object_identity import row_source
+        from app.common.object_identity import row_source
 
-            readable = row_source(mirror) if mirror else table
-            scope_column = mirror.scope_column if mirror else "ontology_id"
-            async with get_qa_readonly_engine().connect() as conn, conn.begin():
-                await scope_readonly_conn(conn, obj.ontology_id)
-                await conn.execute(
-                    select(
-                        readable.c[join_key],
-                        readable.c[scope_column],
-                        *[readable.c[f["column"]] for f in fields.values()],
-                    ).limit(0)
-                )
-        except AppError:
-            raise
-        except Exception:
-            raise invalid("只读账号缺少补充来源字段读取权限") from None
+        readable = row_source(mirror) if mirror else table
+        scope_column = mirror.scope_column if mirror else "ontology_id"
+        needed = {join_key, scope_column, *[f["column"] for f in fields.values()]}
+        granted = set((guards or {}).get("grants", {}).get(table.name, ()))
+        cached = guards is not None and guards.get("grants_loaded") and mirror is None and needed <= granted
+        if not cached:
+            try:
+                async with get_qa_readonly_engine().connect() as conn, conn.begin():
+                    await scope_readonly_conn(conn, obj.ontology_id)
+                    await conn.execute(
+                        select(
+                            readable.c[join_key],
+                            readable.c[scope_column],
+                            *[readable.c[f["column"]] for f in fields.values()],
+                        ).limit(0)
+                    )
+            except AppError:
+                raise
+            except Exception:
+                raise invalid("只读账号缺少补充来源字段读取权限") from None
         tables.append(mirror or table)
     return tables
 
@@ -572,6 +579,71 @@ async def external_composition_available(session):
     """)
         )
     )
+
+
+def composition_stamp(spec, version=0):
+    """Hash a non-empty supplementary contract. Empty means the composed read is unchanged."""
+    if not spec:
+        return "0"
+    payload = {"version": int(version or 0), "supplementary": spec}
+    return hashlib.sha256(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode()
+    ).hexdigest()
+
+
+async def composition_stamps(session, codes):
+    """Batch stamps for the codes being defined. External composition overrides a local spec."""
+    from app.modules.data.models import ExternalReadBinding, GovernedBinding
+
+    wanted = [code for code in dict.fromkeys(codes) if isinstance(code, str) and code]
+    stamps = {code: "0" for code in wanted}
+    if not wanted:
+        return stamps
+    oid = session.info.get("ontology_id")
+    if type(oid) is not int or oid <= 0:
+        return stamps
+    governed = await session.scalar(
+        text(
+            "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('public.governed_binding') "
+            "AND attname='supplementary' AND NOT attisdropped)"
+        )
+    )
+    if governed:
+        rows = (
+            await session.execute(
+                select(GovernedBinding.object_code, GovernedBinding.supplementary).where(
+                    GovernedBinding.ontology_id == oid,
+                    GovernedBinding.object_code.in_(wanted),
+                )
+            )
+        ).all()
+        for code, spec in rows:
+            if spec:
+                stamps[code] = composition_stamp(spec, 0)
+    if await external_composition_available(session):
+        rows = (
+            await session.execute(
+                select(
+                    ExternalReadBinding.object_code,
+                    ExternalReadBinding.supplementary,
+                    ExternalReadBinding.composition_version,
+                ).where(
+                    ExternalReadBinding.ontology_id == oid,
+                    ExternalReadBinding.object_code.in_(wanted),
+                )
+            )
+        ).all()
+        for code, spec, version in rows:
+            if spec is not None:
+                stamps[code] = composition_stamp(spec, version)
+    return stamps
+
+
+async def withdraw_composition_facts(session, object_code):
+    """Same-transaction withdraw. Missing fact tables leave the binding save intact."""
+    from app.modules.semantics.service import invalidate
+
+    await invalidate(session, object_code, None)
 
 
 async def external_composition(session, code):

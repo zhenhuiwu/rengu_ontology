@@ -1,0 +1,217 @@
+{
+  "9:UiOfficeDevice": {
+    "status": 200,
+    "data": {
+      "items": [],
+      "total": 0,
+      "page": 1,
+      "size": 20,
+      "titleProp": "name",
+      "bound": false,
+      "boundProps": [],
+      "facets": [],
+      "canExport": false,
+      "dataVersion": "current"
+    }
+  },
+  "9:UiInspectionRecord": {
+    "status": 200,
+    "data": {
+      "items": [],
+      "total": 0,
+      "page": 1,
+      "size": 20,
+      "titleProp": "id",
+      "bound": false,
+      "boundProps": [],
+      "facets": [],
+      "canExport": false,
+      "dataVersion": "current"
+    }
+  },
+  "8:OfficeDevice": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "id": "1",
+          "title": "fixture-device-1",
+          "values": {
+            "id": 1,
+            "name": "fixture-device-1",
+            "status": "ready",
+            "score": 10,
+            "peer_count": 2,
+            "peer_score_total": 50
+          }
+        },
+        {
+          "id": "2",
+          "title": "fixture-device-2",
+          "values": {
+            "id": 2,
+            "name": "fixture-device-2",
+            "status": "ready",
+            "score": 40,
+            "peer_count": 2,
+            "peer_score_total": 50
+          }
+        },
+        {
+          "id": "3",
+          "title": "fixture-device-3",
+          "values": {
+            "id": 3,
+            "name": "fixture-device-3",
+            "status": "standby",
+            "score": 45,
+            "peer_count": 1,
+            "peer_score_total": 45
+          }
+        }
+      ],
+      "total": 3,
+      "page": 1,
+      "size": 20,
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "id",
+        "name",
+        "status",
+        "score",
+        "peer_count",
+        "peer_score_total"
+      ],
+      "facets": [],
+      "canExport": false,
+      "dataVersion": "current",
+      "mirrorCompleteness": "full",
+      "dataSource": {
+        "objectType": "OfficeDevice",
+        "mode": "cdc",
+        "status": "succeeded",
+        "mirrorRunId": 28,
+        "mirrorCompleteness": "full",
+        "deletionsAligned": true,
+        "dataUpdatedAt": "2026-11-05T03:10:16.318441+00:00",
+        "dataCheckedAt": "2026-11-05T08:15:57.668199+00:00",
+        "dataPublishedAt": null,
+        "cdc": {
+          "mode": "cdc",
+          "error": null,
+          "phase": "streaming",
+          "enabled": true,
+          "captureMode": "binlog",
+          "heartbeatAt": "2026-11-05T08:15:57.668199+00:00",
+          "pendingCount": null,
+          "lastAppliedAt": "2026-11-05T03:10:16.318441+00:00",
+          "lastObservedAt": "2026-11-05T08:15:57.668199+00:00",
+          "pendingAckCount": 0,
+          "restartRequired": false,
+          "lastSourceEventAt": "2026-11-05T03:10:15+00:00"
+        },
+        "mainKind": "mirror",
+        "kind": "composition",
+        "fields": {
+          "peer_count": {
+            "column": "id",
+            "conflict": "reject",
+            "aggregate": "count",
+            "outputColumn": "peer_count",
+            "table": "office_device_view",
+            "cardinality": "many"
+          },
+          "peer_score_total": {
+            "column": "score",
+            "conflict": "reject",
+            "aggregate": "sum",
+            "outputColumn": "peer_score_total",
+            "table": "office_device_view",
+            "cardinality": "many"
+          }
+        },
+        "sources": [
+          {
+            "table": "office_device_view",
+            "fields": {
+              "peer_count": {
+                "column": "id",
+                "conflict": "reject",
+                "aggregate": "count"
+              }
+            },
+            "joinKey": "status",
+            "mainKey": "status",
+            "objectType": "OfficeDeviceView",
+            "cardinality": "many"
+          },
+          {
+            "table": "office_device_view",
+            "fields": {
+              "peer_score_total": {
+                "column": "score",
+                "conflict": "reject",
+                "aggregate": "sum"
+              }
+            },
+            "joinKey": "status",
+            "mainKey": "status",
+            "objectType": "OfficeDeviceView",
+            "cardinality": "many"
+          }
+        ],
+        "dataSources": [
+          {
+            "objectType": "OfficeDevice",
+            "mode": "cdc",
+            "status": "succeeded",
+            "mirrorRunId": 28,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T03:10:16.318441+00:00",
+            "dataCheckedAt": "2026-11-05T08:15:57.668199+00:00",
+            "dataPublishedAt": null,
+            "cdc": {
+              "mode": "cdc",
+              "error": null,
+              "phase": "streaming",
+              "enabled": true,
+              "captureMode": "binlog",
+              "heartbeatAt": "2026-11-05T08:15:57.668199+00:00",
+              "pendingCount": null,
+              "lastAppliedAt": "2026-11-05T03:10:16.318441+00:00",
+              "lastObservedAt": "2026-11-05T08:15:57.668199+00:00",
+              "pendingAckCount": 0,
+              "restartRequired": false,
+              "lastSourceEventAt": "2026-11-05T03:10:15+00:00"
+            }
+          },
+          {
+            "objectType": "OfficeDeviceView",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 32,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-04T19:44:29.173618+00:00",
+            "dataCheckedAt": "2026-11-04T19:44:29.173618+00:00",
+            "dataPublishedAt": "2026-11-04T19:44:29.173618+00:00"
+          },
+          {
+            "objectType": "OfficeDeviceView",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 32,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-04T19:44:29.173618+00:00",
+            "dataCheckedAt": "2026-11-04T19:44:29.173618+00:00",
+            "dataPublishedAt": "2026-11-04T19:44:29.173618+00:00"
+          }
+        ],
+        "compositionVersion": 2
+      }
+    }
+  }
+}

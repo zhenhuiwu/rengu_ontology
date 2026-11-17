@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from croniter import croniter
 from sqlalchemy import func, select
 
+from app.common.ontology import uses_unscoped_identity
 from app.common.auth import check_func, resolve_user
 from app.core.clock import now
 from app.core.errors import AppError
@@ -36,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 def fingerprint(user):
     identity = [user.id, user.func, user.roles, user.row_filters, user.attrs]
-    if user.ontology_id != 1:
+    if not uses_unscoped_identity(user.ontology_id):
         identity.insert(0, user.ontology_id)
     return hashlib.sha256(json.dumps(identity, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -141,7 +142,7 @@ async def claim(session, cursor_id):
     cursor.next_at = next_slot(trigger, at)
 
 
-async def create_alerts(session, user, rule, run, matches):
+async def create_alerts(session, user, rule, run, matches, *, goal_origin=None):
     obj = await session.scalar(select(ObjectType).where(ObjectType.code == rule.obj_kind))
     at, counts = now(), {"alerts": 0, "notifications": 0, "deduped": 0, "actions": 0}
     output_result = HitResult.notified if rule.output == RuleOutput.notify else HitResult.alert
@@ -251,14 +252,19 @@ async def create_alerts(session, user, rule, run, matches):
 
             context = SimpleNamespace(obj_kind=rule.obj_kind, object_id=item["objId"],
                                       obj_label=item["objLabel"], payload={})
-            await stage_action(session, user, rule, context, [], alert, item["value"], origin={"kind": "schedule", "scheduleRunId": run.id})
+            receipt = await stage_action(session, user, rule, context, [], alert, item["value"],
+                origin={"kind": "schedule", "scheduleRunId": run.id, **({"goalRuntime":goal_origin} if goal_origin else {})})
+            if goal_origin and receipt.get("actionId"):
+                counts.setdefault("resources",[]).append({"kind":"action","id":receipt["actionId"]})
             counts["actions"] += 1
         if ((rule.trigger or {}).get("automation") or {}).get("enabled"):
             from app.modules.automation.rule_binding import start_from_rule
             context = SimpleNamespace(obj_kind=rule.obj_kind, object_id=item["objId"],
                                       obj_label=item["objLabel"], payload={})
-            await start_from_rule(session, user, rule, context, alert,
-                origin={"kind": "schedule", "scheduleRunId": run.id})
+            receipt = await start_from_rule(session, user, rule, context, alert,
+                origin={"kind": "schedule", "scheduleRunId": run.id, **({"goalRuntime":goal_origin} if goal_origin else {})})
+            if goal_origin and receipt.get("automationRunId"):
+                counts.setdefault("resources",[]).append({"kind":"automation","id":receipt["automationRunId"]})
             counts["flows"] = counts.get("flows", 0) + 1
     return counts
 

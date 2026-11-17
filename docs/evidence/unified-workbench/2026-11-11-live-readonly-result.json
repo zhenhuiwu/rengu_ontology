@@ -1,0 +1,23 @@
+{
+  "observedVia": "authorized human Cookie UI at 127.0.0.1:5280; current ontology 6",
+  "sessionId": "S0028",
+  "taskId": "QT-f5bb22b80abb488197547a2f63b8ee87",
+  "state": "completed",
+  "taskType": "goal-agent-v1",
+  "goalRevision": 1,
+  "readOnlyConstraint": true,
+  "relationId": "L-0001",
+  "source": "PltPlatform.equip_id",
+  "target": "EqpEquipment.equip_id",
+  "counts": {"platformRows": 59, "equipmentRows": 9, "checkedRows": 68, "missingKeys": 0, "duplicateTargetKeys": 0, "unmatchedPlatforms": 0},
+  "platformReadAt": "2026-11-11 13:25:10",
+  "equipmentReadAt": "2026-11-11 13:25:10",
+  "equipmentCaptureTimeShown": "2026-11-06 08:38:07",
+  "equipmentCdcState": "reconnecting",
+  "freshness": "unknown; captured-data result only",
+  "crossSourceAtomicSnapshot": false,
+  "budget": {"readsUsed": 2, "readLimit": 24, "modelUsed": 3, "modelLimit": 12, "toolUsed": 1, "toolLimit": 12},
+  "actionStepsObserved": 0,
+  "historyAndActualDifferentValuesTested": false,
+  "runtime": {"apiNativePid": 90784, "apiLauncherPid": 43784, "readOnlyWorkerNativePid": 80464, "readOnlyWorkerLauncherPid": 90644, "workerArgs": "--ontology 6 --read-only", "healthz": "ok", "readyz": "ok"}
+}

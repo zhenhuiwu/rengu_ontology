@@ -2,25 +2,60 @@
 
 from app.modules.governance.policy import (
     decide,
-    effective_policies,
-    load_definition,
+    policy_states,
     policy_graph,
+    load_definition,
     policy_roles,
+    operation_policy,
 )
 from app.modules.static.lineage import identity
+from app.common.auth import owns_current_workspace
+
+CATALOG_OPERATIONS = {
+    "objects": ("object", "read"), "metrics": ("metric", "aggregate"),
+    "functions": ("function", "invoke"), "actions": ("action", "execute"),
+    "rules": ("rule", "read"), "events": ("event", "read"),
+}
+
+
+async def visible_roots(session, user, kinds=None):
+    if owns_current_workspace(session, user):
+        return None
+    if kinds is not None and not any(section in CATALOG_OPERATIONS for section in kinds):
+        return {}
+    definition = await load_definition(session)
+    if not definition["resources"]:
+        return None
+    states = await policy_states(session, definition)
+    roles = await policy_roles(session, user)
+    by_kind = {kind: (section, operation) for section, (kind, operation) in CATALOG_OPERATIONS.items()
+        if kinds is None or section in kinds}
+    result = {section: [] for section in CATALOG_OPERATIONS}
+    purpose = session.info.get("data_purpose")
+    operations = {operation: operation_policy(definition, roles, purpose, operation) for _, operation in by_kind.values()}
+    for node in (await policy_graph(session))["nodes"]:
+        if node["kind"] in by_kind:
+            section, operation = by_kind[node["kind"]]
+            decision = decide(operations[operation], states, roles, node["id"], operation, purpose)
+            if decision["allowed"]:
+                result[section].append(node["code"])
+    return result
 
 
 async def filter_catalog(session, user, catalog):
+    if owns_current_workspace(session, user):
+        return catalog
     definition = await load_definition(session)
     if not definition["resources"]:
         return catalog
-    graph = await policy_graph(session)
-    states = effective_policies(definition, graph)
+    states = await policy_states(session, definition)
     roles = await policy_roles(session, user)
     purpose = session.info.get("data_purpose")
+    operations = {operation: operation_policy(definition, roles, purpose, operation)
+        for section, (_, operation) in CATALOG_OPERATIONS.items() if section in catalog}
 
     def allowed(kind, code, operation="read", *parts):
-        return decide(definition, states, roles, identity(kind, code, *parts), operation, purpose)
+        return decide(operations[operation], states, roles, identity(kind, code, *parts), operation, purpose)
 
     result = {**catalog}
     if "objects" in result:
@@ -35,13 +70,9 @@ async def filter_catalog(session, user, catalog):
                     properties.append({**prop, "governanceMask": decision["mask"]})
             objects.append({**obj, "properties": properties})
         result["objects"] = objects
-    for section, kind, operation in (
-        ("metrics", "metric", "aggregate"),
-        ("functions", "function", "invoke"),
-        ("actions", "action", "execute"),
-        ("rules", "rule", "read"),
-        ("events", "event", "read"),
-    ):
+    for section, (kind, operation) in CATALOG_OPERATIONS.items():
+        if section == "objects":
+            continue
         if section in result:
             result[section] = [
                 row for row in catalog[section] if allowed(kind, row["id"], operation)["allowed"]

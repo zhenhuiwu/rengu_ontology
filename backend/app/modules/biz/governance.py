@@ -102,7 +102,3 @@ ORDER_LINE_GOV = GovernedTable(
 
 register_governed(STORE_GOV, ORDER_GOV, ORDER_LINE_GOV, PRODUCT_GOV)
 
-# This local demo is explicitly enabled in the deployment environment only.
-import os
-if os.environ.get("RENGU_RESCUE_DEMO") == "1":
-    from app.modules.biz import rescue_demo as _rescue_demo  # noqa: F401

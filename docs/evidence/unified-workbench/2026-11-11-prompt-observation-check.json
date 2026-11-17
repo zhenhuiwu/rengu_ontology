@@ -1,0 +1,23 @@
+{
+  "syntheticOnly": true,
+  "database": "rengu_test_unified_ui",
+  "loopbackPort": 55440,
+  "transactionReadOnly": true,
+  "taskId": "QT-9f77c20643db45188649a0b753944ff2",
+  "reconstructedFromPersistedTaskAndSteps": true,
+  "actualModelHttpBytesCaptured": false,
+  "observations": {
+    "count": 1,
+    "stepIds": ["r1s002"],
+    "operation": "inspect_relation",
+    "state": "completed",
+    "summary": {"status": "findings", "sourceRows": 3, "targetRows": 2, "foreignKeyNulls": 1, "orphans": 1},
+    "findings": {"count": 2, "sampleIdCountEach": 1, "identityFields": ["objectType", "property", "role"]},
+    "sourceReadFields": ["schemaVersion", "consistency", "dataSources"],
+    "dataSourceCount": 2,
+    "dataSourceFields": ["objectType", "readAt", "readMode", "sourceType", "table"]
+  },
+  "anomalyFollowupCoverage": {"anomalyCount": 2, "observedCount": 0, "unreadCount": 2},
+  "budget": {"modelUsed": 4, "readsUsed": 2},
+  "result": "The persisted facts are included by the current prompt builder; repeated planning remains a model reliability limitation."
+}

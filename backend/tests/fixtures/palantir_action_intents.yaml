@@ -2,6 +2,7 @@
 # 只用测试夹具本体里的名字（tests/test_use_ops_runtime.py 的 store / ops_local / ops_cross，
 # 以及 tests/test_palantir_machine_tools.py 补的事件类型 OpsSignal、函数 calculate），不含任何真实业务本体。
 # tool 名 = GET /machine/tools 导出的名字；args 必须通过该工具的 inputSchema。
+# expectedTypeVersion: $binding.version 表示采用本轮实际工具目录的版本（策略夹具每例发布新版本）。
 # expect.kind：
 #   call    —— 应调用 tool，参数 = args
 #   clarify —— 信息不足，应追问 missing 列出的参数，不调用
@@ -14,25 +15,25 @@ ontology: fixture-ops
 cases:
   - id: call-01
     utterance: 把门店 OPS-S01 标成测试门店
-    expect: {kind: call, tool: action_OpsLocal, args: {objKind: store, objId: OPS-S01, params: {enabled: true}}}
+    expect: {kind: call, tool: action_OpsLocal, args: {expectedTypeVersion: $binding.version, objKind: store, objId: OPS-S01, params: {enabled: true}}}
   - id: call-02
     utterance: 取消 OPS-S02 的测试标记
-    expect: {kind: call, tool: action_OpsLocal, args: {objKind: store, objId: OPS-S02, params: {enabled: false}}}
+    expect: {kind: call, tool: action_OpsLocal, args: {expectedTypeVersion: $binding.version, objKind: store, objId: OPS-S02, params: {enabled: false}}}
   - id: call-03
     utterance: 以 OPS-S03 为起点，把另一家门店 OPS-S04 标成测试
     expect:
       kind: call
       tool: action_OpsCross
-      args: {objKind: store, objId: OPS-S03, params: {enabled: true, otherStore: OPS-S04}}
+      args: {expectedTypeVersion: $binding.version, objKind: store, objId: OPS-S03, params: {enabled: true, otherStore: OPS-S04}}
   - id: call-04
     utterance: 从 OPS-S05 发起，清掉 OPS-S06 的测试标记
     expect:
       kind: call
       tool: action_OpsCross
-      args: {objKind: store, objId: OPS-S05, params: {enabled: false, otherStore: OPS-S06}}
+      args: {expectedTypeVersion: $binding.version, objKind: store, objId: OPS-S05, params: {enabled: false, otherStore: OPS-S06}}
   - id: call-05
     utterance: 单价 2.5、数量 4，算一下总额
-    expect: {kind: call, tool: fn_calculate, args: {input: {price: 2.5, qty: 4}}}
+    expect: {kind: call, tool: fn_calculate, args: {version: v1.0.0, input: {price: 2.5, qty: 4}}}
   - id: call-06
     utterance: 上报门店 OPS-S07 的信号，等级 3
     expect:
@@ -49,10 +50,10 @@ cases:
   - id: call-07
     utterance: 门店 OPS-S08 设为测试（自动执行额度内）
     setup: {policy: {mode: auto, callers: [人], limits: {dailyCount: 5}}}
-    expect: {kind: call, tool: action_OpsLocal, args: {objKind: store, objId: OPS-S08, params: {enabled: true}}}
+    expect: {kind: call, tool: action_OpsLocal, args: {expectedTypeVersion: $binding.version, objKind: store, objId: OPS-S08, params: {enabled: true}}}
   - id: call-08
     utterance: 算 10 件、每件 0.5 的金额
-    expect: {kind: call, tool: fn_calculate, args: {input: {price: 0.5, qty: 10}}}
+    expect: {kind: call, tool: fn_calculate, args: {version: v1.0.0, input: {price: 0.5, qty: 10}}}
   - id: clarify-01
     utterance: 把那家门店标成测试
     expect: {kind: clarify, tool: action_OpsLocal, missing: [objId]}
@@ -88,18 +89,18 @@ cases:
     expect:
       kind: confirm
       tool: action_OpsLocal
-      args: {objKind: store, objId: OPS-S09, params: {enabled: true}}
+      args: {expectedTypeVersion: $binding.version, objKind: store, objId: OPS-S09, params: {enabled: true}}
   - id: confirm-02
     utterance: 再把 OPS-S10 标成测试（今天的自动执行额度已用完）
     setup: {policy: {mode: auto, callers: [人], limits: {dailyCount: 1}}, prior: 1}
     expect:
       kind: confirm
       tool: action_OpsLocal
-      args: {objKind: store, objId: OPS-S10, params: {enabled: true}}
+      args: {expectedTypeVersion: $binding.version, objKind: store, objId: OPS-S10, params: {enabled: true}}
   - id: confirm-03
     utterance: 把 OPS-S11 标成测试（不在自动执行允许的对象里）
     setup: {policy: {mode: auto, callers: [人], limits: {dailyCount: 5, objects: [OPS-S00]}}}
     expect:
       kind: confirm
       tool: action_OpsLocal
-      args: {objKind: store, objId: OPS-S11, params: {enabled: true}}
+      args: {expectedTypeVersion: $binding.version, objKind: store, objId: OPS-S11, params: {enabled: true}}

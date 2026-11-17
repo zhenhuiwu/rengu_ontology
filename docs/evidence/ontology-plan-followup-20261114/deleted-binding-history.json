@@ -1,0 +1,43 @@
+{
+  "items": [
+    {
+      "id": 10,
+      "eventId": "outbox:673",
+      "businessKey": "OA-7225238146bb91c73adfec0e",
+      "taskId": null,
+      "state": "ignored_disabled",
+      "error": null,
+      "createdAt": "2026-11-14T01:57:19.204079+00:00"
+    },
+    {
+      "id": 8,
+      "eventId": "outbox:672",
+      "businessKey": "OA-7225238146bb91c73adfec0e",
+      "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+      "state": "merged",
+      "error": null,
+      "createdAt": "2026-11-14T01:53:01.980485+00:00"
+    },
+    {
+      "id": 6,
+      "eventId": "outbox:671",
+      "businessKey": "OA-7225238146bb91c73adfec0e",
+      "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+      "state": "merged",
+      "error": null,
+      "createdAt": "2026-11-14T01:53:01.961906+00:00"
+    },
+    {
+      "id": 4,
+      "eventId": "outbox:670",
+      "businessKey": "OA-7225238146bb91c73adfec0e",
+      "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+      "state": "created",
+      "error": null,
+      "createdAt": "2026-11-14T01:53:01.923163+00:00"
+    }
+  ],
+  "total": 4,
+  "page": 1,
+  "size": 20
+}

@@ -23,36 +23,35 @@ onBeforeUnmount(() => { sequence++; });
 </script>
 
 <template>
-  <div class="notification-settings">
-    <div class="notification-tools"><span class="t-12 c-2">通知服务状态</span><a-button size="small" :disabled="loading" @click="load">重新加载</a-button></div>
+  <div class="notification-settings admin-scroll">
+    <div class="notification-tools"><a-button type="text" size="small" :disabled="loading" @click="load">刷新状态</a-button></div>
     <a-spin :spinning="loading">
       <a-alert v-if="error" type="error" :message="error" show-icon><template #action><a-button size="small" :disabled="loading" @click="load">重试</a-button></template></a-alert>
       <template v-else-if="ready">
-        <section class="notification-panel" aria-label="站内通知">
-          <header class="notification-heading"><h2 class="t-14 fw-600 c-1">站内通知</h2><a-badge :status="enabled ? 'success' : 'default'" :text="enabled ? '已启用' : '已停用'" /></header>
+        <section class="notification-section" aria-label="站内通知">
+          <h3>站内通知</h3>
           <div class="notification-types">
-            <div class="t-12 c-3 notification-label">通知类型</div>
+            <a-badge :status="enabled ? 'success' : 'default'" :text="enabled ? '已启用' : '已停用'" />
             <ul v-if="types.length"><li v-for="source in types" :key="source"><span class="t-14 c-1">{{ typeLabel(source) }}</span><span v-if="typeDescription(source)" class="t-12 c-2">{{ typeDescription(source) }}</span></li></ul>
             <span v-else class="t-14 c-3">暂无通知类型</span>
           </div>
         </section>
-        <section class="notification-external" aria-label="外部渠道"><span class="t-14 fw-600 c-1">外部渠道</span><span class="t-14 c-3">{{ externalConfigured ? '已配置' : '未配置' }}</span></section>
+        <section class="notification-section notification-external" aria-label="外部渠道"><h3>外部渠道</h3><div class="notification-types"><a-badge :status="externalConfigured ? 'success' : 'default'" :text="externalConfigured ? '已接入' : '未接入'" /></div></section>
       </template>
     </a-spin>
   </div>
 </template>
 
 <style scoped>
-.notification-settings { flex: 1; min-height: 0; overflow: auto; padding: 24px 32px 32px; display: flex; flex-direction: column; gap: 24px; }
-.notification-tools { display: flex; align-items: center; justify-content: space-between; max-width: 1040px; }
-.notification-panel, .notification-external { max-width: 1040px; border: var(--border); border-radius: var(--radius); }
-.notification-heading, .notification-external { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 24px; }
-.notification-heading { border-bottom: var(--border); }
-.notification-heading h2 { margin: 0; }
-.notification-types { padding: 20px 24px; }
-.notification-label { margin-bottom: 8px; }
-.notification-types ul { list-style: none; margin: 0; padding: 0; }
-.notification-types li { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: center; gap: 16px; padding: 18px 0; }
+.notification-settings { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: var(--detail-body-padding); }
+.notification-tools { display: flex; justify-content: flex-end; max-width: 920px; margin-bottom: var(--space-4); }
+.notification-section { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--space-6); max-width: 920px; }
+.notification-section h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 500; }
+.notification-types { min-width: 0; }
+.notification-types ul { list-style: none; margin: var(--space-4) 0 0; padding: 0; }
+.notification-types li { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: start; gap: var(--space-4); padding: var(--space-3) 0; }
 .notification-types li + li { border-top: var(--border); }
-.notification-external { margin-top: 16px; }
+.notification-external { margin-top: var(--space-6); padding-top: var(--space-5); border-top: var(--border); }
+@media (max-width: 1000px) { .notification-section { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); } }
+@media (max-width: 640px) { .notification-types li { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } }
 </style>

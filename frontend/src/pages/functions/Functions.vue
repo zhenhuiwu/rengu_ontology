@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createDefinitionCode, functionCodeName } from '@/utils/definitionCode';
 /**
  * 函数：本体里可被动作、规则调用的 Python 函数。
  * 左侧函数列表（simple 分页），右侧详情页签：定义（签名、入参 / 出参按本体对象类型标注、被谁使用）、测试运行。
@@ -12,7 +13,6 @@ const realMode = isReal('static');
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
-import InfoTip from '@/components/InfoTip.vue';
 import { useConfirmStore } from '@/stores/confirm';
 import { useReadonly } from '@/composables/useReadonly';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
@@ -40,7 +40,6 @@ const lpage = ref(1);
 watch([kw, statusF], () => { lpage.value = 1; });
 const listPaged = computed(() => paginate(listRows.value, { page: lpage.value, size: LSIZE }));
 // 状态一律灰点 + 文字（橙色只用于 待确认 / 结果未知）
-const statusBadge = (_s: OntFunction['status']) => 'default';
 
 const fn = computed(() => fns.value.find((f) => f.id === q('fn')) ?? fns.value[0]);
 const tab = computed({ get: () => q('tab') === 'test' ? 'test' : 'def', set: (v: string) => setQuery({ tab: v === 'def' ? undefined : v }) });
@@ -85,11 +84,15 @@ const formDirty = computed(() => formOpen.value && JSON.stringify(form) !== form
 const guard = useUnsavedGuard(formDirty);
 watch([formOpen, isNew, () => fn.value.id], () => {
   if (!formOpen.value) return;
-  if (isNew.value) Object.assign(form, { name: '', title: '', desc: '', timeoutS: 5, code: '' });
+  if (isNew.value) Object.assign(form, { name: createDefinitionCode('fn'), title: '', desc: '', timeoutS: 5, code: '' });
   else Object.assign(form, { name: fn.value.name, title: fn.value.title, desc: fn.value.desc, timeoutS: fn.value.timeoutS, code: fn.value.code });
   formInit.value = JSON.stringify(form);
 }, { immediate: true });
 const closeForm = async () => { if (formDirty.value && !(await confirmDiscard())) return; setQuery({ form: undefined }); };
+watch(() => form.code, code => {
+  const name = functionCodeName(code);
+  if (isNew.value && name) form.name = name;
+});
 async function save() {
   if (!form.title.trim()) { message.warning('请填写中文名'); return; }
   if (isNew.value) {
@@ -128,7 +131,6 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
           <button type="button" class="fn-item side-list-item" :class="{ on: f.id === fn.id, active: f.id === fn.id }" @click="select(f.id)">
             <span class="fn-l1 side-list-row" :title="`${f.name} · ${f.title} · ${f.usedBy.length ? f.usedBy.length + ' 处使用' : '未使用'}`">
               <span class="t-14 num fn-ellip side-list-name">{{ f.name }}</span>
-              <a-badge :status="statusBadge(f.status)" :text="f.status" class="fn-badge" />
             </span>
           </button>
         </li>
@@ -141,17 +143,15 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
     <div class="panel fn-detail">
       <div class="fn-head">
         <div class="fn-title">
-          <span class="t-20 fw-600 c-1 num">{{ fn.name }}</span>
-          <span class="t-16 c-2">{{ fn.title }}<InfoTip :text="fn.desc" /></span>
+          <span class="t-20 fw-600 c-1">{{ fn.title || fn.name }}</span>
           <a-tag>{{ fn.runtime }}</a-tag>
-          <a-badge :status="statusBadge(fn.status)" :text="fn.status" />
+          
         </div>
         <a-space>
           <a-button @click="tab = 'test'">测试运行</a-button>
           <a-tooltip :title="reason"><a-button :disabled="readonly" @click="setQuery({ form: 'edit' })">编辑</a-button></a-tooltip>
         </a-space>
       </div>
-      <div class="t-12 c-2 fn-sub">负责人 {{ fn.owner }} · 更新于 <span class="num">{{ fn.updatedAt }}</span></div>
       <a-tabs v-model:active-key="tab" class="fn-tabs">
         <a-tab-pane key="def" tab="定义" />
         <a-tab-pane key="test" tab="测试运行" />
@@ -219,7 +219,6 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
 
   <a-drawer :open="formOpen" :width="'min(640px, 100vw)'" :title="isNew ? '新建函数' : `编辑函数 · ${fn.name}`" @close="closeForm">
     <a-form layout="vertical" :model="form">
-      <a-form-item label="函数名"><a-input v-if="isNew" v-model:value="form.name" placeholder="英文小写加下划线，如 calc_score" /><a-input v-else :value="fn.name" disabled /></a-form-item>
       <a-form-item label="中文名" required><a-input v-model:value="form.title" /></a-form-item>
       <a-form-item label="说明"><a-textarea v-model:value="form.desc" :rows="2" /></a-form-item>
       <a-form-item label="超时（秒）"><a-input-number v-model:value="form.timeoutS" :min="1" :max="60" /></a-form-item>
@@ -250,7 +249,6 @@ const select = (id: string) => guard(() => setQuery({ fn: id, form: undefined })
 .fn-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 20px 4px; }
 .fn-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
 .fn-title > span { max-width: 100%; overflow-wrap: anywhere; }
-.fn-sub { padding: 0 20px; }
 .fn-tabs { padding: 0 20px; flex: none; }
 .fn-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
 .fn-body { flex: 1; min-height: 0; padding: 12px 20px 16px; }

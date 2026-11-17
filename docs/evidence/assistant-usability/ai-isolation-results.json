@@ -1,0 +1,26 @@
+[
+  {
+    "label": "metric10",
+    "url": "/build/ontology/metrics?ontology=10",
+    "checked": true,
+    "preview": [
+      "说明AI契约字段定向验收API 编码ai_intent_device_count计算公式COUNT(ReliabilityDevice.id)名称AI意图验收设备数单位台"
+    ]
+  },
+  {
+    "label": "knowledge9",
+    "url": "/build/ontology/glossary?ontology=9",
+    "checked": true,
+    "preview": [
+      "知识类型术语名称AI全新对话验收业务定义仅供界面验证，不改变任何已有知识"
+    ]
+  },
+  {
+    "label": "metric10-again",
+    "url": "/build/ontology/metrics?ontology=10",
+    "checked": true,
+    "preview": [
+      "说明AI契约字段定向验收API 编码ai_intent_device_count计算公式COUNT(ReliabilityDevice.id)名称AI意图验收设备数单位台"
+    ]
+  }
+]

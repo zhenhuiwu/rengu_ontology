@@ -2,7 +2,7 @@
 
 什么时候真连：`RENGU_DS_REAL_CONNECT=1`，或 env = prod。否则服务明确返回未开启，不模拟成功。
 
-配置 PostgreSQL/金仓 PG 协议、MySQL 与达梦驱动；可选驱动未安装时明确失败，不模拟成功。
+提供 PostgreSQL、MySQL、达梦连接及 Elasticsearch 原生读取适配；可选驱动未安装时明确失败。
 
 内省复用 auto_ontology 的思路（SQLAlchemy inspect，方言无关），但只取清单要的东西：
 schema、表名、表注释、字段数、估算行数（PG 用 pg_class.reltuples，不 count(*)）。
@@ -103,7 +103,7 @@ def permitted(kind: str, cfg: dict[str, Any]) -> bool:
 
 
 def supports(kind: str) -> bool:
-    return kind in DRIVERS or kind == "Elasticsearch"
+    return kind in ("PostgreSQL", "MySQL", "达梦 DM8", "Elasticsearch")
 
 
 @dataclass
@@ -162,6 +162,8 @@ class SourceStageError(RuntimeError):
 
 async def _read(kind: str, cfg: dict[str, Any], operation, *, stage: str = "读取数据"):
     """达梦官方驱动为同步 DBAPI，在线程中连接和内省；其余使用异步驱动。"""
+    if not supports(kind):
+        raise RuntimeError(f"当前尚未适配 {kind}，未执行连接")
     if kind == "Elasticsearch":
         raise RuntimeError("Elasticsearch 仅支持受控原生 REST 查询，不能执行 SQL 回调")
     if kind == "达梦 DM8" and cfg.get("ssl"):
@@ -259,7 +261,7 @@ def err_text(e: BaseException, password: str | None) -> str:
 
 async def test_real(kind: str, cfg: dict[str, Any]) -> ConnectionTestResult:
     if not supports(kind):
-        return ConnectionTestResult(False, 0, f"暂不支持真实连接 {kind}（缺驱动）")
+        return ConnectionTestResult(False, 0, f"当前尚未适配 {kind}，未执行连接")
     t0 = time.perf_counter()
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT_S):
@@ -327,6 +329,8 @@ def _list(conn: Connection, schemas: list[str] | None = None, *, names_only: boo
 
 async def list_tables(kind: str, cfg: dict[str, Any], schemas: list[str] | None = None) -> list[TableInfo]:
     """连上源库列出全部用户表。连不上抛原异常（调用方转成页面提示）。"""
+    if not supports(kind):
+        raise RuntimeError(f"当前尚未适配 {kind}，未执行连接")
     if kind == "Elasticsearch":
         from app.modules.data.elasticsearch_source import list_tables as es_tables
         async with asyncio.timeout(CONNECT_TIMEOUT_S * 3):
@@ -341,6 +345,8 @@ async def list_tables(kind: str, cfg: dict[str, Any], schemas: list[str] | None 
 
 
 async def list_schemas(kind: str, cfg: dict[str, Any]) -> list[str]:
+    if not supports(kind):
+        raise RuntimeError(f"当前尚未适配 {kind}，未执行连接")
     if kind == "Elasticsearch":
         from app.modules.data.elasticsearch_source import list_schemas as es_schemas
         return await es_schemas(cfg)
@@ -373,6 +379,8 @@ def require_configured_schema(kind: str, cfg: dict[str, Any], schemas: list[str]
 
 async def inspect_tables(kind: str, cfg: dict[str, Any], schema: str, tables: list[str]) -> list[Table]:
     """连接已保存数据源，读取选中表的列/主外键；不执行数据查询或写入。"""
+    if not supports(kind):
+        raise RuntimeError(f"当前尚未适配 {kind}，未执行连接")
     require_configured_schema(kind, cfg, [schema])
     async with asyncio.timeout(CONNECT_TIMEOUT_S * 3):
         if kind == "Elasticsearch":

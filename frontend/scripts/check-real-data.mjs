@@ -18,6 +18,7 @@ function load(path, imports, expose = '', globals = {}) {
   return exports;
 }
 const defer = () => { let resolve, reject; const promise = new Promise((r, j) => { resolve = r; reject = j; }); return { promise, resolve, reject }; };
+const tick = async () => { for (let i = 0; i < 5; i++) { await Promise.resolve(); await vue.nextTick(); } };
 let fail = false;
 let list = { items: [], current: null };
 let cur = { current: null };
@@ -70,55 +71,40 @@ const staticApi = {
   validateCR: async () => { validateCalls++; return { summary: 'DB checked' }; },
 };
 const staticPage = load('pages/ontology/parts/useStaticPage.ts', { vue: { ...vue, onBeforeUnmount() {} }, '@/api/static': staticApi });
+const releaseCalls = [];
 const page = load('pages/ontology/Releases.vue', {
+  ...shared,
+  vue,
   '@/api/profile': { loadMyProfile: async () => ({ id: 'U-OWNER', name: 'Owner', capabilities: { publish: false, rollback: false } }) },
-  '@/api/action': { invalidateActionSnapshot() {} }, '@/api/releases': { fetchCurrentRelease: async () => ({ current: null }) },
-  ...shared, '@/api/http': { currentApiContext: () => ctx },
+  '@/api/action': { invalidateActionSnapshot() {} },
+  '@/api/releases': {
+    fetchCurrentRelease: async () => ({ current: null }),
+    fetchReleasePage: async (query) => { const task = defer(); releaseCalls.push({ query, ...task }); return task.promise; },
+    loadReleases: async () => ({}),
+  },
+  '@/api/http': { currentApiContext: () => ctx },
   '@/api/static': staticApi, './parts/useStaticPage': staticPage,
-  '@/mock/changes': { CHANGE_REQUESTS: [{ id: 'DEMO' }], ONTOLOGY_ADMINS: [], crDetail: () => ({ diffs: [{ key: 'DEMO-DETAIL' }], checks: [], impact: {}, times: {} }), reviewLog: () => [], checkCounts: () => ({}), registerChange() { registeredChanges++; } },
-  '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false) }) },
+  '@/mock/changes': { CHANGE_REQUESTS: [{ id: 'DEMO' }] },
+  '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
+  '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(10) }) },
+  '@/composables/useDebouncedRef': { useDebouncedRef: source => source },
   '@/stores/confirm': { useConfirmStore: () => ({}) }, '@/stores/app': { useAppStore: () => ({ user: { name: 'Owner' } }) },
-}, 'export { CRS, loadCRs, crFallback, cur, recheck, detail, log, loadPage, lpage, kw, list, totalRows, approved, dpage, diffPage, drows };');
-assert.equal(page.CRS.length, 0); assert.equal(page.cur.value.id, '');
-const old = page.loadCRs(); const fresh = page.loadCRs();
-pending[1].resolve([{ id: 'DB-CR', owner: 'Owner', status: '草稿', events: [], detail: {} }]); await fresh;
-pending[0].resolve([{ id: 'STALE', events: [], detail: {} }]); await old;
-assert.equal(page.CRS[0].id, 'DB-CR');
-assert.equal(registeredChanges, 0, 'real CR rows never mutate the global mock registry');
-assert.equal(page.detail.value.diffs.length, 0, 'partial real details do not merge mock details');
-ctx.demoAs='U2';assert.equal(page.cur.value.id, '', 'prior identity CRs are hidden before reload');assert.equal(page.detail.value.diffs.length,0);ctx.demoAs='U1';
-const validation = page.recheck(); await new Promise(setImmediate);
-assert.equal(validateCalls, 1, 'real recheck must call the backend, not a success timer');
-pending[2].resolve([{ id: 'DB-CR', owner: 'Owner', events: [], detail: {} }]); await validation;
-assert.ok(messages.some((m) => m.includes('DB checked')));
-const failed = page.loadCRs(); pending[3].reject(new Error('NETWORK_ERROR')); await failed;
-assert.equal(page.crFallback.value, true); assert.equal(page.CRS.length, 0);
-const headers = Array.from({ length: 22 }, (_, i) => ({ id: `DB-${i + 1}`, title: `CR title ${i + 1}`, status: i < 20 ? '已通过' : '草稿' }));
-crPageReply = { items: headers.slice(0, 17), total: 22, page: 1, size: 17 };
-const reloaded = page.loadCRs(); pending[4].resolve(headers); await reloaded;
-assert.equal(page.approved.value.length, 20, 'the publication batch must include approved CRs outside the visible page');
-crPageReply = { items: headers.slice(17), total: 22, page: 2, size: 17 };
-page.lpage.value = 2;
-await page.loadPage();
-assert.equal(crPageCalls.at(-1).page, 2);
-assert.equal(crPageCalls.at(-1).size, 17);
-assert.equal(page.list.value.length, 5, 'a server page must not be sliced again');
-assert.equal(page.totalRows.value, 22);
-page.kw.value = 'server filter';
-await page.loadPage();
-assert.equal(crPageCalls.at(-1).kw, 'server filter');
-assert.ok(workflowOptions.every((options) => options.headers['X-Demo-As'] === 'U1'));
-const tick = async () => { for (let i = 0; i < 5; i++) { await Promise.resolve(); await vue.nextTick(); } };
+}, 'export { records, total, current, error, reload };');
 await tick();
-assert.equal(page.drows.value.length, 10); assert.equal(page.diffPage.total.value, 25);
-page.dpage.value = 2; await tick();
-assert.equal(diffPageCalls.at(-1).page, 2); assert.equal(diffPageCalls.at(-1).size, 10);
-assert.equal(page.drows.value[0].key, 'DB-DIFF-10', 'real differences use the API page without a second slice');
-const lateDiff = defer(); heldDiff = lateDiff; page.dpage.value = 3; await tick();
-ctx.demoAs = 'U2'; assert.equal(page.diffPage.items.value.length, 0, 'the real composable clears another identity synchronously');
-lateDiff.resolve({ items: [{ key: 'PRIVATE-OLD-DIFF' }], total: 1, page: 1, size: 10 }); await tick();
-assert.equal(page.diffPage.items.value.length, 0, 'late difference pages cannot reveal the old identity');
-ctx.demoAs = 'U1'; await tick();
+assert.equal(page.records.value.length, 0);
+const staleRelease = releaseCalls[0];
+ctx.demoAs = 'U2';
+await tick();
+assert.equal(page.records.value.length, 0, 'identity change clears release rows before the new page arrives');
+staleRelease.resolve({ items: [{ ver: 'STALE' }], total: 1, page: 1, current: 'STALE' });
+await tick();
+assert.equal(page.records.value.length, 0, 'a late page cannot restore the previous identity');
+releaseCalls.at(-1).resolve({ items: [{ ver: 'DB' }], total: 1, page: 1, current: 'DB' });
+await tick();
+assert.equal(page.records.value[0].ver, 'DB');
+assert.equal(page.current.value, 'DB');
+ctx.demoAs = 'U1';
+await tick();
 
 // Actual three-tab + useStaticPage checks cover views, metric references and CR history,
 // including network/403 empty states, stale contexts, page/size/filter and demo isolation.

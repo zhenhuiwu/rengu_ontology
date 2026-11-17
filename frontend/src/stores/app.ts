@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import type { NavArea } from '@/nav';
+import { PAGES, type NavArea } from '@/nav';
 import { NOTICES } from '@/mock';
 import { releaseByVer } from '@/api/releases';
 import { anyReal, isReal } from '@/api/config';
@@ -23,7 +23,7 @@ export const PERSONAS = {
 export type PersonaKey = keyof typeof PERSONAS;
 
 const WORKSPACE_KEY = 'ui-vue:ontology';
-const workspaceId = () => { try { return new URLSearchParams(location.search).get('ontology') ?? sessionStorage.getItem(WORKSPACE_KEY) ?? '1'; } catch { return '1'; } };
+const workspaceId = () => { try { return new URLSearchParams(location.search).get('ontology') ?? sessionStorage.getItem(WORKSPACE_KEY) ?? ''; } catch { return ''; } };
 const hasSavedWorkspace = () => { try { return !!sessionStorage.getItem(WORKSPACE_KEY); } catch { return false; } };
 const lastRouteKey = (id: string) => `ui-vue:lastRoute:${id}`;
 
@@ -58,12 +58,20 @@ export const useAppStore = defineStore('app', {
       permissions: [] as AreaKey[],
       /** 每个区上次访问的完整路由（不含抽屉参数），切换区时回到这里 */
       lastRoute: loadLastRoute(workspaceId()),
-      /** 构建助手面板打开状态（由顶栏按钮控制，切离构建区或切换工作空间自动关闭） */
+      /** 构建助手跨页面保留，切换工作空间时关闭。 */
       assistantOpen: false,
+      assistantConversationRequest: null as { id: string; ontologyId: string } | null,
+      navigationOpenGroups: { use: [], build: [], admin: [] } as Record<AreaKey, string[]>,
     };
   },
   getters: {
-    can: (s) => (area: AreaKey) => s.permissions.includes(area),
+    can: (s) => (area: AreaKey) => s.permissions.includes(area) || s.workspace?.role === 'owner',
+    canPage: (s) => (key: string) => {
+      const page = PAGES.find(item => item.key === key);
+      if (s.workspace?.role !== 'owner' || !page || page.area.key !== 'admin' || key === 'governance') return true;
+      const permissions = s.workspace.platformPermissions;
+      return permissions === undefined || ['view', 'manage'].includes(permissions[page.permissionKey ?? key] || '');
+    },
     viewMode: (s): 'current' | 'history' => (s.viewVersion ? 'history' : 'current'),
     unread: (s) => anyReal() ? s.notificationUnread : s.notices.filter((n) => !n.read).length,
   },
@@ -74,6 +82,8 @@ export const useAppStore = defineStore('app', {
       this.lastRoute = loadLastRoute(id); this.workspaceEpoch++;
       this.notificationUnread = 0;
       this.assistantOpen = false;
+      this.assistantConversationRequest = null;
+      this.navigationOpenGroups = { use: [], build: [], admin: [] };
       if (workspace) { this.workspaceSelectionSaved = true; try { sessionStorage.setItem(WORKSPACE_KEY, id); } catch { /* private mode */ } }
     },
     clearWorkspace() {
@@ -97,8 +107,15 @@ export const useAppStore = defineStore('app', {
     setAssistantOpen(open: boolean) {
       this.assistantOpen = open;
     },
+    openBuildConversation(id: string) {
+      this.assistantConversationRequest = { id, ontologyId: this.ontologyId };
+      this.assistantOpen = true;
+    },
     toggleAssistant() {
       this.assistantOpen = !this.assistantOpen;
+    },
+    setNavigationOpenGroups(area: AreaKey, keys: string[]) {
+      this.navigationOpenGroups[area] = [...keys];
     },
   },
 });

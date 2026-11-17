@@ -31,7 +31,8 @@ const original = { name: 'calc', title: '计算', desc: '函数说明', timeoutS
   sampleIn: { x: 1, y: 2 }, sampleOut: 3, lockVersion: 7 };
 const state = { exports: {}, reactive: value => value, saving: { value: false }, readonly: { value: false },
   formContext: { value: 'ctx' }, context: () => 'ctx', isNew: { value: false }, fn: { value: original },
-  selectedTarget: { value: undefined }, message: { warning: () => assert.fail('unexpected warning') },
+  selectedTarget: { value: undefined }, formTab: { value: 'basic' }, createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`,
+  message: { warning: () => assert.fail('unexpected warning') },
   saveError: { value: '' }, fail: error => error.message, intent: {}, intentContext: {}, persisted: [],
 };
 state.persist = async value => state.persisted.push(value);
@@ -77,7 +78,8 @@ const formSource = readFileSync(new URL('../src/pages/functions/RealFunctions.vu
 assert.ok(!formSource.includes('参数说明（JSON'));
 assert.ok(formSource.includes('v-model:value="param.name"'));
 assert.ok(formSource.includes('v-model:value="param.desc"'));
-assert.ok(formSource.includes('header="参数与返回值说明"'));
-assert.ok(formSource.includes('header="登记示例（JSON）"'));
+assert.ok(formSource.includes('参数说明'));
+assert.ok(formSource.includes('示例输入（JSON 对象）'));
+assert.ok(formSource.includes('示例输出（JSON）'));
 assert.ok(!formSource.includes('default-active-key'));
 console.log('Definition annotation forms, metadata prefill, unchanged parameter preservation and JSON validation passed.');

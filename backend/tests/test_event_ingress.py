@@ -10,7 +10,7 @@ from pydantic import SecretStr
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.ontology import set_ontology_scope
+from app.common.ontology import require_ontology_id, set_ontology_scope
 from app.core import clock
 from app.core.config import get_settings
 from app.modules.action.models import TypeStatus
@@ -70,7 +70,8 @@ def event_type(code="ingress_test"):
 
 @pytest.fixture
 async def ingress(users, monkeypatch):
-    monkeypatch.setattr(get_settings(), "internal_event_token", SecretStr("isolated-test-token"))
+    monkeypatch.setattr(get_settings(), "internal_event_tokens",
+                        SecretStr(json.dumps({str(require_ontology_id(users)): "isolated-test-token"})))
     await grant_fixture_roles(users, {"U010001": "R-01"})
     et = event_type()
     users.add(et)
@@ -87,10 +88,11 @@ async def test_event_ingress_auth_is_independent_and_readonly(ingress, client, m
     for headers in ({}, {"Authorization": "Bearer wrong", "X-Demo-As": "U010001"}):
         response = await client.post(URL, json=body(), headers=headers)
         assert response.status_code == 401
-    monkeypatch.setattr(get_settings(), "internal_event_token", None)
+    monkeypatch.setattr(get_settings(), "internal_event_tokens", None)
     response = await client.post(URL, json=body(), headers=AUTH)
     assert response.status_code == 503 and response.json()["code"] == "EVENT_INGRESS_UNAVAILABLE"
-    monkeypatch.setattr(get_settings(), "internal_event_token", SecretStr("isolated-test-token"))
+    monkeypatch.setattr(get_settings(), "internal_event_tokens",
+                        SecretStr(json.dumps({str(require_ontology_id(session)): "isolated-test-token"})))
     for query in ("?ver=v2026.10.1", "?previewAs=U010001"):
         response = await client.post(URL + query, json=body(), headers=AUTH)
         assert response.status_code == 403 and response.json()["code"] == "READONLY"

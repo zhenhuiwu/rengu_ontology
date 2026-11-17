@@ -31,7 +31,7 @@ async def test_owned_history_uses_original_projection_despite_changed_runtime_an
     output = AsyncMock()
     monkeypatch.setattr(repo, 'user_pk', lookup)
     monkeypatch.setattr(retained, 'authorize_turn', live_authorization)
-    monkeypatch.setattr(retained, 'load_definition', output)
+    monkeypatch.setattr(retained, 'access_definition', output)
     projected = {**snapshot, 'original': True}
     monkeypatch.setattr(retained.service, 'turn_out', lambda row, applied: projected)
     assert await retained.project_turn(session, user, turn, applied=True) is projected

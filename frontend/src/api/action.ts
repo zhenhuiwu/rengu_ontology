@@ -65,7 +65,7 @@ export const listEventTypes = async (q: { source?: string; kw?: string; page: nu
 export interface WritebackDto { config: { sysId: string | null; endpoint: string; idemKey: string }; edits: OntologyEdit[]; effects: SideEffect[]; flow: { text: string; desc: string; status: string }[] }
 
 export interface ActionExecutionOptions {
-  objects: { id: string; name: string; api: string; properties: { api: string; name: string; type: string }[] }[];
+  objects: { id: string; name: string; api: string; properties: { api: string; name: string; type: string; pk?: boolean }[] }[];
   relations: { id: string; name: string; from: string; to: string }[];
   functions: { id: string; name: string; version: string; current: boolean; inputs: { name: string; type: string }[] }[];
   events: { id: string; name: string; version: string; objectKind: string; payload: { api: string; name: string; type: string; required: boolean }[] }[];

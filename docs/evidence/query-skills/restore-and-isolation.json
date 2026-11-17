@@ -1,0 +1,63 @@
+{
+  "crossOntologySessionStatus": 404,
+  "restoredTurn": "S0024-T012",
+  "restoredSkills": [
+    {
+      "id": "ontology-semantics",
+      "revision": "d2fb89439b73fa84"
+    },
+    {
+      "id": "query-continuation",
+      "revision": "07d66ea27bedb5a6"
+    },
+    {
+      "id": "sql-sources",
+      "revision": "dd6bb15cef831b84"
+    },
+    {
+      "id": "elasticsearch-native",
+      "revision": "cfe1652096f5b6f3"
+    },
+    {
+      "id": "federated-navigation",
+      "revision": "112971403713d6c5"
+    },
+    {
+      "id": "empty-result-grounding",
+      "revision": "a6cc6866ff7227d5"
+    }
+  ],
+  "table": {
+    "id": "result",
+    "items": [
+      {
+        "c0": "2026-11-06",
+        "c1": 4
+      }
+    ],
+    "paged": false,
+    "title": "只改为北京时间Asia/Shanghai自然日，其他要求不变",
+    "total": 1,
+    "columns": [
+      {
+        "key": "c0",
+        "title": "日期",
+        "dataType": "text"
+      },
+      {
+        "key": "c1",
+        "align": "right",
+        "title": "文档数"
+      }
+    ],
+    "summary": "共 1 行"
+  },
+  "layout": {
+    "width": 2560,
+    "height": 1440,
+    "scrollWidth": 2560,
+    "clientWidth": 2560
+  },
+  "governanceRestored": true,
+  "originalWorkersPaused": true
+}

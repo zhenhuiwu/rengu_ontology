@@ -34,7 +34,11 @@ def referenced_codes(text: str, mode: str) -> set[str]:
     if not isinstance(value, dict):
         return set()
     values = value.get("values", value)
-    sources = [value] if mode == "param" else list(values.values()) if isinstance(values, dict) else []
+    sources = (
+        [value]
+        if mode == "param" or set(value) == {"function", "version", "inputs"}
+        else list(values.values()) if isinstance(values, dict) else []
+    )
     found = set()
     while sources:
         source = sources.pop()

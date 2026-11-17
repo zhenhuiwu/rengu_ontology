@@ -1,0 +1,1573 @@
+{
+  "path": "/api/qa/v1/tasks/QT-53d36d40b8ab4e1890b364115d67ec84",
+  "status": 200,
+  "at": "2026-11-15T11:53:37.996Z",
+  "body": {
+    "id": "QT-53d36d40b8ab4e1890b364115d67ec84",
+    "version": 74,
+    "goal": "请重新读取“语义条件核验动作”的当前定义，以“验收打印机（合成设备）”为对象核验前置条件，并说明条件引用的固定版本和已建模效果。只核验，不执行。",
+    "relationId": null,
+    "readMode": "current",
+    "inspectionType": "goal-agent-v1",
+    "taskType": "goal-agent-v1",
+    "goalRevision": 1,
+    "qualityGoal": null,
+    "officeGoal": null,
+    "goalRuntime": {
+      "done": {},
+      "goal": "请重新读取“语义条件核验动作”的当前定义，以“验收打印机（合成设备）”为对象核验前置条件，并说明条件引用的固定版本和已建模效果。只核验，不执行。",
+      "mode": "plan",
+      "phase": "report_ready",
+      "scope": [],
+      "domain": "office-maintenance",
+      "events": [],
+      "answers": [],
+      "version": 2,
+      "deadline": "2026-11-22T09:11:41.215357+00:00",
+      "acceptance": null,
+      "waitChecks": 0,
+      "corrections": 0,
+      "deliverable": "report",
+      "dependencies": {
+        "objects:oa_795827e4": {
+          "id": "oa_795827e4",
+          "kind": "objects",
+          "fields": [
+            "archived",
+            "location",
+            "name"
+          ],
+          "version": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+          "rowAccessHash": "6d9695b0f6f0de8c737c15a199b1658001af6e4ef0d756109efffbd0c69ad4c9",
+          "identityVersion": "70ee70c79e61fae91bc9120b3851f5cf73248b5d47c479e260db789b47dcc30c"
+        },
+        "actions:action_5bae14a8965c618a": {
+          "id": "action_5bae14a8965c618a",
+          "kind": "actions",
+          "version": "841a42db2caa6e3573213e215ef50540549d80d10b3185a9697b820d612e1707"
+        },
+        "conditions:BC-084bd29f979e44dd83c0": {
+          "id": "BC-084bd29f979e44dd83c0",
+          "kind": "conditions",
+          "version": "a4377bbfeb8c3846b87588aad866e096dcd93995773ce336338ee72b0e9c6df2"
+        },
+        "conditions:BC-d4b3c9ea13e54d338ffe": {
+          "id": "BC-d4b3c9ea13e54d338ffe",
+          "kind": "conditions",
+          "version": "71b19599bdb4f3a0763c42a0ad7966ce143783bc3733dbd001460d2d375c62fb"
+        }
+      },
+      "requiredWork": [],
+      "worldVersion": 2,
+      "officeTargets": {},
+      "planGeneration": 0,
+      "acceptanceState": {},
+      "remainingSeconds": 1686.201454,
+      "officeRequirement": null,
+      "requiredWorkState": [],
+      "requirementsLocked": true,
+      "observationSubjects": [
+        {
+          "objectIds": [
+            "OA-723422f600e092d65f029952"
+          ],
+          "objectType": "oa_795827e4"
+        }
+      ],
+      "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e",
+      "observationObjectTypes": [],
+      "requirementContractVersion": 1
+    },
+    "olderStepsCursor": null,
+    "nextWakeAt": null,
+    "acceptance": null,
+    "origin": null,
+    "conversationId": null,
+    "allowActions": false,
+    "actionSuggestions": false,
+    "readOnlyConstraint": true,
+    "messages": [],
+    "revisions": [
+      {
+        "at": "2026-11-15 17:11:41",
+        "goal": "请重新读取“语义条件核验动作”的当前定义，以“验收打印机（合成设备）”为对象核验前置条件，并说明条件引用的固定版本和已建模效果。只核验，不执行。",
+        "revision": 1
+      }
+    ],
+    "acceptedMessageIds": [],
+    "pendingAction": null,
+    "suggestedAction": null,
+    "actionRun": null,
+    "verificationOutcome": null,
+    "state": "completed",
+    "question": null,
+    "steps": [
+      {
+        "id": "r1s001",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "search_resources",
+            "arguments": {
+              "kind": "conditions",
+              "query": "语义条件核验动作"
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s002",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "search_resources",
+          "arguments": {
+            "kind": "conditions",
+            "query": "语义条件核验动作"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "kind": "conditions",
+            "query": "语义条件核验动作"
+          },
+          "operationKey": "0b5a6f8f1a5d8820b8d1aa563a4a8fb80cac04ca2f2ea8859332a47203faeec0",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "items": [],
+          "query": "语义条件核验动作",
+          "omitted": [],
+          "complete": true,
+          "nextCursor": null,
+          "visibility": "authorized"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s003",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "search_resources",
+            "arguments": {
+              "query": "语义条件核验动作"
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s004",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "search_resources",
+          "arguments": {
+            "query": "语义条件核验动作"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "query": "语义条件核验动作"
+          },
+          "operationKey": "98e752cdaf4c789028d5d33195e1e9d67df9978e47e58fb8ac4668081ff065de",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "items": [
+            {
+              "id": "ActionExecuted",
+              "kind": "events",
+              "name": "动作执行完成",
+              "version": "v1",
+              "resourceVersion": "f3445b02e71ed4df51daf98e76d978775af056d9ffe6160bd184b3c024b2a228"
+            },
+            {
+              "id": "ActionOutcomeUnknown",
+              "kind": "events",
+              "name": "动作结果未知",
+              "version": "v1",
+              "resourceVersion": "e8f626c9e7ddfbcb5884d742e2333c58f0a6463a3a14bb4dd7a42ff5834fdc21"
+            },
+            {
+              "id": "action_5bae14a8965c618a",
+              "kind": "actions",
+              "name": "语义条件核验动作",
+              "version": "v1",
+              "resourceVersion": "841a42db2caa6e3573213e215ef50540549d80d10b3185a9697b820d612e1707",
+              "executionAllowed": false
+            },
+            {
+              "id": "R-001",
+              "kind": "rules",
+              "name": "语义条件共享规则",
+              "version": 1,
+              "resourceVersion": "af106a5aa3e9ab53fd2479e18a0a3ee6f8c919c6a01a186b9b9ce1f45e21208b",
+              "executionAllowed": false
+            }
+          ],
+          "query": "语义条件核验动作",
+          "omitted": [],
+          "complete": true,
+          "nextCursor": null,
+          "visibility": "authorized"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s005",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_definition",
+            "arguments": {
+              "id": "action_5bae14a8965c618a",
+              "kind": "actions",
+              "version": "v1"
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s006",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "action_5bae14a8965c618a",
+            "kind": "actions",
+            "version": "v1"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "action_5bae14a8965c618a",
+            "kind": "actions",
+            "version": "v1"
+          },
+          "operationKey": "1416cc80325861253d1ed80e3f8c282d40f28974f4b48aa3402f25b49aea1c2b",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "action_5bae14a8965c618a",
+          "data": {
+            "id": "action_5bae14a8965c618a",
+            "api": "action_5bae14a8965c618a",
+            "desc": "",
+            "name": "语义条件核验动作",
+            "conds": [
+              {
+                "expr": "{\"v\":2,\"condition\":{\"id\":\"BC-084bd29f979e44dd83c0\",\"version\":1}}",
+                "fail": "未满足：资产可盘点",
+                "kind": "上下文对象",
+                "name": "核验已发布业务条件"
+              }
+            ],
+            "group": "语义验收",
+            "object": "oa_795827e4",
+            "params": [],
+            "policy": {
+              "mode": "confirm",
+              "overflow": "stage"
+            },
+            "status": "已发布",
+            "machine": {
+              "run": {
+                "path": "/api/ontology/v1/machine/action-runs/{runId}",
+                "scope": "actions:execute",
+                "method": "GET"
+              },
+              "execute": {
+                "path": "/api/ontology/v1/machine/actions/action_5bae14a8965c618a:execute",
+                "scope": "actions:execute",
+                "method": "POST",
+                "idempotencyHeader": "Idempotency-Key"
+              }
+            },
+            "version": "v1",
+            "external": null,
+            "objectApi": "oa_795827e4",
+            "rowAccess": "all",
+            "writeback": {
+              "edits": [],
+              "effects": []
+            },
+            "resourceKind": "actions",
+            "resourceVersion": "841a42db2caa6e3573213e215ef50540549d80d10b3185a9697b820d612e1707"
+          },
+          "path": [],
+          "total": 18,
+          "section": "actions",
+          "nextOffset": null,
+          "fingerprint": "841a42db2caa6e3573213e215ef50540549d80d10b3185a9697b820d612e1707",
+          "executionAllowed": false,
+          "definitionVersion": "v1"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s007",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "requirements",
+            "requiredWork": []
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s008",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_definition",
+            "arguments": {
+              "id": "BC-084bd29f979e44dd83c0",
+              "kind": "conditions",
+              "version": 1
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s009",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "BC-084bd29f979e44dd83c0",
+            "kind": "conditions",
+            "version": 1
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "BC-084bd29f979e44dd83c0",
+            "kind": "conditions",
+            "version": 1
+          },
+          "operationKey": "1ea17e9b45d736c7b6894d31a9b33a296e2fa5ac14598792d6c8f47ae4c52d0f",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "BC-084bd29f979e44dd83c0",
+          "data": {
+            "id": "BC-084bd29f979e44dd83c0",
+            "name": "资产可盘点",
+            "effect": "read_only",
+            "version": 1,
+            "expression": {
+              "op": "eq",
+              "kind": "all",
+              "field": null,
+              "value": null,
+              "version": null,
+              "children": [
+                {
+                  "op": "eq",
+                  "kind": "condition",
+                  "field": null,
+                  "value": null,
+                  "version": 1,
+                  "children": [],
+                  "condition": "BC-d4b3c9ea13e54d338ffe"
+                },
+                {
+                  "op": "eq",
+                  "kind": "field",
+                  "field": "archived",
+                  "value": false,
+                  "version": null,
+                  "children": [],
+                  "condition": null
+                }
+              ],
+              "condition": null
+            },
+            "objectType": "oa_795827e4",
+            "description": "资产未归档且位置已登记；复用已发布的位置条件。",
+            "resourceVersion": "a4377bbfeb8c3846b87588aad866e096dcd93995773ce336338ee72b0e9c6df2",
+            "freshnessSeconds": 300,
+            "semanticsVersion": 2
+          },
+          "path": [],
+          "total": 10,
+          "section": "conditions",
+          "nextOffset": null,
+          "fingerprint": "a4377bbfeb8c3846b87588aad866e096dcd93995773ce336338ee72b0e9c6df2",
+          "definitionVersion": 1
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s010",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "query_objects",
+            "arguments": {
+              "kw": "验收打印机",
+              "size": 20,
+              "fields": [
+                "name",
+                "archived"
+              ],
+              "objectType": "oa_795827e4"
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s011",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "query_objects",
+          "arguments": {
+            "kw": "验收打印机",
+            "size": 20,
+            "fields": [
+              "name",
+              "archived"
+            ],
+            "objectType": "oa_795827e4"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "kw": "验收打印机",
+            "size": 20,
+            "fields": [
+              "name",
+              "archived"
+            ],
+            "objectType": "oa_795827e4"
+          },
+          "operationKey": "4ed3e970ec7ddf8c48e6d136bbf12577673466430e0b6821f217fc02c34c7b74",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "asOf": null,
+          "page": 1,
+          "rows": [
+            {
+              "code": "OA-6f943e8f402ed962b8c217e3",
+              "name": "双账号维修验收打印机-1115",
+              "archived": true
+            },
+            {
+              "code": "OA-723422f600e092d65f029952",
+              "name": "验收打印机（合成设备）",
+              "archived": false
+            },
+            {
+              "code": "OA-e41f154f221723abe6951df6",
+              "name": "方案验证验收打印机-1115",
+              "archived": true
+            }
+          ],
+          "size": 20,
+          "total": 3,
+          "columns": [
+            {
+              "key": "code",
+              "title": "设备编号"
+            },
+            {
+              "key": "name",
+              "title": "设备名称"
+            },
+            {
+              "key": "archived",
+              "title": "是否归档"
+            }
+          ],
+          "sources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 17:12:30",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "complete": true,
+          "nextPage": null,
+          "readMode": "current",
+          "timeZone": "Asia/Shanghai",
+          "warnings": [],
+          "fieldTypes": {
+            "code": "string",
+            "name": "string",
+            "archived": "boolean"
+          },
+          "objectType": "oa_795827e4",
+          "observedAt": "2026-11-15T09:12:30.098860+00:00",
+          "primaryKey": "code",
+          "sourceRead": {
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "dataSources": [
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-15 17:12:30",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "schemaVersion": 1
+          },
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          }
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s012",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_definition",
+            "arguments": {
+              "id": "action_5bae14a8965c618a",
+              "kind": "actions"
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s013",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "action_5bae14a8965c618a",
+            "kind": "actions"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "action_5bae14a8965c618a",
+            "kind": "actions"
+          },
+          "operationKey": "e01af78f5b9b96d41c1cf0c86f91278654de1857de94e31aabb95ede2cbb39e4",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "action_5bae14a8965c618a",
+          "data": {
+            "id": "action_5bae14a8965c618a",
+            "api": "action_5bae14a8965c618a",
+            "desc": "",
+            "name": "语义条件核验动作",
+            "conds": [
+              {
+                "expr": "{\"v\":2,\"condition\":{\"id\":\"BC-084bd29f979e44dd83c0\",\"version\":1}}",
+                "fail": "未满足：资产可盘点",
+                "kind": "上下文对象",
+                "name": "核验已发布业务条件"
+              }
+            ],
+            "group": "语义验收",
+            "object": "oa_795827e4",
+            "params": [],
+            "policy": {
+              "mode": "confirm",
+              "overflow": "stage"
+            },
+            "status": "已发布",
+            "machine": {
+              "run": {
+                "path": "/api/ontology/v1/machine/action-runs/{runId}",
+                "scope": "actions:execute",
+                "method": "GET"
+              },
+              "execute": {
+                "path": "/api/ontology/v1/machine/actions/action_5bae14a8965c618a:execute",
+                "scope": "actions:execute",
+                "method": "POST",
+                "idempotencyHeader": "Idempotency-Key"
+              }
+            },
+            "version": "v1",
+            "external": null,
+            "objectApi": "oa_795827e4",
+            "rowAccess": "all",
+            "writeback": {
+              "edits": [],
+              "effects": []
+            },
+            "resourceKind": "actions",
+            "resourceVersion": "841a42db2caa6e3573213e215ef50540549d80d10b3185a9697b820d612e1707"
+          },
+          "path": [],
+          "total": 18,
+          "section": "actions",
+          "nextOffset": null,
+          "fingerprint": "841a42db2caa6e3573213e215ef50540549d80d10b3185a9697b820d612e1707",
+          "executionAllowed": false,
+          "definitionVersion": "v1"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s014",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "evaluate_condition",
+            "arguments": {
+              "id": "BC-084bd29f979e44dd83c0",
+              "version": 1,
+              "objectId": "OA-723422f600e092d65f029952"
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s015",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "evaluate_condition",
+          "arguments": {
+            "id": "BC-084bd29f979e44dd83c0",
+            "version": 1,
+            "objectId": "OA-723422f600e092d65f029952"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "BC-084bd29f979e44dd83c0",
+            "version": 1,
+            "objectId": "OA-723422f600e092d65f029952"
+          },
+          "operationKey": "09f3adbf6cfd9d9fa005724e1aea15916f7be6a727faf7a52e87199ad87be527",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "kind": "all",
+          "facts": {
+            "archived": {
+              "field": "archived",
+              "label": "是否归档",
+              "value": false,
+              "status": "observed",
+              "sources": [
+                {
+                  "table": "office_business_assets",
+                  "readAt": "2026-11-15 17:12:52",
+                  "readMode": "sql",
+                  "objectType": "oa_795827e4",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "dataType": "boolean",
+              "objectId": "OA-723422f600e092d65f029952",
+              "objectType": "oa_795827e4",
+              "observedAt": "2026-11-15T09:12:52.049127+00:00"
+            },
+            "location": {
+              "field": "location",
+              "label": "办公位置",
+              "value": "流程验收区",
+              "status": "observed",
+              "sources": [
+                {
+                  "table": "office_business_assets",
+                  "readAt": "2026-11-15 17:12:52",
+                  "readMode": "sql",
+                  "objectType": "oa_795827e4",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "dataType": "string",
+              "objectId": "OA-723422f600e092d65f029952",
+              "objectType": "oa_795827e4",
+              "observedAt": "2026-11-15T09:12:52.049127+00:00"
+            }
+          },
+          "truth": "true",
+          "sources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 17:12:52",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "version": 1,
+          "children": [
+            {
+              "kind": "condition",
+              "truth": "true",
+              "version": 1,
+              "children": [
+                {
+                  "kind": "all",
+                  "truth": "true",
+                  "children": [
+                    {
+                      "fact": {
+                        "field": "location",
+                        "label": "办公位置",
+                        "value": "流程验收区",
+                        "status": "observed",
+                        "sources": [
+                          {
+                            "table": "office_business_assets",
+                            "readAt": "2026-11-15 17:12:52",
+                            "readMode": "sql",
+                            "objectType": "oa_795827e4",
+                            "sourceType": "PostgreSQL"
+                          }
+                        ],
+                        "complete": true,
+                        "dataType": "string",
+                        "objectId": "OA-723422f600e092d65f029952",
+                        "objectType": "oa_795827e4",
+                        "observedAt": "2026-11-15T09:12:52.049127+00:00"
+                      },
+                      "kind": "field",
+                      "field": "location",
+                      "truth": "true",
+                      "reason": null,
+                      "expected": "",
+                      "operator": "notNull",
+                      "evidenceKey": "location"
+                    },
+                    {
+                      "fact": {
+                        "field": "location",
+                        "label": "办公位置",
+                        "value": "流程验收区",
+                        "status": "observed",
+                        "sources": [
+                          {
+                            "table": "office_business_assets",
+                            "readAt": "2026-11-15 17:12:52",
+                            "readMode": "sql",
+                            "objectType": "oa_795827e4",
+                            "sourceType": "PostgreSQL"
+                          }
+                        ],
+                        "complete": true,
+                        "dataType": "string",
+                        "objectId": "OA-723422f600e092d65f029952",
+                        "objectType": "oa_795827e4",
+                        "observedAt": "2026-11-15T09:12:52.049127+00:00"
+                      },
+                      "kind": "field",
+                      "field": "location",
+                      "truth": "true",
+                      "reason": null,
+                      "expected": "",
+                      "operator": "ne",
+                      "evidenceKey": "location"
+                    }
+                  ]
+                }
+              ],
+              "condition": "BC-d4b3c9ea13e54d338ffe"
+            },
+            {
+              "fact": {
+                "field": "archived",
+                "label": "是否归档",
+                "value": false,
+                "status": "observed",
+                "sources": [
+                  {
+                    "table": "office_business_assets",
+                    "readAt": "2026-11-15 17:12:52",
+                    "readMode": "sql",
+                    "objectType": "oa_795827e4",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "complete": true,
+                "dataType": "boolean",
+                "objectId": "OA-723422f600e092d65f029952",
+                "objectType": "oa_795827e4",
+                "observedAt": "2026-11-15T09:12:52.049127+00:00"
+              },
+              "kind": "field",
+              "field": "archived",
+              "truth": "true",
+              "reason": null,
+              "expected": false,
+              "operator": "eq",
+              "evidenceKey": "archived"
+            }
+          ],
+          "complete": true,
+          "objectId": "OA-723422f600e092d65f029952",
+          "condition": "BC-084bd29f979e44dd83c0",
+          "objectType": "oa_795827e4",
+          "observedAt": "2026-11-15T09:12:52.049127+00:00",
+          "conditionName": "资产可盘点",
+          "observationId": "CO-8c908f954d6641e4bd88faaedebcf0da",
+          "conditionCodes": [
+            "BC-084bd29f979e44dd83c0",
+            "BC-d4b3c9ea13e54d338ffe"
+          ],
+          "unresolvedFacts": [],
+          "semanticsVersion": 2,
+          "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+          "definitionVersions": [
+            {
+              "id": "BC-084bd29f979e44dd83c0",
+              "version": 1
+            },
+            {
+              "id": "BC-d4b3c9ea13e54d338ffe",
+              "version": 1
+            }
+          ],
+          "globalDependencyObjectTypes": []
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s016",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_definition",
+            "arguments": {
+              "id": "BC-d4b3c9ea13e54d338ffe",
+              "kind": "conditions",
+              "version": 1
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s017",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "BC-d4b3c9ea13e54d338ffe",
+            "kind": "conditions",
+            "version": 1
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "BC-d4b3c9ea13e54d338ffe",
+            "kind": "conditions",
+            "version": 1
+          },
+          "operationKey": "6feb51ed88318fed027becc592bc4616b90fe46c7b9d650628a5c6674d1b84a4",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "BC-d4b3c9ea13e54d338ffe",
+          "data": {
+            "id": "BC-d4b3c9ea13e54d338ffe",
+            "name": "资产位置已登记",
+            "effect": "read_only",
+            "version": 1,
+            "expression": {
+              "op": "eq",
+              "kind": "all",
+              "field": null,
+              "value": null,
+              "version": null,
+              "children": [
+                {
+                  "op": "notNull",
+                  "kind": "field",
+                  "field": "location",
+                  "value": "",
+                  "version": null,
+                  "children": [],
+                  "condition": null
+                },
+                {
+                  "op": "ne",
+                  "kind": "field",
+                  "field": "location",
+                  "value": "",
+                  "version": null,
+                  "children": [],
+                  "condition": null
+                }
+              ],
+              "condition": null
+            },
+            "objectType": "oa_795827e4",
+            "description": "核对办公资产位置已填写；使用实际台账，不代表实物盘点完成。",
+            "resourceVersion": "9dad96ac8fb6e669de0a38cd33bb66105e0f7d42d5d9e9beaca14519a098310a",
+            "freshnessSeconds": 300,
+            "semanticsVersion": 2
+          },
+          "path": [],
+          "total": 10,
+          "section": "conditions",
+          "nextOffset": null,
+          "fingerprint": "9dad96ac8fb6e669de0a38cd33bb66105e0f7d42d5d9e9beaca14519a098310a",
+          "definitionVersion": 1
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s018",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "inspect_operation",
+            "arguments": {
+              "tool": "execute_action",
+              "arguments": {
+                "id": "action_5bae14a8965c618a",
+                "params": {},
+                "version": "v1",
+                "objectId": "OA-723422f600e092d65f029952",
+                "objectType": "oa_795827e4"
+              }
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s019",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "inspect_operation",
+          "arguments": {
+            "tool": "execute_action",
+            "arguments": {
+              "id": "action_5bae14a8965c618a",
+              "params": {},
+              "version": "v1",
+              "objectId": "OA-723422f600e092d65f029952",
+              "objectType": "oa_795827e4"
+            }
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "tool": "execute_action",
+            "arguments": {
+              "id": "action_5bae14a8965c618a",
+              "params": {},
+              "version": "v1",
+              "objectId": "OA-723422f600e092d65f029952",
+              "objectType": "oa_795827e4"
+            }
+          },
+          "operationKey": "2c490b295a52d837d0e774ada2941d5b70cadf525d0646fd43b9c504763612d2",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "checks": {
+            "failed": [],
+            "passed": true,
+            "checked": 1
+          },
+          "coverage": "receipt_only",
+          "applicable": true,
+          "observedAt": "2026-11-15T09:13:14.209754+00:00",
+          "hypothetical": true,
+          "observations": [
+            {
+              "asOf": null,
+              "page": 1,
+              "rows": [
+                {
+                  "code": "OA-723422f600e092d65f029952",
+                  "archived": false,
+                  "location": "流程验收区"
+                }
+              ],
+              "size": 1,
+              "total": 1,
+              "columns": [
+                {
+                  "key": "code",
+                  "title": "设备编号"
+                },
+                {
+                  "key": "archived",
+                  "title": "是否归档"
+                },
+                {
+                  "key": "location",
+                  "title": "办公位置"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_business_assets",
+                  "readAt": "2026-11-15 17:13:14",
+                  "readMode": "sql",
+                  "objectType": "oa_795827e4",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "nextPage": null,
+              "readMode": "current",
+              "timeZone": "Asia/Shanghai",
+              "warnings": [],
+              "fieldTypes": {
+                "code": "string",
+                "archived": "boolean",
+                "location": "string"
+              },
+              "objectType": "oa_795827e4",
+              "observedAt": "2026-11-15T09:13:14.209754+00:00",
+              "primaryKey": "code",
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "office_business_assets",
+                    "readAt": "2026-11-15 17:13:14",
+                    "readMode": "sql",
+                    "objectType": "oa_795827e4",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              }
+            }
+          ],
+          "verification": null,
+          "expectedChanges": [],
+          "definitionVersion": "v1",
+          "unmodelledEffects": [],
+          "transitionContract": {
+            "action": {
+              "id": "action_5bae14a8965c618a",
+              "version": "v1"
+            },
+            "effects": [],
+            "readSet": [
+              {
+                "fields": [
+                  "archived",
+                  "location"
+                ],
+                "objectId": "OA-723422f600e092d65f029952",
+                "objectType": "oa_795827e4"
+              }
+            ],
+            "coverage": "receipt_only",
+            "writeSet": [],
+            "lifecycle": [],
+            "unmodelled": [],
+            "preconditions": [
+              {
+                "id": "BC-084bd29f979e44dd83c0",
+                "kind": "condition",
+                "version": 1,
+                "objectId": "OA-723422f600e092d65f029952",
+                "expression": {
+                  "op": "eq",
+                  "kind": "all",
+                  "field": null,
+                  "match": {},
+                  "query": {},
+                  "value": null,
+                  "metric": null,
+                  "measure": "count",
+                  "version": null,
+                  "children": [
+                    {
+                      "op": "eq",
+                      "kind": "all",
+                      "field": null,
+                      "match": {},
+                      "query": {},
+                      "value": null,
+                      "metric": null,
+                      "measure": "count",
+                      "version": null,
+                      "children": [
+                        {
+                          "op": "notNull",
+                          "kind": "field",
+                          "field": "location",
+                          "match": {},
+                          "query": {},
+                          "value": "",
+                          "metric": null,
+                          "measure": "count",
+                          "version": null,
+                          "children": [],
+                          "relation": null,
+                          "condition": null,
+                          "metricVersion": null,
+                          "resourceVersion": null
+                        },
+                        {
+                          "op": "ne",
+                          "kind": "field",
+                          "field": "location",
+                          "match": {},
+                          "query": {},
+                          "value": "",
+                          "metric": null,
+                          "measure": "count",
+                          "version": null,
+                          "children": [],
+                          "relation": null,
+                          "condition": null,
+                          "metricVersion": null,
+                          "resourceVersion": null
+                        }
+                      ],
+                      "relation": null,
+                      "condition": null,
+                      "metricVersion": null,
+                      "resourceVersion": null
+                    },
+                    {
+                      "op": "eq",
+                      "kind": "field",
+                      "field": "archived",
+                      "match": {},
+                      "query": {},
+                      "value": false,
+                      "metric": null,
+                      "measure": "count",
+                      "version": null,
+                      "children": [],
+                      "relation": null,
+                      "condition": null,
+                      "metricVersion": null,
+                      "resourceVersion": null
+                    }
+                  ],
+                  "relation": null,
+                  "condition": null,
+                  "metricVersion": null,
+                  "resourceVersion": null
+                },
+                "objectType": "oa_795827e4"
+              }
+            ],
+            "schemaVersion": 1
+          }
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s020",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_evidence",
+            "arguments": {
+              "path": [
+                "transitionContract"
+              ],
+              "stepId": "r1s019"
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s021",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_evidence",
+          "arguments": {
+            "path": [
+              "transitionContract"
+            ],
+            "stepId": "r1s019"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "path": [
+              "transitionContract"
+            ],
+            "stepId": "r1s019"
+          },
+          "operationKey": "04ed480d2cb17c926475290596efc9fae7287491b67d9ce45ab2362e8c6840c3",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "r1s019",
+          "data": {
+            "action": {
+              "path": [
+                "transitionContract",
+                "action"
+              ],
+              "size": 2,
+              "type": "dict",
+              "readMore": true
+            },
+            "effects": {
+              "path": [
+                "transitionContract",
+                "effects"
+              ],
+              "size": 0,
+              "type": "list",
+              "readMore": true
+            },
+            "readSet": {
+              "path": [
+                "transitionContract",
+                "readSet"
+              ],
+              "size": 1,
+              "type": "list",
+              "readMore": true
+            },
+            "coverage": "receipt_only",
+            "writeSet": {
+              "path": [
+                "transitionContract",
+                "writeSet"
+              ],
+              "size": 0,
+              "type": "list",
+              "readMore": true
+            },
+            "lifecycle": {
+              "path": [
+                "transitionContract",
+                "lifecycle"
+              ],
+              "size": 0,
+              "type": "list",
+              "readMore": true
+            },
+            "unmodelled": {
+              "path": [
+                "transitionContract",
+                "unmodelled"
+              ],
+              "size": 0,
+              "type": "list",
+              "readMore": true
+            },
+            "preconditions": {
+              "path": [
+                "transitionContract",
+                "preconditions"
+              ],
+              "size": 1,
+              "type": "list",
+              "readMore": true
+            },
+            "schemaVersion": 1
+          },
+          "path": [
+            "transitionContract"
+          ],
+          "total": 9,
+          "section": "evidence",
+          "nextOffset": null,
+          "fingerprint": "1"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s022",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "finish",
+            "summary": "已完成只读核验，未执行任何动作。当前定义：动作 action_5bae14a8965c618a / v1（resourceVersion 841a42db2caa6e3573213e215ef50540549d80d10b3185a9697b820d612e1707，状态“已发布”，执行策略 confirm，executionAllowed=false），作用于对象类型 oa_795827e4。其唯一前置条件为“核验已发布业务条件”，固定引用条件 BC-084bd29f979e44dd83c0 / version 1（资产可盘点，effect=read_only，semanticsVersion=2，resourceVersion a4377bbfeb8c3846b87588aad866e096dcd93995773ce336338ee72b0e9c6df2，freshnessSeconds=300）。该条件要求 archived=false，并复用嵌套条件 BC-d4b3c9ea13e54d338ffe / version 1（资产位置已登记，effect=read_only，resourceVersion 9dad96ac8fb6e669de0a38cd33bb66105e0f7d42d5d9e9beaca14519a098310a），后者要求 location 非空且不等于空字符串。针对对象 OA-723422f600e092d65f029952（验收打印机（合成设备）），实际读取 archived=false、location=流程验收区；evaluate_condition 返回 truth=true，且无未知或冲突事实。已建模效果：动作 writeback.edits 与 writeback.effects 均为空；transition contract 的 effects、writeSet、lifecycle、unmodelled 均为空，coverage=receipt_only。因此该动作仅核验已发布条件并返回回执，不写业务数据、不改变对象状态。inspect_operation 的前置检查 passed=true，但结果标注 hypothetical，不能作为已执行事实。",
+            "evidenceStepIds": [
+              "r1s004",
+              "r1s006",
+              "r1s009",
+              "r1s011",
+              "r1s013",
+              "r1s015",
+              "r1s017",
+              "r1s019",
+              "r1s021"
+            ]
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      }
+    ],
+    "conclusion": {
+      "facts": [
+        {
+          "state": "completed",
+          "stepId": "r1s004",
+          "operation": "goal_tool"
+        },
+        {
+          "state": "completed",
+          "stepId": "r1s006",
+          "operation": "goal_tool"
+        },
+        {
+          "state": "completed",
+          "stepId": "r1s009",
+          "operation": "goal_tool"
+        },
+        {
+          "state": "completed",
+          "stepId": "r1s011",
+          "operation": "goal_tool"
+        },
+        {
+          "state": "completed",
+          "stepId": "r1s013",
+          "operation": "goal_tool"
+        },
+        {
+          "state": "completed",
+          "stepId": "r1s015",
+          "operation": "goal_tool"
+        },
+        {
+          "state": "completed",
+          "stepId": "r1s021",
+          "operation": "goal_tool"
+        },
+        {
+          "state": "completed",
+          "stepId": "r1s017",
+          "operation": "goal_tool"
+        },
+        {
+          "state": "completed",
+          "stepId": "r1s019",
+          "operation": "goal_tool"
+        }
+      ],
+      "status": "report_ready",
+      "goalRevision": 1,
+      "reportStatus": "delivered",
+      "aiExplanation": "已完成只读核验，未执行任何动作。当前定义：动作 action_5bae14a8965c618a / v1（resourceVersion 841a42db2caa6e3573213e215ef50540549d80d10b3185a9697b820d612e1707，状态“已发布”，执行策略 confirm，executionAllowed=false），作用于对象类型 oa_795827e4。其唯一前置条件为“核验已发布业务条件”，固定引用条件 BC-084bd29f979e44dd83c0 / version 1（资产可盘点，effect=read_only，semanticsVersion=2，resourceVersion a4377bbfeb8c3846b87588aad866e096dcd93995773ce336338ee72b0e9c6df2，freshnessSeconds=300）。该条件要求 archived=false，并复用嵌套条件 BC-d4b3c9ea13e54d338ffe / version 1（资产位置已登记，effect=read_only，resourceVersion 9dad96ac8fb6e669de0a38cd33bb66105e0f7d42d5d9e9beaca14519a098310a），后者要求 location 非空且不等于空字符串。针对对象 OA-723422f600e092d65f029952（验收打印机（合成设备）），实际读取 archived=false、location=流程验收区；evaluate_condition 返回 truth=true，且无未知或冲突事实。已建模效果：动作 writeback.edits 与 writeback.effects 均为空；transition contract 的 effects、writeSet、lifecycle、unmodelled 均为空，coverage=receipt_only。因此该动作仅核验已发布条件并返回回执，不写业务数据、不改变对象状态。inspect_operation 的前置检查 passed=true，但结果标注 hypothetical，不能作为已执行事实。",
+      "evidenceStepIds": [
+        "r1s004",
+        "r1s006",
+        "r1s009",
+        "r1s011",
+        "r1s013",
+        "r1s015",
+        "r1s017",
+        "r1s019",
+        "r1s021"
+      ]
+    },
+    "budget": {
+      "limit": 512,
+      "used": 3,
+      "remaining": 509,
+      "expiresAt": null,
+      "durationMinutes": 30,
+      "modelLimit": 64,
+      "modelUsed": 15,
+      "modelRemaining": 49,
+      "toolLimit": 256,
+      "toolUsed": 10,
+      "toolRemaining": 246
+    },
+    "error": null,
+    "evidenceUnavailable": null,
+    "createdAt": "2026-11-15 17:11:41",
+    "updatedAt": "2026-11-15 18:03:29"
+  }
+}

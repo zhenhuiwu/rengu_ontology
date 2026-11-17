@@ -8,8 +8,9 @@ from sqlalchemy import select
 
 from app.common.context import ViewContext
 from app.modules.action.checker import definition
-from app.modules.qa.capability_context import capabilities
 from app.modules.dynamic.rules_schemas import RuleDefinitionMetadata
+from app.modules.qa.capability_context import capabilities
+from app.modules.qa.intent import action_summary, policy_view
 from app.modules.static.models import Metric
 from app.modules.static.service import StaticService
 from app.modules.versioning.models import OntologyRelease
@@ -65,8 +66,29 @@ def _rule_text(item, raw):
     return text
 
 
-async def evidence(session, user, request=None):
-    # shortcut: 最多提供 80 条定义，规模扩大时改为按问题检索并分页。
+def _named_action(question, actions):
+    """An exact canonical ID wins; aliases of one resource are not ambiguous."""
+    hits = [item for item in actions if re.search(
+        rf"(?<![a-z0-9_-]){re.escape(item['id'])}(?![a-z0-9_-])", question, re.I)]
+    if hits:
+        return hits[0] if len(hits) == 1 else None
+    names = {}
+    for item in actions:
+        for name in {item.get("name"), item.get("title")} - {None, ""}:
+            names.setdefault(name, []).append(item)
+    for name, items in names.items():
+        pattern = re.escape(name) if re.search(r"[\u4e00-\u9fff]", name) else (
+            rf"(?<![a-z0-9_-]){re.escape(name)}(?![a-z0-9_-])")
+        if re.search(pattern, question, re.I):
+            if len(items) != 1:
+                return None
+            hits.extend(items)
+    unique = {item["id"]: item for item in hits}
+    return next(iter(unique.values())) if len(unique) == 1 else None
+
+
+async def evidence(session, user, request=None, question=""):
+    # shortcut: 精确点名动作或函数优先，其余最多 80 条；泛化检索需另行实现。
     try:
         async with session.begin_nested():
             catalog = await capabilities(session, user, request, readable_only=True)
@@ -84,6 +106,47 @@ async def evidence(session, user, request=None):
             result[f"{kind}:{item['id']}"] = text[:3000]
 
     objects = {o["id"]: o for o in catalog.get("objects", [])}
+    actions = [item for item in catalog.get("actions", []) if item.get("rowAccess") != "none"]
+    functions = [item for item in catalog.get("functions", []) if item.get("rowAccess") != "none"]
+
+    def add_function(item):
+        inputs = "、".join(f"{field['name']}（{field['type']}）" for field in item.get("inputs", [])) or "未声明"
+        outputs = "、".join(f"{field['name']}（{field['type']}）" for field in item.get("outputs", [])) or "未声明"
+        add("functions", item,
+            f"函数「{item.get('title') or item.get('name')}」（{item['id']}）："
+            f"{item.get('description') or '未填写说明'}。版本：{item.get('version') or '未声明'}；"
+            f"运行模式：{item.get('runtimeMode') or '未声明'}；输入：{inputs}；输出：{outputs}。")
+
+    async def add_action(action):
+        if len(result) >= 80 or f"action:{action['id']}" in result:
+            return
+        target = objects.get(action.get("object"), {}).get("name") or action.get("objectApi") or "未指定"
+        policy = policy_view(action.get("policy"))
+        mode = {"suggest": "仅提供建议", "confirm": "确认后执行", "auto": "按策略限额自动执行"}[policy["mode"]]
+        prefix = (f"动作「{action['name']}」（{action['id']}，{action.get('version')}），目标对象：{target}。"
+                  f"已配置执行策略：{mode}；AI调用来源：{'允许' if policy['aiAllowed'] else '不允许'}。")
+        try:
+            async with session.begin_nested():
+                value = await definition(session, action["id"], ViewContext(), "published", None)
+        except Exception:
+            add("action", action, prefix + "当前已发布的详细定义无法确认。")
+            return
+        if (value.get("id") != action["id"] or not action.get("version")
+                or value.get("version") != action["version"]
+                or value.get("targetKind") != action.get("object")
+                or value.get("status") not in ("已发布", "变更中")):
+            add("action", action, prefix + "详细定义与能力目录不一致，不能沿用。")
+            return
+        params = [f"{p.get('name', '')}（{p.get('type', '')}，{'必填' if p.get('required') else '选填'}"
+                  f"{'，' + p['rule'] if p.get('rule') else ''}）" for p in value.get("params", [])]
+        text = (prefix + action_summary(value) + f"参数：{'；'.join(params) if params else '未配置参数'}。"
+                "提交时还需通过目标对象、权限等系统校验。")
+        add("action", action, text)
+
+    if question and (selected_action := _named_action(question, actions)):
+        await add_action(selected_action)
+    if question and (selected_function := _named_action(question, functions)):
+        add_function(selected_function)
     for obj in objects.values():
         props = "、".join(p["name"] for p in obj.get("properties", [])) or "未配置可见属性"
         add(
@@ -106,26 +169,8 @@ async def evidence(session, user, request=None):
             f"对象接口「{interface['name']}」（{interface['id']}）：{interface.get('description') or '未填写说明'}。"
             f"共享属性：{props}。授权实现的显式映射：{mappings or '无可见实现'}。"
             "接口不是物理表或对象关系；必需映射不保证数据值非空。公共规则须单独配置并经现有规则通道执行，接口读取不触发规则。")
-    for action in catalog.get("actions", []):
-        if action.get("rowAccess") == "none":
-            continue
-        try:
-            async with session.begin_nested():
-                value = await definition(session, action["id"], ViewContext(), "published", None)
-        except Exception:
-            continue
-        target = objects.get(action.get("object"), {}).get("name") or action.get("objectApi") or "未指定"
-        conds = [f"{c.get('name', '')}：{c.get('expr') or '未填写表达式'}" for c in value.get("conds", [])]
-        params = [
-            f"{p.get('name', '')}（{p.get('type', '')}，{'必填' if p.get('required') else '选填'}{'，' + p['rule'] if p.get('rule') else ''}）"
-            for p in value.get("params", [])
-        ]
-        text = (
-            f"动作「{action['name']}」（{action['id']}，{action['version']}），目标对象：{target}。"
-            f"提交条件：{'；'.join(conds) if conds else '未配置额外提交条件'}。"
-            f"参数：{'；'.join(params) if params else '未配置参数'}。提交时还需通过目标对象、权限等系统校验。"
-        )
-        add("action", action, text)
+    for action in actions:
+        await add_action(action)
     metric_ids = [item["id"] for item in catalog.get("metrics", [])]
     if metric_ids:
         for metric in await session.scalars(select(Metric).where(Metric.code.in_(metric_ids))):
@@ -141,7 +186,9 @@ async def evidence(session, user, request=None):
                 add(
                     "link",
                     link,
-                    f"关系「{link['name']}」：{objects[link['from']]['name']} → {objects[link['to']]['name']}；{link.get('desc') or '未填写说明'}。",
+                    f"关系「{link['name']}」：{objects[link['from']]['name']} → {objects[link['to']]['name']}；"
+                    f"{link.get('desc') or '未填写说明'}。基数：{link.get('card') or '未声明'}；"
+                    f"允许空关联：{ {True: '是', False: '否'}.get(link.get('nullable'), '未声明')}。",
                 )
     if user.func.get("dimensions", "none") in ("view", "manage"):
         for dim in await service._dims():
@@ -167,15 +214,9 @@ async def evidence(session, user, request=None):
             pass  # Never substitute drafts or unscoped current definitions for a missing published snapshot.
     for item in visible_rules:
         add("rules", item, _rule_text(item, published_rules.get(item["id"])))
-    for item in catalog.get("functions", []):
-        if item.get("rowAccess") == "none":
-            continue
-        inputs = "、".join(f"{field['name']}（{field['type']}）" for field in item.get("inputs", [])) or "未声明"
-        outputs = "、".join(f"{field['name']}（{field['type']}）" for field in item.get("outputs", [])) or "未声明"
-        add("functions", item,
-            f"函数「{item.get('title') or item.get('name')}」（{item['id']}）："
-            f"{item.get('description') or '未填写说明'}。版本：{item.get('version') or '未声明'}；"
-            f"运行模式：{item.get('runtimeMode') or '未声明'}；输入：{inputs}；输出：{outputs}。")
+    for item in functions:
+        if f"functions:{item['id']}" not in result:
+            add_function(item)
     for item in catalog.get("events", []):
         if item.get("rowAccess") == "none":
             continue
@@ -238,7 +279,20 @@ def prompt_lines(items):
     ]
 
 
-def snapshot(ids, items):
+def valid_payload(value):
+    return (
+        isinstance(value, dict)
+        and {"ids", "resetContext"} <= set(value)
+        and set(value) <= {"ids", "resetContext", "explanation"}
+        and type(value["resetContext"]) is bool
+        and ("explanation" not in value or (
+            isinstance(value["explanation"], str)
+            and 0 < len(value["explanation"].strip()) <= 2000
+        ))
+    )
+
+
+def snapshot(ids, items, explanation=None):
     if (
         not isinstance(ids, list)
         or not ids
@@ -248,11 +302,17 @@ def snapshot(ids, items):
         return None
     chosen = list(dict.fromkeys(ids))
     text = "\n".join(items[i] for i in chosen) + "\n依据：当前本体中已发布的定义。"
+    if explanation is not None:
+        from app.modules.qa.task_service import contains_credentials
+
+        if (not isinstance(explanation, str) or not 0 < len(explanation.strip()) <= 2000
+                or contains_credentials(explanation)):
+            return None
     return {
         "answer": {
             "card": "table",
             "definition": {"ids": chosen},
-            "text": text,
+            "text": explanation.strip() if explanation is not None else text,
             "canPin": False,
             "table": {
                 "id": "definitions",

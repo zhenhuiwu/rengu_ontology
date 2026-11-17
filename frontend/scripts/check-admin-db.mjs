@@ -65,35 +65,29 @@ read = async (path) => {
 };
 const userScope = vue.effectScope();
 const userWarnings=[];
-const users = userScope.run(() => load('pages/admin/Users.vue', {
-  vue, 'vue-router': { useRoute: () => route, useRouter: () => ({ replace() {} }) },
-  'ant-design-vue': { message: { error() {}, warning(message){userWarnings.push(message);} } }, '@/api/http': http, '@/api/admin': admin,
-  '@/stores/confirm': { useConfirmStore: () => ({}) },
-  '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
-  '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(17) }) },
-  '@/composables/useUnsavedGuard': { useUnsavedGuard() {}, confirmDiscard: async () => true },
-  '@/mock': { ADMIN_USERS: [{ id: 'DEMO' }], ADMIN_DEPTS: ['演示部门'], paginate() {}, EMPTY: '—' },
-  '@/mock/admin': { pendingApprovals: () => 99 }, '@/mock/roles': { ROLES: [{ name: '演示角色' }] },
-}, 'export { remote, users, roleOptions, depts, loadError, optionsError, readonly, reload, loadOptions, form, formOk, toggle };'));
+const users = userScope.run(() => load('pages/admin/UserManagement.vue', {
+  vue,
+  'ant-design-vue': { Grid: { useBreakpoint: () => vue.ref({ xl: true }) }, message: { error() {}, warning(message) { userWarnings.push(message); } } },
+  '@ant-design/icons-vue': {},
+  '@/stores/auth': { useAuthStore: () => ({ user: { code: 'U010001', role: '管理员', mustChangePassword: false, functionPermissions: { users: 'manage' } } }) },
+  '@/api/http': http, '@/api/admin': admin,
+  '@/stores/confirm': { useConfirmStore: () => ({ ask: async () => false }) },
+  '@/composables/useUnsavedGuard': { useUnsavedGuard: () => action => action() },
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(17) }) },
+  '@/tableColumns': { fitColumns: columns => columns },
+}, 'export { rows, total, options, error, form, load, readonly };'));
 await tick();
-assert.equal(users.remote.value.items.length, 0);
-assert.equal(users.users.value.length, 0);
-assert.equal(users.depts.value.length, 0);
-assert.equal(users.roleOptions.value.length, 0);
-assert.equal(users.readonly.value, true);
-assert.ok(users.loadError.value && users.optionsError.value);
+assert.equal(users.rows.value.length, 0);
+assert.ok(users.error.value);
 failed = false;
-await users.reload(); await users.loadOptions();
-assert.equal(users.remote.value.total, 0);
-assert.equal(users.roleOptions.value.length, 0, 'a successful empty DB must stay empty');
-assert.equal(users.formOk.value, false);
-roleRows = [{ name: '数据库角色' }];
-await users.loadOptions();
-assert.equal(users.roleOptions.value[0].name, '数据库角色');
+await users.load();
+assert.equal(users.total.value, 0, 'a successful empty DB must stay empty');
 assert.equal(users.form.role, '', 'real users explicitly choose a role');
-assert.equal(users.depts.value[0], '数据库部门');
 assert.equal(users.form.dept, '', 'real users explicitly enter a department');
-await users.toggle({id:'BUSY',status:'启用',pending:2});assert.match(userWarnings.at(-1),/完成待审批事项/);
+roleRows = [{ name: '数据库角色' }];
+await users.load();
+assert.equal(users.options.value.roles[0].name, '数据库角色');
+assert.equal(users.options.value.depts[0], '数据库部门');
 userScope.stop();
 
 const props = vue.reactive({ objectId: 'db-object', readonly: false });
@@ -150,7 +144,7 @@ afterDispose.resolve({items:[dbRole],object:permissionHead,total:999,page:1,size
 const keyScope = vue.effectScope();
 const keyPage = keyScope.run(() => load('pages/admin/ApiKeys.vue', {
   vue, 'vue-router': { useRoute: () => ({ query: vue.reactive({ form: 'create', key: 'DEMO', from: 'DEMO' }) }), useRouter: () => ({ replace() {} }) },
-  'ant-design-vue': { message: { success() { assert.fail('no real key operation exists'); } } },
+  'ant-design-vue': { Grid: { useBreakpoint: () => vue.ref({ xl: true }) }, message: { success() { assert.fail('no real key operation exists'); } } },
   '@ant-design/icons-vue': {}, '@/api/admin': { adminApiOn: () => true },
   '@/api/http': http, '@/api/roles': { loadRolesState: async () => ({ roles: [] }) },
   '@/api/apikeys': { queryApiKeys: async () => ({ items: [], total: 0, counts: {}, page: 1 }), apiKeysMeta: async () => ({ canManage: false, scopes: [], scopeOptions: [], serviceAccounts: [] }), apiKeyDetail: async () => { throw network; }, apiKeyCalls: async () => ({ items: [], total: 0, page: 1 }), createApiKey: () => assert.fail('no management permission'), revokeApiKey: () => assert.fail('no management permission') },
@@ -158,6 +152,9 @@ const keyPage = keyScope.run(() => load('pages/admin/ApiKeys.vue', {
   '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
   '@/composables/useUnsavedGuard': { useUnsavedGuard() {}, confirmDiscard: async () => true },
   '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(18), overflow: vue.ref(false) }) },
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
+  '@/tableColumns': { fitColumns: value => value },
+  './apiKeyCopy': { canCopyKeyWorkspace: () => false },
   '@/mock': { paginate: (items) => ({ items, total: items.length }) },
   '@/mock/apikeys': { API_KEYS: [{ id: 'DEMO' }], KEY_SCOPES: [], SERVICE_ACCOUNTS: [], SA_SCOPES: [], newSecret() { assert.fail('must not generate a fake key'); } },
   '@/mock/roles': { ROLES: [] },

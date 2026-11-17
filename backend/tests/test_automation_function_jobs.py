@@ -124,9 +124,16 @@ async def test_resume_keeps_linked_job_discoverable_before_background_wakeup(mon
 
 
 @pytest.mark.asyncio
-async def test_job_visibility_also_protects_retained_flow_output(monkeypatch):
+@pytest.mark.parametrize("readable_control", [False, True])
+async def test_job_visibility_also_protects_retained_flow_output(monkeypatch, readable_control):
+    from app.modules.governance import retained_functions
+
     stamp = datetime(2026, 11, 7, tzinfo=UTC)
-    run = SimpleNamespace(code="FLOW-known", definition={"code": "known"}, name="流程", version=1,
+    plan = Plan.model_validate({"steps": [
+        {"id": "calculate", "name": "计算", "kind": "function", "target": "FN-known", "version": "v1"},
+    ]})
+    run = SimpleNamespace(id=5, code="FLOW-known", definition={"code": "known", **plan.model_dump()},
+        name="流程", version=1, created_at=stamp,
         state="succeeded", phase="forward", cursor=None, actor="U-known", origin={"kind": "manual"},
         inputs={"private": "private-job-value"}, started_at=stamp, finished_at=stamp,
         expires_at=None, error_code=None, error_message=None)
@@ -135,15 +142,25 @@ async def test_job_visibility_also_protects_retained_flow_output(monkeypatch):
         history=[run.inputs], error_code=None, error_message=None, started_at=stamp, finished_at=stamp)
     session = SimpleNamespace(scalars=AsyncMock(return_value=[step]),
                               get=AsyncMock(return_value=SimpleNamespace(code="FJ-known")))
+    user = SimpleNamespace()
     monkeypatch.setattr(flow_service, "get_run", AsyncMock(return_value=run))
-    monkeypatch.setattr(flow_service, "authorize_read", AsyncMock(return_value=SimpleNamespace(steps=[])))
+    monkeypatch.setattr(flow_service, "authorize_read", AsyncMock(return_value=plan))
+    retained = AsyncMock()
+    monkeypatch.setattr(retained_functions, "authorize_plan_record", retained)
     monkeypatch.setattr("app.modules.dynamic.catalog.get_list_catalog", AsyncMock(return_value=object()))
     monkeypatch.setattr("app.modules.dynamic.service.ActionService", Mock(return_value=object()))
-    monkeypatch.setattr(jobs, "get", AsyncMock(side_effect=AppError("已撤权", code="FORBIDDEN", status_code=403)))
-    detail = await flow_service.detail(session, SimpleNamespace(), run.code)
+    read_job = AsyncMock(return_value=SimpleNamespace(code="FJ-known", _result_unavailable="明文授权已撤销"))
+    if not readable_control:
+        read_job.side_effect = AppError("已撤权", code="FORBIDDEN", status_code=403)
+    monkeypatch.setattr(jobs, "get", read_job)
+    detail = await flow_service.detail(session, user, run.code)
+    retained.assert_awaited_once_with(session, user, plan, stamp)
+    read_job.assert_awaited_once_with(session, user, "FJ-known")
     assert "private-job-value" not in json.dumps(detail)
     assert detail["inputs"] is None and detail["steps"][0]["result"] is None
-    assert detail["steps"][0]["jobId"] is None
+    assert detail["definition"] is None and detail["steps"][0]["history"] == []
+    assert detail["valuesUnavailable"] and detail["state"] == "succeeded"
+    assert detail["steps"][0]["jobId"] == ("FJ-known" if readable_control else None)
 
 
 @pytest.mark.asyncio

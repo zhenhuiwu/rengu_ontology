@@ -8,6 +8,7 @@ import * as vue from 'vue';
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc';
 const filename='HttpEndpointSelect.vue';
 const {descriptor}=parse(fs.readFileSync(new URL('../src/pages/ontology/parts/HttpEndpointSelect.vue',import.meta.url),'utf8'),{filename});
+assert.match(descriptor.template.content, /:disabled="disabled \|\| !modelValue.sysId \|\| loading"/);
 const compiled=compileScript(descriptor,{id:filename});
 assert.deepEqual(compileTemplate({id:filename,filename,source:descriptor.template.content,compilerOptions:{bindingMetadata:compiled.bindings}}).errors,[]);
 const props=vue.reactive({modelValue:{sysId:'A',httpEndpointId:'old',endpoint:'POST /old',idemKey:'run.id',httpMapping:{request:[{target:'id',source:'objId'}]}}});

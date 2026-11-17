@@ -1,0 +1,2825 @@
+{
+  "1": {
+    "status": 200,
+    "objects": [
+      {
+        "id": "order",
+        "name": "订单",
+        "properties": [
+          {
+            "api": "order_id",
+            "name": "订单号",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "order_no_display",
+            "name": "展示单号",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "channel",
+            "name": "渠道",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "status",
+            "name": "订单状态",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "store_id",
+            "name": "门店",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "fulfill_store_id",
+            "name": "履约门店",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "member_id",
+            "name": "会员",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "warehouse_id",
+            "name": "发货仓",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "created_at",
+            "name": "下单时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "paid_at",
+            "name": "支付时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "shipped_at",
+            "name": "出库时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "signed_at",
+            "name": "签收时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "cancelled_at",
+            "name": "取消时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "amount_gross",
+            "name": "应付金额（含税）",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "amount_net",
+            "name": "应付金额（不含税）",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "discount_amount",
+            "name": "优惠金额",
+            "type": "decimal",
+            "unit": "元",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "paid_amount",
+            "name": "实付金额",
+            "type": "decimal",
+            "unit": "元",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "freight_amount",
+            "name": "运费",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "tax_amount",
+            "name": "税额",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "pay_method",
+            "name": "支付方式",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "line_count",
+            "name": "商品行数",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "is_test",
+            "name": "是否测试单",
+            "type": "boolean",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "receiver_city",
+            "name": "收货城市",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "delivery_type",
+            "name": "配送方式",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "promotion_ids",
+            "name": "参与活动",
+            "type": "json",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "coupon_code",
+            "name": "优惠券码",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "remark",
+            "name": "买家备注",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "order_line",
+        "name": "订单行",
+        "properties": [
+          {
+            "api": "line_id",
+            "name": "订单行号",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "order_id",
+            "name": "订单",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "sku",
+            "name": "商品",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "qty",
+            "name": "数量",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "unit_price",
+            "name": "单价（含税）",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "amount_ex_tax",
+            "name": "行金额（不含税）",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "discount_amount",
+            "name": "行优惠",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "cost_amount",
+            "name": "行成本",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "tax_rate",
+            "name": "税率",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "is_gift",
+            "name": "是否赠品",
+            "type": "boolean",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "promo_id",
+            "name": "促销活动",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "created_at",
+            "name": "下单时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "refund",
+        "name": "退款单",
+        "properties": [
+          {
+            "api": "refund_id",
+            "name": "退款单号",
+            "type": "string",
+            "pk": true,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "order_id",
+            "name": "原订单",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "refund_type",
+            "name": "退款类型",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "refund_reason",
+            "name": "退款原因",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "status",
+            "name": "退款状态",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "applied_at",
+            "name": "申请时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "refund_done_at",
+            "name": "退款完成时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "refund_amount",
+            "name": "退款金额（含税）",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "refund_ex_tax",
+            "name": "退款金额（不含税）",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "channel",
+            "name": "渠道",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "refund_line",
+        "name": "退款行",
+        "properties": [
+          {
+            "api": "refund_line_id",
+            "name": "退款行号",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "refund_id",
+            "name": "退款单",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "order_line_id",
+            "name": "原订单行",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "sku",
+            "name": "商品",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "qty",
+            "name": "退货数量",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "refund_ex_tax",
+            "name": "退款金额（不含税）",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "restock",
+            "name": "是否回库",
+            "type": "boolean",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "member",
+        "name": "会员",
+        "properties": [
+          {
+            "api": "member_id",
+            "name": "会员号",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "nickname",
+            "name": "昵称",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "gender",
+            "name": "性别",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "level_code",
+            "name": "会员等级",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "reg_store_id",
+            "name": "注册门店",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "reg_channel",
+            "name": "注册渠道",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "registered_at",
+            "name": "注册时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "last_order_at",
+            "name": "最近下单时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "points",
+            "name": "积分余额",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "stored_balance",
+            "name": "储值余额",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "tags",
+            "name": "会员标签",
+            "type": "json",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "status",
+            "name": "会员状态",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "member_level",
+        "name": "会员等级",
+        "properties": [
+          {
+            "api": "level_code",
+            "name": "等级编码",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "level_name",
+            "name": "等级名称",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "min_points",
+            "name": "起始积分",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "discount_rate",
+            "name": "会员折扣",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "sort_order",
+            "name": "排序",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          }
+        ]
+      },
+      {
+        "id": "store",
+        "name": "门店",
+        "properties": [
+          {
+            "api": "store_id",
+            "name": "门店编码",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "store_name",
+            "name": "门店名称",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "short_name",
+            "name": "门店简称",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "format",
+            "name": "业态",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "region_code",
+            "name": "所属大区",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "province_code",
+            "name": "所在省份",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "city",
+            "name": "城市",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "address",
+            "name": "门店地址",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "longitude",
+            "name": "经度",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "latitude",
+            "name": "纬度",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "replenish_wh_id",
+            "name": "补货仓",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "area_sqm",
+            "name": "营业面积",
+            "type": "decimal",
+            "unit": "㎡",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "opened_at",
+            "name": "开业日期",
+            "type": "date",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "status",
+            "name": "门店状态",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "phone",
+            "name": "门店电话",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "business_hours",
+            "name": "营业时间",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "region",
+        "name": "大区",
+        "properties": [
+          {
+            "api": "region_code",
+            "name": "大区编码",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "region_name",
+            "name": "大区名称",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "short_name",
+            "name": "简称",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "manager_emp_no",
+            "name": "大区经理",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "hq_city",
+            "name": "总部城市",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "store_count",
+            "name": "门店数",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "province_count",
+            "name": "下辖省份数",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "budget_annual",
+            "name": "年度预算",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "status",
+            "name": "状态",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "established_at",
+            "name": "设立日期",
+            "type": "date",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "sort_order",
+            "name": "排序",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "province",
+        "name": "省份",
+        "properties": [
+          {
+            "api": "province_code",
+            "name": "省份编码",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "province_name",
+            "name": "省份名称",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "region_code",
+            "name": "所属大区",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "store_count",
+            "name": "门店数",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          }
+        ]
+      },
+      {
+        "id": "product",
+        "name": "商品",
+        "properties": [
+          {
+            "api": "sku",
+            "name": "SKU 编码",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "sku_name",
+            "name": "商品名称",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "barcode",
+            "name": "条码",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "category_id",
+            "name": "所属品类",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "brand",
+            "name": "品牌",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "spec",
+            "name": "规格",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "unit",
+            "name": "销售单位",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "is_weighed",
+            "name": "是否称重",
+            "type": "boolean",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "main_supplier_id",
+            "name": "主供应商",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "retail_price",
+            "name": "零售价（含税）",
+            "type": "decimal",
+            "unit": "元",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "cost_price",
+            "name": "进价（不含税）",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "tax_rate",
+            "name": "税率",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "shelf_life_days",
+            "name": "保质期（天）",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "safety_stock",
+            "name": "安全库存",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "status",
+            "name": "商品状态",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "launched_at",
+            "name": "上市日期",
+            "type": "date",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "category",
+        "name": "品类",
+        "properties": [
+          {
+            "api": "category_id",
+            "name": "品类编码",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "category_name",
+            "name": "品类名称",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "parent_id",
+            "name": "上级品类",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "level",
+            "name": "层级",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "buyer",
+            "name": "采购负责人",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "sort_order",
+            "name": "排序",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          }
+        ]
+      },
+      {
+        "id": "promotion",
+        "name": "促销活动",
+        "properties": [
+          {
+            "api": "promo_id",
+            "name": "活动编号",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "promo_name",
+            "name": "活动名称",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "promo_type",
+            "name": "活动类型",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "funded_by",
+            "name": "出资方",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "start_at",
+            "name": "开始时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "end_at",
+            "name": "结束时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "budget",
+            "name": "活动预算",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "status",
+            "name": "活动状态",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "warehouse",
+        "name": "仓库",
+        "properties": [
+          {
+            "api": "wh_id",
+            "name": "仓库编码",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "wh_name",
+            "name": "仓库名称",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "wh_type",
+            "name": "仓库类型",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "city",
+            "name": "城市",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "capacity",
+            "name": "库容",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          }
+        ]
+      },
+      {
+        "id": "inventory",
+        "name": "库存快照",
+        "properties": [
+          {
+            "api": "snapshot_key",
+            "name": "快照键",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "warehouse_id",
+            "name": "仓库",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "sku",
+            "name": "商品",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "on_hand",
+            "name": "在库量",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "available",
+            "name": "可用量",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "locked",
+            "name": "锁定量",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "snapshot_at",
+            "name": "快照时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "supplier",
+        "name": "供应商",
+        "properties": [
+          {
+            "api": "supplier_id",
+            "name": "供应商编码",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "supplier_name",
+            "name": "供应商名称",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "credit_code",
+            "name": "统一社会信用代码",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "settle_type",
+            "name": "结算方式",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "status",
+            "name": "合作状态",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "shipment",
+        "name": "出库单",
+        "properties": [
+          {
+            "api": "shipment_no",
+            "name": "出库单号",
+            "type": "string",
+            "pk": true,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "order_id",
+            "name": "订单",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "warehouse_id",
+            "name": "出库仓",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "waybill_no",
+            "name": "运单号",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "carrier",
+            "name": "承运商",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "shipped_at",
+            "name": "出库时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "delivered_at",
+            "name": "送达时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "employee",
+        "name": "员工",
+        "properties": [
+          {
+            "api": "emp_no",
+            "name": "工号",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "store_id",
+            "name": "所属门店",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "position",
+            "name": "岗位",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "hired_at",
+            "name": "入职日期",
+            "type": "date",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "status",
+            "name": "在职状态",
+            "type": "enum",
+            "pk": false,
+            "title": false,
+            "dimension": true,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "source_updated_at",
+            "name": "源数据更新时间",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "etl_batch",
+            "name": "同步批次",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "adjust_region_budget",
+        "object": "region",
+        "version": "v2"
+      },
+      {
+        "id": "adjust_store_price",
+        "object": "product",
+        "version": "v2"
+      },
+      {
+        "id": "approve_refund",
+        "object": "order",
+        "version": "v2"
+      },
+      {
+        "id": "assign_region_manager",
+        "object": "region",
+        "version": "v2"
+      },
+      {
+        "id": "change_store_status",
+        "object": "store",
+        "version": "v1"
+      },
+      {
+        "id": "claim_alert",
+        "object": null,
+        "version": "v1"
+      },
+      {
+        "id": "close_alert",
+        "object": null,
+        "version": "v1"
+      },
+      {
+        "id": "correct_order_status",
+        "object": "order",
+        "version": "v4"
+      },
+      {
+        "id": "issue_recall_coupon",
+        "object": "region",
+        "version": "v3"
+      },
+      {
+        "id": "reassign_alert",
+        "object": null,
+        "version": "v1"
+      },
+      {
+        "id": "reissue_shipment",
+        "object": "order",
+        "version": "v2"
+      },
+      {
+        "id": "request_replenish",
+        "object": "product",
+        "version": "v3"
+      },
+      {
+        "id": "start_price_approval",
+        "object": "product",
+        "version": "v3"
+      },
+      {
+        "id": "sync_member_tags",
+        "object": null,
+        "version": "v1"
+      },
+      {
+        "id": "urge_logistics",
+        "object": "order",
+        "version": "v1"
+      }
+    ]
+  },
+  "8": {
+    "status": 200,
+    "objects": [
+      {
+        "id": "OfficeDevice",
+        "name": "合成设备",
+        "properties": [
+          {
+            "api": "id",
+            "name": "Id",
+            "type": "integer",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "name",
+            "name": "Name",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "status",
+            "name": "Status",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "score",
+            "name": "Score",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "peer_count",
+            "name": "同状态设备数",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "peer_score_total",
+            "name": "同状态评分合计",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          }
+        ]
+      },
+      {
+        "id": "OfficeDeviceView",
+        "name": "合成设备视图",
+        "properties": [
+          {
+            "api": "id",
+            "name": "Id",
+            "type": "integer",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "name",
+            "name": "Name",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "status",
+            "name": "Status",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "score",
+            "name": "Score",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "change_fixture_name",
+        "object": "OfficeDevice",
+        "version": "v1"
+      },
+      {
+        "id": "submit_fixture_ticket",
+        "object": "OfficeDevice",
+        "version": "v3"
+      },
+      {
+        "id": "update_fixture_score",
+        "object": "OfficeDevice",
+        "version": "v2"
+      },
+      {
+        "id": "validate_fixture_name_transition",
+        "object": "OfficeDeviceView",
+        "version": "v2"
+      }
+    ]
+  },
+  "10": {
+    "status": 200,
+    "objects": [
+      {
+        "id": "ReliabilityDevice",
+        "name": "可靠性验收设备",
+        "properties": [
+          {
+            "api": "id",
+            "name": "Id",
+            "type": "integer",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "name",
+            "name": "Name",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "status",
+            "name": "Status",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "score",
+            "name": "Score",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": true,
+            "sortable": true
+          }
+        ]
+      },
+      {
+        "id": "ReliabilityDeviceView",
+        "name": "可靠性验收设备视图",
+        "properties": [
+          {
+            "api": "id",
+            "name": "Id",
+            "type": "integer",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "name",
+            "name": "Name",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "status",
+            "name": "Status",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "score",
+            "name": "Score",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": true,
+            "sortable": true
+          }
+        ]
+      },
+      {
+        "id": "MirrorDeviceObservation",
+        "name": "镜像设备 ES 状态",
+        "properties": [
+          {
+            "api": "_id",
+            "name": "文档编号",
+            "type": "string",
+            "pk": true,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "active",
+            "name": "active",
+            "type": "boolean",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "device_id",
+            "name": "device_id",
+            "type": "integer",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "group_kind",
+            "name": "group_kind",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "nullable_text",
+            "name": "nullable_text",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "observed_at",
+            "name": "observed_at",
+            "type": "timestamp",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": false,
+            "sortable": true
+          },
+          {
+            "api": "record_id",
+            "name": "record_id",
+            "type": "string",
+            "pk": false,
+            "title": true,
+            "dimension": false,
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "api": "state",
+            "name": "state",
+            "type": "string",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": true,
+            "sortable": false
+          },
+          {
+            "api": "temperature",
+            "name": "temperature",
+            "type": "decimal",
+            "pk": false,
+            "title": false,
+            "dimension": false,
+            "filterable": true,
+            "sortable": true
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "set_reliability_name",
+        "object": "ReliabilityDevice",
+        "version": "v3"
+      },
+      {
+        "id": "submit_recovery_ticket",
+        "object": "ReliabilityDevice",
+        "version": "v2"
+      },
+      {
+        "id": "verify_pending_expiry",
+        "object": "ReliabilityDevice",
+        "version": "v3"
+      }
+    ],
+    "ReliabilityDevice": {
+      "lc": {
+        "status": 404,
+        "data": {
+          "code": "NOT_FOUND",
+          "message": "Not Found",
+          "details": null,
+          "requestId": "9eb9e9c1851441fc887a8171a5640d4b"
+        }
+      },
+      "obj": {
+        "status": 200,
+        "data": {
+          "id": "ReliabilityDevice",
+          "name": "可靠性验收设备",
+          "api": "ReliabilityDevice",
+          "group": "未分组",
+          "table": "office_demo.office_device",
+          "status": "已发布",
+          "meta": {
+            "domain": null,
+            "desc": "",
+            "conflict": "用户编辑优先",
+            "lifecycle": "正式",
+            "sync": null,
+            "qs": [],
+            "cards": 0,
+            "qa30": 0,
+            "unused": 0
+          },
+          "brief": {
+            "key": "ReliabilityDevice",
+            "name": "可靠性验收设备",
+            "api": "ReliabilityDevice",
+            "group": "未分组",
+            "source": "DS-001",
+            "owner": "admin",
+            "pk": "id",
+            "sourceName": "可靠性验收 MySQL 只读源"
+          },
+          "db": "MySQL · office_demo",
+          "props": [
+            {
+              "api": "id",
+              "name": "Id",
+              "type": "integer",
+              "group": "标识",
+              "source": "id",
+              "desc": "",
+              "visibility": "prominent",
+              "searchable": true,
+              "filterable": false,
+              "sortable": true,
+              "listed": true,
+              "listWidth": null,
+              "format": "int",
+              "unit": null,
+              "order": 1,
+              "pk": true
+            },
+            {
+              "api": "name",
+              "name": "Name",
+              "type": "string",
+              "group": "基本",
+              "source": "name",
+              "desc": "",
+              "visibility": "prominent",
+              "searchable": true,
+              "filterable": false,
+              "sortable": false,
+              "listed": false,
+              "listWidth": null,
+              "format": null,
+              "unit": null,
+              "order": 2,
+              "title": true
+            },
+            {
+              "api": "status",
+              "name": "Status",
+              "type": "string",
+              "group": "基本",
+              "source": "status",
+              "desc": "",
+              "visibility": "normal",
+              "searchable": false,
+              "filterable": true,
+              "sortable": false,
+              "listed": false,
+              "listWidth": null,
+              "format": null,
+              "unit": null,
+              "order": 3
+            },
+            {
+              "api": "score",
+              "name": "Score",
+              "type": "integer",
+              "group": "基本",
+              "source": "score",
+              "desc": "",
+              "visibility": "normal",
+              "searchable": false,
+              "filterable": true,
+              "sortable": true,
+              "listed": false,
+              "listWidth": null,
+              "format": "int",
+              "unit": null,
+              "order": 4
+            }
+          ],
+          "relationCount": 2
+        }
+      }
+    },
+    "ReliabilityDeviceView": {
+      "lc": {
+        "status": 404,
+        "data": {
+          "code": "NOT_FOUND",
+          "message": "Not Found",
+          "details": null,
+          "requestId": "4c4889bb72294de3ad68112dc165c8a8"
+        }
+      },
+      "obj": {
+        "status": 200,
+        "data": {
+          "id": "ReliabilityDeviceView",
+          "name": "可靠性验收设备视图",
+          "api": "ReliabilityDeviceView",
+          "group": "未分组",
+          "table": "office_demo.office_device_view",
+          "status": "已发布",
+          "meta": {
+            "domain": null,
+            "desc": "",
+            "conflict": "用户编辑优先",
+            "lifecycle": "正式",
+            "sync": null,
+            "qs": [],
+            "cards": 0,
+            "qa30": 0,
+            "unused": 0
+          },
+          "brief": {
+            "key": "ReliabilityDeviceView",
+            "name": "可靠性验收设备视图",
+            "api": "ReliabilityDeviceView",
+            "group": "未分组",
+            "source": "DS-001",
+            "owner": "admin",
+            "pk": "id",
+            "sourceName": "可靠性验收 MySQL 只读源"
+          },
+          "db": "MySQL · office_demo",
+          "props": [
+            {
+              "api": "id",
+              "name": "Id",
+              "type": "integer",
+              "group": "基本",
+              "source": "id",
+              "desc": "",
+              "visibility": "prominent",
+              "searchable": true,
+              "filterable": false,
+              "sortable": true,
+              "listed": true,
+              "listWidth": null,
+              "format": "int",
+              "unit": null,
+              "order": 1,
+              "pk": true
+            },
+            {
+              "api": "name",
+              "name": "Name",
+              "type": "string",
+              "group": "基本",
+              "source": "name",
+              "desc": "",
+              "visibility": "prominent",
+              "searchable": true,
+              "filterable": false,
+              "sortable": false,
+              "listed": false,
+              "listWidth": null,
+              "format": null,
+              "unit": null,
+              "order": 2,
+              "title": true
+            },
+            {
+              "api": "status",
+              "name": "Status",
+              "type": "string",
+              "group": "基本",
+              "source": "status",
+              "desc": "",
+              "visibility": "normal",
+              "searchable": false,
+              "filterable": true,
+              "sortable": false,
+              "listed": false,
+              "listWidth": null,
+              "format": null,
+              "unit": null,
+              "order": 3
+            },
+            {
+              "api": "score",
+              "name": "Score",
+              "type": "integer",
+              "group": "基本",
+              "source": "score",
+              "desc": "",
+              "visibility": "normal",
+              "searchable": false,
+              "filterable": true,
+              "sortable": true,
+              "listed": false,
+              "listWidth": null,
+              "format": "int",
+              "unit": null,
+              "order": 4
+            }
+          ],
+          "relationCount": 2
+        }
+      }
+    }
+  },
+  "workspaces": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "workersPaused": true,
+          "id": 1,
+          "code": "retail",
+          "name": "零售经营本体",
+          "description": "既有领域定义、版本和业务记录完整保留于此工作空间",
+          "domain": "retail",
+          "isDefault": true,
+          "role": "owner"
+        },
+        {
+          "workersPaused": true,
+          "id": 2,
+          "code": "asset-ops",
+          "name": "设备运维本体",
+          "description": "设备台账、维护及运行管理。",
+          "domain": "设备运维",
+          "isDefault": false,
+          "role": "owner"
+        },
+        {
+          "workersPaused": true,
+          "id": 5,
+          "code": "cjbt1",
+          "name": "场景本体",
+          "description": "",
+          "domain": "",
+          "isDefault": false,
+          "role": "owner"
+        },
+        {
+          "workersPaused": false,
+          "id": 6,
+          "code": "a1030",
+          "name": "1030",
+          "description": "",
+          "domain": "",
+          "isDefault": false,
+          "role": "owner"
+        },
+        {
+          "workersPaused": true,
+          "id": 7,
+          "code": "equipment-eval",
+          "name": "装备评估本体",
+          "description": "基于评估平台（三所版本）构建的项目、任务、指标、评估方法与原始数据本体",
+          "domain": "评估平台",
+          "isDefault": false,
+          "role": "owner"
+        },
+        {
+          "workersPaused": true,
+          "id": 8,
+          "code": "capability-fixture-20261103",
+          "name": "通用能力合成验收",
+          "description": "仅使用独立本机合成数据，验证函数、指标、同步和受控写回。",
+          "domain": "合成设备",
+          "isDefault": false,
+          "role": "owner"
+        },
+        {
+          "workersPaused": true,
+          "id": 9,
+          "code": "office-ui-acceptance",
+          "name": "办公巡检前端验收",
+          "description": "前端实际流程验收，仅创建合成定义，不连接生产源。",
+          "domain": "合成办公设备",
+          "isDefault": false,
+          "role": "owner"
+        },
+        {
+          "workersPaused": true,
+          "id": 10,
+          "code": "flow-reliability-20261106",
+          "name": "流程可靠性合成验收",
+          "description": "验证待确认动作过期、问数确认取消及前端配置恢复；仅复用本机合成示例源。",
+          "domain": "合成办公设备",
+          "isDefault": false,
+          "role": "owner"
+        },
+        {
+          "workersPaused": false,
+          "id": 11,
+          "code": "es-native-c5ac8ce4",
+          "name": "Elasticsearch原生接入验收",
+          "description": "独立ES验收索引原生读取，不复制源文档到平台镜像。",
+          "domain": "合成设备",
+          "isDefault": false,
+          "role": "owner"
+        },
+        {
+          "workersPaused": false,
+          "id": 12,
+          "code": "fed-mw4rcxct",
+          "name": "多来源查询编排验收",
+          "description": "独立合成设备基本信息与ES状态，仅用于跨源查询验收",
+          "domain": "合成设备监测",
+          "isDefault": false,
+          "role": "owner"
+        },
+        {
+          "workersPaused": false,
+          "id": 13,
+          "code": "es-edge-mw54mp8t",
+          "name": "ES聚合边界合成验收",
+          "description": "只读取独立合成ES索引，验证空值、类型与分组",
+          "domain": "通用设备数据",
+          "isDefault": false,
+          "role": "owner"
+        }
+      ],
+      "total": 11,
+      "page": 1,
+      "size": 11,
+      "currentOntologyId": 10,
+      "canCreate": true
+    }
+  }
+}

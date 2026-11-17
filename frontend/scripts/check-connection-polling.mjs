@@ -11,7 +11,7 @@ const names = new Set(['cdcSeq', 'schedulerSeq', 'cdcTimer', 'schedulerTimer']);
 const pieces = tree.statements.filter(node =>
   ts.isFunctionDeclaration(node) && ['loadCdc', 'loadScheduler'].includes(node.name?.text)
   || ts.isVariableStatement(node) && node.declarationList.declarations.some(d => names.has(d.name.getText(tree)))
-  || ts.isExpressionStatement(node) && node.getText(tree).startsWith('onScopeDispose(')
+  || ts.isExpressionStatement(node) && node.getText(tree).startsWith('onScopeDispose(') && /cdcTimer|schedulerTimer|pollingDisposed/.test(node.getText(tree))
 ).map(node => node.getText(tree)).join('\n');
 const js = ts.transpileModule(`${pieces}\nexport { loadCdc, loadScheduler };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const calls = [], timers = [], cleanups = [], document = { hidden: false };

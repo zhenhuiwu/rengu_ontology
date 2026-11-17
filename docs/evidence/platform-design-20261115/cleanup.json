@@ -1,0 +1,94 @@
+{
+  "asset": {
+    "path": "/api/qa/v1/office/assets/OA-a4644f1adb15337375cd10b2",
+    "status": 200,
+    "at": "2026-11-15T13:12:26.332Z",
+    "body": {
+      "id": "OA-a4644f1adb15337375cd10b2",
+      "name": "设计交互验收打印机-1115",
+      "kind": "printer",
+      "location": "设计交互验收区",
+      "health": "unknown",
+      "note": "本轮全平台视觉与交互验收的临时合成台账。",
+      "archived": true,
+      "version": 2
+    }
+  },
+  "ticket": {
+    "path": "/api/qa/v1/office/operations/OR-42fcf39c6c404b56853e6798fa22ccd6",
+    "status": 200,
+    "at": "2026-11-15T13:09:45.377Z",
+    "body": {
+      "runId": "OR-42fcf39c6c404b56853e6798fa22ccd6",
+      "status": "succeeded",
+      "operation": "cancel_ticket",
+      "ticket": {
+        "id": "WO-1a323b2243964c22",
+        "title": "打印机维修",
+        "status": "cancelled",
+        "assetId": "OA-a4644f1adb15337375cd10b2",
+        "version": 3,
+        "assignee": "U010001",
+        "priority": "high",
+        "acceptedAt": null,
+        "acceptedBy": null,
+        "reportedBy": null,
+        "repairReport": ""
+      },
+      "observedAt": "2026-11-15 21:09:45"
+    }
+  },
+  "condition": {
+    "path": "/api/ontology/v1/business-conditions/BC-8e074b61a9e40c777b1fabfd",
+    "status": 200,
+    "at": "2026-11-15T13:08:02.610Z",
+    "body": {
+      "id": "BC-8e074b61a9e40c777b1fabfd",
+      "name": "设计交互核验-1115",
+      "objectType": "oa_795827e4",
+      "version": 3,
+      "publishedVersion": 1,
+      "enabled": false,
+      "retired": true,
+      "draft": {
+        "name": "设计交互核验-1115",
+        "expression": {
+          "op": "eq",
+          "kind": "all",
+          "field": null,
+          "match": {},
+          "query": {},
+          "value": null,
+          "metric": null,
+          "measure": "count",
+          "version": null,
+          "children": [
+            {
+              "op": "eq",
+              "kind": "field",
+              "field": "location",
+              "match": {},
+              "query": {},
+              "value": "设计交互验收区",
+              "metric": null,
+              "measure": "count",
+              "version": null,
+              "children": [],
+              "relation": null,
+              "condition": null,
+              "metricVersion": null,
+              "resourceVersion": null
+            }
+          ],
+          "relation": null,
+          "condition": null,
+          "metricVersion": null,
+          "resourceVersion": null
+        },
+        "objectType": "oa_795827e4",
+        "description": "核验本轮临时设备的办公位置。",
+        "freshnessSeconds": 300
+      }
+    }
+  }
+}

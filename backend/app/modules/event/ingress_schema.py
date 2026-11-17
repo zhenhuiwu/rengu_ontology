@@ -9,7 +9,7 @@ from fastapi import Header, Request
 from pydantic import AwareDatetime, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import select
 
-from app.common.ontology import DEFAULT_ONTOLOGY_ID, set_ontology_scope
+from app.common.ontology import parse_ontology_id, set_ontology_scope
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.schema import ApiModel
@@ -109,16 +109,9 @@ async def authenticate(
         request.state.event_caller = f"api:{context.service_account_code or context.prefix}"[:64]
         return
 
-    if x_ontology_id is not None and (
-        len(x_ontology_id) > 19 or not x_ontology_id.isascii() or not x_ontology_id.isdigit()
-    ):
-        raise bad("本体工作空间编号无效")
-    ontology_id = int(x_ontology_id) if x_ontology_id is not None else DEFAULT_ONTOLOGY_ID
-    if ontology_id <= 0 or ontology_id > 2**63 - 1:
-        raise bad("本体工作空间编号无效")
+    ontology_id = parse_ontology_id(x_ontology_id)
     settings = get_settings()
-    configured = settings.internal_event_token
-    secret = configured.get_secret_value() if configured and ontology_id == DEFAULT_ONTOLOGY_ID else ""
+    secret = ""
     if settings.internal_event_tokens:
         try:
             tokens = json.loads(settings.internal_event_tokens.get_secret_value())

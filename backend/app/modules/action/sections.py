@@ -59,6 +59,7 @@ def action_def(at: ActionType) -> dict[str, Any]:
         "idemKey": at.biz_key_template,
         "httpMapping": at.http_mapping,
         "httpEndpointId": at.http_endpoint_id,
+        **({"simulation": at.simulation} if getattr(at, "simulation", None) is not None else {}),
         "params": [
             {
                 "name": p.name,
@@ -126,6 +127,7 @@ def action_def_from_json(t: dict[str, Any], ctx: Any) -> dict[str, Any]:
         "conds": _derived(ctx, "derived/condsOf.json", t["id"]) or [],
         "writeback": {"edits": wb.get("edits", []), "effects": wb.get("effects", [])},
         "usedBy": list(t.get("usedBy") or []),
+        **({"simulation": t["simulation"]} if t.get("simulation") is not None else {}),
     }  # fmt: skip
 
 
@@ -236,6 +238,7 @@ async def restore_action_types(session: AsyncSession, content: dict[str, Any], r
         at.endpoint, at.biz_key_template = d.get("endpoint") or "—", d.get("idemKey") or ""
         at.http_mapping = d.get("httpMapping")
         at.http_endpoint_id = d.get("httpEndpointId")
+        at.simulation = d.get("simulation")
         at.retired_release_id = None
         session.add(at)
         await session.flush()

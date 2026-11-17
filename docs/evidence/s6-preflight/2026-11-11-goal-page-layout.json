@@ -1,0 +1,34 @@
+{
+  "widths": [
+    {
+      "bodyWidth": 1280,
+      "documentWidth": 1280,
+      "focused": "查看原运行",
+      "height": 900,
+      "horizontalOverflow": false,
+      "width": 1280
+    },
+    {
+      "bodyWidth": 1440,
+      "documentWidth": 1440,
+      "focused": "查看原运行",
+      "height": 900,
+      "horizontalOverflow": false,
+      "width": 1440
+    },
+    {
+      "bodyWidth": 1920,
+      "documentWidth": 1920,
+      "focused": "查看原运行",
+      "height": 900,
+      "horizontalOverflow": false,
+      "width": 1920
+    }
+  ],
+  "stablePollFocus": {
+    "draft": "未发送草稿：稳定版本轮询后应保留。",
+    "focus": "task-followup"
+  },
+  "taskId": "QT-5b9c7676a9664f638ace7ce3637eb7aa",
+  "note": "前端冻结后，running期间输入，completed后仍保留。"
+}

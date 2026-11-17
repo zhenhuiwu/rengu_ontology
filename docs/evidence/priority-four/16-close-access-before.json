@@ -1,0 +1,137 @@
+{
+  "phase": "before",
+  "ontology": 16,
+  "backendTestsRun": false,
+  "authorized": {
+    "status": 200,
+    "data": {
+      "eventId": "priority4-cooldown-device-two-mw7xvj2e",
+      "outcome": "已投递",
+      "summary": "订阅投递：成功 1，人工确认 0，待处理 0，失败/未知 0，跳过 0",
+      "total": 1,
+      "page": 1,
+      "size": 10,
+      "items": [
+        {
+          "id": "18445",
+          "eventId": "priority4-cooldown-device-two-mw7xvj2e",
+          "name": "优先指标规则通知",
+          "state": "delivered",
+          "attempts": 1,
+          "error": null,
+          "errorMessage": null,
+          "result": {
+            "ruleId": "R-001",
+            "ruleVersion": 1,
+            "hitId": "RH-eb363b768f05d2e4745a364c4125598f72a8257f1a766d41c25b707a9d82",
+            "alertId": null,
+            "status": "deduped",
+            "evaluationMode": "current_object",
+            "evaluatedAt": "2026-11-08T14:40:08.146536+00:00",
+            "metricAt": "2026-11-08T14:40:06.470000+00:00",
+            "metricDataMode": "current",
+            "notificationId": "1",
+            "recipientUserId": "U010001",
+            "notificationStatus": "delivered",
+            "actionStatus": "not_configured"
+          },
+          "version": 3,
+          "startedAt": "2026-11-08T14:40:08.046587Z",
+          "finishedAt": "2026-11-08T14:40:08.151567Z",
+          "isTest": false,
+          "objectId": "2",
+          "idempotencyKey": "event-1951e76611ce9f80d07b44cd5937be5611d80c0dde6c541c4aa0751806f4061a",
+          "typeVersion": "v3",
+          "ontologyVersion": "v2026.11.7",
+          "subscriptionFilter": "全部"
+        }
+      ]
+    }
+  },
+  "restrictedInbox": {
+    "status": 200,
+    "data": {
+      "items": [],
+      "total": 0,
+      "page": 1,
+      "size": 10,
+      "unread": 0
+    }
+  },
+  "restricted": {
+    "status": 403,
+    "data": {
+      "code": "GOVERNANCE_DYNAMIC_DENIED",
+      "message": "治理策略已过滤无法确认来源、版本或明文权限的历史动态输出",
+      "details": null,
+      "requestId": "3abb13c4d76b47678022cc9a0058851e"
+    }
+  },
+  "restrictedDetail": {
+    "status": 403,
+    "data": {
+      "code": "GOVERNANCE_DYNAMIC_DENIED",
+      "message": "治理策略已过滤无法确认来源、版本或明文权限的历史动态输出",
+      "details": null,
+      "requestId": "c760c3e20f9e4fbd8f1881546af4342a"
+    }
+  },
+  "priorReceiptExposed": false,
+  "restored": {
+    "status": 200,
+    "data": {
+      "revision": 2
+    }
+  },
+  "restoredInbox": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "id": "7",
+          "kind": "rule",
+          "objId": "R-003",
+          "hitId": "RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43",
+          "title": "规则通知：通知来源证明复验",
+          "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+          "time": "2026-11-08 23:22:25",
+          "read": false
+        },
+        {
+          "id": "6",
+          "kind": "rule",
+          "objId": "R-003",
+          "hitId": "RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072",
+          "title": "规则通知：通知来源证明复验",
+          "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+          "time": "2026-11-08 23:22:25",
+          "read": false
+        },
+        {
+          "id": "5",
+          "kind": "rule",
+          "objId": "R-003",
+          "hitId": "RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5",
+          "title": "规则通知：通知来源证明复验",
+          "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+          "time": "2026-11-08 23:22:25",
+          "read": false
+        },
+        {
+          "id": "1",
+          "kind": "rule",
+          "objId": "R-001",
+          "hitId": "RH-892ee1e439abf09f1ef7ac152a320947306ff2f651f733e63a5e169cf1fe",
+          "title": "规则通知：观测指标通知验收",
+          "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+          "time": "2026-11-08 22:36:37",
+          "read": true
+        }
+      ],
+      "total": 4,
+      "page": 1,
+      "size": 10,
+      "unread": 3
+    }
+  }
+}

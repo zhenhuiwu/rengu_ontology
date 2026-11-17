@@ -5,7 +5,7 @@
  * 切到真接口后列表、库表、增改删、测试连接都走接口，失败交给页面提示，不回退演示数据。
  * 页面本地筛选 / 分页；按后台 total 逐页取齐，不能只显示前 200 条。
  */
-import type { Datasource, DsTable, DsTest, DsType } from '@/mock/datasources';
+import { DS_TYPES, type Datasource, type DsTable, type DsTest, type DsType } from '@/mock/datasources';
 import { apiClient, currentApiContext, type PageResult } from './http';
 
 const api = apiClient('data');
@@ -37,6 +37,17 @@ export const toDsTable = (t: DsTableDto): DsTable => ({ ...t, ref: opt(t.ref) })
 const path = (id: string) => `/datasources/${encodeURIComponent(id)}`;
 
 export const isDataReal = () => api.isReal();
+export interface DatasourceMeta {
+  types: DsType[];
+  defaultPort: Partial<Record<DsType, number>>;
+  dmCompat: string[];
+  kbModes: string[];
+  erpSystems: string[];
+}
+export async function getDatasourceMeta(): Promise<DatasourceMeta> {
+  const value = await api.get<DatasourceMeta>('/datasources/meta');
+  return { ...value, types: value.types.filter(type => DS_TYPES.includes(type)) };
+}
 
 async function allPages<T>(path: string): Promise<T[]> {
   const ctx = { ...currentApiContext() };
@@ -64,6 +75,10 @@ export const queryDsRuns = (id: string, page: number, size: number) => api.get<P
 
 export async function listDatasources(): Promise<Datasource[]> {
   return (await allPages<DatasourceDto>('/datasources')).map(toDatasource);
+}
+export async function listSupportedDatasources(): Promise<Datasource[]> {
+  const [sources, metadata] = await Promise.all([listDatasources(), getDatasourceMeta()]);
+  return sources.filter(source => metadata.types.includes(source.type));
 }
 export async function listDsTables(id: string): Promise<DsTable[]> {
   return (await allPages<DsTableDto>(`${path(id)}/tables`)).map(toDsTable);

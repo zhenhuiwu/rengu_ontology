@@ -39,10 +39,9 @@ async def validate_definition(session, value):
     obj = await session.scalar(select(ObjectType).where(ObjectType.code == body.type_key))
     if obj is None:
         raise NotFound("对象类型不存在")
-    if body.field:
-        await quality.quality_binding(session, obj.code, body.field, body.kind)
-    elif body.kind not in quality.kinds(obj.code, require_ontology_id(session)):
+    if not body.field:
         raise AppError("该对象的检查类型尚未配置物理字段映射", code="QUALITY_NOT_CONFIGURED", status_code=422)
+    await quality.quality_binding(session, obj.code, body.field, body.kind)
     return body, obj, quality.limit_value(body.kind, body.threshold)
 
 

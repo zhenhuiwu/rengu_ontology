@@ -1,0 +1,144 @@
+{
+  "steps": [
+    {
+      "name": "create-relation-metric",
+      "status": 201,
+      "data": {
+        "targetId": "metric_relation_verify",
+        "ver": "v2026.11.35",
+        "crId": "CR-0020",
+        "created": true
+      }
+    }
+  ],
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "backendTestsRun": false,
+  "metric": {
+    "status": 200,
+    "data": {
+      "id": "metric_relation_verify",
+      "name": "关系明细计算验收",
+      "api": "metric_relation_verify",
+      "group": "",
+      "unit": "",
+      "version": "v1",
+      "status": "已发布",
+      "owner": "admin",
+      "variants": [],
+      "defaultRange": null,
+      "def": [
+        {
+          "k": "关系聚合",
+          "v": {
+            "root": {
+              "alias": "base",
+              "objectType": "ReliabilityDevice"
+            },
+            "joins": [
+              {
+                "kind": "left",
+                "alias": "obj2",
+                "parent": "base",
+                "relation": "L-ES-BASE-VIEW",
+                "direction": "forward"
+              }
+            ],
+            "schema": 1,
+            "measures": [
+              {
+                "id": "m1",
+                "grain": [
+                  "base"
+                ],
+                "allocation": "exclusive",
+                "expression": "base.score * obj2.score",
+                "aggregation": "sum"
+              },
+              {
+                "id": "m2",
+                "grain": [
+                  "base"
+                ],
+                "allocation": "exclusive",
+                "expression": null,
+                "aggregation": "count"
+              }
+            ],
+            "dimensions": [
+              {
+                "id": "state",
+                "field": "base.status",
+                "label": "设备状态"
+              }
+            ]
+          }
+        }
+      ],
+      "execDef": {
+        "relationPlan": {
+          "root": {
+            "alias": "base",
+            "objectType": "ReliabilityDevice"
+          },
+          "joins": [
+            {
+              "kind": "left",
+              "alias": "obj2",
+              "parent": "base",
+              "relation": "L-ES-BASE-VIEW",
+              "direction": "forward"
+            }
+          ],
+          "schema": 1,
+          "measures": [
+            {
+              "id": "m1",
+              "grain": [
+                "base"
+              ],
+              "allocation": "exclusive",
+              "expression": "base.score * obj2.score",
+              "aggregation": "sum"
+            },
+            {
+              "id": "m2",
+              "grain": [
+                "base"
+              ],
+              "allocation": "exclusive",
+              "expression": null,
+              "aggregation": "count"
+            }
+          ],
+          "dimensions": [
+            {
+              "id": "state",
+              "field": "base.status",
+              "label": "设备状态"
+            }
+          ]
+        },
+        "defaultRange": null
+      },
+      "dims": [],
+      "disallowed": [],
+      "formula": "m1 / m2",
+      "dimNames": [],
+      "value": null,
+      "prev": null,
+      "updatedAt": null
+    }
+  },
+  "query": {
+    "status": 500,
+    "data": {
+      "code": "INTERNAL_ERROR",
+      "message": "服务器内部错误",
+      "details": null,
+      "requestId": "71e57f3a995b422fb263bc82399204fb"
+    }
+  }
+}

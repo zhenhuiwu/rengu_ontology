@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
+import { DeleteOutlined } from '@ant-design/icons-vue';
 import { createDefinitionCode, functionCodeName } from '@/utils/definitionCode';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { fitColumns } from '@/tableColumns';
 import FunctionCodeEditor from './FunctionCodeEditor.vue';
 import FunctionInput from './FunctionInput.vue';
 import FunctionInvocations from './FunctionInvocations.vue';
 import FunctionJobs from './FunctionJobs.vue';
+import FunctionLlmEditor from './FunctionLlmEditor.vue';
+import FunctionSdkHelper from './FunctionSdkHelper.vue';
 import { useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
 import { useReadonly } from '@/composables/useReadonly';
@@ -17,7 +21,7 @@ import { confirmDiscard, useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { currentApiContext, isApiError, type RequestOptions } from '@/api/http';
 import { consumeAssistantPrefill, isAssistantPrefillCurrent } from '@/api/assistant';
 import { invalidateStaticAfterWrite } from '@/api/static';
-import { listFunctions, getFunction, createFunction, saveFunction, testFunction, submitFunctionJob, lookupFunctionJob, functionTargets, type FunctionRuntimeMode, type FunctionRow, type FunctionSave, type RemoteFunctionTarget, type FunctionSchema } from '@/api/functions';
+import { listFunctions, getFunction, createFunction, saveFunction, testFunction, submitFunctionJob, lookupFunctionJob, functionTargets, type FunctionRuntimeMode, type FunctionRow, type FunctionSave, type RemoteFunctionTarget, type FunctionSchema, type LlmFunctionSpec } from '@/api/functions';
 
 const route = useRoute(), router = useRouter();
 const { readonly, reason } = useReadonly();
@@ -36,11 +40,24 @@ const items = ref<FunctionRow[]>([]), total = ref(0), lpage = ref(1), kw = ref('
 const loading = ref(false), loadError = ref(''), fn = ref<FunctionRow>(), detailError = ref('');
 const detailContext = ref('');
 const listEl = ref<HTMLElement | null>(null);
-const { size: PAGE_SIZE } = useAdaptivePageSize({ container: listEl, rowHeight: 64, rowSelector: '.fn-item', reserve: 12, min: 5, max: 40, initialSize: 10, onSizeChange: () => { lpage.value = 1; } });
+const { size: PAGE_SIZE } = useAdaptivePageSize({ container: listEl, rowHeight: 36, rowSelector: '.fn-item', reserve: 16, min: 5, max: 40, initialSize: 10, onSizeChange: () => { lpage.value = 1; } });
 const listScope = ref('');
 const tab = computed({ get: () => ['def', 'config', 'test', 'invocations', 'jobs', 'references'].includes(q('tab')) ? q('tab') : 'def', set: (v: string) => setQuery({ tab: v === 'def' ? undefined : v }) });
+const secondaryTabs = ['test', 'invocations', 'jobs', 'references'];
+const secondaryOpen = computed(() => secondaryTabs.includes(tab.value));
+const lastConfigTab = ref('def');
+const configTab = computed({ get: () => secondaryOpen.value ? lastConfigTab.value : tab.value, set: (value: string) => { tab.value = value; } });
+watch(tab, value => { if (!secondaryTabs.includes(value)) lastConfigTab.value = value; }, { immediate: true });
+
+const inputViewport = ref<HTMLElement | null>(null), schemaViewport = ref<HTMLElement | null>(null), referenceViewport = ref<HTMLElement | null>(null);
+const inputPage = ref(1), schemaPage = ref(1), referencePage = ref(1), schemaSide = ref('input');
+const { size: inputSize } = useAdaptivePageSize({ container: inputViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, onSizeChange: () => { inputPage.value = 1; } });
+const { size: schemaSize } = useAdaptivePageSize({ container: schemaViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, onSizeChange: () => { schemaPage.value = 1; } });
+const { size: referenceSize } = useAdaptivePageSize({ container: referenceViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, onSizeChange: () => { referencePage.value = 1; } });
+watch(() => [fn.value?.id, schemaSide.value], () => { inputPage.value = 1; schemaPage.value = 1; referencePage.value = 1; });
 const remote = computed(() => fn.value?.runtimeMode?.startsWith('remote_') ?? false);
-const runtimeLabel = (mode?: FunctionRuntimeMode) => mode === 'remote_job' ? '异步任务' : mode === 'remote_http' ? '远程计算' : '本地计算';
+const isLlm = computed(() => fn.value?.runtimeMode === 'llm');
+const runtimeLabel = (mode?: FunctionRuntimeMode) => mode === 'remote_job' ? '异步任务' : mode === 'remote_http' ? '远程计算' : mode === 'llm' ? 'AI 语义函数' : '本地本体函数';
 const formTab = ref('basic');
 watch(() => [fn.value?.id, fn.value?.runtimeMode], () => {
   if (fn.value && fn.value.runtimeMode !== 'remote_job' && q('tab') === 'jobs') void setQuery({ tab: undefined, job: undefined });
@@ -112,6 +129,7 @@ function initialInput(schema: FunctionSchema): unknown {
 const fieldValues = ref<Record<string, unknown>>({});
 function editorKind(type: string) {
   const t = type.replace(/\s+/g, '').toLowerCase();
+  if (t.includes('|') || t.startsWith('optional[') || t.startsWith('union[')) return 'json';
   if (t === 'bool' || t === 'boolean') return 'bool';
   if (t === 'int' || t === 'integer') return 'int';
   if (t === 'float' || t === 'number' || t === 'decimal') return 'num';
@@ -122,10 +140,11 @@ function resetTest() {
   const sample = fn.value?.sampleIn ?? {};
   fieldValues.value = Object.fromEntries((fn.value?.inputs ?? []).map(p => {
     const value = sample[p.name];
-    return [p.name, editorKind(p.type) === 'json' && value != null && typeof value !== 'string' ? JSON.stringify(value, null, 2) : value ?? (editorKind(p.type) === 'bool' ? false : '')];
+    return [p.name, editorKind(p.type) === 'json' && value !== undefined ? JSON.stringify(value, null, 2) : value ?? (editorKind(p.type) === 'bool' ? false : '')];
   }));
   testInput.value = JSON.stringify(sample, null, 2);
-  remoteInput.value = fn.value?.remote?.inputSchema ? { ...(initialInput(fn.value.remote.inputSchema) as Record<string, unknown>), ...sample } : {};
+  const activeSchema = fn.value?.llm?.inputSchema ?? fn.value?.remote?.inputSchema;
+  remoteInput.value = activeSchema ? { ...(initialInput(activeSchema) as Record<string, unknown>), ...sample } : {};
   testOut.value = null; testError.value = '';
 }
 function setField(name: string, value: unknown) { fieldValues.value = { ...fieldValues.value, [name]: value }; }
@@ -147,7 +166,7 @@ function localPayload() {
 }
 function testState() {
   try {
-    if (fn.value?.runtimeMode?.startsWith('remote_')) return JSON.stringify(remoteInput.value);
+    if (fn.value?.runtimeMode?.startsWith('remote_') || fn.value?.runtimeMode === 'llm') return JSON.stringify(remoteInput.value);
     if (fn.value?.inputs.length) return JSON.stringify(localPayload());
     return JSON.stringify(JSON.parse(testInput.value));
   } catch { return ''; }
@@ -156,7 +175,7 @@ async function runTest() {
   if (running.value || readonly.value || !fn.value || detailContext.value !== context() || pendingJobIntent.value) return;
   let input: Record<string, unknown>;
   try {
-    if (fn.value.runtimeMode?.startsWith('remote_')) input = remoteInput.value;
+    if (fn.value.runtimeMode?.startsWith('remote_') || fn.value.runtimeMode === 'llm') input = remoteInput.value;
     else if (fn.value.inputs.length) input = localPayload();
     else input = JSON.parse(testInput.value);
     if (!input || Array.isArray(input) || typeof input !== 'object') throw new Error('输入须为合法的 JSON 对象');
@@ -190,12 +209,25 @@ async function runTest() {
   finally { if (current()) running.value = false; }
 }
 
-const blankForm = () => ({ name: createDefinitionCode('fn'), title: '', desc: '', timeoutS: 5, code: '', runtimeMode: 'local' as FunctionRuntimeMode, jobTimeoutS: 3600, target: '', inputDescriptions: [] as { name: string; desc: string }[], outputDescription: '', sampleIn: '{}', sampleOut: 'null' });
+const DEFAULT_LLM_PROMPT = '请结合输入参数与挂载的本体对象上下文完成分析，严格按照结构化输出合同返回结果。';
+const blankLlmSpec = (): LlmFunctionSpec => ({
+  modelUsage: 'qa',
+  temperature: 0,
+  systemPrompt: '',
+  inputSchema: { type: 'object', properties: { text: { type: 'string', description: '待分析内容' } }, required: ['text'], additionalProperties: false },
+  outputSchema: { type: 'object', properties: { category: { type: 'string', description: '分类结果' }, reason: { type: 'string', description: '判断依据' } }, required: ['category', 'reason'], additionalProperties: false },
+  contextBindings: [],
+});
+const blankForm = () => ({ name: createDefinitionCode('fn'), title: '', desc: '', timeoutS: 15, code: '', runtimeMode: 'local' as FunctionRuntimeMode, jobTimeoutS: 3600, target: '', llm: blankLlmSpec(), inputDescriptions: [] as { name: string; desc: string }[], outputDescription: '', sampleIn: '{}', sampleOut: 'null' });
 const form = reactive(blankForm());
 const targets = ref<RemoteFunctionTarget[]>([]), targetsError = ref(''), targetsLoading = ref(false);
 const availableTargets = computed(() => targets.value.filter(target => (target.mode ?? 'remote_http') === form.runtimeMode));
 const selectedTarget = computed(() => availableTargets.value.find(target => `${target.key}@${target.revision}` === form.target));
-function changeMode() { form.target = ''; }
+function changeMode() {
+  form.target = '';
+  if (form.runtimeMode === 'llm' && !form.code.trim()) form.code = DEFAULT_LLM_PROMPT;
+  else if (form.runtimeMode === 'local' && form.code === DEFAULT_LLM_PROMPT) form.code = '';
+}
 let targetsSeq = 0;
 watch(context, async () => {
   const c = captured(), seq = ++targetsSeq;
@@ -210,12 +242,15 @@ function sourceForm(source: FunctionRow) {
     name: source.name, title: source.title, desc: source.desc, timeoutS: source.timeoutS, code: source.code,
     runtimeMode: source.runtimeMode ?? 'local', jobTimeoutS: source.remote?.jobTimeoutS ?? 3600,
     target: source.remote ? `${source.remote.targetKey}@${source.remote.revision}` : '',
+    llm: source.llm ? (JSON.parse(JSON.stringify(source.llm)) as LlmFunctionSpec) : blankLlmSpec(),
     inputDescriptions: source.inputs.map(param => ({ name: param.name, desc: param.desc })),
     outputDescription: source.output.desc,
     sampleIn: JSON.stringify(source.sampleIn, null, 2), sampleOut: JSON.stringify(source.sampleOut, null, 2) ?? 'null',
   };
 }
 function applyMetadataDraft(draft: Record<string, unknown>) {
+  if (typeof draft.runtimeMode === 'string') form.runtimeMode = draft.runtimeMode as FunctionRuntimeMode;
+  if (draft.llm && typeof draft.llm === 'object') form.llm = JSON.parse(JSON.stringify(draft.llm)) as LlmFunctionSpec;
   if (Array.isArray(draft.inputDescriptions)) {
     const descriptions = new Map(form.inputDescriptions.map(row => [row.name, row]));
     for (const row of draft.inputDescriptions as { name: string; desc: string }[]) descriptions.set(row.name, row);
@@ -324,7 +359,7 @@ async function save() {
   if (saving.value) return;
   if (readonly.value || formContext.value !== context()) { saveError.value = '当前身份、本体或定义已变化，输入已保留；请重新打开表单后再保存。'; return; }
   if (!form.title.trim()) { formTab.value = 'basic'; message.warning('请填写函数名称'); return; }
-  if (!form.name.trim() || (form.runtimeMode === 'local' ? !form.code.trim() : !selectedTarget.value)) { formTab.value = 'execution'; message.warning(form.runtimeMode === 'local' ? '请填写函数代码' : '请选择计算目标'); return; }
+  if (!form.name.trim() || (form.runtimeMode === 'local' ? !form.code.trim() : form.runtimeMode === 'llm' ? !form.code.trim() : !selectedTarget.value)) { formTab.value = 'execution'; message.warning(form.runtimeMode === 'local' ? '请填写函数代码' : form.runtimeMode === 'llm' ? '请填写 Prompt 模板' : '请选择计算目标'); return; }
   let metadata: Pick<FunctionSave, 'inputDescriptions' | 'outputDescription' | 'sampleIn' | 'sampleOut'>;
   try {
     const descriptions = form.inputDescriptions;
@@ -337,8 +372,9 @@ async function save() {
     const cleared = Object.keys(original).filter(name => !remaining.has(name)).map(name => ({ name, desc: '' }));
     metadata = { inputDescriptions: [...descriptions.filter(row => original[row.name] !== row.desc), ...cleared], outputDescription: form.outputDescription, sampleIn, sampleOut: JSON.parse(form.sampleOut) };
   } catch (error) { formTab.value = 'metadata'; saveError.value = fail(error); return; }
+  const isRemoteMode = form.runtimeMode === 'remote_http' || form.runtimeMode === 'remote_job';
   const value: Intent = { kind: 'save', name: form.name.trim(), fresh: isNew.value, id: fn.value?.id,
-    body: { ...metadata, title: form.title.trim(), desc: form.desc, code: form.runtimeMode === 'local' ? form.code : '', runtimeMode: form.runtimeMode, jobTimeoutS: form.runtimeMode === 'remote_job' ? form.jobTimeoutS : undefined, remote: form.runtimeMode !== 'local' && selectedTarget.value ? { targetKey: selectedTarget.value.key, revision: selectedTarget.value.revision } : null, timeoutS: form.timeoutS, lockVersion: isNew.value ? undefined : fn.value?.lockVersion }, formText: JSON.stringify(form) };
+    body: { ...metadata, title: form.title.trim(), desc: form.desc, code: isRemoteMode ? '' : form.code, runtimeMode: form.runtimeMode, jobTimeoutS: form.runtimeMode === 'remote_job' ? form.jobTimeoutS : undefined, remote: isRemoteMode && selectedTarget.value ? { targetKey: selectedTarget.value.key, revision: selectedTarget.value.revision } : null, ...(form.runtimeMode === 'llm' ? { llm: JSON.parse(JSON.stringify(form.llm)) as LlmFunctionSpec } : {}), timeoutS: form.timeoutS, lockVersion: isNew.value ? undefined : fn.value?.lockVersion }, formText: JSON.stringify(form) };
   intent.value = value; intentContext.value = context();
   await persist(value);
 }
@@ -353,14 +389,14 @@ const codeDirty = computed(() => !!fn.value && !fn.value.runtimeMode?.startsWith
 async function saveCode() {
   const currentFn = fn.value;
   if (!currentFn || saving.value || readonly.value || !codeDirty.value || currentFn.runtimeMode?.startsWith('remote_')) return;
-  const value: Intent = { kind: 'save', name: currentFn.name, fresh: false, id: currentFn.id, formText: JSON.stringify(form), body: { title: currentFn.title, desc: currentFn.desc, code: codeDraft.value, timeoutS: currentFn.timeoutS, runtimeMode: currentFn.runtimeMode ?? 'local', remote: null, lockVersion: currentFn.lockVersion, inputDescriptions: [], outputDescription: currentFn.output.desc, sampleIn: currentFn.sampleIn, sampleOut: currentFn.sampleOut } };
+  const value: Intent = { kind: 'save', name: currentFn.name, fresh: false, id: currentFn.id, formText: JSON.stringify(form), body: { title: currentFn.title, desc: currentFn.desc, code: codeDraft.value, timeoutS: currentFn.timeoutS, runtimeMode: currentFn.runtimeMode ?? 'local', remote: null, ...(currentFn.runtimeMode === 'llm' ? { llm: currentFn.llm ?? null } : {}), lockVersion: currentFn.lockVersion, inputDescriptions: [], outputDescription: currentFn.output.desc, sampleIn: currentFn.sampleIn, sampleOut: currentFn.sampleOut } };
   intent.value = value; intentContext.value = context();
   await persist(value);
 }
 watch(formOpen, (open) => { if (open && !isNew.value && codeDirty.value) form.code = codeDraft.value; });
 const signature = computed(() => fn.value ? `def ${fn.value.name}(${fn.value.inputs.map(p => `${p.name}: ${p.type}`).join(', ')}) -> ${fn.value.output.type}` : '');
-const inputColumns = [{ title: '参数', dataIndex: 'name', width: 240, ellipsis: true }, { title: '类型', dataIndex: 'type', width: 240, ellipsis: true }, { title: '说明', dataIndex: 'desc', ellipsis: true }];
-const contractColumns = [{ title: '字段', dataIndex: 'name', width: 320, ellipsis: true }, { title: '类型', dataIndex: 'type', width: 180, ellipsis: true }, { title: '说明', dataIndex: 'desc', ellipsis: true }];
+const inputColumns = fitColumns([{ title: '参数', dataIndex: 'name', width: 240, ellipsis: true }, { title: '类型', dataIndex: 'type', width: 200, ellipsis: true }, { title: '说明', dataIndex: 'desc', width: 400, ellipsis: true }]);
+const contractColumns = fitColumns([{ title: '字段', dataIndex: 'name', width: 320, ellipsis: true }, { title: '类型', dataIndex: 'type', width: 180, ellipsis: true }, { title: '说明', dataIndex: 'desc', width: 340, ellipsis: true }]);
 function contractRows(schema: FunctionSchema | undefined, prefix: string): { name: string; type: string; desc: string }[] {
   if (!schema) return [];
   const rows: { name: string; type: string; desc: string }[] = [{ name: prefix, type: schema.type, desc: schema.description ?? '' }];
@@ -368,6 +404,10 @@ function contractRows(schema: FunctionSchema | undefined, prefix: string): { nam
   if (schema.items) rows.push(...contractRows(schema.items, `${prefix}[]`));
   return rows;
 }
+const displayedSchema = computed(() => {
+  const contract = fn.value?.runtimeMode === 'llm' ? fn.value?.llm : fn.value?.remote;
+  return contractRows(schemaSide.value === 'input' ? contract?.inputSchema : contract?.outputSchema, schemaSide.value);
+});
 // Immediate detail loading follows ref initialization, including direct function URL entry.
 void loadDetail();
 const deletion = useDefinitionDelete('function', {
@@ -400,8 +440,7 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
         <li v-if="!items.length && !loading" class="side-list-li"><a-empty description="暂无函数" /></li>
         <li v-for="item in items" :key="item.id" class="side-list-li">
           <button type="button" class="fn-item side-list-item" :class="{ active: item.id === q('fn') }" :title="`${item.title || item.name} · ${item.name}`" @click="guard(() => setQuery({ fn: item.id, form: undefined }))">
-            <span class="fn-list-text"><span class="t-14 fn-ellip">{{ item.title || item.name }}</span><span class="t-12 c-3 fn-ellip num">{{ item.name }}</span></span>
-            <span v-if="item.status !== '已发布'" class="t-12 c-3">{{ item.status }}</span>
+            <span class="fn-list-text"><span class="t-14 fn-ellip">{{ item.title || item.name }}</span></span>
           </button>
         </li>
       </ul>
@@ -413,50 +452,50 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
       <template v-else>
         <header class="fn-head">
           <div class="fn-heading">
-            <div class="fn-title"><h2 class="t-20 fw-600 c-1">{{ fn.title || fn.name }}</h2><a-badge status="default" :text="fn.status" /></div>
-            <div class="fn-meta t-12 c-3"><span class="num fn-ellip" :title="fn.name">{{ fn.name }}</span><span>{{ runtimeLabel(fn.runtimeMode) }}</span><span>负责人 {{ fn.owner }}</span><time>{{ fn.updatedAt }}</time></div>
+            <div class="fn-title"><h2 class="t-20 fw-600 c-1">{{ fn.title || fn.name }}</h2></div>
           </div>
           <div class="fn-actions">
             <a-tooltip v-if="!remote" :title="reason"><a-button :disabled="readonly || saving || fn.status !== '已发布'" @click="assistEdit">AI 辅助修改</a-button></a-tooltip>
             <a-tooltip :title="reason"><a-button :disabled="readonly || saving" @click="setQuery({ form: 'edit' })">编辑函数</a-button></a-tooltip>
+            <a-button @click="tab = 'invocations'">记录与引用</a-button>
             <a-button type="primary" @click="tab = 'test'">测试运行</a-button>
-            <a-dropdown :trigger="['click']" placement="bottomRight">
-              <a-button aria-label="更多函数操作" :loading="deletion.busy.value" :disabled="deletion.busy.value">更多</a-button>
-              <template #overlay><a-menu><a-menu-item key="delete" danger :disabled="!deletion.allowed.value" @click="deletion.run">删除函数</a-menu-item></a-menu></template>
-            </a-dropdown>
+            <a-button danger aria-label="删除函数" title="删除函数" :loading="deletion.busy.value" :disabled="!deletion.allowed.value || deletion.busy.value" @click="deletion.run"><DeleteOutlined /></a-button>
           </div>
         </header>
         <div v-if="fn.pending" class="fn-pending t-12 c-2">变更中：<router-link :to="{ path: '/build/ontology/releases', query: { cr: fn.pending.cr } }">{{ fn.pending.cr }}</router-link>（{{ fn.pending.status }}）</div>
         <a-alert v-if="pendingJobIntent" type="warning" show-icon :message="`原提交待核对 · ${pendingJobIntent.submittedAt}`" :description="pendingJobError || '提交回执尚未确认，请查询原提交。'">
           <template #action><a-button :loading="running" @click="lookupSubmission">查询原提交</a-button></template>
         </a-alert>
-        <a-tabs v-model:active-key="tab" class="fn-tabs">
+        <a-tabs v-model:active-key="configTab" class="fn-tabs">
           <a-tab-pane key="def" tab="定义" />
-          <a-tab-pane key="config" :tab="remote ? '计算配置' : '代码与配置'" />
-          <a-tab-pane key="test" tab="测试运行" />
-          <a-tab-pane key="invocations" tab="调用记录" />
-          <a-tab-pane v-if="fn.runtimeMode === 'remote_job'" key="jobs" tab="异步任务" />
-          <a-tab-pane key="references" tab="引用" />
+          <a-tab-pane key="config" :tab="remote ? '计算配置' : isLlm ? 'Prompt 与合同' : '代码与配置'" />
+
         </a-tabs>
-        <div v-if="tab === 'def'" class="fn-body fn-definition">
-          <p v-if="fn.desc" class="fn-description t-14 c-2">{{ fn.desc }}</p>
-          <section class="fn-section">
+        <div v-if="configTab === 'def'" class="fn-body fn-definition">
+          <p v-if="fn.desc" class="fn-description t-14 c-2" :title="fn.desc">{{ fn.desc }}</p>
+          <section class="fn-section fn-input-section">
             <h3 class="t-16 fw-600">输入参数</h3>
-            <a-table size="small" row-key="name" :pagination="false" :data-source="fn.inputs" :columns="inputColumns" :locale="{ emptyText: '无需输入参数' }" />
+            <div ref="inputViewport" class="fn-table-viewport"><a-table size="small" row-key="name" table-layout="fixed" :pagination="false" :data-source="fn.inputs.slice((inputPage - 1) * inputSize, inputPage * inputSize)" :columns="inputColumns" :locale="{ emptyText: '无需输入参数' }" /></div>
+            <AppPagination v-model:page="inputPage" :size="inputSize" :total="fn.inputs.length" variant="simple" unit="个参数" :empty="false" />
           </section>
           <section class="fn-section">
             <h3 class="t-16 fw-600">返回值</h3>
-            <div class="fn-return"><code class="t-14">{{ fn.output.type }}</code><span class="t-14 c-2">{{ fn.output.desc || '—' }}</span></div>
+            <div class="fn-return"><code class="t-14" :title="fn.output.type">{{ fn.output.type }}</code><span class="t-14 c-2" :title="fn.output.desc">{{ fn.output.desc || '—' }}</span></div>
           </section>
-          <details class="fn-disclosure"><summary class="t-14">调用签名</summary><pre class="fn-pre num">{{ signature }}</pre></details>
+          <div class="fn-signature" :title="signature"><span>调用签名</span><code>{{ signature }}</code></div>
         </div>
-        <div v-else-if="tab === 'config'" class="fn-body fn-config">
+        <div v-else-if="configTab === 'config'" class="fn-body fn-config">
           <section class="fn-section">
             <h3 class="t-16 fw-600">执行配置</h3>
             <dl class="fn-facts">
               <div><dt>执行方式</dt><dd>{{ runtimeLabel(fn.runtimeMode) }}</dd></div>
               <div><dt>请求超时</dt><dd>{{ fn.timeoutS }} 秒</dd></div>
-              <div v-if="!remote"><dt>计算时限</dt><dd>1 秒</dd></div>
+              <div v-if="!remote && !isLlm"><dt>运行环境</dt><dd>受控 AST 沙箱 + ont 本体 SDK</dd></div>
+              <template v-if="isLlm">
+                <div><dt>模型通道</dt><dd>{{ fn.llm?.modelUsage === 'ontology' ? '本体建模模型（ontology）' : '智能问答模型（qa）' }}</dd></div>
+                <div><dt>采样温度</dt><dd>{{ fn.llm?.temperature ?? 0 }}</dd></div>
+                <div><dt>本体挂载</dt><dd>{{ fn.llm?.contextBindings?.length ? `${fn.llm.contextBindings.length} 项关联对象上下文` : '仅输入参数' }}</dd></div>
+              </template>
               <div v-if="fn.runtimeMode === 'remote_job'"><dt>任务期限</dt><dd>{{ fn.remote?.jobTimeoutS }} 秒</dd></div>
               <template v-if="remote">
                 <div><dt>计算目标</dt><dd :title="fn.remote?.targetKey">{{ fn.remote?.targetKey }}</dd></div>
@@ -465,20 +504,29 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
               </template>
             </dl>
           </section>
-          <template v-if="remote">
-            <details class="fn-disclosure" open><summary class="t-14 fw-600">输入结构</summary><a-table size="small" row-key="name" :pagination="false" :columns="contractColumns" :data-source="contractRows(fn.remote?.inputSchema, 'input')" /></details>
-            <details class="fn-disclosure"><summary class="t-14 fw-600">输出结构</summary><a-table size="small" row-key="name" :pagination="false" :columns="contractColumns" :data-source="contractRows(fn.remote?.outputSchema, 'output')" /></details>
-          </template>
-          <section v-else class="fn-section">
-            <div class="fn-section-head"><h3 class="t-16 fw-600">函数代码</h3><a-button type="primary" :disabled="!codeDirty || readonly" :loading="saving" @click="saveCode">保存代码</a-button></div>
+          <section v-if="remote || isLlm" class="fn-section fn-schema-section">
+            <a-segmented v-model:value="schemaSide" :options="[{ value: 'input', label: '输入结构' }, { value: 'output', label: '输出结构' }]" aria-label="函数数据结构" />
+            <div ref="schemaViewport" class="fn-table-viewport"><a-table size="small" row-key="name" table-layout="fixed" :pagination="false" :columns="contractColumns" :data-source="displayedSchema.slice((schemaPage - 1) * schemaSize, schemaPage * schemaSize)" /></div>
+            <AppPagination v-model:page="schemaPage" :size="schemaSize" :total="displayedSchema.length" variant="simple" unit="个字段" :empty="false" />
+          </section>
+          <section v-if="!remote" class="fn-section fn-code-section">
+            <div class="fn-section-head"><h3 class="t-16 fw-600">{{ isLlm ? 'Prompt 模板' : '函数代码' }}</h3><a-button type="primary" :disabled="!codeDirty || readonly" :loading="saving" @click="saveCode">{{ isLlm ? '保存 Prompt' : '保存代码' }}</a-button></div>
+            <FunctionSdkHelper v-if="!isLlm" :function-name="fn.name" :disabled="readonly || saving" @insert="codeDraft = $event" />
             <FunctionCodeEditor v-model="codeDraft" :disabled="readonly || saving" />
           </section>
         </div>
-        <div v-else-if="tab === 'test'" class="fn-body fn-test">
+
+      </template>
+    </div>
+  </div>
+
+  <a-drawer v-if="fn" :open="secondaryOpen" title="函数调试与记录" :width="'min(1180px, 94vw)'" :body-style="{display:'flex',flexDirection:'column',minHeight:0,padding:0}" @close="tab = lastConfigTab">
+    <a-tabs v-model:active-key="tab" class="secondary-tabs"><a-tab-pane key="test" tab="测试运行" /><a-tab-pane key="invocations" tab="调用记录" /><a-tab-pane key="jobs" tab="异步任务" v-if="fn?.runtimeMode === 'remote_job'" /><a-tab-pane key="references" tab="引用" /></a-tabs>
+        <div v-if="tab === 'test'" class="fn-body fn-test">
           <section class="fn-tcol">
             <div class="fn-thead"><h3 class="t-16 fw-600">输入</h3><a-button type="link" :disabled="running" @click="resetTest">恢复示例</a-button></div>
             <div class="fn-input-scroll">
-              <FunctionInput v-if="remote && fn.remote?.inputSchema" v-model="remoteInput" :schema="fn.remote.inputSchema" :disabled="running || readonly" />
+              <FunctionInput v-if="(remote && fn.remote?.inputSchema) || (isLlm && fn.llm?.inputSchema)" v-model="remoteInput" :schema="(isLlm ? fn.llm?.inputSchema : fn.remote?.inputSchema)!" :disabled="running || readonly" />
               <div v-else-if="fn.inputs.length" class="fn-fields">
                 <div v-for="param in fn.inputs" :key="param.name" class="fn-field">
                   <label class="fn-field-label" :for="`fn-in-${param.name}`"><span>{{ param.desc || param.name }}</span><span v-if="param.desc" class="num">{{ param.name }}</span><span class="fn-param-type">{{ param.type }}</span></label>
@@ -510,11 +558,10 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
           <FunctionInvocations :function-id="fn.id" :refresh-key="testOut?.at" />
         </div>
         <div v-else-if="tab === 'references'" class="fn-body fn-references">
-          <a-table size="small" :row-key="(row: { kind: string; name: string }) => `${row.kind}:${row.name}`" :pagination="false" :data-source="fn.usedBy" :columns="[{ title: '类型', dataIndex: 'kind', width: 180 }, { title: '名称', dataIndex: 'name', ellipsis: true }]" :locale="{ emptyText: '暂无动作或规则引用' }" />
+          <div ref="referenceViewport" class="fn-table-viewport"><a-table size="small" table-layout="fixed" :row-key="(row: { kind: string; name: string }) => `${row.kind}:${row.name}`" :pagination="false" :data-source="fn.usedBy.slice((referencePage - 1) * referenceSize, referencePage * referenceSize)" :columns="[{ title: '类型', dataIndex: 'kind', width: '25%', ellipsis: true }, { title: '名称', dataIndex: 'name', ellipsis: true }]" :locale="{ emptyText: '暂无动作或规则引用' }" /></div>
+          <AppPagination v-model:page="referencePage" :size="referenceSize" :total="fn.usedBy.length" variant="simple" unit="条引用" :empty="false" />
         </div>
-      </template>
-    </div>
-  </div>
+  </a-drawer>
   <a-drawer :open="formOpen" :width="'min(960px, 100vw)'" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" :title="isNew ? '新建函数' : `编辑函数 · ${fn?.title || fn?.name || ''}`" @close="closeForm">
     <a-alert v-if="saveError" type="error" :message="saveError" show-icon class="fn-form-error" />
     <a-tabs v-model:active-key="formTab" class="fn-form-tabs"><a-tab-pane key="basic" tab="基本信息" /><a-tab-pane key="execution" tab="计算配置" /><a-tab-pane key="metadata" tab="参数与示例" /></a-tabs>
@@ -526,11 +573,11 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
       </section>
       <section v-show="formTab === 'execution'">
         <div class="fn-form-grid">
-          <a-form-item label="执行模式"><a-select v-model:value="form.runtimeMode" aria-label="执行模式" :disabled="saving" :options="[{ value: 'local', label: '本地纯计算' }, { value: 'remote_http', label: '远程同步计算' }, { value: 'remote_job', label: '远程异步任务' }]" @change="changeMode" /></a-form-item>
-          <a-form-item label="单次请求超时（秒）"><a-input-number v-model:value="form.timeoutS" aria-label="单次请求超时" :disabled="saving" :min="1" :max="form.runtimeMode !== 'local' ? selectedTarget?.timeoutS ?? 60 : 60" /></a-form-item>
+          <a-form-item label="执行模式"><a-select v-model:value="form.runtimeMode" aria-label="执行模式" :disabled="saving" :options="[{ value: 'local', label: '本地本体函数（支持 ont SDK）' }, { value: 'llm', label: 'AI 语义函数（AIP Logic）' }, { value: 'remote_http', label: '远程同步计算' }, { value: 'remote_job', label: '远程异步任务' }]" @change="changeMode" /></a-form-item>
+          <a-form-item label="单次请求超时（秒）"><a-input-number v-model:value="form.timeoutS" aria-label="单次请求超时" :disabled="saving" :min="1" :max="form.runtimeMode === 'remote_http' || form.runtimeMode === 'remote_job' ? selectedTarget?.timeoutS ?? 60 : 60" /></a-form-item>
           <a-form-item v-if="form.runtimeMode === 'remote_job'" label="任务期限（秒）" required><a-input-number v-model:value="form.jobTimeoutS" aria-label="任务期限" :disabled="saving" :min="1" :max="selectedTarget?.jobTimeoutS ?? 3600" :precision="0" /></a-form-item>
         </div>
-        <template v-if="form.runtimeMode !== 'local'">
+        <template v-if="form.runtimeMode === 'remote_http' || form.runtimeMode === 'remote_job'">
           <a-alert v-if="targetsError" type="error" :message="targetsError" show-icon />
           <a-alert v-else-if="!availableTargets.length && !targetsLoading" type="info" message="暂无可用远程计算目标，请先配置计算服务。" show-icon />
           <a-form-item label="计算目标" required><a-select :value="form.target || undefined" aria-label="计算目标" :disabled="saving" :loading="targetsLoading" :options="availableTargets.map(target => ({ value: `${target.key}@${target.revision}`, label: `${target.label} · ${target.revision}${target.resourceLabels?.length ? ' · ' + target.resourceLabels.join(' / ') : ''}` }))" @change="chooseTarget" /></a-form-item>
@@ -539,7 +586,11 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
             <details class="fn-disclosure"><summary>输出结构</summary><a-table size="small" row-key="name" :pagination="false" :columns="contractColumns" :data-source="contractRows(selectedTarget.outputSchema, 'output')" /></details>
           </template>
         </template>
-        <a-form-item v-else label="代码" required><FunctionCodeEditor v-model="form.code" :disabled="saving" /></a-form-item>
+        <FunctionLlmEditor v-else-if="form.runtimeMode === 'llm'" v-model:spec="form.llm" v-model:prompt="form.code" :disabled="saving" />
+        <a-form-item v-else label="代码" required>
+          <FunctionSdkHelper :function-name="form.name" :disabled="saving" @insert="form.code = $event" />
+          <FunctionCodeEditor v-model="form.code" :disabled="saving" />
+        </a-form-item>
         <p v-if="!isNew" class="t-12 c-3 fn-form-note">已有动作绑定保持原计算配置，需要时请更新动作配置。</p>
       </section>
       <section v-show="formTab === 'metadata'">
@@ -566,33 +617,40 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
 .fn-list { flex: none; }
 .fn-filters { display: grid; gap: 8px; padding: 12px 12px 8px; flex: none; }
 .fn-items { flex: 1; min-height: 0; }
-.fn-item { min-height: 64px; }
+.fn-item { min-height: 36px; }
 .fn-list-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
-.fn-list-text .t-12 { font-weight: var(--fw-regular); }
 .fn-ellip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .fn-detail { flex: 1; min-width: 0; }
 .fn-detail > .ant-empty, .fn-detail > .ant-result { margin: auto; }
-.fn-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px 24px; padding: 20px 24px; flex: none; }
+.fn-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3) var(--space-5); padding: var(--detail-header-padding); flex: none; }
 .fn-heading { flex: 1; min-width: 240px; }
-.fn-title, .fn-actions, .fn-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-width: 0; }
+.fn-title, .fn-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-width: 0; }
 h2, h3 { margin: 0; color: var(--g10); }
-.fn-title h2 { overflow-wrap: anywhere; }
-.fn-meta { margin-top: 8px; }
-.fn-meta > span:first-child { max-width: 360px; }
+.fn-title h2 { font-size: var(--font-page); line-height: 26px; overflow-wrap: anywhere; }
+.fn-section-head h3, .fn-thead h3 { font-size: var(--font-section); line-height: 22px; }
 .fn-actions { flex: none; gap: 8px; }
 .fn-actions :deep(.ant-btn) { white-space: nowrap; }
-.fn-pending { padding: 0 24px 12px; }
-.fn-tabs { padding: 0 24px; flex: none; }
+.fn-pending { padding: 0 var(--space-5) var(--space-3); }
+.fn-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
 .fn-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.fn-body { flex: 1; min-height: 0; min-width: 0; padding: 24px; }
-.fn-definition, .fn-config, .fn-references { overflow: auto; }
-.fn-section { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; min-width: 0; }
+.fn-body { flex: 1; min-height: 0; min-width: 0; padding: var(--detail-body-padding); }
+.fn-definition, .fn-config, .fn-references { display: flex; flex-direction: column; gap: var(--space-3); }
+.fn-table-viewport { flex: 1; min-height: 0; min-width: 0; }
+.fn-input-section, .fn-schema-section, .fn-code-section { flex: 1; min-height: 0; }
+.fn-config > .fn-section:first-child { flex: none; }
+.fn-code-section :deep(.fn-code) { flex: 1; min-height: 0; }
+.fn-code-section :deep(textarea) { min-height: 0; height: 100%; resize: none; }
+.fn-signature { display: flex; flex: none; align-items: baseline; gap: var(--space-3); }
+.fn-signature span { color: var(--text-3); flex: none; }
+.fn-signature code { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fn-section { display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: var(--space-5); min-width: 0; }
 .fn-section:last-child { margin-bottom: 0; }
 .fn-section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.fn-description { margin: 0 0 24px; max-width: 88ch; line-height: 24px; overflow-wrap: anywhere; }
-.fn-return { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px 24px; padding: 16px; border: var(--border); border-radius: var(--radius); }
-.fn-return code { overflow-wrap: anywhere; color: var(--g10); }
-.fn-pre { margin: 0; background: var(--g2); border: var(--border); border-radius: var(--radius); padding: 16px; white-space: pre; overflow: auto; line-height: 24px; }
+.fn-description { margin: 0; max-width: 100%; font-size: var(--font-body); line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+.fn-return { display: grid; grid-template-columns: minmax(80px, .3fr) minmax(0, 1fr); align-items: baseline; gap: var(--space-3); padding: 12px 16px; border: var(--border); border-radius: var(--radius); }
+.fn-return code, .fn-return span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-return code { color: var(--g10); }
+.fn-pre { margin: 0; background: var(--g2); border: var(--border); border-radius: var(--radius); padding: var(--space-3); font-size: var(--font-caption); white-space: pre; overflow: auto; line-height: 20px; }
 .fn-disclosure { min-width: 0; margin-bottom: 16px; }
 .fn-disclosure > summary { cursor: pointer; color: var(--g9); padding: 12px 0; }
 .fn-disclosure > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
@@ -630,10 +688,8 @@ button.side-list-item:not(.active):not(:hover) { background: transparent; color:
 @media (max-width: 1100px) {
   .fn-head, .fn-body { padding: 16px; }
   .fn-tabs { padding-inline: 16px; }
-  .fn-test { flex-direction: column; overflow: auto; }
-  .fn-tcol { flex: none; min-height: 320px; }
-  .fn-result { padding-left: 0; padding-top: 16px; border-left: 0; border-top: var(--border); }
-  .fn-input-scroll { flex: none; overflow: visible; }
+  .fn-test { gap: var(--space-4); }
+  .fn-result { padding-left: var(--space-4); }
 }
 @media (max-width: 700px) {
   .fn-facts, .fn-form-grid { grid-template-columns: minmax(0, 1fr); }

@@ -81,7 +81,7 @@ const cols = [
 </template>
 
 <style scoped>
-.ot-body { flex: 1; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ot-body { flex: 1; min-height: 0; min-width: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
 .mt-tool { display: flex; align-items: center; gap: 12px; flex: none; }
 .mt-api { margin-left: 8px; }
 .mt-pager { justify-content: flex-end; }

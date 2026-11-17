@@ -1,0 +1,481 @@
+{
+  "backendTestsRun": false,
+  "submission": {
+    "status": 201,
+    "data": {
+      "id": "FJ-627e27ab327d41a5a943c3e956b1070d",
+      "jobId": "FJ-627e27ab327d41a5a943c3e956b1070d",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "queued",
+      "remoteJobId": null,
+      "invocationId": "FI-32051e0dae164c3a9c98c12735b5e252",
+      "progress": null,
+      "cancelRequested": false,
+      "result": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 17:07:15",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 17:10:15",
+      "allowedOperations": [
+        "query",
+        "cancel",
+        "resume"
+      ]
+    },
+    "requestKey": "60f9b5b8-2fc4-4ead-b8a2-e41f0674bd17",
+    "body": {
+      "input": {
+        "delayS": 1,
+        "values": [
+          5
+        ],
+        "iterations": 2
+      },
+      "version": "v1.0.0",
+      "kind": "test"
+    }
+  },
+  "final": {
+    "status": 200,
+    "data": {
+      "id": "FJ-627e27ab327d41a5a943c3e956b1070d",
+      "jobId": "FJ-627e27ab327d41a5a943c3e956b1070d",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "succeeded",
+      "remoteJobId": "FJ-627e27ab327d41a5a943c3e956b1070d",
+      "invocationId": "FI-32051e0dae164c3a9c98c12735b5e252",
+      "progress": 50,
+      "cancelRequested": false,
+      "result": {
+        "iterations": 2,
+        "sumSquares": 50
+      },
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 17:07:15",
+      "finishedAt": "2026-11-07 17:07:22",
+      "deadlineAt": "2026-11-07 17:10:15",
+      "allowedOperations": []
+    }
+  },
+  "recoverySubmitCount": 0,
+  "page1": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "id": "FJ-627e27ab327d41a5a943c3e956b1070d",
+          "jobId": "FJ-627e27ab327d41a5a943c3e956b1070d",
+          "functionId": "FN-001",
+          "version": "v1.0.0",
+          "runtimeMode": "remote_job",
+          "targetKey": "cpu_reference_jobs",
+          "revision": "cpu-v1",
+          "resourceLabels": [
+            "CPU"
+          ],
+          "status": "succeeded",
+          "remoteJobId": "FJ-627e27ab327d41a5a943c3e956b1070d",
+          "invocationId": "FI-32051e0dae164c3a9c98c12735b5e252",
+          "progress": 50,
+          "cancelRequested": false,
+          "result": null,
+          "errorCode": null,
+          "errorMessage": null,
+          "startedAt": "2026-11-07 17:07:15",
+          "finishedAt": "2026-11-07 17:07:22",
+          "deadlineAt": "2026-11-07 17:10:15",
+          "allowedOperations": []
+        },
+        {
+          "id": "FJ-6c7c44f96afb4d55a7a935e447dde668",
+          "jobId": "FJ-6c7c44f96afb4d55a7a935e447dde668",
+          "functionId": "FN-001",
+          "version": "v1.0.0",
+          "runtimeMode": "remote_job",
+          "targetKey": "cpu_reference_jobs",
+          "revision": "cpu-v1",
+          "resourceLabels": [
+            "CPU"
+          ],
+          "status": "failed",
+          "remoteJobId": "FJ-6c7c44f96afb4d55a7a935e447dde668",
+          "invocationId": "FI-8140eed7c3924ac292af9fbde43b9752",
+          "progress": null,
+          "cancelRequested": false,
+          "result": null,
+          "errorCode": "FUNCTION_JOB_REMOTE_FAILED",
+          "errorMessage": "计算服务已确认任务失败",
+          "startedAt": "2026-11-07 16:50:50",
+          "finishedAt": "2026-11-07 16:50:56",
+          "deadlineAt": "2026-11-07 16:53:50",
+          "allowedOperations": []
+        }
+      ],
+      "total": 5,
+      "page": 1,
+      "size": 2
+    }
+  },
+  "page2": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "id": "FJ-d1ee620573644d1c938ddfea7aa1a30b",
+          "jobId": "FJ-d1ee620573644d1c938ddfea7aa1a30b",
+          "functionId": "FN-001",
+          "version": "v1.0.0",
+          "runtimeMode": "remote_job",
+          "targetKey": "cpu_reference_jobs",
+          "revision": "cpu-v1",
+          "resourceLabels": [
+            "CPU"
+          ],
+          "status": "cancelled",
+          "remoteJobId": "FJ-d1ee620573644d1c938ddfea7aa1a30b",
+          "invocationId": "FI-e932da88106643e9a802832677146de0",
+          "progress": 15,
+          "cancelRequested": true,
+          "result": null,
+          "errorCode": "FUNCTION_JOB_CANCELLED",
+          "errorMessage": "任务已确认取消",
+          "startedAt": "2026-11-07 16:50:34",
+          "finishedAt": "2026-11-07 16:50:46",
+          "deadlineAt": "2026-11-07 16:53:34",
+          "allowedOperations": []
+        },
+        {
+          "id": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+          "jobId": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+          "functionId": "FN-001",
+          "version": "v1.0.0",
+          "runtimeMode": "remote_job",
+          "targetKey": "cpu_reference_jobs",
+          "revision": "cpu-v1",
+          "resourceLabels": [
+            "CPU"
+          ],
+          "status": "succeeded",
+          "remoteJobId": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+          "invocationId": "FI-753f4ca8594a4271a0055e6020c2a8d2",
+          "progress": 99,
+          "cancelRequested": false,
+          "result": null,
+          "errorCode": null,
+          "errorMessage": null,
+          "startedAt": "2026-11-07 16:49:24",
+          "finishedAt": "2026-11-07 16:50:34",
+          "deadlineAt": "2026-11-07 16:52:24",
+          "allowedOperations": []
+        }
+      ],
+      "total": 5,
+      "page": 2,
+      "size": 2
+    }
+  },
+  "wrongOntology": {
+    "status": 404,
+    "data": {
+      "code": "NOT_FOUND",
+      "message": "函数任务不存在或无权查看",
+      "details": null,
+      "requestId": "77fcc0c464fe43078b3a437a208188f7"
+    }
+  },
+  "syncRejected": {
+    "status": 422,
+    "data": {
+      "code": "FUNCTION_ASYNC_REQUIRED",
+      "message": "异步函数需要通过持久任务提交",
+      "details": null,
+      "requestId": "9c456b2e5c7340d68b4e23a67aed568f"
+    }
+  },
+  "capabilities": {
+    "status": 200,
+    "data": {
+      "notes": [
+        "只含当前版本已发布（规则 / 动作含变更中）的定义；没有权限的节见 omitted。",
+        "rowAccess 只是提示：none = 调用者看不到该对象任何行，scoped = 按行级范围过滤；取数时后台照常按调用者过滤。",
+        "敏感属性、隐藏属性不列出。",
+        "enum 只出现在声明了取值的参数上：动作参数来自参数规则（枚举列表为元素取值）；本地函数参数注解 Literal[...] 调用时不强制；远程纯计算按固定版本 JSON schema 严格校验。"
+      ],
+      "omitted": [],
+      "objects": [],
+      "metrics": [],
+      "functions": [
+        {
+          "id": "FN-001",
+          "name": "cpu_long_task_verify",
+          "title": "持久CPU计算验收",
+          "runtime": "持久化远程计算任务",
+          "runtimeMode": "remote_job",
+          "resourceLabels": [
+            "CPU"
+          ],
+          "version": "v1.0.0",
+          "inputSchema": {
+            "type": "object",
+            "required": [
+              "values",
+              "iterations",
+              "delayS"
+            ],
+            "properties": {
+              "fail": {
+                "type": "boolean"
+              },
+              "delayS": {
+                "type": "number"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "iterations": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "required": [
+              "sumSquares",
+              "iterations"
+            ],
+            "properties": {
+              "iterations": {
+                "type": "integer"
+              },
+              "sumSquares": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "",
+          "inputs": [
+            {
+              "name": "values",
+              "type": "list[float]",
+              "desc": ""
+            },
+            {
+              "name": "iterations",
+              "type": "int",
+              "desc": ""
+            },
+            {
+              "name": "delayS",
+              "type": "float",
+              "desc": ""
+            },
+            {
+              "name": "fail",
+              "type": "bool",
+              "desc": ""
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": "dict[str, Any]",
+              "desc": ""
+            }
+          ],
+          "machine": {
+            "submit": {
+              "method": "POST",
+              "path": "/api/ontology/v1/functions/FN-001/jobs",
+              "scope": "functions:invoke",
+              "idempotencyHeader": "Idempotency-Key"
+            },
+            "status": {
+              "method": "GET",
+              "path": "/api/ontology/v1/function-jobs/{jobId}",
+              "scope": "functions:invoke"
+            },
+            "query": {
+              "method": "POST",
+              "path": "/api/ontology/v1/function-jobs/{jobId}:query",
+              "scope": "functions:invoke"
+            },
+            "cancel": {
+              "method": "POST",
+              "path": "/api/ontology/v1/function-jobs/{jobId}:cancel",
+              "scope": "functions:invoke"
+            }
+          }
+        }
+      ],
+      "actions": [],
+      "rules": [],
+      "events": [
+        {
+          "id": "ActionExecuted",
+          "api": "ActionExecuted",
+          "name": "动作执行完成",
+          "version": "v1",
+          "status": "已发布",
+          "source": "动作",
+          "object": null,
+          "objectApi": "ActionRun",
+          "rowAccess": null,
+          "ruleId": null,
+          "description": "",
+          "payload": [
+            {
+              "api": "runId",
+              "name": "执行记录",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "actionType",
+              "name": "动作类型",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "targetId",
+              "name": "目标对象",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "initiator",
+              "name": "发起人",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "confirmer",
+              "name": "确认人",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "writeback",
+              "name": "写回结果",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            }
+          ],
+          "ingest": {
+            "method": "POST",
+            "path": "/internal/v1/events",
+            "scope": "events:ingest",
+            "eventType": "ActionExecuted",
+            "accepting": false
+          }
+        },
+        {
+          "id": "ActionOutcomeUnknown",
+          "api": "ActionOutcomeUnknown",
+          "name": "动作结果未知",
+          "version": "v1",
+          "status": "已发布",
+          "source": "动作",
+          "object": null,
+          "objectApi": "ActionRun",
+          "rowAccess": null,
+          "ruleId": null,
+          "description": "",
+          "payload": [
+            {
+              "api": "runId",
+              "name": "执行记录",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "actionType",
+              "name": "动作类型",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "system",
+              "name": "外部系统",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "idemKey",
+              "name": "幂等键",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "waitedMs",
+              "name": "等待时长",
+              "type": "整数",
+              "required": true,
+              "desc": ""
+            }
+          ],
+          "ingest": {
+            "method": "POST",
+            "path": "/internal/v1/events",
+            "scope": "events:ingest",
+            "eventType": "ActionOutcomeUnknown",
+            "accepting": false
+          }
+        }
+      ],
+      "sharedProperties": [],
+      "interfaces": []
+    }
+  },
+  "evidence": {
+    "counters": {
+      "cancel/FJ-d1ee620573644d1c938ddfea7aa1a30b": 2,
+      "cancel/FJ-ed62185fd50b418a98dcdf30065dc35e": 2,
+      "compute/FJ-627e27ab327d41a5a943c3e956b1070d": 1,
+      "compute/FJ-6c7c44f96afb4d55a7a935e447dde668": 1,
+      "compute/FJ-7e5a65d4aef84b37893e90e2b24afdd7": 1,
+      "compute/FJ-b975042afd504e0cb67e8b028c4a23bc": 1,
+      "compute/FJ-d1ee620573644d1c938ddfea7aa1a30b": 1,
+      "compute/FJ-df429587cc7348558ccefe43c09f6a13": 1,
+      "compute/FJ-ed62185fd50b418a98dcdf30065dc35e": 1,
+      "submit/FJ-627e27ab327d41a5a943c3e956b1070d": 1,
+      "submit/FJ-6c7c44f96afb4d55a7a935e447dde668": 1,
+      "submit/FJ-7e5a65d4aef84b37893e90e2b24afdd7": 1,
+      "submit/FJ-b975042afd504e0cb67e8b028c4a23bc": 1,
+      "submit/FJ-d1ee620573644d1c938ddfea7aa1a30b": 1,
+      "submit/FJ-df429587cc7348558ccefe43c09f6a13": 1,
+      "submit/FJ-ed62185fd50b418a98dcdf30065dc35e": 1
+    }
+  },
+  "passed": true
+}

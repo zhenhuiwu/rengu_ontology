@@ -119,6 +119,21 @@ async def append_change(
 async def retain_action_change(
     session, user, run, obj, governed, code, row, values, *, apply=True, create=False
 ):
+    await _retain_action_change(session, user, run, obj, governed, code, row, values, apply=apply, create=create)
+    if apply:
+        from app.modules.semantics.service import invalidate
+        columns = {p.api_name: c for p in obj.properties if (c := property_column(p, governed)) is not None}
+        before = {api: plain(row[c.name]) for api, c in columns.items() if c.name in row} if not create else None
+        changes = {api: plain(values[c.name]) for api, c in columns.items() if c.name in values}
+        after = {**(before or {}), **changes}
+        fields = None if create else [api for api, value in changes.items()
+                                     if api not in before or type(before[api]) is not type(value) or before[api] != value]
+        await invalidate(session, obj.code, code, fields, before=before, after=after)
+
+
+async def _retain_action_change(
+    session, user, run, obj, governed, code, row, values, *, apply=True, create=False
+):
     """Validate every touched state field; add authorized effects before the caller's transaction writes."""
     plan = await lifecycle_plan(session, obj)
     if plan is None:
@@ -149,7 +164,14 @@ async def retain_action_change(
     ]
     reads = {field}
     for transition in transitions:
-        reads.update(item["field"] for item in contract(transition.get("guard"), "guard"))
+        from app.modules.dynamic.lifecycle_contract import guard_fields
+        guard = contract(transition.get("guard"), "guard")
+        if isinstance(guard, dict):
+            from app.modules.semantics.contracts import resolve
+            ref = guard["condition"]
+            plan.setdefault("conditionDefinitions", {})[f"{ref['id']}:{ref['version']}"] = await resolve(
+                session, ref["id"], ref["version"], obj.code, user=user)
+        reads.update(guard_fields(guard, plan.get("conditionDefinitions")))
     await enforce(
         session, user, [resource_identity("property", obj.code, api) for api in reads], "read", unmasked=True
     )
@@ -160,9 +182,9 @@ async def retain_action_change(
         params=getattr(run, "params", None) or {},
         action_code=getattr(run, "action_type_code", None),
     )
-    from app.modules.integration.action_edits import WRITABLE, column_value
+    from app.modules.integration.action_edits import column_value, writable_columns
 
-    writable = governed.write_columns if governed.write_columns is not None else WRITABLE.get(obj.code, set())
+    writable = writable_columns(obj, governed, allow_user_edit_mirror=True)
     props = {p.api_name: p for p in obj.properties}
     for api, value in effects.items():
         prop, column = props.get(api), columns.get(api)
@@ -224,6 +246,15 @@ async def retain_observed_change(session, obj, code, before, after, *, event_id,
         return
     transition, reason, unverified = None, "", False
     try:
+        for candidate in plan["transitions"]:
+            if candidate["from"] != before[field] or candidate["to"] != after[field]:
+                continue
+            guard = contract(candidate.get("guard"), "guard")
+            if isinstance(guard, dict):
+                from app.modules.semantics.contracts import resolve
+                ref = guard["condition"]
+                plan.setdefault("conditionDefinitions", {})[f"{ref['id']}:{ref['version']}"] = await resolve(
+                    session, ref["id"], ref["version"], obj.code)
         transition, effects = evaluate_lifecycle(plan, before, after, observed=True)
         if any(api not in after or not same_value(after[api], value) for api, value in effects.items()):
             transition, reason = None, "结果未满足"

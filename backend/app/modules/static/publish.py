@@ -178,13 +178,11 @@ class PublishService:
             crs = [cr]
         next_ver = await self._next_version(now)
         rows, blocked = merge_check(crs, next_ver)
-        if draft_code is not None:
+        if draft_code is not None and not save_mode:
             others = list(await self.session.scalars(
                 select(ChangeRequest).where(
                     ChangeRequest.id != cr.id,
-                    ChangeRequest.status.in_(
-                        (CRStatus.draft, CRStatus.in_review, CRStatus.approved, CRStatus.rejected)
-                    ),
+                    ChangeRequest.status.in_((CRStatus.in_review, CRStatus.approved)),
                 ).order_by(ChangeRequest.id).with_for_update()
             ))
             cross_conflicts = []
@@ -195,7 +193,7 @@ class PublishService:
                 )
             if cross_conflicts:
                 raise AppError(
-                    "与其他未发布变更单冲突，不能直接发布",
+                    "与其他待发布变更单冲突，不能直接发布",
                     code="MERGE_BLOCKED", status_code=409, details={"rows": cross_conflicts, "blocked": True},
                 )
         if blocked:

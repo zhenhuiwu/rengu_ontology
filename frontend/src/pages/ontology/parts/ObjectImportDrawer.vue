@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { currentApiContext } from '@/api/http';
-import { listDatasources, listDsTables, isDataReal } from '@/api/datasources';
+import { listSupportedDatasources, listDsTables, isDataReal } from '@/api/datasources';
 import { definitionChoices } from '@/api/definitionForms';
 import { previewObjectImport, commitObjectImport, type ImportPreview, type ImportObject } from '@/api/objectImport';
 import type { Datasource, DsTable } from '@/mock/datasources';
@@ -35,7 +35,7 @@ async function load() {
   sources.value = []; tables.value = []; owners.value = []; datasource.value = undefined; schema.value = undefined; selected.value = []; resetPreview();
   if (!isDataReal()) { error.value = '数据源导入需要启用真实数据接口'; loading.value = false; return; }
   try {
-    const [rows, choices] = await Promise.all([listDatasources(), definitionChoices('object')]);
+    const [rows, choices] = await Promise.all([listSupportedDatasources(), definitionChoices('object')]);
     if (my !== seq || key !== ctxKey() || !open.value) return;
     sources.value = rows; owners.value = choices.owners.map((u) => ({ value: u.id, label: u.name }));
   } catch (e) { if (my === seq && key === ctxKey()) error.value = e instanceof Error ? e.message : String(e); }

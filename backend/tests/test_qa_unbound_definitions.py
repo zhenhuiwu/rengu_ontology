@@ -11,6 +11,14 @@ from app.core.errors import AppError
 from app.modules.qa import chain, definition_answers
 
 
+def assert_unbound_prompt(messages):
+    prompt = messages[0]["content"]
+    assert "\n===Tables \n" not in prompt
+    assert '<query-skill id="sql-sources"' not in prompt
+    assert "当前工作空间没有可查询的数据绑定" in prompt
+    assert "不得生成SQL、编造数据" in prompt
+
+
 def rule_definition():
     item = {"id": "R001", "name": "合成规则", "desc": "", "version": 2, "status": "已发布",
             "object": "Device", "rowAccess": "all", "output": "告警", "trigger": "事件"}
@@ -102,7 +110,7 @@ async def test_unbound_definition_uses_only_visible_source(monkeypatch):
 
     async def generate(llm, messages):
         assert "评分>=90" in messages[0]["content"]
-        assert "===Tables" not in messages[0]["content"]
+        assert_unbound_prompt(messages)
         return '{"definition":{"ids":["knowledge:K001"],"resetContext":false}}'
 
     monkeypatch.setattr(definition_answers, "evidence", evidence)
@@ -292,8 +300,7 @@ async def test_unbound_empty_evidence_preserves_chat_and_explicit_refusal(monkey
         return {}
 
     async def generate(llm, messages):
-        assert "===Tables" not in messages[0]["content"]
-        assert "不得生成SQL、编造数据" in messages[0]["content"]
+        assert_unbound_prompt(messages)
         return reply
 
     monkeypatch.setattr(definition_answers, "evidence", evidence)
@@ -438,12 +445,23 @@ async def test_unbound_third_lookup_is_blocked_without_a_fourth_generation(monke
 
 @pytest.mark.asyncio
 async def test_memory_business_intent_still_checks_original_defaults_for_unbound_direct_metric(monkeypatch):
-    from app.modules.qa import conversation_memory, metric_defaults, semantic
-    from app.modules.static import metric_trial
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.modules.qa import conversation_memory, federated_catalog, metric_defaults, readonly, semantic
     from app.modules.qa.llm import FakeLLM
+    from app.modules.static import metric_trial
 
     monkeypatch.setattr(chain, "refuse_precheck", lambda *_: None)
     monkeypatch.setattr(chain, "build_context", AsyncMock(side_effect=chain.DataNotConfigured()))
+    catalog = AsyncMock(return_value={"objects": {}})
+    monkeypatch.setattr(federated_catalog, "build_catalog", catalog)
+
+    @asynccontextmanager
+    async def local_read(*args):
+        yield
+
+    monkeypatch.setattr(readonly, "local_read", local_read)
     monkeypatch.setattr(definition_answers, "evidence", AsyncMock(return_value={}))
     monkeypatch.setattr(conversation_memory, "prompt_lines", lambda _: ['{"available":true,"notes":[]}'])
     llm = FakeLLM('{"metric":{"metrics":["fixture_metric"]}}')
@@ -456,10 +474,22 @@ async def test_memory_business_intent_still_checks_original_defaults_for_unbound
     monkeypatch.setattr(metric_defaults, "resolve_default", resolve)
     monkeypatch.setattr(semantic, "metric_layer", AsyncMock(return_value={"metrics": [
         {"name": "fixture_metric", "config": {"meta": {"rengu": {"id": "M1", "version": "v1"}}}}]}))
-    evaluate = AsyncMock(return_value={"id": "M1", "rows": [{"value": 7}], "version": "v1", "dataCutoff": "2026-11-06"})
+    sources = [{"sourceType": "PostgreSQL", "readMode": "mirror", "objectType": "FixtureDevice",
+                "dataVersion": 17}]
+    evaluate = AsyncMock(return_value={"id": "M1", "rows": [{"value": 7}], "version": "v1",
+                                      "dataCutoff": "2026-11-06", "dataSources": sources,
+                                      "mirrorCompleteness": "partial"})
     monkeypatch.setattr(metric_trial, "evaluate_metric", evaluate)
-    result = await chain.answer(Namespace(info={"ontology_id": 1}), None, llm, Namespace(ontology_id=1),
-        "fixture_metric", memory_context={"compaction": None})
+    session, user = Namespace(info={"ontology_id": 1}), Namespace(ontology_id=1, func={})
+    result = await chain.answer(session, None, llm, user, "fixture_metric",
+                                memory_context={"compaction": None})
     assert result[0] == "answer" and result[2] == 1 and result[4] is None
     assert result[1]["answer"]["table"]["items"] == [{"c0": 7}]
-    evaluate.assert_awaited_once()
+    evaluate.assert_awaited_once_with(session, user, "M1", days=7, period="none", metric_version="v1",
+        timezone="Asia/Shanghai", at=datetime(2026, 11, 7, 23, 59, 59, 999999, ZoneInfo("Asia/Shanghai")),
+        group_by=[], filters={})
+    assert result[1]["answer"]["dataSources"] == sources
+    assert result[1]["answer"]["mirrorCompleteness"] == "partial"
+    assert "尚未完整完成" in result[1]["answer"]["basis"]["notes"][0]
+    catalog.assert_awaited_once_with(session, user, None)
+    assert session.info["qa_metric_execution"]["body"]["versions"] == {"fixture_metric": "v1"}

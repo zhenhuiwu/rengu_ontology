@@ -1,0 +1,57 @@
+{
+  "path": "/api/ontology/v1/rules/R-001",
+  "status": 200,
+  "at": "2026-11-15T06:57:28.556Z",
+  "body": {
+    "id": "R-001",
+    "name": "语义条件共享规则",
+    "version": 1,
+    "status": "已发布",
+    "owner": "admin",
+    "core": false,
+    "objKind": "oa_795827e4",
+    "level": "中",
+    "output": "告警",
+    "weekly": 0,
+    "desc": "",
+    "conds": [
+      {
+        "op": "=",
+        "field": "资产可盘点",
+        "value": "true",
+        "expression": "{\"v\":2,\"condition\":{\"id\":\"BC-084bd29f979e44dd83c0\",\"version\":1}}"
+      }
+    ],
+    "logic": "且",
+    "expr": "({\"v\":2,\"condition\":{\"id\":\"BC-084bd29f979e44dd83c0\",\"version\":1}} == True)",
+    "dedupe": "规则 + 设备",
+    "cooldown": "不重复",
+    "trigger": {
+      "cron": "0 8 * * *",
+      "kind": "定时",
+      "text": "每天 08:00",
+      "enabled": false,
+      "timezone": "Asia/Shanghai",
+      "catchupMinutes": 0
+    },
+    "actionTypeId": null,
+    "autoStage": {
+      "enabled": false,
+      "mapping": [],
+      "confirmer": "",
+      "actionTypeId": "",
+      "executionMode": "confirm",
+      "validitySeconds": 0
+    },
+    "displayStatus": "已发布",
+    "cr": null,
+    "crLockVersion": null,
+    "draft": null,
+    "view": "published",
+    "editable": false,
+    "editTip": "已发布版本只读，请先发起变更",
+    "dedupeReason": "同一设备已命中过",
+    "hits7d": 0,
+    "stagedPending": 0
+  }
+}

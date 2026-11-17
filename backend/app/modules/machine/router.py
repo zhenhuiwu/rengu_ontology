@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
-from sqlalchemy import asc, desc, func, select
+from sqlalchemy import func, select
 
 from app.common.auth import CurrentUserDep, check_func, require_func
 from app.core import clock
@@ -26,7 +26,15 @@ from app.modules.functions.models import Function
 from app.modules.functions.router import path_code
 from app.modules.functions.schemas import TestIn
 from app.modules.machine import tools
-from app.modules.qa.explore_api import ExploreIn, _bind, _facets, _item, _read_consistency, _read_source_metadata
+from app.modules.qa.explore_api import (
+    ExploreIn,
+    _bind,
+    _facets,
+    _item,
+    _object_order,
+    _read_consistency,
+    _read_source_metadata,
+)
 from app.modules.qa.object_source import check_object_read
 
 router = APIRouter(tags=["machine"])
@@ -45,7 +53,7 @@ class ObjectsQueryIn(ExploreIn):
 async def objects_query(body: ObjectsQueryIn, session: SessionDep, user: CurrentUserDep) -> dict:
     check_object_read(user)
     check_func(user, "object-search", "view")
-    t, bd = await _bind(session, body.object_type, None)
+    t, bd = await _bind(session, body.object_type, None, as_of=body.as_of)
     title = next((p.api_name for p in t.properties if p.is_title), t.pk_property)
     out = {
         "objectType": body.object_type,
@@ -65,11 +73,7 @@ async def objects_query(body: ObjectsQueryIn, session: SessionDep, user: Current
         bd.check([body.sort.removeprefix("-")], "排序")
     base = await bd.stmt(user)
     stmt = bd.where(base, body)
-    if body.sort:
-        c = bd.cols[body.sort.removeprefix("-")]
-        stmt = stmt.order_by((desc if body.sort.startswith("-") else asc)(c).nulls_last(), bd.id_col)
-    else:
-        stmt = stmt.order_by(bd.id_col)
+    stmt = _object_order(stmt, bd, body.sort)
     async with bd.read(session) as reader:
         total = (await reader.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
         page = min(body.page, max(1, -(-total // body.size)))
@@ -113,20 +117,15 @@ async def function_invoke(code: str, body: TestIn, session: SessionDep, user: Cu
                        details={"submitPath": f"{api_prefix('ontology')}/functions/{code}/jobs",
                                 "idempotencyHeader": "Idempotency-Key"})
     start = time.perf_counter()
-    if body.version:
-        from app.contracts.functions import invoke_version
-        output = await invoke_version(session, user, code, body.version, body.input, strict_local=False)
-    else:
-        from app.common.ontology import require_ontology_id
-        from app.modules.functions.executor import authorize, invoke_snapshot
-        await authorize(session, user, code)
-        output = await invoke_snapshot(fn, body.input, ontology_id=require_ontology_id(session),
-                                       code=code, version=fn["version"], session=session, user=user)
+    from app.contracts.functions import invoke_version
+
+    version = body.version or fn["version"]
+    output = await invoke_version(session, user, code, version, body.input, strict_local=True)
     return {
         "ok": True,
         "functionId": code,
         "invocationId": session.info.get("last_function_invocation"),
-        "version": body.version or fn["version"],
+        "version": version,
         "output": output,
         "ms": max(0, round((time.perf_counter() - start) * 1000)),
         "at": _fmt_dt_seconds(clock.now()),

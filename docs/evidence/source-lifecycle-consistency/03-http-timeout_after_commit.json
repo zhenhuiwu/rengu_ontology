@@ -1,0 +1,583 @@
+{
+  "scenario": "timeout_after_commit",
+  "steps": [
+    {
+      "name": "resume-controlled-fixture-workspace",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": 10,
+          "code": "flow-reliability-20261106",
+          "name": "流程可靠性合成验收",
+          "deleted": false,
+          "workersPaused": false
+        }
+      }
+    },
+    {
+      "name": "validate-ui",
+      "status": 200,
+      "data": {
+        "passed": true,
+        "message": "参数和提交条件通过",
+        "humanChecks": [],
+        "declaredEdits": []
+      }
+    },
+    {
+      "name": "stage-from-ui",
+      "status": 201,
+      "body": {
+        "typeId": "atomic_lifecycle_verify",
+        "objKind": "ReliabilityDeviceView",
+        "objId": "1",
+        "objLabel": "1",
+        "params": "{}",
+        "source": {
+          "type": "手动"
+        },
+        "idempotencyKey": "958f3e65-5e98-4121-afca-4ffd26a0c37e"
+      },
+      "data": {
+        "id": "ACT-20261107-0005",
+        "lockVersion": 1,
+        "typeId": "atomic_lifecycle_verify",
+        "action": "生命周期条件执行验收",
+        "typeVersion": "v2",
+        "source": {
+          "type": "手动",
+          "confirmer": "admin"
+        },
+        "objKind": "ReliabilityDeviceView",
+        "objId": "1",
+        "objLabel": "1",
+        "initiator": "admin",
+        "confirmer": "admin",
+        "approver": null,
+        "status": "待确认",
+        "submittedAt": "2026-11-07 15:54:09",
+        "at": "2026-11-07 15:54:09",
+        "idemKey": "ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+        "sysId": "EXT-N03",
+        "system": "本机生命周期条件执行验收",
+        "extRef": null,
+        "params": "{}",
+        "summary": "{}",
+        "ms": null,
+        "code": null,
+        "retries": null,
+        "failReason": null,
+        "unknownReason": null,
+        "reconcile": null,
+        "retryOf": null,
+        "retriedAs": null,
+        "alertId": null,
+        "ruleId": null,
+        "dispatchPhase": null,
+        "localEffectsState": null,
+        "localEffectsError": null,
+        "unknownEventState": null,
+        "unknownEventError": null,
+        "paramsUnavailable": null,
+        "httpLifecycle": null,
+        "log": [
+          {
+            "time": "2026-11-07 15:54:09",
+            "text": "手动发起",
+            "desc": "admin",
+            "status": null
+          },
+          {
+            "time": "2026-11-07 15:54:09",
+            "text": "生成动作「生命周期条件执行验收」· 动作类型 v2",
+            "desc": "发起人 admin · 确认人 U010001 · 幂等键 ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+            "status": null
+          },
+          {
+            "time": "2026-11-07 15:54:09",
+            "text": "等待确认提交",
+            "desc": "确认人 U010001，确认后按已发布配置免审提交",
+            "status": "warn"
+          }
+        ],
+        "can": {
+          "confirm": true,
+          "withdraw": true,
+          "approve": false,
+          "resubmit": false,
+          "reconcile": false,
+          "restoreLocalEffects": false,
+          "delete": false,
+          "reasons": {
+            "delete": "动作尚未终结，待确认、审批中、执行中或结果未知的记录不能删除"
+          }
+        },
+        "humanChecks": [],
+        "declaredEdits": [],
+        "reviewUnavailable": null
+      }
+    },
+    {
+      "name": "confirm-from-ui",
+      "status": 200,
+      "data": {
+        "id": "ACT-20261107-0005",
+        "lockVersion": 5,
+        "typeId": "atomic_lifecycle_verify",
+        "action": "生命周期条件执行验收",
+        "typeVersion": "v2",
+        "source": {
+          "type": "手动",
+          "confirmer": "admin"
+        },
+        "objKind": "ReliabilityDeviceView",
+        "objId": "1",
+        "objLabel": "1",
+        "initiator": "admin",
+        "confirmer": "admin",
+        "approver": null,
+        "status": "结果未知",
+        "submittedAt": "2026-11-07 15:54:09",
+        "at": "2026-11-07 15:54:09",
+        "idemKey": "ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+        "sysId": "EXT-N03",
+        "system": "本机生命周期条件执行验收",
+        "extRef": null,
+        "params": "{}",
+        "summary": "{}",
+        "ms": 0,
+        "code": "QUEUED",
+        "retries": 0,
+        "failReason": null,
+        "unknownReason": "已持久排队，尚未调用外部系统；等待执行器处理",
+        "reconcile": null,
+        "retryOf": null,
+        "retriedAs": null,
+        "alertId": null,
+        "ruleId": null,
+        "dispatchPhase": "queued",
+        "localEffectsState": null,
+        "localEffectsError": null,
+        "unknownEventState": null,
+        "unknownEventError": null,
+        "paramsUnavailable": null,
+        "httpLifecycle": null,
+        "log": [
+          {
+            "time": "2026-11-07 15:54:09",
+            "text": "手动发起",
+            "desc": "admin",
+            "status": null
+          },
+          {
+            "time": "2026-11-07 15:54:09",
+            "text": "生成动作「生命周期条件执行验收」· 动作类型 v2",
+            "desc": "发起人 admin · 确认人 U010001 · 幂等键 ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+            "status": null
+          },
+          {
+            "time": "2026-11-07 15:54:09",
+            "text": "等待确认提交",
+            "desc": "确认人 U010001，确认后按已发布配置免审提交",
+            "status": "warn"
+          },
+          {
+            "time": "2026-11-07 15:54:10",
+            "text": "确认提交",
+            "desc": "确认人 admin",
+            "status": null
+          },
+          {
+            "time": "2026-11-07 15:54:10",
+            "text": "确认后执行",
+            "desc": "admin",
+            "status": null
+          },
+          {
+            "time": "2026-11-07 15:54:10",
+            "text": "已持久排队，等待执行器调用外部系统",
+            "desc": "系统 · 已持久排队，尚未调用外部系统；等待执行器处理",
+            "status": "warn"
+          }
+        ],
+        "can": {
+          "confirm": false,
+          "withdraw": false,
+          "approve": false,
+          "resubmit": false,
+          "reconcile": false,
+          "restoreLocalEffects": false,
+          "delete": false,
+          "reasons": {
+            "delete": "动作尚未终结，待确认、审批中、执行中或结果未知的记录不能删除",
+            "reconcile": "动作尚在执行队列或正在调用外部系统，请等待执行结果"
+          }
+        },
+        "humanChecks": [],
+        "declaredEdits": [],
+        "reviewUnavailable": null
+      }
+    },
+    {
+      "name": "query-original-idempotency-receipt-from-ui",
+      "status": 200,
+      "data": {
+        "id": "ACT-20261107-0005",
+        "lockVersion": 14,
+        "typeId": "atomic_lifecycle_verify",
+        "action": "生命周期条件执行验收",
+        "typeVersion": "v2",
+        "source": {
+          "type": "手动",
+          "confirmer": "admin"
+        },
+        "objKind": "ReliabilityDeviceView",
+        "objId": "1",
+        "objLabel": "1",
+        "initiator": "admin",
+        "confirmer": "admin",
+        "approver": null,
+        "status": "已对账",
+        "submittedAt": "2026-11-07 15:54:09",
+        "at": "2026-11-07 15:54:09",
+        "idemKey": "ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+        "sysId": "EXT-N03",
+        "system": "本机生命周期条件执行验收",
+        "extRef": "LOCAL-ACT-20261107-0005",
+        "params": "{}",
+        "summary": "{}",
+        "ms": 1232,
+        "code": null,
+        "retries": 0,
+        "failReason": null,
+        "unknownReason": null,
+        "reconcile": "外部已成功",
+        "retryOf": null,
+        "retriedAs": null,
+        "alertId": null,
+        "ruleId": null,
+        "dispatchPhase": null,
+        "localEffectsState": "applied",
+        "localEffectsError": null,
+        "unknownEventState": "applied",
+        "unknownEventError": null,
+        "paramsUnavailable": null,
+        "httpLifecycle": {
+          "version": 1,
+          "concurrency": "state",
+          "outcome": "SUCCESS",
+          "contractDigest": "a9046b5f37aea64566691b86e7b15fb482591dd7145ade81c376e8876cf7b838"
+        },
+        "log": [
+          {
+            "time": "2026-11-07 15:54:09",
+            "text": "手动发起",
+            "desc": "admin",
+            "status": null
+          },
+          {
+            "time": "2026-11-07 15:54:09",
+            "text": "生成动作「生命周期条件执行验收」· 动作类型 v2",
+            "desc": "发起人 admin · 确认人 U010001 · 幂等键 ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+            "status": null
+          },
+          {
+            "time": "2026-11-07 15:54:09",
+            "text": "等待确认提交",
+            "desc": "确认人 U010001，确认后按已发布配置免审提交",
+            "status": "warn"
+          },
+          {
+            "time": "2026-11-07 15:54:10",
+            "text": "确认提交",
+            "desc": "确认人 admin",
+            "status": null
+          },
+          {
+            "time": "2026-11-07 15:54:10",
+            "text": "确认后执行",
+            "desc": "admin",
+            "status": null
+          },
+          {
+            "time": "2026-11-07 15:54:10",
+            "text": "已持久排队，等待执行器调用外部系统",
+            "desc": "系统 · 已持久排队，尚未调用外部系统；等待执行器处理",
+            "status": "warn"
+          },
+          {
+            "time": "2026-11-07 15:54:13",
+            "text": "对账：外部已成功（按幂等键自动查询） · 外部回执 LOCAL-ACT-20261107-0005",
+            "desc": "系统",
+            "status": null
+          }
+        ],
+        "can": {
+          "confirm": false,
+          "withdraw": false,
+          "approve": false,
+          "resubmit": false,
+          "reconcile": false,
+          "restoreLocalEffects": false,
+          "delete": true,
+          "reasons": {}
+        },
+        "humanChecks": [],
+        "declaredEdits": [],
+        "reviewUnavailable": null
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "before": {
+    "status": 200,
+    "data": {
+      "workersPaused": true,
+      "id": 10,
+      "code": "flow-reliability-20261106",
+      "name": "流程可靠性合成验收",
+      "description": "验证待确认动作过期、问数确认取消及前端配置恢复；仅复用本机合成示例源。",
+      "domain": "合成办公设备",
+      "isDefault": false,
+      "role": "owner",
+      "directPublishEnabled": true
+    }
+  },
+  "runId": "ACT-20261107-0005",
+  "final": {
+    "status": 200,
+    "data": {
+      "id": "ACT-20261107-0005",
+      "lockVersion": 14,
+      "typeId": "atomic_lifecycle_verify",
+      "action": "生命周期条件执行验收",
+      "typeVersion": "v2",
+      "source": {
+        "type": "手动",
+        "confirmer": "admin"
+      },
+      "objKind": "ReliabilityDeviceView",
+      "objId": "1",
+      "objLabel": "1",
+      "initiator": "admin",
+      "confirmer": "admin",
+      "approver": null,
+      "status": "已对账",
+      "submittedAt": "2026-11-07 15:54:09",
+      "at": "2026-11-07 15:54:09",
+      "idemKey": "ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+      "sysId": "EXT-N03",
+      "system": "本机生命周期条件执行验收",
+      "extRef": "LOCAL-ACT-20261107-0005",
+      "params": "{}",
+      "summary": "{}",
+      "ms": 1232,
+      "code": null,
+      "retries": 0,
+      "failReason": null,
+      "unknownReason": null,
+      "reconcile": "外部已成功",
+      "retryOf": null,
+      "retriedAs": null,
+      "alertId": null,
+      "ruleId": null,
+      "dispatchPhase": null,
+      "localEffectsState": "applied",
+      "localEffectsError": null,
+      "unknownEventState": "applied",
+      "unknownEventError": null,
+      "paramsUnavailable": null,
+      "httpLifecycle": {
+        "version": 1,
+        "concurrency": "state",
+        "outcome": "SUCCESS",
+        "contractDigest": "a9046b5f37aea64566691b86e7b15fb482591dd7145ade81c376e8876cf7b838"
+      },
+      "log": [
+        {
+          "time": "2026-11-07 15:54:09",
+          "text": "手动发起",
+          "desc": "admin",
+          "status": null
+        },
+        {
+          "time": "2026-11-07 15:54:09",
+          "text": "生成动作「生命周期条件执行验收」· 动作类型 v2",
+          "desc": "发起人 admin · 确认人 U010001 · 幂等键 ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+          "status": null
+        },
+        {
+          "time": "2026-11-07 15:54:09",
+          "text": "等待确认提交",
+          "desc": "确认人 U010001，确认后按已发布配置免审提交",
+          "status": "warn"
+        },
+        {
+          "time": "2026-11-07 15:54:10",
+          "text": "确认提交",
+          "desc": "确认人 admin",
+          "status": null
+        },
+        {
+          "time": "2026-11-07 15:54:10",
+          "text": "确认后执行",
+          "desc": "admin",
+          "status": null
+        },
+        {
+          "time": "2026-11-07 15:54:10",
+          "text": "已持久排队，等待执行器调用外部系统",
+          "desc": "系统 · 已持久排队，尚未调用外部系统；等待执行器处理",
+          "status": "warn"
+        },
+        {
+          "time": "2026-11-07 15:54:13",
+          "text": "对账：外部已成功（按幂等键自动查询） · 外部回执 LOCAL-ACT-20261107-0005",
+          "desc": "系统",
+          "status": null
+        }
+      ],
+      "can": {
+        "confirm": false,
+        "withdraw": false,
+        "approve": false,
+        "resubmit": false,
+        "reconcile": false,
+        "restoreLocalEffects": false,
+        "delete": true,
+        "reasons": {}
+      },
+      "humanChecks": [],
+      "declaredEdits": [],
+      "reviewUnavailable": null
+    }
+  },
+  "initial": {
+    "status": 200,
+    "data": {
+      "id": "ACT-20261107-0005",
+      "lockVersion": 6,
+      "typeId": "atomic_lifecycle_verify",
+      "action": "生命周期条件执行验收",
+      "typeVersion": "v2",
+      "source": {
+        "type": "手动",
+        "confirmer": "admin"
+      },
+      "objKind": "ReliabilityDeviceView",
+      "objId": "1",
+      "objLabel": "1",
+      "initiator": "admin",
+      "confirmer": "admin",
+      "approver": null,
+      "status": "结果未知",
+      "submittedAt": "2026-11-07 15:54:09",
+      "at": "2026-11-07 15:54:09",
+      "idemKey": "ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+      "sysId": "EXT-N03",
+      "system": "本机生命周期条件执行验收",
+      "extRef": null,
+      "params": "{}",
+      "summary": "{}",
+      "ms": 0,
+      "code": "QUEUED",
+      "retries": 0,
+      "failReason": null,
+      "unknownReason": "已持久排队，尚未调用外部系统；等待执行器处理",
+      "reconcile": null,
+      "retryOf": null,
+      "retriedAs": null,
+      "alertId": null,
+      "ruleId": null,
+      "dispatchPhase": null,
+      "localEffectsState": null,
+      "localEffectsError": null,
+      "unknownEventState": null,
+      "unknownEventError": null,
+      "paramsUnavailable": null,
+      "httpLifecycle": {
+        "version": 1,
+        "concurrency": "state",
+        "outcome": null,
+        "contractDigest": "a9046b5f37aea64566691b86e7b15fb482591dd7145ade81c376e8876cf7b838"
+      },
+      "log": [
+        {
+          "time": "2026-11-07 15:54:09",
+          "text": "手动发起",
+          "desc": "admin",
+          "status": null
+        },
+        {
+          "time": "2026-11-07 15:54:09",
+          "text": "生成动作「生命周期条件执行验收」· 动作类型 v2",
+          "desc": "发起人 admin · 确认人 U010001 · 幂等键 ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+          "status": null
+        },
+        {
+          "time": "2026-11-07 15:54:09",
+          "text": "等待确认提交",
+          "desc": "确认人 U010001，确认后按已发布配置免审提交",
+          "status": "warn"
+        },
+        {
+          "time": "2026-11-07 15:54:10",
+          "text": "确认提交",
+          "desc": "确认人 admin",
+          "status": null
+        },
+        {
+          "time": "2026-11-07 15:54:10",
+          "text": "确认后执行",
+          "desc": "admin",
+          "status": null
+        },
+        {
+          "time": "2026-11-07 15:54:10",
+          "text": "已持久排队，等待执行器调用外部系统",
+          "desc": "系统 · 已持久排队，尚未调用外部系统；等待执行器处理",
+          "status": "warn"
+        }
+      ],
+      "can": {
+        "confirm": false,
+        "withdraw": false,
+        "approve": false,
+        "resubmit": false,
+        "reconcile": true,
+        "restoreLocalEffects": false,
+        "delete": false,
+        "reasons": {
+          "delete": "动作尚未终结，待确认、审批中、执行中或结果未知的记录不能删除"
+        }
+      },
+      "humanChecks": [],
+      "declaredEdits": [],
+      "reviewUnavailable": null
+    }
+  },
+  "completed": true,
+  "passed": true,
+  "receiver": [
+    {
+      "runId": "ACT-20261107-0005",
+      "key": "ont-10-manual-10-U010001-958f3e65-5e98-4121-afca-4ffd26a0c37e",
+      "mode": "timeout_after_commit",
+      "expected": "ready",
+      "actual": "standby",
+      "httpStatus": 200,
+      "requestHash": "16148eca6d6150b3cf7839eaf29634e68f285b1598e7ba4789bed594291d7d07",
+      "contractDigest": "a9046b5f37aea64566691b86e7b15fb482591dd7145ade81c376e8876cf7b838"
+    }
+  ],
+  "after": {
+    "status": 200,
+    "data": {
+      "id": 10,
+      "code": "flow-reliability-20261106",
+      "name": "流程可靠性合成验收",
+      "deleted": false,
+      "workersPaused": true
+    }
+  }
+}

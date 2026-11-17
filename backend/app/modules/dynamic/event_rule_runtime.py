@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from sqlalchemy import func, select
 
+from app.common.ontology import uses_unscoped_identity
 from app.common.auth import check_func, resolve_user
 from app.core.clock import now
 from app.db.dialects import get_adapter
@@ -135,6 +136,8 @@ class EventExpression(MetricExpression):
 async def bind_event_expression(session, user, tree, fields, snapshot, event_definition, obj, gov, at, timezone,
                                 *, object_identity, source_row=None):
     """Event-time completed buckets over currently authorized sources, shared with replay."""
+    from app.modules.semantics.contracts import expand_rule
+    tree = await expand_rule(session, tree, obj, user)
     from app.modules.dynamic.rule_functions import bind_rule_functions
     from app.modules.dynamic.rule_relations import bind_rule_relations
 
@@ -183,7 +186,7 @@ def dedupe_spec(rule, event, fields):
         values.append([token, value])
     if not values:
         raise unavailable("规则没有明确去重身份")
-    if rule.ontology_id != 1:
+    if not uses_unscoped_identity(rule.ontology_id):
         values.insert(0, ["ontologyId", rule.ontology_id])
     if rule.cooldown.strip() == "不重复":
         window = None
@@ -245,7 +248,7 @@ async def stage_action(session, user, rule, event, fields, alert, values, *, ori
         obj_label=event.obj_label or event.object_id, params=payload,
         source=SourceIn(type="规则", rule_id=rule.code, rule_version=str(rule.version),
                         alert_id=alert.code, confirmer=config.get("confirmer")),
-    ))
+    ), goal_origin=({**origin["goalRuntime"],"ruleId":rule.code} if origin.get("goalRuntime") else None))
     if created:
         from app.modules.dynamic.rule_dispatch_guard import freeze_origin
         run.review_snapshot = {**(run.review_snapshot or {}), "origin": freeze_origin(run, rule, alert, origin)}
@@ -258,18 +261,18 @@ async def stage_action(session, user, rule, event, fields, alert, values, *, ori
 
 
 @batch_invocations
-async def dispatch(session, user, *, rule_code, event_id):
+async def dispatch(session, user, *, rule_code, event_id, goal_origin=None):
     from app.common.source_read import capture, snapshot
 
     with capture(session):
-        result = await _dispatch(session, user, rule_code=rule_code, event_id=event_id)
+        result = await _dispatch(session, user, rule_code=rule_code, event_id=event_id, goal_origin=goal_origin)
         source_read = snapshot(session)
     if source_read:
         result["sourceRead"] = source_read
     return result
 
 
-async def _dispatch(session, user, *, rule_code, event_id):
+async def _dispatch(session, user, *, rule_code, event_id, goal_origin=None):
     # Reload real role membership even if an internal caller passed an outdated identity.
     user = await resolve_user(session, user.id)
     from app.modules.governance.policy import enforce
@@ -352,7 +355,7 @@ async def _dispatch(session, user, *, rule_code, event_id):
     if not filter_matches(trigger.get("filter") or "全部", fields, event.payload):
         return result
     source = f"{event.code}\0{rule.code}"
-    if event.ontology_id != 1:
+    if not uses_unscoped_identity(event.ontology_id):
         source = f"{event.ontology_id}\0{source}"
     identity = hashlib.sha256(source.encode()).hexdigest()[:60]
     hit_code = f"RH-{identity}"
@@ -515,11 +518,12 @@ async def _dispatch(session, user, *, rule_code, event_id):
     session.add(hit)
     await session.flush()
     if not duplicate and (bound.get("autoStage") or {}).get("enabled"):
-        action = await stage_action(session, user, rule, event, fields, alert, values, origin={"kind": "event", "eventCode": event.code})
+        action = await stage_action(session, user, rule, event, fields, alert, values,
+            origin={"kind": "event", "eventCode": event.code, **({"goalRuntime":goal_origin} if goal_origin else {})})
     if not duplicate and ((bound.get("trigger") or {}).get("automation") or {}).get("enabled"):
         from app.modules.automation.rule_binding import start_from_rule
         action = {**action, **await start_from_rule(session, user, rule, event, alert,
-            origin={"kind": "event", "eventCode": event.code})}
+            origin={"kind": "event", "eventCode": event.code, **({"goalRuntime":goal_origin} if goal_origin else {})})}
     return {
         **result,
         **action,

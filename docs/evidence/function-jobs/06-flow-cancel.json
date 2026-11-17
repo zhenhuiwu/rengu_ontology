@@ -1,0 +1,797 @@
+{
+  "backendTestsRun": false,
+  "resumed": {
+    "status": 200,
+    "data": {
+      "id": 10,
+      "code": "flow-reliability-20261106",
+      "name": "流程可靠性合成验收",
+      "deleted": false,
+      "workersPaused": false
+    }
+  },
+  "start": {
+    "id": "FLOW-a7a6952963c94dd58d1f",
+    "automationId": "Flow_Function_Jobs_Verify",
+    "name": "异步计算到合成动作完整流程",
+    "version": 1,
+    "state": "running",
+    "phase": "forward",
+    "cursor": "calculate",
+    "actor": "U010001",
+    "origin": {
+      "kind": "manual"
+    },
+    "startedAt": "2026-11-07 17:05:19",
+    "finishedAt": null,
+    "expiresAt": "2026-11-07 17:08:19",
+    "errorCode": null,
+    "errorMessage": null,
+    "inputs": {
+      "delay": 30
+    },
+    "definition": {
+      "steps": [
+        {
+          "id": "calculate",
+          "kind": "function",
+          "name": "异步CPU计算",
+          "next": null,
+          "params": {
+            "delayS": {
+              "path": "delay",
+              "value": null,
+              "source": "input"
+            },
+            "values": {
+              "path": "",
+              "value": [
+                1,
+                2,
+                3
+              ],
+              "source": "literal"
+            },
+            "iterations": {
+              "path": "",
+              "value": 20,
+              "source": "literal"
+            }
+          },
+          "target": "FN-001",
+          "version": "v1.0.0",
+          "objectId": null,
+          "condition": null,
+          "otherwise": null,
+          "compensation": null
+        },
+        {
+          "id": "qualified",
+          "kind": "branch",
+          "name": "核对真实计算结果",
+          "next": null,
+          "params": {},
+          "target": "",
+          "version": "",
+          "objectId": null,
+          "condition": {
+            "op": "gte",
+            "left": {
+              "path": "calculate.output.sumSquares",
+              "value": null,
+              "source": "step"
+            },
+            "right": {
+              "path": "",
+              "value": 100,
+              "source": "literal"
+            }
+          },
+          "otherwise": "__end__",
+          "compensation": null
+        },
+        {
+          "id": "label",
+          "kind": "function",
+          "name": "生成动作参数",
+          "next": null,
+          "params": {
+            "score": {
+              "path": "calculate.output.sumSquares",
+              "value": null,
+              "source": "step"
+            }
+          },
+          "target": "FN-002",
+          "version": "v1.0.0",
+          "objectId": null,
+          "condition": null,
+          "otherwise": null,
+          "compensation": null
+        },
+        {
+          "id": "rename",
+          "kind": "action",
+          "name": "使用计算结果修改合成设备",
+          "next": null,
+          "params": {
+            "target_name": {
+              "path": "label.output",
+              "value": null,
+              "source": "step"
+            }
+          },
+          "target": "set_reliability_name",
+          "version": "v3",
+          "objectId": {
+            "path": "",
+            "value": "1",
+            "source": "literal"
+          },
+          "condition": null,
+          "otherwise": null,
+          "compensation": null
+        }
+      ],
+      "inputs": [
+        {
+          "api": "delay",
+          "name": "计算持续秒数",
+          "type": "number",
+          "required": true
+        }
+      ],
+      "failure": "stop",
+      "validitySeconds": 180,
+      "code": "Flow_Function_Jobs_Verify"
+    },
+    "valuesUnavailable": null,
+    "steps": [
+      {
+        "id": "calculate",
+        "phase": "forward",
+        "name": "异步CPU计算",
+        "kind": "function",
+        "state": "pending",
+        "attempts": 0,
+        "inputs": null,
+        "result": null,
+        "history": [],
+        "action": null,
+        "jobId": null,
+        "errorCode": null,
+        "errorMessage": null,
+        "startedAt": null,
+        "finishedAt": null
+      },
+      {
+        "id": "qualified",
+        "phase": "forward",
+        "name": "核对真实计算结果",
+        "kind": "branch",
+        "state": "pending",
+        "attempts": 0,
+        "inputs": null,
+        "result": null,
+        "history": [],
+        "action": null,
+        "jobId": null,
+        "errorCode": null,
+        "errorMessage": null,
+        "startedAt": null,
+        "finishedAt": null
+      },
+      {
+        "id": "label",
+        "phase": "forward",
+        "name": "生成动作参数",
+        "kind": "function",
+        "state": "pending",
+        "attempts": 0,
+        "inputs": null,
+        "result": null,
+        "history": [],
+        "action": null,
+        "jobId": null,
+        "errorCode": null,
+        "errorMessage": null,
+        "startedAt": null,
+        "finishedAt": null
+      },
+      {
+        "id": "rename",
+        "phase": "forward",
+        "name": "使用计算结果修改合成设备",
+        "kind": "action",
+        "state": "pending",
+        "attempts": 0,
+        "inputs": null,
+        "result": null,
+        "history": [],
+        "action": null,
+        "jobId": null,
+        "errorCode": null,
+        "errorMessage": null,
+        "startedAt": null,
+        "finishedAt": null
+      }
+    ]
+  },
+  "running": {
+    "status": 200,
+    "data": {
+      "id": "FLOW-a7a6952963c94dd58d1f",
+      "automationId": "Flow_Function_Jobs_Verify",
+      "name": "异步计算到合成动作完整流程",
+      "version": 1,
+      "state": "waiting_function",
+      "phase": "forward",
+      "cursor": "calculate",
+      "actor": "U010001",
+      "origin": {
+        "kind": "manual"
+      },
+      "startedAt": "2026-11-07 17:05:19",
+      "finishedAt": null,
+      "expiresAt": "2026-11-07 17:08:19",
+      "errorCode": null,
+      "errorMessage": null,
+      "inputs": {
+        "delay": 30
+      },
+      "definition": {
+        "code": "Flow_Function_Jobs_Verify",
+        "steps": [
+          {
+            "id": "calculate",
+            "kind": "function",
+            "name": "异步CPU计算",
+            "next": null,
+            "params": {
+              "delayS": {
+                "path": "delay",
+                "value": null,
+                "source": "input"
+              },
+              "values": {
+                "path": "",
+                "value": [
+                  1,
+                  2,
+                  3
+                ],
+                "source": "literal"
+              },
+              "iterations": {
+                "path": "",
+                "value": 20,
+                "source": "literal"
+              }
+            },
+            "target": "FN-001",
+            "version": "v1.0.0",
+            "objectId": null,
+            "condition": null,
+            "otherwise": null,
+            "compensation": null
+          },
+          {
+            "id": "qualified",
+            "kind": "branch",
+            "name": "核对真实计算结果",
+            "next": null,
+            "params": {},
+            "target": "",
+            "version": "",
+            "objectId": null,
+            "condition": {
+              "op": "gte",
+              "left": {
+                "path": "calculate.output.sumSquares",
+                "value": null,
+                "source": "step"
+              },
+              "right": {
+                "path": "",
+                "value": 100,
+                "source": "literal"
+              }
+            },
+            "otherwise": "__end__",
+            "compensation": null
+          },
+          {
+            "id": "label",
+            "kind": "function",
+            "name": "生成动作参数",
+            "next": null,
+            "params": {
+              "score": {
+                "path": "calculate.output.sumSquares",
+                "value": null,
+                "source": "step"
+              }
+            },
+            "target": "FN-002",
+            "version": "v1.0.0",
+            "objectId": null,
+            "condition": null,
+            "otherwise": null,
+            "compensation": null
+          },
+          {
+            "id": "rename",
+            "kind": "action",
+            "name": "使用计算结果修改合成设备",
+            "next": null,
+            "params": {
+              "target_name": {
+                "path": "label.output",
+                "value": null,
+                "source": "step"
+              }
+            },
+            "target": "set_reliability_name",
+            "version": "v3",
+            "objectId": {
+              "path": "",
+              "value": "1",
+              "source": "literal"
+            },
+            "condition": null,
+            "otherwise": null,
+            "compensation": null
+          }
+        ],
+        "inputs": [
+          {
+            "api": "delay",
+            "name": "计算持续秒数",
+            "type": "number",
+            "required": true
+          }
+        ],
+        "failure": "stop",
+        "validitySeconds": 180
+      },
+      "valuesUnavailable": null,
+      "steps": [
+        {
+          "id": "calculate",
+          "phase": "forward",
+          "name": "异步CPU计算",
+          "kind": "function",
+          "state": "waiting_function",
+          "attempts": 1,
+          "inputs": {
+            "delayS": 30,
+            "values": [
+              1,
+              2,
+              3
+            ],
+            "iterations": 20
+          },
+          "result": null,
+          "history": [],
+          "action": null,
+          "jobId": "FJ-ed62185fd50b418a98dcdf30065dc35e",
+          "errorCode": null,
+          "errorMessage": null,
+          "startedAt": "2026-11-07 17:05:19",
+          "finishedAt": null
+        },
+        {
+          "id": "qualified",
+          "phase": "forward",
+          "name": "核对真实计算结果",
+          "kind": "branch",
+          "state": "pending",
+          "attempts": 0,
+          "inputs": null,
+          "result": null,
+          "history": [],
+          "action": null,
+          "jobId": null,
+          "errorCode": null,
+          "errorMessage": null,
+          "startedAt": null,
+          "finishedAt": null
+        },
+        {
+          "id": "label",
+          "phase": "forward",
+          "name": "生成动作参数",
+          "kind": "function",
+          "state": "pending",
+          "attempts": 0,
+          "inputs": null,
+          "result": null,
+          "history": [],
+          "action": null,
+          "jobId": null,
+          "errorCode": null,
+          "errorMessage": null,
+          "startedAt": null,
+          "finishedAt": null
+        },
+        {
+          "id": "rename",
+          "phase": "forward",
+          "name": "使用计算结果修改合成设备",
+          "kind": "action",
+          "state": "pending",
+          "attempts": 0,
+          "inputs": null,
+          "result": null,
+          "history": [],
+          "action": null,
+          "jobId": null,
+          "errorCode": null,
+          "errorMessage": null,
+          "startedAt": null,
+          "finishedAt": null
+        }
+      ]
+    }
+  },
+  "job": {
+    "status": 200,
+    "data": {
+      "id": "FJ-ed62185fd50b418a98dcdf30065dc35e",
+      "jobId": "FJ-ed62185fd50b418a98dcdf30065dc35e",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "running",
+      "remoteJobId": "FJ-ed62185fd50b418a98dcdf30065dc35e",
+      "invocationId": "FI-abdd017bac6146df838d54501ffae4e4",
+      "progress": 15,
+      "cancelRequested": false,
+      "result": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 17:05:19",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 17:08:19",
+      "allowedOperations": [
+        "query",
+        "cancel"
+      ]
+    }
+  },
+  "cancelStatus": 200,
+  "final": {
+    "status": 200,
+    "data": {
+      "id": "FLOW-a7a6952963c94dd58d1f",
+      "automationId": "Flow_Function_Jobs_Verify",
+      "name": "异步计算到合成动作完整流程",
+      "version": 1,
+      "state": "cancelled",
+      "phase": "forward",
+      "cursor": "calculate",
+      "actor": "U010001",
+      "origin": {
+        "kind": "manual"
+      },
+      "startedAt": "2026-11-07 17:05:19",
+      "finishedAt": "2026-11-07 17:05:32",
+      "expiresAt": "2026-11-07 17:08:19",
+      "errorCode": null,
+      "errorMessage": null,
+      "inputs": {
+        "delay": 30
+      },
+      "definition": {
+        "code": "Flow_Function_Jobs_Verify",
+        "steps": [
+          {
+            "id": "calculate",
+            "kind": "function",
+            "name": "异步CPU计算",
+            "next": null,
+            "params": {
+              "delayS": {
+                "path": "delay",
+                "value": null,
+                "source": "input"
+              },
+              "values": {
+                "path": "",
+                "value": [
+                  1,
+                  2,
+                  3
+                ],
+                "source": "literal"
+              },
+              "iterations": {
+                "path": "",
+                "value": 20,
+                "source": "literal"
+              }
+            },
+            "target": "FN-001",
+            "version": "v1.0.0",
+            "objectId": null,
+            "condition": null,
+            "otherwise": null,
+            "compensation": null
+          },
+          {
+            "id": "qualified",
+            "kind": "branch",
+            "name": "核对真实计算结果",
+            "next": null,
+            "params": {},
+            "target": "",
+            "version": "",
+            "objectId": null,
+            "condition": {
+              "op": "gte",
+              "left": {
+                "path": "calculate.output.sumSquares",
+                "value": null,
+                "source": "step"
+              },
+              "right": {
+                "path": "",
+                "value": 100,
+                "source": "literal"
+              }
+            },
+            "otherwise": "__end__",
+            "compensation": null
+          },
+          {
+            "id": "label",
+            "kind": "function",
+            "name": "生成动作参数",
+            "next": null,
+            "params": {
+              "score": {
+                "path": "calculate.output.sumSquares",
+                "value": null,
+                "source": "step"
+              }
+            },
+            "target": "FN-002",
+            "version": "v1.0.0",
+            "objectId": null,
+            "condition": null,
+            "otherwise": null,
+            "compensation": null
+          },
+          {
+            "id": "rename",
+            "kind": "action",
+            "name": "使用计算结果修改合成设备",
+            "next": null,
+            "params": {
+              "target_name": {
+                "path": "label.output",
+                "value": null,
+                "source": "step"
+              }
+            },
+            "target": "set_reliability_name",
+            "version": "v3",
+            "objectId": {
+              "path": "",
+              "value": "1",
+              "source": "literal"
+            },
+            "condition": null,
+            "otherwise": null,
+            "compensation": null
+          }
+        ],
+        "inputs": [
+          {
+            "api": "delay",
+            "name": "计算持续秒数",
+            "type": "number",
+            "required": true
+          }
+        ],
+        "failure": "stop",
+        "validitySeconds": 180
+      },
+      "valuesUnavailable": null,
+      "steps": [
+        {
+          "id": "calculate",
+          "phase": "forward",
+          "name": "异步CPU计算",
+          "kind": "function",
+          "state": "cancelled",
+          "attempts": 1,
+          "inputs": {
+            "delayS": 30,
+            "values": [
+              1,
+              2,
+              3
+            ],
+            "iterations": 20
+          },
+          "result": null,
+          "history": [],
+          "action": null,
+          "jobId": "FJ-ed62185fd50b418a98dcdf30065dc35e",
+          "errorCode": null,
+          "errorMessage": null,
+          "startedAt": "2026-11-07 17:05:19",
+          "finishedAt": "2026-11-07 17:05:32"
+        },
+        {
+          "id": "qualified",
+          "phase": "forward",
+          "name": "核对真实计算结果",
+          "kind": "branch",
+          "state": "pending",
+          "attempts": 0,
+          "inputs": null,
+          "result": null,
+          "history": [],
+          "action": null,
+          "jobId": null,
+          "errorCode": null,
+          "errorMessage": null,
+          "startedAt": null,
+          "finishedAt": null
+        },
+        {
+          "id": "label",
+          "phase": "forward",
+          "name": "生成动作参数",
+          "kind": "function",
+          "state": "pending",
+          "attempts": 0,
+          "inputs": null,
+          "result": null,
+          "history": [],
+          "action": null,
+          "jobId": null,
+          "errorCode": null,
+          "errorMessage": null,
+          "startedAt": null,
+          "finishedAt": null
+        },
+        {
+          "id": "rename",
+          "phase": "forward",
+          "name": "使用计算结果修改合成设备",
+          "kind": "action",
+          "state": "pending",
+          "attempts": 0,
+          "inputs": null,
+          "result": null,
+          "history": [],
+          "action": null,
+          "jobId": null,
+          "errorCode": null,
+          "errorMessage": null,
+          "startedAt": null,
+          "finishedAt": null
+        }
+      ]
+    }
+  },
+  "jobFinal": {
+    "status": 200,
+    "data": {
+      "id": "FJ-ed62185fd50b418a98dcdf30065dc35e",
+      "jobId": "FJ-ed62185fd50b418a98dcdf30065dc35e",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "cancelled",
+      "remoteJobId": "FJ-ed62185fd50b418a98dcdf30065dc35e",
+      "invocationId": "FI-abdd017bac6146df838d54501ffae4e4",
+      "progress": 20,
+      "cancelRequested": true,
+      "result": null,
+      "errorCode": "FUNCTION_JOB_CANCELLED",
+      "errorMessage": "任务已确认取消",
+      "startedAt": "2026-11-07 17:05:19",
+      "finishedAt": "2026-11-07 17:05:32",
+      "deadlineAt": "2026-11-07 17:08:19",
+      "allowedOperations": []
+    }
+  },
+  "source": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "id": "1",
+          "title": "fixture-device-1",
+          "values": {
+            "id": 1,
+            "name": "fixture-device-1",
+            "status": "ready",
+            "score": 10
+          }
+        },
+        {
+          "id": "2",
+          "title": "fixture-device-2",
+          "values": {
+            "id": 2,
+            "name": "fixture-device-2",
+            "status": "ready",
+            "score": 40
+          }
+        },
+        {
+          "id": "3",
+          "title": "fixture-device-3",
+          "values": {
+            "id": 3,
+            "name": "fixture-device-3",
+            "status": "standby",
+            "score": 45
+          }
+        }
+      ],
+      "total": 3,
+      "page": 1,
+      "size": 10,
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "id",
+        "name",
+        "status",
+        "score"
+      ],
+      "facets": [],
+      "canExport": false,
+      "dataVersion": "current",
+      "mirrorCompleteness": "full",
+      "dataSource": {
+        "objectType": "ReliabilityDevice",
+        "mode": "mirror",
+        "status": "succeeded",
+        "mirrorRunId": 40,
+        "dataVersion": 30,
+        "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+        "scanId": 40,
+        "baselinePending": false,
+        "mirrorCompleteness": "full",
+        "deletionsAligned": true,
+        "dataUpdatedAt": "2026-11-07 17:02:36",
+        "dataCheckedAt": "2026-11-07 17:02:36",
+        "dataPublishedAt": "2026-11-07 17:02:36"
+      },
+      "consistency": {
+        "mode": "shared_local_snapshot",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      }
+    }
+  },
+  "passed": true,
+  "paused": {
+    "status": 200,
+    "data": {
+      "id": 10,
+      "code": "flow-reliability-20261106",
+      "name": "流程可靠性合成验收",
+      "deleted": false,
+      "workersPaused": true
+    }
+  }
+}

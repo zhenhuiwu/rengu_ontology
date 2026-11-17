@@ -9,15 +9,14 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy import case, delete, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import delete, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import AppError, Unauthorized
-from app.db.session import SessionDep, get_sessionmaker
-from app.modules.admin.models import AuthCredential, AuthLoginThrottle, AuthSession, SysUser, UserStatus
+from app.db.session import SessionDep
+from app.modules.admin.models import AuthCredential, AuthSession, SysUser, UserStatus
 
 router = APIRouter(tags=["登录"])
 COOKIE_NAME = "rengu_session"
@@ -93,7 +92,7 @@ def cookie_secure(request: Request) -> bool:
     return s.auth_cookie_secure or request.url.scheme == "https"
 
 
-async def session_user(session: AsyncSession, request: Request) -> SysUser:
+async def session_user(session: AsyncSession, request: Request, *, allow_password_change=False) -> SysUser:
     token = request.cookies.get(COOKIE_NAME)
     if not token or len(token) > 128:
         raise Unauthorized()
@@ -103,19 +102,27 @@ async def session_user(session: AsyncSession, request: Request) -> SysUser:
         .where(
             AuthSession.token_hash == token_hash(token),
             AuthSession.expires_at > security_now(),
-            SysUser.code == "U010001",
-            SysUser.account == "admin",
             SysUser.status == UserStatus.active,
         )
         .execution_options(populate_existing=True)
     )
     if user is None:
         raise Unauthorized("登录已失效，请重新登录")
+    credential = await session.get(AuthCredential, user.id, populate_existing=True)
+    if credential is None:
+        raise Unauthorized("登录凭据已失效，请重新登录")
+    if credential.must_change_password and not allow_password_change:
+        raise AppError("请先修改初始密码", code="PASSWORD_CHANGE_REQUIRED", status_code=403)
     return user
 
 
-def session_payload(user: SysUser) -> dict:
-    return {"authenticated": True, "user": {"code": user.code, "name": user.name, "account": user.account}}
+async def session_payload(session, user: SysUser) -> dict:
+    from app.modules.admin.permissions import function_access
+    permissions, _ = await function_access(session, user.id)
+    credential = await session.get(AuthCredential, user.id)
+    return {"authenticated": True, "user": {"code": user.code, "name": user.name, "account": user.account,
+            "role": user.role or "成员", "functionPermissions": permissions,
+            "mustChangePassword": bool(credential and credential.must_change_password)}}
 
 
 async def create_session(session: AsyncSession, user: SysUser, request: Request, response: Response) -> None:
@@ -138,29 +145,8 @@ async def create_session(session: AsyncSession, user: SysUser, request: Request,
 
 
 async def consume_login_attempt(request: Request) -> None:
-    """Reserve attempts in their own transaction so failed requests cannot roll the limit back."""
-    now = security_now()
-    cutoff = now - timedelta(minutes=15)
-    host = request.client.host if request.client else "unknown"
-    blocked = False
-    async with get_sessionmaker()() as limiter, limiter.begin():
-        await limiter.execute(delete(AuthLoginThrottle).where(AuthLoginThrottle.window_start < cutoff))
-        for name, limit in (("global", 100), ("ip:" + host, 10)):
-            stmt = insert(AuthLoginThrottle).values(bucket=token_hash(name), window_start=now, attempts=1)
-            stmt = stmt.on_conflict_do_update(
-                index_elements=[AuthLoginThrottle.bucket],
-                set_={
-                    "window_start": case(
-                        (AuthLoginThrottle.window_start <= cutoff, now), else_=AuthLoginThrottle.window_start
-                    ),
-                    "attempts": case(
-                        (AuthLoginThrottle.window_start <= cutoff, 1), else_=AuthLoginThrottle.attempts + 1
-                    ),
-                },
-            ).returning(AuthLoginThrottle.attempts)
-            blocked |= (await limiter.scalar(stmt)) > limit
-    if blocked:
-        raise AppError("登录尝试过于频繁，请15分钟后重试", code="LOGIN_RATE_LIMITED", status_code=429)
+    """真实使用不限制登录次数。保留函数供登录入口调用。"""
+    return None
 
 
 class LoginIn(BaseModel):
@@ -173,7 +159,7 @@ async def login(body: LoginIn, request: Request, response: Response, session: Se
     require_same_origin(request)
     await consume_login_attempt(request)
     user = await session.scalar(
-        select(SysUser).where(SysUser.code == "U010001", SysUser.account == "admin").with_for_update()
+        select(SysUser).where(SysUser.account == body.username.strip()).with_for_update()
     )
     credential = await session.get(AuthCredential, user.id) if user else None
     valid = await asyncio.to_thread(
@@ -181,7 +167,7 @@ async def login(body: LoginIn, request: Request, response: Response, session: Se
         body.password.get_secret_value(),
         credential.password_hash if credential else _DUMMY_HASH,
     )
-    if body.username != "admin" or not valid or user is None or user.status != UserStatus.active:
+    if not valid or user is None or user.status != UserStatus.active:
         raise Unauthorized("账号或密码错误，或账号已停用")
     now = security_now()
     await session.execute(delete(AuthSession).where(AuthSession.expires_at <= now))
@@ -190,7 +176,7 @@ async def login(body: LoginIn, request: Request, response: Response, session: Se
         await session.execute(delete(AuthSession).where(AuthSession.token_hash == token_hash(previous)))
     user.last_login_at = now
     await create_session(session, user, request, response)
-    return session_payload(user)
+    return await session_payload(session, user)
 
 
 class PasswordIn(BaseModel):
@@ -203,11 +189,11 @@ async def change_password(
     body: PasswordIn, request: Request, response: Response, session: SessionDep
 ) -> dict:
     require_same_origin(request)
-    user = await session_user(session, request)
+    user = await session_user(session, request, allow_password_change=True)
     await consume_login_attempt(request)
     await session.execute(select(SysUser.id).where(SysUser.id == user.id).with_for_update())
     # Recheck after obtaining the password-rotation lock; a competing rotation may revoke this session.
-    user = await session_user(session, request)
+    user = await session_user(session, request, allow_password_change=True)
     credential = await session.get(AuthCredential, user.id, populate_existing=True)
     current = body.current_password.get_secret_value()
     new = body.new_password.get_secret_value()
@@ -223,16 +209,17 @@ async def change_password(
             status_code=422,
         )
     credential.password_hash = await asyncio.to_thread(hash_password, new)
+    credential.must_change_password = False
     await session.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     await create_session(session, user, request, response)
-    return session_payload(user)
+    return await session_payload(session, user)
 
 
 @router.get("/session")
 async def current_session(request: Request, response: Response, session: SessionDep) -> dict:
-    user = await session_user(session, request)
+    user = await session_user(session, request, allow_password_change=True)
     response.headers["Cache-Control"] = "no-store"
-    return session_payload(user)
+    return await session_payload(session, user)
 
 
 @router.post("/logout")

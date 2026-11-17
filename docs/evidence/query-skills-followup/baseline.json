@@ -1,0 +1,390 @@
+{
+  "release": {
+    "current": "v2026.11.16",
+    "next": "v2026.11.17",
+    "release": {
+      "ver": "v2026.11.16",
+      "scope": "working",
+      "publishedAt": "2026-11-07 00:59:11",
+      "by": "admin",
+      "byId": "U010001",
+      "note": "仅追加本轮查询技能合成语义验收定义，不修改业务源记录",
+      "parentVer": "v2026.11.15",
+      "kind": "发布",
+      "rollbackOf": null,
+      "changeOrderIds": [
+        "CR-0016"
+      ]
+    },
+    "lockVersion": 413,
+    "formalCurrent": null,
+    "formalRelease": null
+  },
+  "objects": [
+    {
+      "id": "ReliabilityDevice",
+      "api": "ReliabilityDevice",
+      "name": "可靠性验收设备",
+      "group": "未分组",
+      "description": "",
+      "rowAccess": "all",
+      "properties": [
+        {
+          "api": "id",
+          "name": "Id",
+          "type": "integer",
+          "pk": true,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": true
+        },
+        {
+          "api": "name",
+          "name": "Name",
+          "type": "string",
+          "pk": false,
+          "title": true,
+          "dimension": false,
+          "filterable": false,
+          "sortable": false
+        },
+        {
+          "api": "status",
+          "name": "Status",
+          "type": "string",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": false
+        },
+        {
+          "api": "score",
+          "name": "Score",
+          "type": "integer",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": true
+        }
+      ]
+    },
+    {
+      "id": "ReliabilityDeviceView",
+      "api": "ReliabilityDeviceView",
+      "name": "可靠性验收设备视图",
+      "group": "未分组",
+      "description": "",
+      "rowAccess": "all",
+      "properties": [
+        {
+          "api": "id",
+          "name": "Id",
+          "type": "integer",
+          "pk": true,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": true
+        },
+        {
+          "api": "name",
+          "name": "Name",
+          "type": "string",
+          "pk": false,
+          "title": true,
+          "dimension": false,
+          "filterable": false,
+          "sortable": false
+        },
+        {
+          "api": "status",
+          "name": "Status",
+          "type": "string",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": false
+        },
+        {
+          "api": "score",
+          "name": "Score",
+          "type": "integer",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": true
+        }
+      ]
+    },
+    {
+      "id": "MirrorDeviceObservation",
+      "api": "MirrorDeviceObservation",
+      "name": "镜像设备 ES 状态",
+      "group": "未分组",
+      "description": "",
+      "rowAccess": "all",
+      "properties": [
+        {
+          "api": "_id",
+          "name": "文档编号",
+          "type": "string",
+          "pk": true,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": false
+        },
+        {
+          "api": "active",
+          "name": "active",
+          "type": "boolean",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": true,
+          "sortable": false
+        },
+        {
+          "api": "device_id",
+          "name": "device_id",
+          "type": "integer",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": true
+        },
+        {
+          "api": "group_kind",
+          "name": "group_kind",
+          "type": "string",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": false
+        },
+        {
+          "api": "nullable_text",
+          "name": "nullable_text",
+          "type": "string",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": false
+        },
+        {
+          "api": "observed_at",
+          "name": "observed_at",
+          "type": "timestamp",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": true
+        },
+        {
+          "api": "record_id",
+          "name": "record_id",
+          "type": "string",
+          "pk": false,
+          "title": true,
+          "dimension": false,
+          "filterable": false,
+          "sortable": false
+        },
+        {
+          "api": "state",
+          "name": "state",
+          "type": "string",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": false
+        },
+        {
+          "api": "temperature",
+          "name": "temperature",
+          "type": "decimal",
+          "pk": false,
+          "title": false,
+          "dimension": false,
+          "filterable": false,
+          "sortable": true
+        }
+      ]
+    }
+  ],
+  "metrics": [
+    {
+      "id": "qa_skill_device_count",
+      "api": "qa_skill_device_count",
+      "name": "验收设备数",
+      "group": "其他",
+      "unit": "台",
+      "version": "v1",
+      "dims": [],
+      "trialReady": true,
+      "issues": []
+    }
+  ],
+  "base": {
+    "items": [
+      {
+        "id": "1",
+        "title": "fixture-device-1",
+        "values": {
+          "id": 1,
+          "name": "fixture-device-1",
+          "status": "ready",
+          "score": 10
+        }
+      },
+      {
+        "id": "2",
+        "title": "fixture-device-2",
+        "values": {
+          "id": 2,
+          "name": "fixture-device-2",
+          "status": "ready",
+          "score": 40
+        }
+      },
+      {
+        "id": "3",
+        "title": "fixture-device-3",
+        "values": {
+          "id": 3,
+          "name": "fixture-device-3",
+          "status": "standby",
+          "score": 45
+        }
+      }
+    ],
+    "total": 3,
+    "page": 1,
+    "size": 10,
+    "titleProp": "name",
+    "bound": true,
+    "boundProps": [
+      "id",
+      "name",
+      "status",
+      "score"
+    ],
+    "facets": [],
+    "canExport": false,
+    "dataVersion": "current",
+    "mirrorCompleteness": "full",
+    "dataSource": {
+      "objectType": "ReliabilityDevice",
+      "mode": "mirror",
+      "status": "succeeded",
+      "mirrorRunId": 36,
+      "mirrorCompleteness": "full",
+      "deletionsAligned": true,
+      "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+      "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+      "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+    }
+  },
+  "observations": {
+    "items": [
+      {
+        "id": "M1-OLD",
+        "title": "M1-OLD",
+        "values": {
+          "_id": "M1-OLD",
+          "active": false,
+          "device_id": 1,
+          "group_kind": "b",
+          "nullable_text": null,
+          "observed_at": "2026-11-06 16:00:00",
+          "record_id": "M1-OLD",
+          "state": "old",
+          "temperature": 10
+        }
+      },
+      {
+        "id": "M1-NEW",
+        "title": "M1-NEW",
+        "values": {
+          "_id": "M1-NEW",
+          "active": false,
+          "device_id": 1,
+          "group_kind": "a",
+          "nullable_text": null,
+          "observed_at": "2026-11-06 17:00:00",
+          "record_id": "M1-NEW",
+          "state": "warning",
+          "temperature": 20
+        }
+      },
+      {
+        "id": "M2",
+        "title": "M2",
+        "values": {
+          "_id": "M2",
+          "active": true,
+          "device_id": 2,
+          "group_kind": null,
+          "nullable_text": "",
+          "observed_at": "2026-11-06 17:00:00",
+          "record_id": "M2",
+          "state": "ready",
+          "temperature": 20
+        }
+      },
+      {
+        "id": "M999",
+        "title": "M999",
+        "values": {
+          "_id": "M999",
+          "active": true,
+          "device_id": 999,
+          "group_kind": "c",
+          "nullable_text": "x",
+          "observed_at": "2026-11-06 07:30:00",
+          "record_id": "M999",
+          "state": "orphan",
+          "temperature": 99
+        }
+      }
+    ],
+    "total": 4,
+    "page": 1,
+    "size": 10,
+    "titleProp": "record_id",
+    "bound": true,
+    "boundProps": [
+      "_id",
+      "active",
+      "device_id",
+      "group_kind",
+      "nullable_text",
+      "observed_at",
+      "record_id",
+      "state",
+      "temperature"
+    ],
+    "facets": [],
+    "canExport": false,
+    "dataVersion": "current",
+    "mirrorCompleteness": null,
+    "dataSource": {
+      "mode": "native",
+      "readMode": "native",
+      "sourceType": "Elasticsearch",
+      "objectType": "MirrorDeviceObservation",
+      "datasourceId": "DS-001",
+      "index": "rengu-es-multisource-mw5485sf"
+    }
+  }
+}

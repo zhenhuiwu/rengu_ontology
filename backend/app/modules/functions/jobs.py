@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import logging
+import traceback
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -24,6 +26,7 @@ from app.modules.machine.principal import actor_of, resolve_actor
 TERMINAL = {"succeeded", "failed", "cancelled"}
 ACTIVE = {"queued", "submitting", "running", "cancel_requested", "unknown"}
 ERROR_MESSAGES = {
+    "FUNCTION_JOB_NOT_ACCEPTED":"已由原办理人核对：计算服务未受理，原记录保留；如需计算请明确重新发起",
     "FUNCTION_JOB_EXPIRED": "任务期限已到，已停止派发或请求取消原任务",
     "FUNCTION_JOB_ACCESS_CHANGED": "执行授权已变化，请核对原任务和当前权限",
     "FUNCTION_JOB_TARGET_CHANGED": "固定计算目标不可用，请保留原部署修订后查询原任务",
@@ -257,6 +260,7 @@ def public(row, *, include_result=True):
         if row.state == "queued" and row.submitted_at is None and not row.cancel_requested:
             operations.append("resume")
     return {"id": row.code, "jobId": row.code, "functionId": row.function_code, "version": row.version,
+            "lockVersion":row.lock_version,"controlEvidence":row.control_evidence if not unavailable else {},
             "runtimeMode": "remote_job", "targetKey": binding["targetKey"], "revision": binding["revision"],
             "resourceLabels": binding.get("resourceLabels", []), "status": row.state,
             "remoteJobId": row.remote_job_id, "invocationId": row.invocation.code, "progress": row.progress,
@@ -329,6 +333,34 @@ async def resume(session, user, row):
     return row
 
 
+async def confirm_not_accepted(session,user,code,version,note):
+    check_func(user,"functions","manage")
+    if user.api_key_prefix or user.is_service_account or user.ontology_role not in ("owner","editor"):
+        raise Forbidden("未受理核对必须由有权限的办理人员使用登录会话提交")
+    row=await get(session,user,code,lock=True)
+    if row.actor!=actor_of(user):
+        raise Forbidden("只能由原办理人核对该计算请求")
+    evidence=row.control_evidence or {}
+    if (row.lock_version!=version or row.state!="unknown" or row.remote_job_id is not None
+        or row.claim_token is not None or row.lease_until is not None and row.lease_until>now()
+        or (evidence.get("lastQuery") or {}).get("status")!="not_found"):
+        raise Conflict("请先查询原任务；仅在服务未找到原请求且没有远程编号时登记人工核对",code="FUNCTION_JOB_REVIEW_REQUIRED")
+    from app.modules.qa.task_service import contains_credentials
+    if not isinstance(note,str) or not 20<=len(note.strip())<=2000 or contains_credentials(note):
+        raise AppError("请填写服务端核对依据，不能包含访问凭据",code="VALIDATION_FAILED",status_code=422)
+    stamp=now()
+    row.control_evidence={**evidence,"review":{"outcome":"not_accepted","by":user.id,"at":stamp.isoformat(),"note":note.strip()}}
+    row.state,row.error_code,row.finished_at="failed","FUNCTION_JOB_NOT_ACCEPTED",stamp
+    row.claim_token,row.lease_until,row.next_poll_at=None,None,None
+    update_receipt(row)
+    from app.modules.admin.repo import insert_audit
+    await insert_audit(session,actor=f"{user.name}（{user.id}）",action="核对计算请求未受理",target=row.code,ip="",created_by=user.id)
+    from app.modules.qa.goal_runtime import resource_reviewed
+    await resource_reviewed(session,row.actor,"function",row.code)
+    await session.flush()
+    return row
+
+
 @asynccontextmanager
 async def sessions(ontology_id):
     # Receipt queries and cancellation remain available while new dispatch is paused.
@@ -351,6 +383,8 @@ async def claim(session, job_id, *, query_only=False):
     if row.submitted_at is None:
         try:
             user = await original_actor(session, row, consume_result=False)
+            from app.modules.qa.goal_runtime import authorize_function_dispatch
+            await authorize_function_dispatch(session,user,row)
             await authorize(session, user, row.function_code)
             await retained_access(session, user, row, strict=True)
             from app.modules.governance.policy import enforce
@@ -368,6 +402,7 @@ async def claim(session, job_id, *, query_only=False):
         target = remote.resolve(require_ontology_id(session), row.snapshot["remote"])
         if target.mode != "remote_job":
             raise remote.unavailable()
+        remote.transport_verify(target)
     except AppError:
         row.error_code, row.next_poll_at = "FUNCTION_JOB_TARGET_CHANGED", None
         if row.submitted_at is not None:
@@ -458,6 +493,9 @@ async def dispatch(job_id, ontology_id, *, query_only=False):
                                                 remote_job_id=response["jobId"])
     except Exception as exc:
         error = invocations.safe_error(exc)
+        logging.getLogger(__name__).error("Function job %s control interrupted (%s, code=%s, frames=%s)",
+            job_id,type(exc).__name__,error," > ".join(f"{frame.filename.rsplit(chr(92),1)[-1]}:{frame.lineno}:{frame.name}"
+                for frame in traceback.extract_tb(exc.__traceback__) if "app" in frame.filename))
         if error not in ERROR_MESSAGES:
             error = "FUNCTION_JOB_INTERRUPTED"
     async with sessions(ontology_id) as session:
@@ -465,6 +503,10 @@ async def dispatch(job_id, ontology_id, *, query_only=False):
         if row is None or row.claim_token != work["token"] or row.state in TERMINAL:
             return
         if error is None:
+            if work["operation"]=="query":
+                row.control_evidence={**(row.control_evidence or {}),"lastQuery":{
+                    "at":now().isoformat(),"status":response["status"],"requestId":response["requestId"],
+                    "revision":response["revision"],"jobId":response["jobId"]}}
             try:
                 merge_response(row, response)
             except AppError:

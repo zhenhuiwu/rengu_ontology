@@ -5,13 +5,14 @@ import { staticContextKey } from '@/api/static';
 import { currentApiContext } from '@/api/http';
 import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import AppPagination from '@/components/AppPagination.vue';
+import { fitColumns } from '@/tableColumns';
 import InterfaceFilterTree from './InterfaceFilterTree.vue';
 const props=defineProps<{definition:InterfaceDefinition}>();
 const rows=ref<InterfaceDataRow[]>([]), total=ref(0), page=ref(1), busy=ref(false), error=ref(''), filterOpen=ref(false), viewport=ref<HTMLElement>();
 const query=ref<InterfaceQueryOptions>({}), draft=ref<InterfaceFilterGroup>({logic:'and',items:[]});
 const groupBy=ref<string[]>([]), aggregates=ref<InterfaceAggregate[]>([]), grouped=ref(false);
 const resultColumns=ref<{key:string;title:string;type:string;filterable?:boolean;sortable?:boolean}[]>([]);
-const adaptive=useAdaptivePageSize({container:viewport,rowHeight:43,reserve:40,max:100,initialSize:10,onSizeChange:()=>{page.value=1;}});
+const adaptive=useAdaptivePageSize({container:viewport,rowHeight:37,rowSelector:'.ant-table-tbody > tr.ant-table-row',min:1,max:100,initialSize:10,onSizeChange:()=>{page.value=1;}});
 const columns=computed(()=>[...(grouped.value?[]:[{key:'__objectType',title:'对象类型',dataIndex:'objectType',width:160},{key:'__objectId',title:'对象编号',dataIndex:'id',width:160}]),...resultColumns.value.map(p=>({key:p.key,title:p.title,dataIndex:['values',p.key],sorter:p.sortable!==false&&!['json','array'].includes(p.type),sortOrder:query.value.sort?.[0]?.propertyId===p.key?(query.value.sort[0].direction==='asc'?'ascend' as const:'descend' as const):null}))]);
 const scalarProperties=computed(()=>props.definition.resolvedProperties.filter(p=>!['json','array'].includes(p.type)));
 const filterProperties=computed(()=>scalarProperties.value.filter(p=>resultColumns.value.find(c=>c.key===p.id)?.filterable!==false));
@@ -40,7 +41,7 @@ function aggregateOptions(op:string){return [{value:'',label:'全部对象'},...
   <div class="data-body">
     <div class="data-toolbar"><span class="c-2">{{grouped?'分组统计':query.where?'已筛选实现对象':'全部实现对象'}}</span><a-space><a-button @click="editFilters">筛选与统计</a-button><a-button :loading="busy" @click="load">刷新</a-button></a-space></div>
     <a-alert v-if="error" type="error" show-icon :message="error"/>
-    <div ref="viewport" class="paged-scroll"><a-table v-if="!error" size="small" :columns="columns" :data-source="rows" :loading="busy" :pagination="false" :row-key="(r:InterfaceDataRow)=>`${r.objectType}:${r.id}`" @change="sortChanged"><template #bodyCell="{column,record}"><router-link v-if="column.key==='__objectType'" :to="{name:'object-types',query:{...$route.query,type:record.objectType,tab:'properties'}}">{{definition.implementations.find(i=>i.objectType===record.objectType)?.name||record.objectType}}</router-link><span v-else-if="column.key==='__objectId'">{{record.id}}</span><span v-else>{{display(record.values[column.key])}}</span></template></a-table></div>
+    <div ref="viewport" class="paged-scroll"><a-table v-if="!error" size="small" :columns="fitColumns(columns)" table-layout="fixed" :data-source="rows" :loading="busy" :pagination="false" :row-key="(r:InterfaceDataRow)=>`${r.objectType}:${r.id}`" @change="sortChanged"><template #bodyCell="{column,record}"><router-link v-if="column.key==='__objectType'" :to="{name:'object-types',query:{...$route.query,type:record.objectType,tab:'properties'}}">{{definition.implementations.find(i=>i.objectType===record.objectType)?.name||record.objectType}}</router-link><span v-else-if="column.key==='__objectId'">{{record.id}}</span><span v-else class="data-value" :title="display(record.values[column.key])">{{display(record.values[column.key])}}</span></template></a-table></div>
     <AppPagination v-if="!error" v-model:page="page" v-model:size="adaptive.size.value" v-model:mode="adaptive.mode.value" :total="total" :empty="false"/>
     <a-drawer :open="filterOpen" title="筛选与统计" :width="'min(800px, 100vw)'" @close="filterOpen=false">
       <div class="query-sections"><section><h3>筛选条件</h3><InterfaceFilterTree v-model="draft" :properties="filterProperties"/></section>
@@ -52,4 +53,13 @@ function aggregateOptions(op:string){return [{value:'',label:'全部对象'},...
     </a-drawer>
   </div>
 </template>
-<style scoped>.data-body{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}.data-toolbar{display:flex;justify-content:space-between;align-items:center;flex:none}.query-sections{display:grid;gap:28px}.query-sections section{display:grid;gap:14px}.query-sections h3{margin:0}.aggregate-row{display:grid;grid-template-columns:140px minmax(0,1fr) 64px;gap:8px}</style>
+<style scoped>
+.data-value {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.data-body :deep(.ant-table-cell) {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.data-body {flex:1;min-height:0;display:flex;flex-direction:column;gap:var(--space-3);}
+.data-toolbar {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--space-3);flex:none;}
+.query-sections {display:grid;gap:var(--space-4);}
+.query-sections section {display:grid;gap:var(--space-3);}
+.query-sections h3 {margin:0;font-size:var(--font-section);line-height:22px;font-weight:var(--fw-strong);}
+.aggregate-row {display:grid;grid-template-columns:140px minmax(0,1fr) 64px;gap:var(--space-2);}
+</style>

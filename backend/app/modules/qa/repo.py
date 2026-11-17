@@ -26,6 +26,7 @@ from app.modules.qa.models import (
     QaSessionOption,
     QaSynonymLink,
     QaTemplate,
+    QaTurn,
     RunStatus,
     ShareMode,
 )
@@ -33,6 +34,15 @@ from app.modules.qa.models import (
 
 async def user_pk(session, code: str) -> int | None:
     return await session.scalar(select(SysUser.id).where(SysUser.code == code))
+
+
+def task_conversation_link(session_id, task_code):
+    """A saved turn proves the binding even when an old session code was reused."""
+    return select(QaTurn.id).where(
+        QaTurn.session_id == session_id,
+        QaTurn.sem_plan["workbench"]["schemaVersion"].as_integer() == 1,
+        QaTurn.sem_plan["workbench"]["taskId"].as_string() == task_code,
+    ).correlate_except(QaTurn).exists()
 
 
 class SessionRepo(BaseRepository[QaSession]):

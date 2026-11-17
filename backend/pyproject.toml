@@ -26,6 +26,7 @@ dependencies = [
     "pyyaml>=6.0",
     "dmpython==2.6.1",
     "dmsqlalchemy==2.0.17",
+    "unified-planning>=1.3,<1.4",
 ]
 
 [project.optional-dependencies]

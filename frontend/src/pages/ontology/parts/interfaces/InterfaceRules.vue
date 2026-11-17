@@ -6,12 +6,23 @@ import { getRulesMeta, type RuleMetaDto } from '@/api/dynamic';
 import { staticContextKey } from '@/api/static';
 import { useConfirmStore } from '@/stores/confirm';
 import InterfaceConditions from './InterfaceConditions.vue';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { fitColumns } from '@/tableColumns';
+import { createDefinitionCode } from '@/utils/definitionCode';
+import AppPagination from '@/components/AppPagination.vue';
 const props = defineProps<{definition:InterfaceDefinition;readonly:boolean}>();
 const emit=defineEmits<{saved:[]}>();
 const rows=ref<InterfaceRule[]>([]),version=ref(0),loading=ref(false),error=ref(''),open=ref(false),edit=ref(false),busy=ref(false),formError=ref('');
+const selectedRule = ref(''), compiledPage = ref(1);
+const compiledViewport = ref<HTMLElement | null>(null);
+const compiledPaging = useAdaptivePageSize({ container: compiledViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50, onSizeChange: () => { compiledPage.value = 1; } });
+const currentRule = computed(() => rows.value.find(row => row.id === selectedRule.value));
+watch([rows, loading], () => { if (!loading.value && !rows.value.some(row => row.id === selectedRule.value)) selectedRule.value = rows.value[0]?.id ?? ''; }, { immediate: true });
+watch(selectedRule, () => { compiledPage.value = 1; });
+const compiledColumns = fitColumns([{ title: '实现对象', key: 'object' }, { title: '对象规则', dataIndex: 'name', ellipsis: true }, { title: '规则编号', dataIndex: 'ruleId', ellipsis: true }, { title: '操作', key: 'action', width: 160 }]);
 const metadata=ref<RuleMetaDto>(),metaError=ref(''),metaLoading=ref(false);
 const confirm=useConfirmStore();
-const fresh=():InterfaceRule=>({id:'',name:'',description:'',logic:'且',conditions:[],trigger:{kind:'手动'},output:'告警',level:'中',enabled:false,dedupe:'',cooldown:'不重复'});
+const fresh=():InterfaceRule=>({id:createDefinitionCode('rule'),name:'',description:'',logic:'且',conditions:[],trigger:{kind:'手动'},output:'告警',level:'中',enabled:false,dedupe:'',cooldown:'不重复'});
 const form=ref<InterfaceRule>(fresh());
 let sequence=0,editSequence=0;
 const key=()=>`${staticContextKey()}:${props.definition.id}:${props.definition.lockVersion}`;
@@ -44,19 +55,21 @@ const targetName=(id:string)=>props.definition.implementations.find(i=>i.objectT
   <div class="rules-body">
     <div class="rules-toolbar"><span class="c-2">{{rows.length}} 条通用规则</span><a-space><a-button :loading="loading" @click="load">刷新</a-button><a-button type="primary" :disabled="readonly || loading || !!error || !definition.implementations.length" @click="editRule()">新建通用规则</a-button></a-space></div>
     <a-alert v-if="error" type="error" show-icon :message="error" />
-    <a-spin :spinning="loading" class="rule-scroll scroll-area">
+    <a-select v-if="rows.length" v-model:value="selectedRule" :options="rows.map(row => ({value:row.id,label:row.name}))" aria-label="查看通用规则" class="rule-choice" />
+    <a-spin :spinning="loading" class="rule-scroll">
       <a-empty v-if="!loading && !rows.length && !error" :description="definition.implementations.length?'尚未创建通用规则':'添加实现对象后可创建通用规则'" />
-      <section v-for="row in rows" :key="row.id" class="rule-section">
-        <div class="rule-title"><div><strong>{{row.name}}</strong><span class="c-3 t-12">{{row.id}}</span><a-tag>{{row.trigger.kind}}</a-tag><a-tag :color="row.enabled?'success':'default'">{{row.enabled?'已启用':row.trigger.kind==='手动'?'手动试跑':'未启用'}}</a-tag></div><a-space><a-button size="small" :disabled="readonly || busy" @click="editRule(row)">编辑</a-button><a-button size="small" danger :disabled="readonly || busy" @click="remove(row)">删除</a-button></a-space></div>
-        <p v-if="row.description" class="c-2">{{row.description}}</p>
-        <div class="c-2 rule-summary">{{row.conditions.map(conditionText).join(row.logic==='且'?'，且 ':'，或 ')}} · {{row.output==='告警'?`${row.level}级告警`:'通知'}}</div>
-        <a-table size="small" :pagination="false" :data-source="row.compiledRules || []" row-key="ruleId" :columns="[{title:'实现对象',key:'object'},{title:'对象规则',dataIndex:'name'},{title:'规则编号',dataIndex:'ruleId'},{title:'操作',key:'action',width:160}]"><template #bodyCell="{column,record}"><span v-if="column.key==='object'">{{targetName(record.objectType)}}<span class="c-3 t-12"> · {{record.objectType}}</span></span><router-link v-else-if="column.key==='action'" :to="{name:'rules',query:{...$route.query,rule:record.ruleId,tab:'replay',view:undefined}}">查看与试跑</router-link></template></a-table>
+      <section v-if="currentRule" class="rule-section">
+        <div class="rule-title"><div><strong>{{currentRule.name}}</strong><span class="c-3 t-12">{{currentRule.id}}</span><a-tag>{{currentRule.trigger.kind}}</a-tag><a-tag :color="currentRule.enabled?'success':'default'">{{currentRule.enabled?'已启用':currentRule.trigger.kind==='手动'?'手动试跑':'未启用'}}</a-tag></div><a-space><a-button size="small" :disabled="readonly || busy" @click="editRule(currentRule)">编辑</a-button><a-button size="small" danger :disabled="readonly || busy" @click="remove(currentRule)">删除</a-button></a-space></div>
+        <p v-if="currentRule.description" class="c-2 rule-description" :title="currentRule.description">{{currentRule.description}}</p>
+        <div class="c-2 rule-summary" :title="currentRule.conditions.map(conditionText).join(currentRule.logic==='且'?'，且 ':'，或 ')">{{currentRule.conditions.map(conditionText).join(currentRule.logic==='且'?'，且 ':'，或 ')}} · {{currentRule.output==='告警'?`${currentRule.level}级告警`:'通知'}}</div>
+        <div ref="compiledViewport" class="compiled-viewport"><a-table size="small" table-layout="fixed" :pagination="false" :data-source="currentRule.compiledRules?.slice((compiledPage - 1) * compiledPaging.size.value, compiledPage * compiledPaging.size.value) || []" row-key="ruleId" :columns="compiledColumns"><template #bodyCell="{column,record}"><span v-if="column.key==='object'">{{targetName(record.objectType)}}<span class="c-3 t-12"> · {{record.objectType}}</span></span><router-link v-else-if="column.key==='action'" :to="{name:'rules',query:{...$route.query,rule:record.ruleId,tab:'replay',view:undefined}}">查看与试跑</router-link></template></a-table></div>
+        <AppPagination v-model:page="compiledPage" :size="compiledPaging.size.value" :total="currentRule.compiledRules?.length || 0" variant="simple" :empty="false" />
       </section>
     </a-spin>
     <a-drawer :open="open" :title="edit?'编辑通用规则':'新建通用规则'" :width="'min(800px, 100vw)'" :mask-closable="!busy" :closable="!busy" :keyboard="!busy" @close="close">
       <a-alert v-if="formError" type="error" show-icon :message="formError" class="form-error" />
       <a-form layout="vertical" :disabled="busy || readonly">
-        <div class="form-grid"><a-form-item label="规则编号" required><a-input v-model:value="form.id" :disabled="edit" :maxlength="64" placeholder="字母、数字、下划线或连字符" /></a-form-item><a-form-item label="规则名称" required><a-input v-model:value="form.name" :maxlength="120" /></a-form-item></div>
+        <div class="form-grid"><a-form-item label="规则名称" required><a-input v-model:value="form.name" :maxlength="120" /></a-form-item></div>
         <a-form-item label="说明"><a-textarea v-model:value="form.description" :rows="2" :maxlength="2000" /></a-form-item>
         <a-form-item label="命中条件" required><a-radio-group v-model:value="form.logic" :options="[{label:'满足全部条件',value:'且'},{label:'满足任一条件',value:'或'}]" class="logic" /><InterfaceConditions v-model="form.conditions" :properties="definition.resolvedProperties" :disabled="busy || readonly" rule /></a-form-item>
         <a-divider />
@@ -72,8 +85,21 @@ const targetName=(id:string)=>props.definition.implementations.find(i=>i.objectT
   </div>
 </template>
 <style scoped>
-.rules-body {flex:1;min-height:0;display:flex;flex-direction:column;gap:16px;}
-.rules-toolbar,.rule-title {display:flex;align-items:center;justify-content:space-between;gap:12px;}
-.rules-toolbar {flex:none;}.rule-scroll {flex:1;}.rule-section {padding:0 0 24px;margin-bottom:24px;border-bottom:var(--border);}.rule-title>div {display:flex;align-items:center;gap:12px;flex-wrap:wrap;}.rule-summary {padding:12px 0;}.form-grid {display:grid;grid-template-columns:1fr 1fr;gap:0 20px;}.form-error,.logic {margin-bottom:16px;}
+.rules-body {flex:1;min-height:0;display:flex;flex-direction:column;gap:var(--space-3);}
+.rules-toolbar,.rule-title {display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap;}
+.rules-toolbar {flex:none;}
+.rule-scroll {flex:1;min-height:0;}
+.rule-scroll :deep(.ant-spin-container) {height:100%;display:flex;flex-direction:column;min-height:0;}
+.rule-choice {width:min(400px,100%);flex:none;}
+.compiled-viewport {flex:1;min-height:0;}
+.compiled-viewport :deep(.ant-table-cell) {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rule-description,.rule-summary {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;}
+.rule-section {display:flex;flex:1;flex-direction:column;min-height:0;gap:var(--space-3);}
+.rule-section:last-child {margin-bottom:0;}
+.rule-title>div {display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;}
+.rule-title strong {font-size:var(--font-section);line-height:22px;}
+.rule-summary {padding:var(--space-3) 0;}
+.form-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--space-4);}
+.form-error,.logic {margin-bottom:var(--space-4);}
 @media(max-width:700px){.form-grid {grid-template-columns:1fr;}.rule-title {align-items:flex-start;}}
 </style>

@@ -1,0 +1,88 @@
+{
+  "context-stream-recovery": {
+    "sid": "S0013",
+    "posts": 1,
+    "expectedHead": "S0013-T008",
+    "serverCommittedDone": true,
+    "syncQueries": [
+      "?settled=true"
+    ],
+    "blockedDuringSync": true,
+    "newTurnCount": 1,
+    "filledValue": "保留这段尚未发送的新草稿",
+    "finalDraft": "保留这段尚未发送的新草稿",
+    "preservedNewDraft": true,
+    "alerts": []
+  },
+  "context-sync-failure": {
+    "sid": "S0013",
+    "posts": 1,
+    "serverDone": true,
+    "failedRecoveryReads": 1,
+    "blocked": true,
+    "noRepeat": true,
+    "newTurns": 1,
+    "preservedDraft": true
+  },
+  "context-two-window-conflict": {
+    "sid": "S0013",
+    "bAdded": 1,
+    "aPosts": 1,
+    "aExpectedHead": "S0013-T010",
+    "conflict": true,
+    "onlyOtherWindowTurnAdded": true,
+    "alert": "会话已同步，未确认原问题已保存（会话已有更新，请同步最新回答后再提问（QA_CONTEXT_CONFLICT））；请核对历史后再发送。"
+  },
+  "context-workspace-switch": {
+    "url": "http://localhost:5280/build/ontology/overview?ontology=9",
+    "requests": [],
+    "alerts": [],
+    "errors": [],
+    "wrongContextReads": []
+  },
+  "context-inflight-switch": {
+    "sid": "S0013",
+    "posts": 1,
+    "serverDone": true,
+    "newContext": {
+      "url": "http://localhost:5280/build/ontology/overview?ontology=9",
+      "leakedOldAnswer": false,
+      "alerts": []
+    },
+    "addedWhenReturned": 1,
+    "answer": "名称：fixture-device-2 时间范围：未限定，按当前口径及权限范围查询。"
+  },
+  "context-final-memory": [
+    {
+      "sid": "S0014",
+      "question": "刚才生成了什么动作建议？后来改的是哪个参数？只回顾，不提交、不执行。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0014",
+      "answer": "刚才生成的是「合成设备名称调整」（set_reliability_name）动作建议，目标对象为可靠性验收设备（ReliabilityDevice）编号 2，参数 target_name 初值为 memory_context_initial；随后按你的要求只把 target_name 改为 memory_context_corrected，其他保持不变。以上只是建议，未提交、未执行。\n来源：本会话与模型知识",
+      "alerts": [],
+      "checked": true
+    },
+    {
+      "sid": "S0015",
+      "question": "我希望你如何称呼我？我对回答长度的偏好是什么？",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0015",
+      "answer": "称您阿谷；回答尽量简短。\n来源：本会话与模型知识",
+      "alerts": [],
+      "checked": true
+    }
+  ],
+  "context-new-topic": {
+    "sid": "S0013",
+    "results": [
+      {
+        "q": "开始新问题：你好，接下来不沿用刚才的查询。",
+        "answer": "好的，开始新问题。请说明你想查询的可靠性验收设备相关信息。\n来源：本会话与模型知识"
+      },
+      {
+        "q": "那一共有多少个？",
+        "answer": "智能问数\n需要确认“一共有多少个”\n您想统计哪个范围的记录数量？\n可靠性验收设备总数量\n可靠性验收设备按状态（ready/standby）分别计数\n状态为 ready 的设备数量\n状态为 standby 的设备数量\n可靠性验收设备视图的记录数量"
+      }
+    ],
+    "clarified": true,
+    "note": "澄清卡使用 .qa-ans 而非普通回答 .qa-b-ans；核对实际最新卡，未重发问题。"
+  }
+}

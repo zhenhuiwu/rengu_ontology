@@ -139,12 +139,17 @@ class Executor:
                        or source.get('baselinePending') for source in mirrors)):
             raise invalid('关系型来源镜像尚未完整同步并对齐删除，不能据此完成跨源计算', 'FEDERATED_QUERY_INCOMPLETE')
 
-    def _relation(self, relation_id, left, right):
+    def _relation(self, relation_id, left, right, *, direction=None):
         if not _text(relation_id, 64):
             raise invalid('关系必须是目录中的稳定编码', 'FEDERATED_RELATION_INVALID')
         relation = self.catalog.get('relations', {}).get(relation_id)
-        if not isinstance(relation, dict) or relation.get('from') == relation.get('to'):
+        if not isinstance(relation, dict):
             raise invalid('关系不存在、尚未授权或导航方向不唯一', 'FEDERATED_RELATION_INVALID')
+        if relation.get('from') == relation.get('to') == left == right:
+            if direction == 'reverse':
+                a, b = relation['cardinality'].split(':')
+                return relation, relation['toField'], relation['fromField'], f'{b.strip()} : {a.strip()}'
+            return relation, relation['fromField'], relation['toField'], relation['cardinality']
         if (relation['from'], relation['to']) == (left, right):
             return relation, relation['fromField'], relation['toField'], relation['cardinality']
         if (relation['to'], relation['from']) == (left, right):
@@ -175,7 +180,8 @@ class Executor:
         if getattr(self.user, 'ontology_id', None) != require_ontology_id(self.session):
             raise AppError('查询身份与本体不一致', code='ONTOLOGY_SCOPE_CONFLICT', status_code=403)
         from app.modules.qa.federated_catalog import build_catalog
-        fresh = await build_catalog(self.session, self.user)
+        fresh = await build_catalog(self.session, self.user,object_codes=self.catalog.get('objectScope'),
+                                    metric_codes=self.catalog.get('metricScope'))
         if fresh.get('fingerprint') != self.catalog.get('fingerprint'):
             raise AppError('目录、来源或权限已变化，请重新规划本轮查询', code='FEDERATED_CATALOG_CHANGED', status_code=409)
         self.catalog = fresh
@@ -289,14 +295,16 @@ class Executor:
         navigation = canonical_command['navigation']
         key_values = None
         if navigation is not None:
-            if not isinstance(navigation, dict) or set(navigation) != {'fromStep', 'relationId'}:
+            if not isinstance(navigation, dict) or not {'fromStep', 'relationId'} <= set(navigation) or set(navigation) - {'fromStep', 'relationId', 'direction'}:
                 raise invalid('导航只能引用已完成步骤和目录关系', 'FEDERATED_RELATION_INVALID')
             if not _text(navigation['fromStep'], 64):
                 raise invalid('导航必须引用稳定的前序步骤编号', 'FEDERATED_RELATION_INVALID')
             previous = self.results.get(navigation['fromStep'])
             if previous is None:
                 raise invalid('导航前序步骤尚未成功完成', 'FEDERATED_RELATION_INVALID')
-            _, source_field, target_field, _ = self._relation(navigation['relationId'], previous['object'], code)
+            rel_meta, source_field, target_field, _ = self._relation(
+                navigation['relationId'], previous['object'], code, direction=navigation.get('direction')
+            )
             if source_field not in previous['columns']:
                 raise invalid(f'前序步骤必须投影关系键 {source_field}', 'FEDERATED_RELATION_INVALID')
             if target_field not in columns:
@@ -307,6 +315,30 @@ class Executor:
             if not isinstance(previous['rows'], Rows):
                 previous['rows'] = self.spool.rows(previous['rows'])
             key_values = previous['rows'].distinct(lambda row: _declared_key(row[source_field], source_kind))
+            if rel_meta.get('via'):
+                via_obj = self._object(rel_meta['via'])
+                forward_dir = (rel_meta['from'], rel_meta['to']) == (previous['object'], code) and navigation.get('direction') != 'reverse'
+                via_in = rel_meta['viaFromField'] if forward_dir else rel_meta['viaToField']
+                via_out = rel_meta['viaToField'] if forward_dir else rel_meta['viaFromField']
+                via_out_kind = via_obj['fields'][via_out]['type']
+                bridged: list[tuple[str, int | str]] = []
+                seen_bridged: set[tuple[str, int | str]] = set()
+                src_iter = iter(key_values)
+                while True:
+                    chunk = list(islice(src_iter, 500))
+                    if not chunk:
+                        break
+                    lits = [exp.Literal.string(v) if k == 'str' else exp.Literal.number(v) for k, v in chunk]
+                    via_sql = exp.select(exp.column(via_out, table=via_obj['table'], quoted=True)).from_(
+                        exp.Table(this=exp.Identifier(this=via_obj['table'], quoted=True))
+                    ).where(exp.In(this=exp.column(via_in, table=via_obj['table'], quoted=True), expressions=lits)).distinct()
+                    res = await run_guarded(self.conn, via_sql.sql(dialect='postgres'), self.user, session=self.session)
+                    for r in res.scalars().all():
+                        dk = _declared_key(r, via_out_kind)
+                        if dk is not None and dk not in seen_bridged:
+                            seen_bridged.add(dk)
+                            bridged.append(dk)
+                key_values = bridged
         if latest and obj['kind'] == 'elasticsearch' and navigation is None:
             raise invalid('ES 最新态势读取必须先沿已发布关系取得有界实体键，不能扫描全部历史')
         signature_data = [code, tree.sql(dialect='postgres'), latest, navigation, self.catalog['fingerprint']]
@@ -325,6 +357,7 @@ class Executor:
                        or not permissions['aggregateObject'] or latest['key'] not in permissions['aggregate']):
             raise Forbidden('最新态势的实体键和时间字段需要明文筛选与实体分组授权', code='GOVERNANCE_DENIED')
         rows = self.spool.rows()
+        probe_tree, navigation_batches = tree, 0
         marker = self.session.info.get('federated_native_latest')
         if latest and obj['kind'] == 'elasticsearch':
             self.session.info['federated_native_latest'] = {'object': code, **latest}
@@ -345,6 +378,9 @@ class Executor:
                     literals = [exp.Literal.string(value) if kind == 'str' else exp.Literal.number(value) for kind, value in batch_keys]
                     predicate = exp.In(this=exp.column(target_field, table=tables[0].alias_or_name, quoted=True), expressions=literals) if literals else exp.false()
                     query_tree.where(predicate, append=True, copy=False)
+                    navigation_batches += 1
+                    # shortcut: multi-batch empty reads omit suggestions until probes can merge all key batches.
+                    probe_tree = query_tree.copy() if navigation_batches == 1 else None
                 if obj['kind'] != 'elasticsearch':
                     query_tree.order_by(exp.Ordered(this=exp.column(pk, table=tables[0].alias_or_name, quoted=True)), append=True, copy=False)
                 offset = 0
@@ -376,7 +412,6 @@ class Executor:
                 _declared_key(row[target_field], fields[target_field]['type'])
         rows.indexed(lambda row: _declared_key(row[pk], fields[pk]['type']), unique=True)
         if latest and obj['kind'] != 'elasticsearch':
-            time_kind = fields[latest['time']]['type']
             tie_order = [order for order in ordering if order[0] not in (latest['key'], latest['time'])]
             def tie_value(row, field):
                 return _typed(row[field], fields[field]['type'])
@@ -401,11 +436,11 @@ class Executor:
             rows.discard()
             rows = ordered_rows
         candidates = []
-        if source_empty and signature not in self.probed_signatures:
+        if source_empty and probe_tree is not None and signature not in self.probed_signatures:
             from app.modules.qa.federated_values import probe_empty_values
             self.probed_signatures.add(signature)
             # Candidate values describe the authorized object, not this query's filtered result set.
-            probe_command = {**canonical_command, 'sql': tree.sql(dialect='postgres')}
+            probe_command = {**canonical_command, 'sql': probe_tree.sql(dialect='postgres')}
             candidates = await probe_empty_values(self.session, self.conn, self.user, self.catalog, probe_command,
                 on_read=self._count_read, max_reads=min(2, MAX_READS - self.read_count))
         source = dict(obj['source'])

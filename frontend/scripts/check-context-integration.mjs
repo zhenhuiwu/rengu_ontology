@@ -96,6 +96,8 @@ const pageImports = {
   'ant-design-vue': { message: { error: (e) => assert.fail(e) } }, '@ant-design/icons-vue': {},
   '@/composables/usePreview': { usePreview: () => ({ userName: vue.ref('User') }) },
   '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(15) }) },
+  '@/tableColumns': { fitColumns: columns => columns },
+  '@/api/dynamic': { dynamicApi: { isReal: () => false } },
   '@/mock/format': {}, '@/api/qaObjects': {},
   '@/api/http': { currentApiContext: () => context }, '@/api/static': { isStaticReal: () => true }, '@/api/qa': { qaReal: () => true },
   '../qa/qaFallback': { qaLive: vue.ref(true) }, '../qa/useQaSession': {},

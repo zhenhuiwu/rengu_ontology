@@ -264,6 +264,25 @@ def score(expect: dict, snap: dict, sql: Any) -> Evaluation:
         return Evaluation("pass", "SQL_RESULT_MATCH", "实际执行 SQL 合同与类型化结果通过", "result")
     if plan.action:
         action = answer.get("action") or {}
+        if not action:
+            inspected = next(
+                (
+                    ev.get("result")
+                    for ev in (answer.get("evidence") or [])
+                    if isinstance(ev, dict) and ev.get("tool") == "inspect_action" and isinstance(ev.get("result"), dict)
+                ),
+                None,
+            )
+            if inspected is not None:
+                action = {
+                    "type": inspected.get("actionId") or inspected.get("id"),
+                    "stage": {
+                        "typeId": inspected.get("actionId") or inspected.get("id"),
+                        "objKind": inspected.get("objectType"),
+                        "objId": inspected.get("objectId"),
+                    },
+                    "params": inspected.get("params") if isinstance(inspected.get("params"), dict) else {},
+                }
         if action.get("type") != plan.action:
             return Evaluation("fail", "ACTION_TYPE_MISMATCH", "建议卡的动作类型不符", "action")
         stage = action.get("stage")

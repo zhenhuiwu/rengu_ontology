@@ -55,28 +55,21 @@ def session_context(ontology_id, owner_id, scope, caliber):
 async def runtime_fingerprint(session, user):
     """Hash existing authorization and source contracts, excluding changing row data/watermarks."""
     from app.common.sql_guard import governed_tables
-    from app.modules.governance.policy import load_definition
+    from app.modules.governance.policy import access_definition
     from app.modules.qa.page_execution import fingerprint
 
     bindings = governed_tables(user.ontology_id, session)
+    permission = await fingerprint(session, user) if bindings else None
+    if bindings:
+        bindings = governed_tables(user.ontology_id, session)
     value = {
-        "permission": await fingerprint(session, user) if bindings else None,
+        "schemaVersion": 2,
+        "permission": permission if bindings else None,
         "roles": sorted(getattr(user, "roles", [])),
         "purpose": session.info.get("data_purpose"),
-        "sources": {
-            name: {
-                "object": binding.object_type,
-                "sql": binding.source_sql,
-                "storage": binding.storage_kind,
-                "columns": {key: str(column.type) for key, column in binding.columns.items()},
-                "projection": sorted(binding.projection) if binding.projection is not None else None,
-                "scope": binding.scope_column,
-                "identity": binding.row_identity,
-            }
-            for name, binding in bindings.items()
-        },
+        "sourceContracts": source_signature(session, bindings),
         "composition": session.info.get("object_compositions", {}),
-        "governance": await load_definition(session),
+        "governance": await access_definition(session, user),
     }
     if not bindings or getattr(user, "api_scopes", None) is not None:
         value["principal"] = {name: getattr(user, name, None) for name in (
@@ -86,6 +79,29 @@ async def runtime_fingerprint(session, user):
         )}
         value["zones"] = sorted(getattr(user, "zones", []))
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def source_signature(session, bindings):
+    marker = session.info.get("governance_relations")
+    cached = session.info.get("qa_source_signature")
+    if marker is not None and cached is not None and cached[0] is marker:
+        return cached[1]
+    value = {
+        name: {
+            "object": binding.object_type,
+            "sql": binding.source_sql,
+            "storage": binding.storage_kind,
+            "columns": {key: str(column.type) for key, column in binding.columns.items()},
+            "projection": sorted(binding.projection) if binding.projection is not None else None,
+            "scope": binding.scope_column,
+            "identity": binding.row_identity,
+        }
+        for name, binding in bindings.items()
+    }
+    result = hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
+    if marker is not None:
+        session.info["qa_source_signature"] = marker, result
+    return result
 
 
 def _matching_turn(turn, conversation, release, ontology_id, expected, runtime):
@@ -116,6 +132,12 @@ def history_turns(conversation, release, ontology_id, owner_id, *, runtime=None,
         return
     expected = session_context(ontology_id, owner_id, conversation.scope, conversation.caliber)
     for turn in reversed(conversation.turns):
+        workbench = (turn.sem_plan or {}).get("workbench") if isinstance(turn.sem_plan, dict) else None
+        if (getattr(turn.kind, "value", turn.kind) == "system" and isinstance(workbench, dict)
+                and workbench.get("schemaVersion") == 1 and isinstance(workbench.get("clientMessageId"), str)
+                and turn.session_id == conversation.id and turn.ontology_id == ontology_id
+                and not turn.is_seed and getattr(turn.status, "value", turn.status) == "done"):
+            continue
         if (getattr(turn.kind, "value", turn.kind) == "system"
                 or not _matching_turn(turn, conversation, release, ontology_id, expected, runtime)):
             break
@@ -603,7 +625,7 @@ QUERY_CONTEXT_GUIDE = r'''
 {"query":{"sql":"SELECT ...","context":{"mode":"new","sourceTurnId":null,"replace":[],"remove":[],"values":[],"shapeChanged":false,"orderChanged":false,"order":[],"group":[],"limit":null,"limitChanged":false,"time":null}}}
 所有context字段必须完整，不能混入action/chat/definition等第二种意图。其他意图仍使用各自格式。
 用户同时要求查询和动作时先澄清分开处理，不能静默遗漏另一项。
-明确要求生成规则运行确认卡才用{"ruleRun":{"id":"当前rule_runs提供的真实id"}}；不得猜编码。“不要运行、只解释”应definition/chat，不生成运行卡。规则卡只建议，不执行。
+用户明确要求运行当前已发布规则（包括按该规则检查并生成告警）时用{"ruleRun":{"id":"当前rule_runs提供的真实id"}}；后端生成运行确认卡，不要求用户使用“确认卡”术语；不得猜编码。“不要运行、只解释”应definition/chat，不生成运行卡。规则卡只建议，用户确认前不执行。
 query_fields是当前允许选择的真实fieldId、canonical表列及type；字段只能逐字选择fieldId，不能猜名字、别名或编码。
 previous_query只是可用的可信查询来源，不代表本轮一定延续。完整新问题/明确换话题用mode=new、sourceTurnId=null。
 延续用mode=continue且sourceTurnId必须等于previous_query.source.turnId；只声明本轮明确改变的部分，其他要求保留。

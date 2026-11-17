@@ -6,7 +6,7 @@ import re
 
 from app.common.ontology import require_ontology_id
 from app.core.errors import AppError
-from app.modules.dynamic.lifecycle_contract import contract, evaluate_lifecycle, guard_passed, same_value, scalar
+from app.modules.dynamic.lifecycle_contract import contract, evaluate_lifecycle, guard_fields, guard_passed, same_value, scalar
 
 REQUEST_FIELD = "renguLifecycle"
 RECEIPT_FIELD = "renguLifecycleReceipt"
@@ -112,7 +112,23 @@ async def prepare(session, user, run, definition):
         raise invalid("当前状态变化没有唯一的已授权迁移",
                       "LIFECYCLE_TRANSITION_AMBIGUOUS" if candidates else "LIFECYCLE_TRANSITION_DENIED")
     selected = candidates[0]
-    reads = {field} | {item["field"] for item in contract(selected.get("guard"), "guard")}
+    guards = contract(selected.get("guard"), "guard")
+    original_condition = None
+    if isinstance(guards, dict):
+        from app.modules.semantics.contracts import resolve
+        from app.modules.semantics.engine import resources
+
+        reference = guards["condition"]
+        expression = await resolve(session, reference["id"], reference["version"], obj.code, user=user)
+        if resources(expression):
+            raise invalid("HTTP生命周期条件需要可由接收端原子核验的对象属性", "LIFECYCLE_HTTP_CONTRACT_UNSUPPORTED")
+        plan = {**plan, "conditionDefinitions": {
+            **plan.get("conditionDefinitions", {}),
+            f"{reference['id']}:{reference['version']}": expression,
+        }}
+        original_condition = {"reference": reference, "expression": expression}
+    condition_fields = guard_fields(guards, plan.get("conditionDefinitions"))
+    reads = {field} | condition_fields
     writes = {field} | contract(selected.get("effect"), "effect").keys()
     concurrency = config["concurrency"]
     if concurrency["mode"] == "etag":
@@ -136,13 +152,23 @@ async def prepare(session, user, run, definition):
         raise invalid("HTTP 生命周期合同必须执行真实状态迁移", "LIFECYCLE_TRANSITION_DENIED")
     for api, value in {plan["field"]: target, **effects}.items():
         column_value(columns[api], value)
+    receiver_guard = contract(transition.get("guard"), "guard")
+    if original_condition is not None:
+        receiver_guard = [{"field": api, "op": "eq", "value": before[api]} for api in sorted(condition_fields)]
+        if not all(scalar(item["value"]) for item in receiver_guard):
+            raise invalid("HTTP生命周期条件事实无法无损表示为JSON标量", "LIFECYCLE_HTTP_FACT_UNAVAILABLE")
+        # The v1 receiver atomically certifies the unchanged tuple that satisfied the v2 predicate.
+        try:
+            contract(json.dumps({"v": 1, "all": receiver_guard}, ensure_ascii=False, allow_nan=False), "guard")
+        except (AppError, ValueError, TypeError) as error:
+            raise invalid("业务条件的事实证书超过HTTP v1接收合同范围", "LIFECYCLE_HTTP_CONTRACT_UNSUPPORTED") from error
     envelope = {
         "v": 1, "ontologyId": require_ontology_id(session), "runId": run.code,
         "idempotencyKey": getattr(run, "idem_key", "DRY-RUN"), "actionType": run.action_type_code,
         "actionVersion": run.type_version, "objectType": obj.code, "objectId": run.obj_id,
         "lifecycleVersion": plan["version"], "field": plan["field"], "transitionId": transition["id"],
         "expectedState": before[plan["field"]], "to": target, "effects": effects,
-        "guard": contract(transition.get("guard"), "guard"),
+        "guard": receiver_guard,
     }
     if concurrency["mode"] == "etag":
         etag = before[concurrency["versionProperty"]]
@@ -152,6 +178,14 @@ async def prepare(session, user, run, definition):
             raise invalid("HTTP 生命周期版本须为安全非负整数或带双引号的强ETag", "LIFECYCLE_HTTP_ETAG_UNAVAILABLE")
         envelope["expectedETag"] = etag
     envelope["contractDigest"] = digest(envelope)
+    if original_condition is not None:
+        review = dict(getattr(run, "review_snapshot", None) or {})
+        review["httpLifecycleCondition"] = {
+            "v": 2, **original_condition,
+            "observedBefore": {api: before[api] for api in sorted(condition_fields)},
+            "contractDigest": envelope["contractDigest"],
+        }
+        run.review_snapshot = review
     return envelope
 
 

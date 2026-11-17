@@ -28,8 +28,10 @@ const imports = {
   '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
   '../useQaSession': { useQaSession: () => session },
   '@/stores/app': { useAppStore: () => ({ user: { name: '测试人' } }) },
+  '@/stores/auth': { useAuthStore: () => ({ user: { code: 'user-1', name: '测试人' } }) },
+  '@/api/autoOntologyPlans': { buildFromAnswer: async () => ({}) },
 };
-runInNewContext(ts.transpileModule(`${descriptor.scriptSetup.content}\nObject.assign(exports,{chainMeta,canClarify,onClarify,chosenOf,isSupersededAction,suggestAction,parameterText});`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, {
+runInNewContext(ts.transpileModule(`${descriptor.scriptSetup.content}\nObject.assign(exports,{chainMeta,canClarify,onClarify,chosenOf,isSupersededAction,suggestAction,parameterText,nextEvidencePage});`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, {
   exports: output, defineProps: () => ({ applied: false, tips: [] }), defineEmits: () => (...args) => emitted.push(args),
   require: name => { if (name in imports) return imports[name]; if (name.endsWith('.vue')) return {}; throw new Error(name); },
 });

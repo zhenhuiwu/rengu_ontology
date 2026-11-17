@@ -17,9 +17,13 @@ BASE_URL = os.environ.get("RENGU_DATABASE_URL", "postgresql+asyncpg://rengu:reng
 TEST_URL = make_url(BASE_URL).set(database=os.environ.get("RENGU_TEST_DB", "rengu_test"))
 os.environ["RENGU_DATABASE_URL"] = TEST_URL.render_as_string(hide_password=False)
 os.environ["RENGU_ENV"] = "test"
+os.environ.setdefault("RENGU_TEST_IDENTITY_ENABLED", "true")
+os.environ.setdefault("RENGU_EMBEDDED_WORKERS_ENABLED", "false")
 os.environ.setdefault("RENGU_FIXED_NOW", "2026-10-25T15:42:00+08:00")
 # 本地 .env 的真实密钥不能隐式启用测试请求；实连需在启动测试时显式传入。
 os.environ.setdefault("DASHSCOPE_API_KEY", "")
+# The retained seed fixture uses the original execution-key encoding.
+os.environ.setdefault("RENGU_LEGACY_UNSCOPED_ONTOLOGY_IDS", "[1]")
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
@@ -35,15 +39,9 @@ get_settings.cache_clear()
 # 随后 sections fixture 登记 FakeObjectTypesSection 就报「已经登记过」（单独跑某个测试文件时复现）。
 import app.main  # noqa: E402, F401
 
-
-@pytest.fixture(scope="session")
-def event_loop_policy():
-    # psycopg 的异步队列连接在 Windows 需要 Selector；整个测试会话共用同一循环。
-    return (
-        asyncio.WindowsSelectorEventLoopPolicy()
-        if sys.platform == "win32"
-        else asyncio.DefaultEventLoopPolicy()
-    )
+# psycopg 的异步连接在 Windows 需要 Selector。策略在循环创建前设置，不再提供已弃用的 event_loop_policy 夹具。
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
 async def _ensure_db() -> None:
@@ -80,7 +78,7 @@ async def session(conn) -> AsyncIterator[AsyncSession]:
     from app.common.ontology import DEFAULT_ONTOLOGY_ID, set_ontology_scope
 
     s = AsyncSession(bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
-    # ontology_0018 起领域表强制 RLS：测试会话默认落在零售空间 1（与旧接口省略请求头时一致）。
+    # Retained seed fixture scope. HTTP clients explicitly select this fixture's workspace.
     await set_ontology_scope(s, DEFAULT_ONTOLOGY_ID)
     yield s
     await s.close()
@@ -88,6 +86,7 @@ async def session(conn) -> AsyncIterator[AsyncSession]:
 
 @pytest.fixture
 async def client(session) -> AsyncIterator[AsyncClient]:
+    from app.common.ontology import require_ontology_id
     from app.db.session import get_session
     from app.main import app
 
@@ -98,7 +97,8 @@ async def client(session) -> AsyncIterator[AsyncClient]:
             yield session
 
     app.dependency_overrides[get_session] = _override
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test",
+                           headers={"X-Ontology-Id": str(require_ontology_id(session))}) as c:
         yield c
     app.dependency_overrides.clear()
 

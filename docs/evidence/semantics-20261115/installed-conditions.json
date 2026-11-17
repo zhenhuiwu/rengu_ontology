@@ -1,0 +1,225 @@
+{
+  "path": "/api/ontology/v1/business-conditions",
+  "status": 200,
+  "at": "2026-11-15T06:52:41.419Z",
+  "body": {
+    "items": [
+      {
+        "id": "BC-d4b3c9ea13e54d338ffe",
+        "name": "资产位置已登记",
+        "objectType": "oa_795827e4",
+        "version": 6,
+        "publishedVersion": 2,
+        "enabled": true,
+        "retired": false,
+        "draft": {
+          "name": "资产位置已登记",
+          "expression": {
+            "op": "eq",
+            "kind": "all",
+            "field": null,
+            "match": {},
+            "query": {},
+            "value": null,
+            "metric": null,
+            "measure": "count",
+            "version": null,
+            "children": [
+              {
+                "op": "notNull",
+                "kind": "field",
+                "field": "location",
+                "match": {},
+                "query": {},
+                "value": "",
+                "metric": null,
+                "measure": "count",
+                "version": null,
+                "children": [],
+                "relation": null,
+                "condition": null,
+                "metricVersion": null,
+                "resourceVersion": null
+              },
+              {
+                "op": "ne",
+                "kind": "field",
+                "field": "location",
+                "match": {},
+                "query": {},
+                "value": "",
+                "metric": null,
+                "measure": "count",
+                "version": null,
+                "children": [],
+                "relation": null,
+                "condition": null,
+                "metricVersion": null,
+                "resourceVersion": null
+              }
+            ],
+            "relation": null,
+            "condition": null,
+            "metricVersion": null,
+            "resourceVersion": null
+          },
+          "objectType": "oa_795827e4",
+          "description": "第二版说明。位置仍要求非空且非空字符串，旧引用继续使用第一版定义。",
+          "freshnessSeconds": 300
+        }
+      },
+      {
+        "id": "BC-084bd29f979e44dd83c0",
+        "name": "资产可盘点",
+        "objectType": "oa_795827e4",
+        "version": 2,
+        "publishedVersion": 1,
+        "enabled": true,
+        "retired": false,
+        "draft": {
+          "name": "资产可盘点",
+          "expression": {
+            "op": "eq",
+            "kind": "all",
+            "field": null,
+            "value": null,
+            "version": null,
+            "children": [
+              {
+                "op": "eq",
+                "kind": "condition",
+                "field": null,
+                "value": null,
+                "version": 1,
+                "children": [],
+                "condition": "BC-d4b3c9ea13e54d338ffe"
+              },
+              {
+                "op": "eq",
+                "kind": "field",
+                "field": "archived",
+                "value": false,
+                "version": null,
+                "children": [],
+                "condition": null
+              }
+            ],
+            "condition": null
+          },
+          "objectType": "oa_795827e4",
+          "description": "资产未归档且位置已登记；复用已发布的位置条件。",
+          "freshnessSeconds": 300
+        }
+      },
+      {
+        "id": "BC-b535ec7d77b42d3e491a756a",
+        "name": "维修工单已完成办理",
+        "objectType": "ot_795827e4",
+        "version": 2,
+        "publishedVersion": 1,
+        "enabled": true,
+        "retired": false,
+        "draft": {
+          "name": "维修工单已完成办理",
+          "expression": {
+            "op": "eq",
+            "kind": "all",
+            "field": null,
+            "value": null,
+            "version": null,
+            "children": [
+              {
+                "op": "eq",
+                "kind": "field",
+                "field": "status",
+                "value": "closed",
+                "version": null,
+                "children": [],
+                "condition": null
+              },
+              {
+                "op": "ne",
+                "kind": "field",
+                "field": "repair_report",
+                "value": "",
+                "version": null,
+                "children": [],
+                "condition": null
+              }
+            ],
+            "condition": null
+          },
+          "objectType": "ot_795827e4",
+          "description": "使用同一条件模型核验工单已有维修反馈且已关闭，供维修场景复用。",
+          "freshnessSeconds": 300
+        }
+      },
+      {
+        "id": "BC-51857f91e595b39cf76ff7de",
+        "name": "资产位置缺失指标为零",
+        "objectType": "oa_795827e4",
+        "version": 2,
+        "publishedVersion": 1,
+        "enabled": true,
+        "retired": false,
+        "draft": {
+          "name": "资产位置缺失指标为零",
+          "expression": {
+            "op": "eq",
+            "kind": "metric",
+            "field": null,
+            "match": {},
+            "query": {
+              "period": "none",
+              "snapshot": true
+            },
+            "value": 0,
+            "metric": "M-795827e4-missing_locations",
+            "measure": "count",
+            "version": null,
+            "children": [],
+            "relation": null,
+            "condition": null,
+            "metricVersion": "v1",
+            "resourceVersion": "fc71f1fe2f75f013b31c63c1b38225a2ec3d4161e299bc617927d89a638bf3a1"
+          },
+          "objectType": "oa_795827e4",
+          "description": "",
+          "freshnessSeconds": 300
+        }
+      },
+      {
+        "id": "BC-b2938aae534f2dcc654f07d3",
+        "name": "资产已有维修工单",
+        "objectType": "oa_795827e4",
+        "version": 2,
+        "publishedVersion": 1,
+        "enabled": true,
+        "retired": false,
+        "draft": {
+          "name": "资产已有维修工单",
+          "expression": {
+            "op": "gte",
+            "kind": "relation",
+            "field": null,
+            "match": {},
+            "query": {},
+            "value": 1,
+            "metric": null,
+            "measure": "count",
+            "version": null,
+            "children": [],
+            "relation": "L-0001",
+            "condition": null,
+            "metricVersion": null,
+            "resourceVersion": "8e0f32aa00420741be643cd55ef3410cc529b41f75e7e0d0ff3e008486cdecba"
+          },
+          "objectType": "oa_795827e4",
+          "description": "",
+          "freshnessSeconds": 300
+        }
+      }
+    ],
+    "nextAfter": null
+  }
+}

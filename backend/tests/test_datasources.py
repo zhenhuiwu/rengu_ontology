@@ -82,11 +82,12 @@ async def test_meta_matches_mock(client, users):
     await grant_fixture_roles(users)
     r = (await client.get(f"{API}/datasources/meta")).json()
     assert r == {
-        "types": _load("DS_TYPES"),
-        "defaultPort": _load("DS_DEFAULT_PORT"),
+        "types": ["PostgreSQL", "达梦 DM8", "MySQL", "Elasticsearch"],
+        "defaultPort": {kind: port for kind, port in _load("DS_DEFAULT_PORT").items()
+                        if kind in ("PostgreSQL", "达梦 DM8", "MySQL", "Elasticsearch")},
         "dmCompat": _load("DM_COMPAT"),
-        "kbModes": _load("KB_MODES"),
-        "erpSystems": _load("ERP_SYSTEMS"),
+        "kbModes": [],
+        "erpSystems": [],
     }
 
 
@@ -161,20 +162,28 @@ async def test_create_update_delete(client, ds):
     first = (await client.get(f"{API}/datasources")).json()["items"][0]
     assert first["id"] == "DS-017"
 
-    upd = {**NEW, "name": "改名", "type": "ERP", "password": "", "appId": "a-1", "cron": "0 1 * * *"}
-    r = await client.put(f"{API}/datasources/DS-017", json=upd)
+    rejected = {**NEW, "type": "ERP", "password": ""}
+    r = await client.put(f"{API}/datasources/DS-017", json=rejected)
+    assert r.status_code == 422 and r.json()["details"]["reason"] == "unsupported"
+    upd = {**NEW, "name": "改名", "type": "MySQL", "password": "", "cron": "0 1 * * *"}
+    assert (await client.put(f"{API}/datasources/DS-017", json=upd)).json()["code"] == "DS_PASSWORD_REQUIRED"
+    r = await client.put(f"{API}/datasources/DS-017", json={**upd, "password": "new"})
     assert r.status_code == 200, r.text
     d = r.json()
     assert (
         d["name"] == "改名"
-        and d["port"] == 443
-        and d["erpSystem"] == "SAP S/4HANA"
+        and d["port"] == 3306
+        and d["erpSystem"] is None
         and d["compatMode"] is None
     )
     assert d["sync"]["cron"] == "0 1 * * *" and d["sync"]["cronText"] == "-"
     await ds.refresh(row)
-    assert row.password_enc == old_hash  # 留空 = 不修改
-    await client.put(f"{API}/datasources/DS-017", json={**upd, "password": "new"})
+    assert row.password_enc != old_hash
+    old_hash = row.password_enc
+    await client.put(f"{API}/datasources/DS-017", json=upd)
+    await ds.refresh(row)
+    assert row.password_enc == old_hash  # 同一目标留空时保留原口令。
+    await client.put(f"{API}/datasources/DS-017", json={**upd, "password": "rotated"})
     await ds.refresh(row)
     assert row.password_enc != old_hash
 

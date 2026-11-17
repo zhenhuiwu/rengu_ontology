@@ -38,6 +38,8 @@ const common = {
   '@/api/http': http, '@/mock/qa-tuning': mock,
   '@/pages/qa/qaFallback': { qaLive: vue.ref(true), qaFallBackIfDown: () => false },
   '@/mock': { paginate: (items) => ({ items, total: items.length }) },
+  '@/tableColumns': { fitColumns: columns => columns },
+  '@/api/qaEvaluation': { listEvalExpectations: async () => questions },
 };
 const qa = {
   qaReal: () => true, qaRequestOptions: () => ({ headers: { 'X-Demo-As': context.demoAs }, readonlyParams: false, query: { ver: context.ver, previewAs: context.previewAs } }), getTuningSummary: async () => summary, listEvalQuestions: async () => questions,
@@ -56,7 +58,7 @@ assert.equal(page.planOpts.value.metrics.length, 0, 'real loading must not expos
 await tick();
 assert.equal(page.viewVer.value, 'v2099.01.1');
 assert.equal(page.dataCutoff.value, '未知');
-assert.equal(catalog.metricLabel('M01'), '数据库指标 v8');
+assert.equal(catalog.metricLabel('M01'), '数据库指标');
 assert.equal(catalog.metricOf('missing').drawerId, undefined);
 assert.match(catalog.metricLabel('mock'), /不可用/);
 assert.ok(page.runOptions.value.some((g) => g.value === '履约' && g.label.includes('2')));
@@ -244,8 +246,8 @@ query.ev = undefined; query.run = undefined;
 let runReads = 0, questionReads = 0;
 const lazy = load('pages/ontology/qa-tuning/EvalTab.vue', {
   ...common, './state': state, '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(10) }) },
-  '@/api/qa': { ...qa, listEvalRuns: async q => { runReads++; return { items: [], total: 0, page: 1, size: q.size }; },
-    listEvalQuestions: async q => { questionReads++; return { items: [], total: 0, page: 1, size: q.size, groupCounts: [] }; } },
+  '@/api/qa': { ...qa, listEvalRuns: async q => { runReads++; return { items: [], total: 0, page: 1, size: q.size }; } },
+  '@/api/qaEvaluation': { listEvalExpectations: async q => { questionReads++; return { items: [], total: 0, page: 1, size: q.size, groupCounts: [] }; } },
 }, '');
 await tick(); assert.equal(runReads, 1); assert.equal(questionReads, 0, 'hidden question table must not preload');
 query.ev = 'questions'; await tick(); assert.equal(questionReads, 1); assert.equal(runReads, 1, 'switching tables only requests the visible table');

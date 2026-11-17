@@ -1,0 +1,122 @@
+{
+  "status": 200,
+  "data": {
+    "items": [
+      {
+        "workersPaused": true,
+        "id": 1,
+        "code": "retail",
+        "name": "零售经营本体",
+        "description": "既有领域定义、版本和业务记录完整保留于此工作空间",
+        "domain": "retail",
+        "isDefault": true,
+        "role": "owner"
+      },
+      {
+        "workersPaused": true,
+        "id": 2,
+        "code": "asset-ops",
+        "name": "设备运维本体",
+        "description": "设备台账、维护及运行管理。",
+        "domain": "设备运维",
+        "isDefault": false,
+        "role": "owner"
+      },
+      {
+        "workersPaused": true,
+        "id": 5,
+        "code": "cjbt1",
+        "name": "场景本体",
+        "description": "",
+        "domain": "",
+        "isDefault": false,
+        "role": "owner"
+      },
+      {
+        "workersPaused": false,
+        "id": 6,
+        "code": "a1030",
+        "name": "1030",
+        "description": "",
+        "domain": "",
+        "isDefault": false,
+        "role": "owner"
+      },
+      {
+        "workersPaused": true,
+        "id": 7,
+        "code": "equipment-eval",
+        "name": "装备评估本体",
+        "description": "基于评估平台（三所版本）构建的项目、任务、指标、评估方法与原始数据本体",
+        "domain": "评估平台",
+        "isDefault": false,
+        "role": "owner"
+      },
+      {
+        "workersPaused": true,
+        "id": 8,
+        "code": "capability-fixture-20261103",
+        "name": "通用能力合成验收",
+        "description": "仅使用独立本机合成数据，验证函数、指标、同步和受控写回。",
+        "domain": "合成设备",
+        "isDefault": false,
+        "role": "owner"
+      },
+      {
+        "workersPaused": true,
+        "id": 9,
+        "code": "office-ui-acceptance",
+        "name": "办公巡检前端验收",
+        "description": "前端实际流程验收，仅创建合成定义，不连接生产源。",
+        "domain": "合成办公设备",
+        "isDefault": false,
+        "role": "owner"
+      },
+      {
+        "workersPaused": true,
+        "id": 10,
+        "code": "flow-reliability-20261106",
+        "name": "流程可靠性合成验收",
+        "description": "验证待确认动作过期、问数确认取消及前端配置恢复；仅复用本机合成示例源。",
+        "domain": "合成办公设备",
+        "isDefault": false,
+        "role": "owner"
+      },
+      {
+        "workersPaused": false,
+        "id": 11,
+        "code": "es-native-c5ac8ce4",
+        "name": "Elasticsearch原生接入验收",
+        "description": "独立ES验收索引原生读取，不复制源文档到平台镜像。",
+        "domain": "合成设备",
+        "isDefault": false,
+        "role": "owner"
+      },
+      {
+        "workersPaused": false,
+        "id": 12,
+        "code": "fed-mw4rcxct",
+        "name": "多来源查询编排验收",
+        "description": "独立合成设备基本信息与ES状态，仅用于跨源查询验收",
+        "domain": "合成设备监测",
+        "isDefault": false,
+        "role": "owner"
+      },
+      {
+        "workersPaused": false,
+        "id": 13,
+        "code": "es-edge-mw54mp8t",
+        "name": "ES聚合边界合成验收",
+        "description": "只读取独立合成ES索引，验证空值、类型与分组",
+        "domain": "通用设备数据",
+        "isDefault": false,
+        "role": "owner"
+      }
+    ],
+    "total": 11,
+    "page": 1,
+    "size": 100,
+    "currentOntologyId": 10,
+    "canCreate": true
+  }
+}

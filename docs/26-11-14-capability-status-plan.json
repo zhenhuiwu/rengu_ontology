@@ -1,0 +1,57 @@
+{
+  "lang": "zh-CN",
+  "title": "本体七项能力完成度检查与剩余计划",
+  "kind": "检查与计划",
+  "project": "仁谷本体平台",
+  "status": "draft",
+  "revision": 1,
+  "date": "2026-11-14",
+  "reader": "需要判断项目是否可实际使用、并安排下一轮开发的项目负责人",
+  "summary": "**七项能力不能统一标记为完成。** 主要调用适配已存在，办公维修有完整历史实例，办公事件管理链路已实测；当前仍有代码收口缺口、未贯通的业务场景和未完成验收。先修复普通问答的全量构建与必需工作证据合同，再复验最新目标循环；本轮只检查和列计划，未修改产品代码。",
+  "blocks": [
+    {"type":"h2","id":"status","text":"七项能力逐项核对"},
+    {"type":"p","text":"代码接入表示入口会调用实际服务；场景通过表示真实页面、实际数据和运行回执支持该具体路径。两者均不能代替全部验收场景通过。检查依据为当前代码、已保存原始业务响应及截至10:13的运行日志。"},
+    {"type":"table","columns":["能力","代码现状","实际证据","尚未完成"],"rows":[
+      "指标、函数 | 已有query_metric与invoke_function，结果进入目标证据 | 同一办公目标完成两项指标、诊断函数、原流程及维修闭环 | 最新目标循环复验；资产盘点第二场景；不同结果导致不同下一步的覆盖",
+      "异步计算 | 已有提交、原jobId查询、等待、恢复和取消适配 | FJ-00e9…实际返回iterations=1、sumSquares=4 | 在途重启后不重提、取消确认、结果未知恢复及最终AI报告闭环",
+      "已有自动化流程 | start_automation调用原service.start，保存原运行编号；等待调用原drive | FLOW-3444…实际成功，包含函数与分支 | 目标内的并行、foreach、repeat、补偿及异步子流程完整验收",
+      "事件驱动目标 | 办公事务outbox、创建/合并目标、去重、启停删除与回执已接通 | 670/671/672三个事件关联同一目标；673在停用时未执行；删除后历史仍可查 | 事件后的AI分析、通用外部事件、乱序与权限变化矩阵；1030源库升级另行安排",
+      "业务目标验收 | 已支持字段比较、指标阈值/区间、集合数量/比例/全部、all/any、持续采样 | 办公独立验收和真实状态的满足/未满足/未知已验证 | 指标、集合、采样中断的完整用户链路；必需计算/流程证据尚未形成通用确定性合同",
+      "接口、历史、大数据读取 | 已接接口、asOf、关系遍历、分页与聚合；对象200是单页上限 | 资产盘点目标实际读取接口两条记录和指标0 | 历史不存在/过期、多源续问、跨页条件不丢失、较大数据场景完整验收",
+      "大本体上下文 | 新问答入口按需发现；已有增量资源索引与分页 | 直接解释与按需业务查询已有实际记录 | 普通会话入口仍全量构建联合目录；局部/全量指纹兼容需修复；规模表现未验证"
+    ]},
+    {"type":"check","question":"接口已经接上，而且办公维修成功过，是否说明七项能力都完成了？","answer":"不能。只有对应业务路径通过；最新代码、第二场景和恢复/权限等路径仍需各自通过。"},
+    {"type":"h2","id":"findings","text":"本次发现的具体缺口"},
+    {"type":"row","label":"P1 全量构建","text":"确认的代码残留：`backend/app/modules/qa/router.py:351`在普通会话每轮入口无条件调用未限定对象范围的build_catalog。新answer入口虽不直接注入全目录，服务器仍先构建全量目录，不能把规模优化标记为完成。"},
+    {"type":"row","label":"P1 续问合同","text":"代码层风险，尚未做动态复现：router用全量目录指纹恢复previous_plan；discovery_answer按已选对象和指标构建局部目录，而federated_context要求指纹完全相同。目录范围不同可能使合法多源续问被丢弃，需统一范围与兼容旧记录。"},
+    {"type":"row","label":"P1 必需工作","text":"worldVersion=2已阻止初始观察直接结束常规目标，但Plan.steps仍允许空列表，plan_verification主要补充办公操作承诺，缺少通用的必需计算/流程结果清单。因此尚不能证明模型漏规划时仍会被确定性验收拦住；需将明确要求的工作及其证据纳入固定目标合同。"},
+    {"type":"row","label":"P2 搜索规模","text":"增量索引已建立，但搜索仍用包含匹配，并对候选逐项加载定义和核权。本次未发现文本检索专用索引；是否需要批量核权或检索索引应先量测，不能把已有指针索引等同于规模验收通过。"},
+    {"type":"h2","id":"plan","text":"按依赖推进剩余计划"},
+    {"type":"step","when":"第一批","what":"收口普通问答：按需创建导航目录；续问保留原对象范围、目录指纹与条件；保持旧会话解释方式。固定明确要求的计算、流程和结果证据，补齐验收约束。","done":"普通解释问题不构建全量目录；局部目录续问成功；现状已达标但必需计算未执行时，不能宣布目标达成。"},
+    {"type":"step","when":"第二批","what":"在可用真实模型下复验最新办公维修闭环，再完成资产盘点：接口读取、指标、函数、原foreach流程、集合完成率与持续采样。保留原任务与回执，失败处继续修复。","done":"两个民用场景复用同一执行器；函数结果实际影响下一步；流程成功但目标不达标时保持未完成。"},
+    {"type":"step","when":"第三批","what":"复验异步在途恢复、确认取消、未知结果对账，以及通用事件重复、乱序、自身写回、撤权后的处理。","done":"重启后仍查询原jobId/runId；没有重复业务效果；未确认取消不显示已取消；事件合并和拒绝原因可追溯。"},
+    {"type":"step","when":"第四批","what":"完成两账号的维修、返修与验收协作；检查跨空间拒绝、停用和重置后会话撤销。验证历史读取、超过200行分页、尾页候选、多源续问和权限变化。","done":"不同账号按实际权限完成同一目标；不丢筛选或静默截断；历史不存在时明确无法核验。"},
+    {"type":"step","when":"交付核对","what":"逐条更新代码位置、任务编号、运行编号、页面证据及失败记录，只关闭对应已经通过的条目。","done":"七项各有可重复的用户业务验收；不以单元测试数量或构建成功抵消未通过链路。"},
+    {"type":"p","text":"不新增一套执行引擎，不重做种子数据。模型恢复和第二账号准备时间没有确定证据，暂不承诺固定交付日期；第一批代码缺口不依赖模型，可以先处理。"},
+    {"type":"h2","id":"boundaries","text":"范围与比较边界"},
+    {"type":"list","items":[
+      "既有本体建模、发布和权限基础仍在；不等于每个实际本体定义已经验收。",
+      "普通问答主提示词的全量目录注入旧说法已过时，但服务端全量构建残留属实。",
+      "通用工具适配已超出办公四种操作，实际运行仍受已配置民用空间、发布策略和权限约束。",
+      "多账号登录代码已有，真实两账号协作未通过；同一admin开两个页面只验证了编辑冲突。",
+      "完整预测模型、情景推演、方案比较、长期运行、部署守护及压力验收仍不在本轮已完成范围。1030自主执行和源库升级仍沿用原排除范围。",
+      "当前API健康检查正常，办公消费者在运行。最近模型调用于10:13仍返回HTTP402；本轮未再次派发模型请求，不能据进程在线声称模型已恢复。"
+    ]},
+    {"type":"p","text":"Palantir官方文档确有会话、事件、动作、模型部署和观测工具，但属于平台基础设施与可配置能力，不是导入一份本体后自动获得所有业务逻辑和仿真模型。Agent Stack文档仍将部分OSDK/AIP Logic集成列为coming soon，因此比较时也要区分已提供与计划提供。"},
+    {"type":"h2","id":"evidence","text":"复核入口"},
+    {"type":"list","items":[
+      "实际维修：docs/evidence/goal-loop-20261114/office-goal-in-progress.json 与 office-goal-verified.json，共同支持同一目标的工具调用和最终独立验收。",
+      "异步与第二场景：同目录 async-compute-success-report-pending.json、inventory-model-unavailable.json。计算成功和目标报告失败分开保留。",
+      "事件与管理：docs/evidence/ontology-plan-followup-20261114/deleted-binding-history.json、target-revision.json、event-and-asset-receipts.json。",
+      "代码：goal_tools.py、goal_resources.py、goal_acceptance.py、goal_reads.py、resource_catalog.py，以及普通会话入口router.py与answer_entry.py。",
+      "历史台账：docs/26-11-14-capability-goal-loop-implementation.md、docs/26-11-14-ontology-grounded-runtime.md。"
+    ]},
+    {"type":"code","text":"Palantir官方复核来源：\nhttps://www.palantir.com/docs/foundry/ontology/overview\nhttps://www.palantir.com/docs/foundry/chatbot-studio/overview\nhttps://www.palantir.com/docs/foundry/aip/agent-stack\nhttps://www.palantir.com/docs/foundry/automate/overview\nhttps://www.palantir.com/docs/foundry/ontology/models\nhttps://www.palantir.com/docs/foundry/architecture-center/aip-architecture"}
+  ],
+  "changelog": ["2026-11-14 基于当前代码、已保存真实业务证据与官方文档形成检查及剩余计划；未修改产品代码。"]
+}

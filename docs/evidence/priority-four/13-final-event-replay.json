@@ -1,0 +1,260 @@
+{
+  "backendTestsRun": false,
+  "ontology": 16,
+  "release": "v2026.11.9",
+  "replay": {
+    "status": 200,
+    "data": {
+      "mode": "events",
+      "anchor": "1794151431.c1c8adad3770e8588cb7983b6c07dc88a51f1b0b983d25977d52a1f0b32c4179.6c65ae11f371f7adb7eae379dbeb09b7b89183d506bf4980cb18a350bc517fbb",
+      "ranAt": "2026-11-08 23:23:51",
+      "ruleVersion": 1,
+      "candidates": 11,
+      "evaluated": 9,
+      "unknown": 2,
+      "filtered": 0,
+      "would": 9,
+      "actual": null,
+      "added": null,
+      "removed": null,
+      "deduped": null,
+      "dedupeReason": "缺少可靠历史基线，未模拟去重",
+      "notice": "以所选规则重算保留的真实事件事实；指标按每条事件发生时间和规则时区选择已完成时间桶，指标、对象属性和关联读取使用当前授权来源，不是事件发生时的历史源快照。未保留载荷、定义或缺失字段列为无法求值，不模拟历史冷却去重。",
+      "metricDataMode": "current",
+      "metricAnchor": "event.occurred_at",
+      "samples": [
+        {
+          "key": "events:19958",
+          "at": "2026-11-08 22:34:26",
+          "objKind": "priority4_device_20261108",
+          "objId": "1",
+          "objLabel": "1",
+          "dims": [],
+          "value": "priority_device_amount v1 day/value：10 · priority_device_amount v1 day/prev：5 · priority_device_amount v1 day/wow：4",
+          "diff": "条件满足（未执行动作）"
+        },
+        {
+          "key": "events:19959",
+          "at": "2026-11-08 22:34:26",
+          "objKind": "priority4_device_20261108",
+          "objId": "1",
+          "objLabel": "1",
+          "dims": [],
+          "value": "priority_device_amount v1 day/value：10 · priority_device_amount v1 day/prev：5 · priority_device_amount v1 day/wow：4",
+          "diff": "条件满足（未执行动作）"
+        },
+        {
+          "key": "events:19960",
+          "at": "2026-11-08 22:34:26",
+          "objKind": "priority4_device_20261108",
+          "objId": "2",
+          "objLabel": "2",
+          "dims": [],
+          "value": "priority_device_amount v1 day/value：20 · priority_device_amount v1 day/prev：10 · priority_device_amount v1 day/wow：1",
+          "diff": "条件满足（未执行动作）"
+        },
+        {
+          "key": "events:19961",
+          "at": "2026-11-08 22:34:26",
+          "objKind": "priority4_device_20261108",
+          "objId": "3",
+          "objLabel": "3",
+          "dims": [],
+          "value": "—",
+          "diff": "无法求值：缺少真实上周基线或上周值为零，无法计算周环比"
+        },
+        {
+          "key": "events:19962",
+          "at": "2026-11-08 22:34:26",
+          "objKind": "priority4_device_20261108",
+          "objId": "1",
+          "objLabel": "1",
+          "dims": [],
+          "value": "priority_device_amount v1 day/value：10 · priority_device_amount v1 day/prev：5 · priority_device_amount v1 day/wow：4",
+          "diff": "条件满足（未执行动作）"
+        },
+        {
+          "key": "events:19963",
+          "at": "2026-11-08 22:36:33",
+          "objKind": "priority4_device_20261108",
+          "objId": "1",
+          "objLabel": "1",
+          "dims": [],
+          "value": "priority_device_amount v1 day/value：10 · priority_device_amount v1 day/prev：5 · priority_device_amount v1 day/wow：4",
+          "diff": "条件满足（未执行动作）"
+        },
+        {
+          "key": "events:19964",
+          "at": "2026-11-08 22:36:33",
+          "objKind": "priority4_device_20261108",
+          "objId": "1",
+          "objLabel": "1",
+          "dims": [],
+          "value": "priority_device_amount v1 day/value：10 · priority_device_amount v1 day/prev：5 · priority_device_amount v1 day/wow：4",
+          "diff": "条件满足（未执行动作）"
+        },
+        {
+          "key": "events:19965",
+          "at": "2026-11-08 22:36:33",
+          "objKind": "priority4_device_20261108",
+          "objId": "2",
+          "objLabel": "2",
+          "dims": [],
+          "value": "priority_device_amount v1 day/value：20 · priority_device_amount v1 day/prev：10 · priority_device_amount v1 day/wow：1",
+          "diff": "条件满足（未执行动作）"
+        },
+        {
+          "key": "events:19966",
+          "at": "2026-11-08 22:36:33",
+          "objKind": "priority4_device_20261108",
+          "objId": "3",
+          "objLabel": "3",
+          "dims": [],
+          "value": "—",
+          "diff": "无法求值：缺少真实上周基线或上周值为零，无法计算周环比"
+        },
+        {
+          "key": "events:19967",
+          "at": "2026-11-08 22:36:33",
+          "objKind": "priority4_device_20261108",
+          "objId": "1",
+          "objLabel": "1",
+          "dims": [],
+          "value": "priority_device_amount v1 day/value：10 · priority_device_amount v1 day/prev：5 · priority_device_amount v1 day/wow：4",
+          "diff": "条件满足（未执行动作）"
+        }
+      ],
+      "total": 11,
+      "page": 1,
+      "size": 10,
+      "sourceRead": {
+        "schemaVersion": 1,
+        "dataSources": [
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "current-object",
+            "sourceType": "local",
+            "readAt": "2026-11-08 23:23:51"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "priority4_device_20261108",
+            "readAt": "2026-11-08 23:23:51"
+          },
+          {
+            "objectType": "priority4_observation_20261108",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "priority4_observation_20261108",
+            "readAt": "2026-11-08 23:23:51"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:51",
+            "eventId": "priority4-boundary-mw7xo8nx",
+            "occurredAt": "2026-11-08 22:34:26"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:51",
+            "eventId": "priority4-device-one-mw7xo8nx",
+            "occurredAt": "2026-11-08 22:34:26"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:51",
+            "eventId": "priority4-device-two-mw7xo8nx",
+            "occurredAt": "2026-11-08 22:34:26"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:51",
+            "eventId": "priority4-missing-baseline-mw7xo8nx",
+            "occurredAt": "2026-11-08 22:34:26"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:51",
+            "eventId": "priority4-cooldown-device-one-mw7xo8nx",
+            "occurredAt": "2026-11-08 22:34:26"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "priority4_device_20261108",
+            "readAt": "2026-11-08 23:23:52"
+          },
+          {
+            "objectType": "priority4_observation_20261108",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "priority4_observation_20261108",
+            "readAt": "2026-11-08 23:23:52"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:52",
+            "eventId": "priority4-boundary-mw7xqyq6",
+            "occurredAt": "2026-11-08 22:36:33"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "current-object",
+            "sourceType": "local",
+            "readAt": "2026-11-08 23:23:52"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:52",
+            "eventId": "priority4-device-one-mw7xqyq6",
+            "occurredAt": "2026-11-08 22:36:33"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:52",
+            "eventId": "priority4-device-two-mw7xqyq6",
+            "occurredAt": "2026-11-08 22:36:33"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:52",
+            "eventId": "priority4-missing-baseline-mw7xqyq6",
+            "occurredAt": "2026-11-08 22:36:33"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:52",
+            "eventId": "priority4-cooldown-device-one-mw7xqyq6",
+            "occurredAt": "2026-11-08 22:36:33"
+          },
+          {
+            "objectType": "priority4_device_20261108",
+            "mode": "event-payload",
+            "readAt": "2026-11-08 23:23:52",
+            "eventId": "priority4-cooldown-device-two-mw7xvj2e",
+            "occurredAt": "2026-11-08 22:40:06"
+          }
+        ],
+        "consistency": {
+          "mode": "recorded_observations",
+          "localIsolation": "not_recorded",
+          "crossSourceSnapshot": false
+        }
+      }
+    }
+  },
+  "passed": true
+}

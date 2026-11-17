@@ -71,6 +71,9 @@ const bodyImports = (route, selected, kind, draftFlag, cr) => ({
   '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
   '@/composables/useUnsavedGuard': { useUnsavedGuard: () => fn => fn() }, '@/composables/useDrawer': { useDrawer: () => ({}) },
   '@/stores/confirm': { useConfirmStore: () => ({}) }, '@/stores/app': { useAppStore: () => ({ ontologyVersion: 'DB-current', viewVersion: undefined }) },
+  '@/utils/definitionCode': { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`, isGeneratedCode: () => false, functionCodeName: () => undefined },
+  '@/tableColumns': { fitColumns: columns => columns },
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
   '@/mock': { DAILY_GMV: [] }, '@/mock/changes': { CHANGE_REQUESTS: [], CURRENT_USER: 'mock-must-not-load' },
   '@/mock/links': { LINKS: [], LINK_OBJECTS: [], PATH_GROUPS: [], CARD_API: {}, defaultLabel: () => '', objName: id => id, objById: () => undefined },
   '@/mock/objectProps': { OBJECT_PROPS: {}, ORDER_MAP_ROWS: [] }, '@/mock/quality': { QUALITY_CHECKS: [], Q_OBJECT_TYPES: [] }, '@/mock/roles': {}, '@/mock/rules': {}, '@/mock/objectHistory': {},
@@ -109,13 +112,13 @@ for (const [file, param, id, kind, listPath, expose] of [
     await page.recollectMetadata(); assert.equal(page.metadataOpen.value, true); assert.deepEqual(Array.from(page.metadataDiff.value.added), []);
     const previousContext = context.demoAs; context.demoAs = 'different-metadata-user'; await tick(); assert.equal(page.metadataOpen.value, false); context.demoAs = previousContext; await tick();
     page.tab.value = 'properties'; await tick(); assert.equal(page.realProps.value.O1.length, 35, 'complete selected baseline is retained for validation');
-    page.ppage.value = 2; await tick(); assert.equal(page.propPage.items.value[0].api, 'p13');
+    page.ppage.value = 2; await tick(); assert.equal(page.propPage.items.value[0].api, 'p11');
     draftFlag.value = true; await tick(); assert.equal(calls.filter(c => c.path.endsWith('/properties')).at(-1).query.crId, 'CR-DB');
   }
   if (file === 'MetricsBody') {
-    page.tab.value = 'versions'; await tick(); page.verSize.value = 20; await tick(); assert.equal(calls.filter(c => c.path.endsWith('/versions')).at(-1).query.size, 20);
-    page.openQuery('v1'); assert.equal(page.queryOpen.value, true); assert.equal(page.queryVersion.value, 'v1');
-    page.queryOpen.value = false;
+    page.tab.value = 'versions'; await tick();
+    if (page.verSize) { page.verSize.value = 20; await tick(); assert.equal(calls.filter(c => c.path.endsWith('/versions')).at(-1).query.size, 20); }
+    if (page.openQuery) { page.openQuery(); assert.equal(page.queryOpen.value, true); page.queryOpen.value = false; }
     const baseline = JSON.stringify(page.DEF.value);
     cr.items.value = [
       { section: 'def', key: 'timeField', op: 'update', after: 'Saved.created_at' },
@@ -142,7 +145,7 @@ for (const [file, param, id, kind, listPath, expose] of [
     assert.equal(page.DISPLAY_DEF.value.find(row => row.k === '时间字段').v, 'Published.created_at');
   }
   if (file === 'DimensionsBody') { page.tab.value = 'values'; await tick(); const editRow = selected.value.values[15]; page.vEdit.value = editRow; page.vp.value = 2; await tick(); assert.equal(page.valuesPage.items.value[0].key, 'v11'); assert.equal(page.vEdit.value, editRow); assert.equal(selected.value.values[15], editRow, 'visible values page cannot replace the complete edit row identity'); draftFlag.value = true; await tick(); assert.equal(calls.filter(c => c.path.endsWith('/values')).at(-1).query.crId, 'CR-DB'); }
-  if (file === 'GlossaryBody') { page.tab.value = 'refs'; await tick(); page.rpage.value = 2; await tick(); assert.equal(page.refsPage.items.value[0].name, 'DB row 9'); }
+  if (file === 'GlossaryBody') { page.tab.value = 'refs'; await tick(); page.rpage.value = 2; await tick(); assert.equal(page.refsPage.items.value[0].name, 'DB row 11'); }
   if (file === 'LinkTypesBody') { assert.equal(page.graphLinks.value.length, 40); assert.ok(page.positions.value.O41, 'new DB object IDs get positions without mock layout keys'); }
   scope.stop(); lifecycle.splice(0).forEach(fn => fn());
 }

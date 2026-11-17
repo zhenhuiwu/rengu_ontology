@@ -1,0 +1,14 @@
+{
+  "layout": {
+    "width": 2560,
+    "height": 1440,
+    "clientWidth": 2560,
+    "scrollWidth": 2560
+  },
+  "steps": "可靠性验收设备\n读取 3 条\n0.00 秒\n可靠性验收设备视图\n读取 3 条\n0.01 秒\n镜像设备 ES 状态\n读取 2 条\n0.14 秒",
+  "policyRestored": true,
+  "api": 200,
+  "frontend": 200,
+  "apiHealthPath": "/healthz",
+  "afterFinalApiReload": true
+}

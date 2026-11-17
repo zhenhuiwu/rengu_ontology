@@ -15,8 +15,9 @@ for (const item of cases) {
 const chain = readFileSync('../backend/app/modules/qa/chain.py', 'utf8');
 const router = readFileSync('../backend/app/modules/qa/router.py', 'utf8');
 const context = readFileSync('../backend/app/modules/qa/query_context.py', 'utf8');
-assert.ok(chain.includes('query_context.continuation('));
-assert.ok(chain.includes('query_context.apply_continuation(tree, previous_query)'));
+assert.ok(context.includes('def continuation('), 'the legacy continuation helper remains available for regression fixtures');
+assert.ok(!chain.includes('query_context.continuation('), 'production follows the validated structured plan');
+assert.ok(chain.includes('query_context.apply_continuation(tree, query_plan)'));
 assert.ok(chain.includes('query_context.freeze_clock(tree,'));
 assert.ok(router.includes('"constraints": query_context.saved_constraints('));
 assert.ok(router.includes('QA_CONTEXT_CONFLICT'));

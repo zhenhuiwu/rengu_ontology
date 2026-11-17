@@ -1,0 +1,137 @@
+{
+  "path": "/api/ontology/v1/business-conditions/BC-b535ec7d77b42d3e491a756a/evaluate",
+  "status": 200,
+  "at": "2026-11-15T06:28:42.330Z",
+  "body": {
+    "kind": "all",
+    "truth": "true",
+    "children": [
+      {
+        "kind": "field",
+        "field": "status",
+        "operator": "eq",
+        "expected": "closed",
+        "truth": "true",
+        "reason": null,
+        "fact": {
+          "status": "observed",
+          "value": "closed",
+          "objectType": "ot_795827e4",
+          "label": "工单状态",
+          "dataType": "string",
+          "objectId": "WO-0fd6a7c63b214d4a",
+          "field": "status",
+          "observedAt": "2026-11-15T06:28:42.305723+00:00",
+          "sources": [
+            {
+              "objectType": "ot_795827e4",
+              "readMode": "sql",
+              "sourceType": "PostgreSQL",
+              "table": "office_business_tickets",
+              "readAt": "2026-11-15 14:28:42"
+            }
+          ],
+          "complete": true
+        }
+      },
+      {
+        "kind": "field",
+        "field": "repair_report",
+        "operator": "ne",
+        "expected": "",
+        "truth": "true",
+        "reason": null,
+        "fact": {
+          "status": "observed",
+          "value": "第2轮软件协作验收：已按返修原因模拟完成送纸机构复检，提交另一账号再次验收。不代表真实硬件维修。",
+          "objectType": "ot_795827e4",
+          "label": "维修反馈",
+          "dataType": "string",
+          "objectId": "WO-0fd6a7c63b214d4a",
+          "field": "repair_report",
+          "observedAt": "2026-11-15T06:28:42.305723+00:00",
+          "sources": [
+            {
+              "objectType": "ot_795827e4",
+              "readMode": "sql",
+              "sourceType": "PostgreSQL",
+              "table": "office_business_tickets",
+              "readAt": "2026-11-15 14:28:42"
+            }
+          ],
+          "complete": true
+        }
+      }
+    ],
+    "condition": "BC-b535ec7d77b42d3e491a756a",
+    "conditionName": "维修工单已完成办理",
+    "version": 1,
+    "objectType": "ot_795827e4",
+    "objectId": "WO-0fd6a7c63b214d4a",
+    "observedAt": "2026-11-15T06:28:42.305723+00:00",
+    "sources": [
+      {
+        "objectType": "ot_795827e4",
+        "readMode": "sql",
+        "sourceType": "PostgreSQL",
+        "table": "office_business_tickets",
+        "readAt": "2026-11-15 14:28:42"
+      }
+    ],
+    "facts": {
+      "status": {
+        "status": "observed",
+        "value": "closed",
+        "objectType": "ot_795827e4",
+        "label": "工单状态",
+        "dataType": "string",
+        "objectId": "WO-0fd6a7c63b214d4a",
+        "field": "status",
+        "observedAt": "2026-11-15T06:28:42.305723+00:00",
+        "sources": [
+          {
+            "objectType": "ot_795827e4",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "office_business_tickets",
+            "readAt": "2026-11-15 14:28:42"
+          }
+        ],
+        "complete": true
+      },
+      "repair_report": {
+        "status": "observed",
+        "value": "第2轮软件协作验收：已按返修原因模拟完成送纸机构复检，提交另一账号再次验收。不代表真实硬件维修。",
+        "objectType": "ot_795827e4",
+        "label": "维修反馈",
+        "dataType": "string",
+        "objectId": "WO-0fd6a7c63b214d4a",
+        "field": "repair_report",
+        "observedAt": "2026-11-15T06:28:42.305723+00:00",
+        "sources": [
+          {
+            "objectType": "ot_795827e4",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "office_business_tickets",
+            "readAt": "2026-11-15 14:28:42"
+          }
+        ],
+        "complete": true
+      }
+    },
+    "complete": true,
+    "conditionCodes": [
+      "BC-b535ec7d77b42d3e491a756a"
+    ],
+    "definitionVersions": [
+      {
+        "id": "BC-b535ec7d77b42d3e491a756a",
+        "version": 1
+      }
+    ],
+    "sourceDefinition": "ea3088079c99512233905eb79d312f6f76f0d3ffc2f0ef2fb61ef290e5e359ea",
+    "semanticsVersion": 2,
+    "observationId": "CO-a26af559384f4664a7cd15208c4948e6"
+  }
+}

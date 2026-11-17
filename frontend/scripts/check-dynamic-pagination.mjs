@@ -34,9 +34,12 @@ const imports = {
   '@ant-design/icons-vue': {}, '@/api/dynamic': dynamic, '@/api/http': { isApiError: () => false },
   '@/api/static': { getObjectTypeFacets: async () => { throw Error('unconfigured engine must not load facets'); } },
   '@/stores/app': { useAppStore: () => ({ user: { name: '数据库用户' } }) },
+  '@/tableColumns': { fitColumns: columns => columns },
   '@/stores/confirm': { useConfirmStore: () => ({ ask: async () => false }) },
   '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
   '@/composables/usePagedQuery': { usePagedQuery: (opts) => ({ page: vue.ref(1), size: vue.ref(opts.defaultSize), defaultSize: opts.defaultSize }) },
+  '@/composables/useDebouncedRef': { useDebouncedRef: source => source },
+  './localEffects': { localEffectsPending: () => false, localEffectsText: () => '' },
   '@/composables/useUnsavedGuard': { useUnsavedGuard: () => {}, confirmDiscard: async () => true },
   '@/theme': { BRAND: '#123', GRAY: {} },
   '@/mock': { ALERTS: [], RULES: {}, METRICS: [], alertTimeline: () => [] },
@@ -49,7 +52,7 @@ const imports = {
 function evaluate(source, mapping) {
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const exports = {};
-  runInNewContext(outputText, { exports, AbortController, window: { setTimeout }, require: (name) => {
+  runInNewContext(outputText, { exports, AbortController, clearTimeout() {}, window: { setTimeout, clearTimeout() {} }, require: (name) => {
     if (name in mapping) return mapping[name];
     if (name.endsWith('.vue')) return {};
     throw Error(`Missing dependency ${name}`);
@@ -81,6 +84,7 @@ for (const name of ['Alerts', 'Actions', 'Scenarios']) {
   page.pq.page.value = 3; await settle(); const oldPage = requests.at(-1);
   page.pq.page.value = 4; await settle(); complete(requests.at(-1), 'latest'); await settle();
   complete(oldPage, 'late-old-page'); await settle(); assert.equal(state().items[0].id, 'latest');
+  page.pq.page.value = 1;
   page.kw.value = '数据库过滤值'; await settle();
   assert.equal(requests.at(-1).query.kw, '数据库过滤值'); const oldContext = requests.at(-1);
   ctx.user = 'DB-viewer'; await settle();

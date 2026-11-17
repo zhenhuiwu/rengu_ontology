@@ -3,6 +3,7 @@
 import json
 import re
 from datetime import date, datetime
+from decimal import Decimal
 from enum import Enum
 from typing import Any
 
@@ -258,6 +259,9 @@ class DatabaseSubmissionChecker:
         if not 1 <= len(labels) <= 32 or not all(re.fullmatch(r"[\w -]{1,64}", value) for value in labels):
             return None
         sources = [value for value in labels if re.fullmatch(r"规则\s+[\w-]{1,64}", value)]
+        from app.common.auth import owns_current_workspace
+        if set(labels) - set(sources) and owns_current_workspace(self.session, self.user):
+            return True, ""
         if not sources:
             return None
         humans = set(labels) - set(sources)
@@ -291,7 +295,8 @@ class DatabaseSubmissionChecker:
         # Alert scopes have no governed mapping yet; only explicit unrestricted view contributes.
         alert_id = context.get("alertId")
         if alert_id and self.user.func.get("alerts") in ("view", "manage"):
-            granted = any(
+            from app.common.auth import owns_current_workspace
+            granted = owns_current_workspace(self.session, self.user) or any(
                 any(p.get("objType") == "告警" and p.get("view") is True for p in b.role.objs)
                 and not b.role.default_deny
                 and not any(s.obj_type == "告警" for s in b.scopes)
@@ -372,6 +377,8 @@ class DatabaseSubmissionChecker:
             stmt = stmt.where(source.c[g.scope_column] == require_ontology_id(self.session))
         if expr is not None:
             stmt = stmt.where(to_sql(expr, source_columns(g, source), self.user.attrs, g.links))
+        if reserve := self.session.info.get("task_reserve_read"):
+            await reserve()
         rows = (await self.session.execute(stmt.limit(2))).mappings().all()
         if len(rows) != 1:
             return refs
@@ -385,7 +392,7 @@ class DatabaseSubmissionChecker:
             value = rows[0][prop.api_name]
             if isinstance(value, Enum):
                 value = value.value
-            if value is None or isinstance(value, str | int | float | bool):
+            if value is None or isinstance(value, str | int | float | bool | Decimal):
                 refs[("上下文对象API", prop.api_name)] = value
                 fields = {prop.display_name, prop.api_name}
                 if state_field and prop.api_name != state_field:
@@ -398,6 +405,21 @@ class DatabaseSubmissionChecker:
         return refs
 
     async def run(self, action: dict, context: dict[str, Any], *, completed_http_run=None) -> dict:
+        from copy import deepcopy
+        from app.modules.semantics.contracts import expression, reference, resolve
+        action = deepcopy(action)
+        for condition in action.get("conds", []) if isinstance(action.get("conds"), list) else []:
+            if not isinstance(condition, dict):
+                raise unavailable("动作提交条件格式无效")
+            try:
+                ref = reference(condition.get("expr"))
+                if ref:
+                    node = await resolve(self.session, *ref, action.get("targetKind"), user=self.user)
+                    condition["expr"] = expression(node, "上下文对象API")
+                    condition["_semantics"] = 2
+            except AppError as error:
+                return {"passed": False, "checked": len(action.get("conds", [])),
+                        "failed": [{"name": condition.get("name", "业务条件"), "fail": error.message}]}
         failed: list[dict[str, str]] = []
         conds, params_def = action.get("conds"), action.get("params")
         if not isinstance(conds, list) or not isinstance(params_def, list):
@@ -560,7 +582,9 @@ class DatabaseSubmissionChecker:
                     if not passed:
                         failed.append({"name": cond["name"], "fail": reason})
                     continue
-                if not evaluate(cond.get("expr") or "", refs):
+                passed = (evaluate(cond.get("expr") or "", refs, semantics=2)
+                          if cond.get("_semantics") == 2 else evaluate(cond.get("expr") or "", refs))
+                if not passed:
                     message = cond.get("fail")
                     failed.append(
                         {
@@ -569,7 +593,7 @@ class DatabaseSubmissionChecker:
                         }
                     )
             except Unavailable as exc:
-                if human is None:
+                if human is None or cond.get("_semantics") == 2:
                     failed.append({"name": cond["name"], "fail": "条件不可校验：" + str(exc)})
                 else:
                     human.append(

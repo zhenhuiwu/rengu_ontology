@@ -28,7 +28,7 @@ export function useAdaptivePageSize(options: AdaptivePageSizeOptions) {
   const ready = ref(false);
   let observer: ResizeObserver | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let measuredRow = options.rowHeight;
+  let measuredRow = 0;
   let observed: Element[] = [];
   let disposed = false;
   const apply = (next: number) => {
@@ -39,22 +39,26 @@ export function useAdaptivePageSize(options: AdaptivePageSizeOptions) {
   };
   const measure = () => {
     if (disposed) return;
-    if (mode.value !== 'auto') { apply(mode.value); return; }
     const container = options.container.value;
     if (!container || container.clientHeight <= 0) return;
     const query = typeof container.querySelectorAll === 'function' ? container : null;
     if (query && options.rowSelector) {
       const rows = [...query.querySelectorAll<HTMLElement>(options.rowSelector)];
-      const pitch = rows.length >= 2 ? rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top : rows[0]?.getBoundingClientRect().height;
-      if (pitch && pitch > 0) measuredRow = pitch;
+      const rectangles = rows.map(row => row.getBoundingClientRect());
+      for (const [index, rectangle] of rectangles.entries()) {
+        const pitch = index ? rectangle.top - rectangles[index - 1].top : rectangle.height;
+        // Keep a conservative height until the viewport changes to avoid pagination oscillating on a tall last row.
+        measuredRow = Math.max(measuredRow, rectangle.height || 0, pitch || 0);
+      }
     }
     const configured = typeof options.reserve === 'function' ? options.reserve() : options.reserve ?? 0;
     const header = query?.querySelector<HTMLElement>('.ant-table-thead')?.getBoundingClientRect().height ?? 0;
-    apply(pageSizeForHeight(container.clientHeight, measuredRow, Math.max(configured, header), options.min ?? 5, options.max ?? 50));
+    const capacity = pageSizeForHeight(container.clientHeight, measuredRow || options.rowHeight, Math.max(configured, header), 1, options.max ?? 50);
+    apply(mode.value === 'auto' ? capacity : Math.min(mode.value, capacity));
   };
   const schedule = () => {
     if (timer) clearTimeout(timer);
-    if (!disposed && mode.value === 'auto') timer = setTimeout(measure, 120);
+    if (!disposed) timer = setTimeout(measure, 120);
   };
   const connect = () => {
     if (!observer) { schedule(); return; }
@@ -69,8 +73,8 @@ export function useAdaptivePageSize(options: AdaptivePageSizeOptions) {
     schedule();
   };
   watch(mode, () => { if (timer) clearTimeout(timer); measure(); }, { flush: 'sync' });
-  watch(options.container, connect, { flush: 'post' });
-  onMounted(() => { observer = new ResizeObserver(schedule); connect(); });
+  watch(options.container, () => { measuredRow = 0; connect(); measure(); }, { flush: 'post' });
+  onMounted(() => { observer = new ResizeObserver(schedule); connect(); measure(); });
   onUpdated(connect);
   onBeforeUnmount(() => { disposed = true; observer?.disconnect(); if (timer) clearTimeout(timer); });
   return { size, mode, ready, measure };

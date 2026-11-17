@@ -1,0 +1,32 @@
+{
+  "scope": "synthetic metadata only; proposed business read was NOT executed",
+  "passed": true,
+  "decisions": [
+    {
+      "kind": "search_resources",
+      "query": "设备类型999",
+      "section": null,
+      "offset": 0
+    },
+    {
+      "kind": "read_definition",
+      "section": "objects",
+      "resourceId": "O0999",
+      "path": [],
+      "offset": 0
+    },
+    {
+      "kind": "read_objects",
+      "objectType": "O0999",
+      "fields": [
+        "state"
+      ],
+      "filters": {},
+      "objectIds": [
+        "demo-1"
+      ],
+      "purpose": "核对设备类型999中编号demo-1的state是否为active"
+    }
+  ],
+  "modelCalls": 3
+}

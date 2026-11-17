@@ -325,12 +325,13 @@ async def update_install_mapping(code: str, body: InstallMappingIn, session: Ses
     return await svc.revise_install_mapping(session, user, row, body.mapping, body.review_digest, body.reviewed_completed_keys)
 
 
-@router.get("/delivery/sdk/typescript")
+@router.get("/delivery/sdk/typescript", dependencies=[Depends(require_api_scope("meta:read"))])
 async def typescript_sdk(session: SessionDep, user: CurrentUserDep, request: Request):
     from app.modules.delivery.sdk import generate
     from app.modules.static.capabilities import capabilities
 
-    svc.access(user)
+    if user.api_scopes is None or "meta:read" not in user.api_scopes:
+        svc.access(user)
     metadata = await capabilities(session, user, request)
     return Response(generate(metadata), media_type="text/plain; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="rengu-ontology-sdk.ts"'})

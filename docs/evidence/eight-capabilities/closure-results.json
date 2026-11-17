@@ -1,0 +1,1342 @@
+{
+  "date": "2026-11-09",
+  "scope": "normal UI/HTTP and selected application evaluation worker",
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "backendTestSuiteRun": false,
+  "sourceDatabaseWrites": false,
+  "notification": {
+    "ontologyId": 10,
+    "pageId": "P002",
+    "pausedRetryStatus": 409,
+    "pausedRetryCode": "WORKSPACE_PAUSED",
+    "first": {
+      "pageId": "P002",
+      "processed": 1,
+      "delivered": 1,
+      "deferred": 0,
+      "head": {
+        "eventId": "qa.page.refresh:P002:2026-11-09T02:09:31.532099+00:00",
+        "state": "delivered",
+        "attempts": 1,
+        "nextAttemptAt": null,
+        "errorCode": null,
+        "notificationCount": 1
+      }
+    },
+    "second": {
+      "pageId": "P002",
+      "processed": 1,
+      "delivered": 1,
+      "deferred": 0,
+      "head": {
+        "eventId": "qa.page.refresh:P002:2026-11-09T02:09:32.155713+00:00",
+        "state": "delivered",
+        "attempts": 1,
+        "nextAttemptAt": null,
+        "errorCode": null,
+        "notificationCount": 1
+      }
+    },
+    "duplicate": {
+      "pageId": "P002",
+      "processed": 0,
+      "delivered": 0,
+      "deferred": 0,
+      "head": null
+    },
+    "inboxNotificationCount": 2,
+    "subscriptionDisabled": {
+      "page": "P002",
+      "subscriptionActive": false,
+      "sub": {
+        "on": false,
+        "channel": "站内信",
+        "receivers": [],
+        "when": "每次刷新后",
+        "onlyChanged": false
+      }
+    }
+  },
+  "package": {
+    "sourceOntology": 17,
+    "targetOntology": 18,
+    "collision": {
+      "status": 200,
+      "blocked": true,
+      "rows": [
+        {
+          "key": "object/DeliveryDevice",
+          "mode": "reuse",
+          "targetId": "MappedNamedDeliveryDevice",
+          "problem": null
+        },
+        {
+          "key": "metric/named_dependency_count_20261109",
+          "mode": "update",
+          "targetId": "mapped_named_count_20261109",
+          "problem": null
+        },
+        {
+          "key": "metric/named_dependency_plus_20261109",
+          "mode": "update",
+          "targetId": "mapped_named_count_20261109",
+          "problem": "包内目标编号重复写入或与复用冲突，请分别映射"
+        }
+      ]
+    },
+    "installId": "PKG-33b2a62f254b41fd817ccf14f70bc5ed",
+    "failedState": "failed",
+    "failedCode": "WRITEBACK_FAILED",
+    "finalState": "complete",
+    "receiptCount": 2,
+    "firstReceiptUnchanged": true,
+    "receipts": {
+      "object/DeliveryDevice": {
+        "api": "ClosureResumeDevice",
+        "ver": "v2026.11.15",
+        "crId": "CR-0015",
+        "name": "交付设备",
+        "created": true,
+        "targetId": "ClosureResumeDevice",
+        "definitionDigest": "4720fcffd0c93192b0c79ffffc45fadc83360902bc1f74b4e1d4c2d0c77b308b",
+        "definitionVersion": null
+      },
+      "metric/named_dependency_count_20261109": {
+        "targetId": "closure_resume_count_revised_1109",
+        "ver": "v2026.11.17",
+        "crId": "CR-0017",
+        "created": true,
+        "api": "closure_resume_count_revised_1109",
+        "name": "显示名依赖计数验收",
+        "definitionVersion": "v1",
+        "definitionDigest": "c6a2a46ec0399867d26cf3a31d9522c5826f4bfe9316e3f2d3d82f16187fa141"
+      }
+    },
+    "readback": "COUNT(\"ClosureResumeDevice\".id)",
+    "uiRefreshed": true
+  },
+  "engine2": {
+    "positive": {
+      "runId": "ER-d10cad127c1f46ba8628",
+      "cases": [
+        {
+          "questionId": "EQ-66aae63e42a94b3789fb",
+          "sessionId": "E69669f233a694a348b724a7f",
+          "turns": [
+            {
+              "turnId": "E69669f233a694a348b724a7f-T001",
+              "index": 0,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": 50
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_temperature_total_1109",
+                    "label": "默认温度合计闭环验收"
+                  }
+                ],
+                "versions": {
+                  "closure_es_temperature_total_1109": "v2"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        }
+      ],
+      "quality": {
+        "enabled": true,
+        "passed": true,
+        "code": "QA_EVAL_GATE_PASSED",
+        "message": "固定题集评测门槛通过",
+        "runId": "ER-d10cad127c1f46ba8628"
+      }
+    },
+    "negative": {
+      "runId": "ER-9c47afaab2544d9fa043",
+      "cases": [
+        {
+          "questionId": "EQ-e603b0e21fa24b05bd77",
+          "sessionId": "Ec3db3fbb60db4bcb9e096a42",
+          "turns": [
+            {
+              "turnId": "Ec3db3fbb60db4bcb9e096a42-T001",
+              "index": 0,
+              "status": "fail",
+              "code": "RESULT_VALUE_MISMATCH",
+              "checks": [],
+              "rows": [
+                {
+                  "c0": 50
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_temperature_total_1109",
+                    "label": "默认温度合计闭环验收"
+                  }
+                ],
+                "versions": {
+                  "closure_es_temperature_total_1109": "v2"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        }
+      ],
+      "quality": {
+        "enabled": true,
+        "passed": false,
+        "code": "QA_EVAL_GATE_FAILED",
+        "message": "评测未达到通过率或存在不可判定/未运行",
+        "runId": "ER-9c47afaab2544d9fa043"
+      }
+    },
+    "cancellation": {
+      "runId": "ER-86d640aa52a64c37a955",
+      "elapsedMs": 116,
+      "committedAtCancel": [
+        {
+          "questionId": "EQ-88ce8ab559f7432f9f48",
+          "sessionId": "E6c4ce013a1da45d7819d41f5",
+          "turns": [
+            {
+              "turnId": "E6c4ce013a1da45d7819d41f5-T001",
+              "index": 0,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": 50
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_temperature_total_1109",
+                    "label": "默认温度合计闭环验收"
+                  }
+                ],
+                "versions": {
+                  "closure_es_temperature_total_1109": "v2"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        }
+      ],
+      "afterOriginalWorkerExit": [
+        {
+          "questionId": "EQ-88ce8ab559f7432f9f48",
+          "sessionId": "E6c4ce013a1da45d7819d41f5",
+          "turns": [
+            {
+              "turnId": "E6c4ce013a1da45d7819d41f5-T001",
+              "index": 0,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": 50
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_temperature_total_1109",
+                    "label": "默认温度合计闭环验收"
+                  }
+                ],
+                "versions": {
+                  "closure_es_temperature_total_1109": "v2"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        }
+      ],
+      "resumed": [
+        {
+          "questionId": "EQ-88ce8ab559f7432f9f48",
+          "sessionId": "E6c4ce013a1da45d7819d41f5",
+          "turns": [
+            {
+              "turnId": "E6c4ce013a1da45d7819d41f5-T001",
+              "index": 0,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": 50
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_temperature_total_1109",
+                    "label": "默认温度合计闭环验收"
+                  }
+                ],
+                "versions": {
+                  "closure_es_temperature_total_1109": "v2"
+                },
+                "dimensions": []
+              }
+            },
+            {
+              "turnId": "E6c4ce013a1da45d7819d41f5-T002",
+              "index": 1,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": 50
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_temperature_total_1109",
+                    "label": "默认温度合计闭环验收"
+                  }
+                ],
+                "versions": {
+                  "closure_es_temperature_total_1109": "v2"
+                },
+                "dimensions": []
+              }
+            },
+            {
+              "turnId": "E6c4ce013a1da45d7819d41f5-T003",
+              "index": 2,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": 50
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_temperature_total_1109",
+                    "label": "默认温度合计闭环验收"
+                  }
+                ],
+                "versions": {
+                  "closure_es_temperature_total_1109": "v2"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        }
+      ],
+      "quality": {
+        "enabled": true,
+        "passed": true,
+        "code": "QA_EVAL_GATE_PASSED",
+        "message": "固定题集评测门槛通过",
+        "runId": "ER-86d640aa52a64c37a955"
+      }
+    }
+  },
+  "metrics": {
+    "plus": {
+      "id": "closure_es_plus_1109",
+      "formula": "SUM(MirrorDeviceObservation.temperature) + 1",
+      "savedPlanId": "BUILD-71162acf2a45422a8b431e3de2a4e7be",
+      "savedState": "completed",
+      "queryStatus": 200,
+      "rows": [
+        {
+          "date": "2026-10-11",
+          "value": "51.0"
+        }
+      ],
+      "snapshotStatus": 200,
+      "snapshotRows": [
+        {
+          "date": "当前",
+          "value": "51.0"
+        }
+      ],
+      "sourceTypes": [
+        "Elasticsearch"
+      ]
+    },
+    "ratio": {
+      "id": "closure_es_ratio_1109",
+      "formula": "SUM(MirrorDeviceObservation.temperature) / COUNT(MirrorDeviceObservation.temperature)",
+      "savedPlanId": "BUILD-ef8155d8e85c46e0a2678c9cd4ba6dc7",
+      "savedState": "completed",
+      "queryStatus": 200,
+      "rows": [
+        {
+          "date": "2026-10-11",
+          "value": "16.6666666666666667"
+        }
+      ],
+      "snapshotStatus": 200,
+      "snapshotRows": [
+        {
+          "date": "当前",
+          "value": "16.6666666666666667"
+        }
+      ],
+      "sourceTypes": [
+        "Elasticsearch"
+      ]
+    },
+    "zero": {
+      "id": "closure_es_zero_1109",
+      "formula": "SUM(MirrorDeviceObservation.temperature) / (COUNT(MirrorDeviceObservation.temperature) - 3)",
+      "savedPlanId": "BUILD-3b5e6685b7ba49b4872a920467e68942",
+      "savedState": "completed",
+      "queryStatus": 200,
+      "rows": [
+        {
+          "date": "2026-10-11",
+          "value": null
+        }
+      ],
+      "snapshotStatus": 200,
+      "snapshotRows": [
+        {
+          "date": "当前",
+          "value": null
+        }
+      ],
+      "sourceTypes": [
+        "Elasticsearch"
+      ]
+    },
+    "large": {
+      "id": "closure_es_large_1109",
+      "formula": "SUM(MirrorDeviceObservation.temperature) * 0 + 9007199254740993",
+      "savedPlanId": "BUILD-6969dfdf0cfc4f6e9b1e388c753b26f4",
+      "savedState": "completed",
+      "queryStatus": 200,
+      "rows": [
+        {
+          "date": "2026-10-11",
+          "value": "9007199254740993.0"
+        }
+      ],
+      "snapshotStatus": 200,
+      "snapshotRows": [
+        {
+          "date": "当前",
+          "value": "9007199254740993.0"
+        }
+      ],
+      "sourceTypes": [
+        "Elasticsearch"
+      ]
+    },
+    "count": {
+      "id": "closure_es_object_count_1109",
+      "formula": "COUNT(MirrorDeviceObservation)",
+      "savedPlanId": "BUILD-6c7b6751eb664f56bd0b5991424ee880",
+      "savedState": "completed",
+      "queryStatus": 200,
+      "rows": [
+        {
+          "date": "2026-10-11",
+          "value": "3"
+        }
+      ],
+      "snapshotStatus": 200,
+      "snapshotRows": [
+        {
+          "date": "当前",
+          "value": "3"
+        }
+      ],
+      "sourceTypes": [
+        "Elasticsearch"
+      ]
+    }
+  },
+  "periods": [
+    {
+      "period": "day",
+      "status": 200,
+      "rows": [
+        {
+          "date": "2026-11-06",
+          "value": "51.0"
+        }
+      ]
+    },
+    {
+      "period": "week",
+      "status": 200,
+      "rows": [
+        {
+          "date": "2026-11-02",
+          "value": "51.0"
+        }
+      ]
+    },
+    {
+      "period": "month",
+      "status": 200,
+      "rows": [
+        {
+          "date": "2026-11-01",
+          "value": "51.0"
+        }
+      ]
+    }
+  ],
+  "qaDisplay": {
+    "plus": {
+      "sessionId": "S0048",
+      "turnId": "S0048-T001",
+      "elapsedMs": 1549,
+      "rows": [
+        {
+          "c0": 51
+        }
+      ],
+      "pagedRows": [
+        {
+          "c0": 51
+        }
+      ],
+      "refreshRows": [
+        {
+          "c0": 51
+        }
+      ],
+      "passed": true
+    },
+    "zero": {
+      "sessionId": "S0049",
+      "turnId": "S0049-T001",
+      "elapsedMs": 1368,
+      "rows": [
+        {
+          "c0": null
+        }
+      ],
+      "pagedRows": [
+        {
+          "c0": null
+        }
+      ],
+      "refreshRows": [
+        {
+          "c0": null
+        }
+      ],
+      "passed": true
+    },
+    "large": {
+      "sessionId": "S0050",
+      "turnId": "S0050-T001",
+      "elapsedMs": 1153,
+      "rows": [
+        {
+          "c0": "9007199254740993"
+        }
+      ],
+      "pagedRows": [
+        {
+          "c0": "9007199254740993"
+        }
+      ],
+      "refreshRows": [
+        {
+          "c0": "9007199254740993"
+        }
+      ],
+      "passed": true
+    }
+  },
+  "engine3": {
+    "oldQuality": {
+      "enabled": true,
+      "passed": false,
+      "code": "QA_EVAL_GATE_STALE",
+      "message": "定义、模型、权限或执行与评分引擎版本已变化，请重新评测",
+      "runId": "ER-86d640aa52a64c37a955"
+    },
+    "exactUiRoundTrip": true,
+    "exactResultJson": "{\n  \"mode\": \"ordered\",\n  \"rows\": [\n    {\n      \"c0\": 9007199254740993\n    }\n  ],\n  \"order\": [],\n  \"absoluteTolerance\": 0.0,\n  \"relativeTolerance\": 0.0\n}",
+    "exactScenarioJson": [
+      "{\n  \"dims\": [],\n  \"action\": null,\n  \"metric\": \"closure_es_large_1109\",\n  \"params\": null,\n  \"result\": {\n    \"mode\": \"ordered\",\n    \"rows\": [\n      {\n        \"c0\": 9007199254740993\n      }\n    ],\n    \"order\": [],\n    \"absoluteTolerance\": 0.0,\n    \"relativeTolerance\": 0.0\n  },\n  \"target\": null,\n  \"filters\": [],\n  \"scenario\": [],\n  \"metricApi\": \"closure_es_large_1109\",\n  \"timeRange\": {\n    \"end\": \"2026-11-10T00:00:00+08:00\",\n    \"field\": null,\n    \"start\": \"2026-10-11T00:00:00+08:00\"\n  },\n  \"filterMode\": \"exact\",\n  \"expectedSql\": null,\n  \"schemaVersion\": 2\n}"
+    ],
+    "negative": {
+      "runId": "ER-7a2183a6fa7a4613b3d5",
+      "cases": [
+        {
+          "questionId": "EQ-7c0f5b427aa44a029ef0",
+          "sessionId": "Ed364507ca35a4706bc10829f",
+          "turns": [
+            {
+              "turnId": "Ed364507ca35a4706bc10829f-T001",
+              "index": 0,
+              "status": "fail",
+              "code": "RESULT_VALUE_MISMATCH",
+              "checks": [],
+              "rows": [
+                {
+                  "c0": "9007199254740993"
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_large_1109",
+                    "label": "ES大整数评分闭环"
+                  }
+                ],
+                "versions": {
+                  "closure_es_large_1109": "v1"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        }
+      ],
+      "expectedValueText": "9007199254740992",
+      "actualValueText": "9007199254740993",
+      "quality": {
+        "enabled": true,
+        "passed": false,
+        "code": "QA_EVAL_GATE_FAILED",
+        "message": "评测未达到通过率或存在不可判定/未运行",
+        "runId": "ER-7a2183a6fa7a4613b3d5"
+      }
+    },
+    "positive": {
+      "runId": "ER-43f956dea9bd40ada38b",
+      "engine": 3,
+      "cases": [
+        {
+          "questionId": "EQ-66aae63e42a94b3789fb",
+          "sessionId": "E6ce9ceaffdad432c958a9fea",
+          "turns": [
+            {
+              "turnId": "E6ce9ceaffdad432c958a9fea-T001",
+              "index": 0,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": 50
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_temperature_total_1109",
+                    "label": "默认温度合计闭环验收"
+                  }
+                ],
+                "versions": {
+                  "closure_es_temperature_total_1109": "v2"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        },
+        {
+          "questionId": "EQ-6a540569bfc0467b8095",
+          "sessionId": "E482e96481bb4441d8b5480d1",
+          "turns": [
+            {
+              "turnId": "E482e96481bb4441d8b5480d1-T001",
+              "index": 0,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": 51
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_plus_1109",
+                    "label": "ES聚合加法闭环"
+                  }
+                ],
+                "versions": {
+                  "closure_es_plus_1109": "v1"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        },
+        {
+          "questionId": "EQ-712d27f5d29c40b6bd7c",
+          "sessionId": "E12c8c04fd14f412fa5906377",
+          "turns": [
+            {
+              "turnId": "E12c8c04fd14f412fa5906377-T001",
+              "index": 0,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": "9007199254740993"
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_large_1109",
+                    "label": "ES大整数评分闭环"
+                  }
+                ],
+                "versions": {
+                  "closure_es_large_1109": "v1"
+                },
+                "dimensions": []
+              }
+            },
+            {
+              "turnId": "E12c8c04fd14f412fa5906377-T002",
+              "index": 1,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": "9007199254740993"
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  "closure_es_large_1109"
+                ],
+                "versions": {
+                  "closure_es_large_1109": "v1"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        },
+        {
+          "questionId": "EQ-926799696812407ba855",
+          "sessionId": "E909fc9beadc34158b877be57",
+          "turns": [
+            {
+              "turnId": "E909fc9beadc34158b877be57-T001",
+              "index": 0,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": 3
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_object_count_1109",
+                    "label": "ES对象计数闭环"
+                  }
+                ],
+                "versions": {
+                  "closure_es_object_count_1109": "v1"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        },
+        {
+          "questionId": "EQ-cc9fb38bafd543ecaf90",
+          "sessionId": "E0554b233f00f48559cebc519",
+          "turns": [
+            {
+              "turnId": "E0554b233f00f48559cebc519-T001",
+              "index": 0,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": null
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_zero_1109",
+                    "label": "ES零分母闭环"
+                  }
+                ],
+                "versions": {
+                  "closure_es_zero_1109": "v1"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        },
+        {
+          "questionId": "EQ-f88de6e63f4c4afd811f",
+          "sessionId": "E8708a9b89a3842fc9c0c95e1",
+          "turns": [
+            {
+              "turnId": "E8708a9b89a3842fc9c0c95e1-T001",
+              "index": 0,
+              "status": "pass",
+              "code": "QUERY_MATCH",
+              "checks": [
+                {
+                  "status": "pass",
+                  "dimension": "time"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "filters"
+                },
+                {
+                  "status": "pass",
+                  "dimension": "result"
+                }
+              ],
+              "rows": [
+                {
+                  "c0": 16.666666666666668
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-11-10T00:00:00+08:00",
+                  "grain": "none",
+                  "start": "2026-10-11T00:00:00+08:00"
+                },
+                "filters": [],
+                "metrics": [
+                  {
+                    "name": "closure_es_ratio_1109",
+                    "label": "ES聚合比值闭环"
+                  }
+                ],
+                "versions": {
+                  "closure_es_ratio_1109": "v1"
+                },
+                "dimensions": []
+              }
+            }
+          ]
+        }
+      ],
+      "questionCount": 6,
+      "turnCount": 7,
+      "quality": {
+        "enabled": true,
+        "passed": true,
+        "code": "QA_EVAL_GATE_PASSED",
+        "message": "固定题集评测门槛通过",
+        "runId": "ER-43f956dea9bd40ada38b"
+      }
+    }
+  },
+  "finalState": {
+    "ontologyId": 10,
+    "viewport": {
+      "width": 2560,
+      "height": 1440
+    },
+    "backendTestsRun": false,
+    "originalGateRestored": true,
+    "gate": {
+      "config": {
+        "enabled": false,
+        "questionIds": [
+          "EQ-5688dc23675b4f74a53f"
+        ],
+        "minPassRate": 1,
+        "maxAgeHours": 24,
+        "userId": "U010001",
+        "tenantId": null,
+        "dataPurpose": null
+      },
+      "quality": {
+        "enabled": false,
+        "passed": true,
+        "code": "QA_EVAL_GATE_DISABLED",
+        "message": "未启用评测门槛"
+      }
+    },
+    "workspaces": [
+      {
+        "id": 10,
+        "workersPaused": true
+      },
+      {
+        "id": 16,
+        "workersPaused": true
+      },
+      {
+        "id": 17,
+        "workersPaused": true
+      },
+      {
+        "id": 18,
+        "workersPaused": true
+      },
+      {
+        "id": 19,
+        "workersPaused": true
+      },
+      {
+        "id": 20,
+        "workersPaused": true
+      }
+    ],
+    "pageSubscription": {
+      "page": "P002",
+      "subscriptionActive": false,
+      "sub": {
+        "on": false,
+        "channel": "站内信",
+        "receivers": [],
+        "when": "每次刷新后",
+        "onlyChanged": false
+      }
+    },
+    "history": {
+      "session": "S0010",
+      "count": 16,
+      "kinds": [
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer",
+        "answer"
+      ],
+      "hiddenCount": 0,
+      "bodyCount": 16
+    },
+    "capabilities": {
+      "status": 200,
+      "elapsedMs": 427,
+      "closureMetrics": [
+        {
+          "id": "closure_es_temperature_total_1109",
+          "version": "v2",
+          "trialReady": true,
+          "inputCapture": {
+            "ready": false,
+            "reason": "RELATION_ES_REQUIRES_PARENT",
+            "message": "普通ES根来源不能捕获全量原始行；固定输入仍须沿真实关系取得有界父键"
+          }
+        },
+        {
+          "id": "closure_es_plus_1109",
+          "version": "v1",
+          "trialReady": true,
+          "inputCapture": {
+            "ready": false,
+            "reason": "RELATION_ES_REQUIRES_PARENT",
+            "message": "普通ES根来源不能捕获全量原始行；固定输入仍须沿真实关系取得有界父键"
+          }
+        },
+        {
+          "id": "closure_es_ratio_1109",
+          "version": "v1",
+          "trialReady": true,
+          "inputCapture": {
+            "ready": false,
+            "reason": "RELATION_ES_REQUIRES_PARENT",
+            "message": "普通ES根来源不能捕获全量原始行；固定输入仍须沿真实关系取得有界父键"
+          }
+        },
+        {
+          "id": "closure_es_zero_1109",
+          "version": "v1",
+          "trialReady": true,
+          "inputCapture": {
+            "ready": false,
+            "reason": "RELATION_ES_REQUIRES_PARENT",
+            "message": "普通ES根来源不能捕获全量原始行；固定输入仍须沿真实关系取得有界父键"
+          }
+        },
+        {
+          "id": "closure_es_large_1109",
+          "version": "v1",
+          "trialReady": true,
+          "inputCapture": {
+            "ready": false,
+            "reason": "RELATION_ES_REQUIRES_PARENT",
+            "message": "普通ES根来源不能捕获全量原始行；固定输入仍须沿真实关系取得有界父键"
+          }
+        },
+        {
+          "id": "closure_es_object_count_1109",
+          "version": "v1",
+          "trialReady": true,
+          "inputCapture": {
+            "ready": false,
+            "reason": "RELATION_ES_REQUIRES_PARENT",
+            "message": "普通ES根来源不能捕获全量原始行；固定输入仍须沿真实关系取得有界父键"
+          }
+        }
+      ]
+    },
+    "releases": [
+      {
+        "status": 200,
+        "elapsedMs": 62
+      },
+      {
+        "status": 200,
+        "elapsedMs": 19
+      },
+      {
+        "status": 200,
+        "elapsedMs": 14
+      }
+    ],
+    "editorLayout": [
+      {
+        "text": "指标查询",
+        "display": "inline-block",
+        "x": 1624,
+        "y": 113.09375,
+        "width": 88
+      },
+      {
+        "text": "动作建议",
+        "display": "inline-block",
+        "x": 1712,
+        "y": 113.09375,
+        "width": 87
+      },
+      {
+        "text": "澄清 / 拒答",
+        "display": "inline-block",
+        "x": 1799,
+        "y": 113.09375,
+        "width": 100.125
+      }
+    ],
+    "finalNavigation": {
+      "errors": [],
+      "failed": []
+    },
+    "passed": true,
+    "services": [
+      {
+        "url": "http://127.0.0.1:8000/healthz",
+        "status": 200,
+        "elapsedMs": 80
+      },
+      {
+        "url": "http://127.0.0.1:8000/readyz",
+        "status": 200,
+        "elapsedMs": 21
+      },
+      {
+        "url": "http://localhost:5280/",
+        "status": 200,
+        "elapsedMs": 38
+      }
+    ],
+    "editorLoadedAndWithinViewport": true,
+    "largeReplay": {
+      "status": 200,
+      "tableValue": "9007199254740993",
+      "doneValue": "9007199254740993"
+    },
+    "taskOwnedBrowserClosed": true,
+    "selectedEvalWorkersRemaining": 0
+  },
+  "unexecuted": [
+    "backend test suites and migration tests",
+    "production load and full fault matrix",
+    "legacy receipt without any historical baseline UI case",
+    "full restricted-identity matrix"
+  ],
+  "boundaries": [
+    "independent external sources do not share an atomic cross-source snapshot",
+    "native ES root input capture requires bounded parent keys through a real relation",
+    "evaluation result/scenario JSON exact integers do not extend top-level visual numeric parameter/filter controls beyond JavaScript safe integer range"
+  ]
+}

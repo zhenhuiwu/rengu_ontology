@@ -11,6 +11,7 @@ from app.common.auth import CurrentUserDep, resolve_user
 from app.common.pagination import MAX_PAGE_SIZE, PageParams
 from app.core import clock
 from app.db.session import SessionDep
+from app.modules.admin.api_keys import require_api_scope
 from app.modules.versioning.repo import ReleaseRepo
 from app.modules.versioning.schemas import CurrentVersionOut, ReleaseDetailOut, ReleaseListOut, ReleaseOut
 from app.modules.versioning.service import VersioningService, get_version_service, next_ver
@@ -45,7 +46,8 @@ async def list_releases(
     )
 
 
-@router.get("/current", response_model=CurrentVersionOut, summary="当前版本与下一个版本号")
+@router.get("/current", dependencies=[Depends(require_api_scope("meta:read"))],
+            response_model=CurrentVersionOut, summary="当前版本与下一个版本号")
 async def current_release(session: SessionDep, _: CurrentUserDep) -> CurrentVersionOut:
     repo = ReleaseRepo(session)
     latest = await repo.latest_metadata()
@@ -75,7 +77,7 @@ async def get_release_snapshot(ver: str, session: SessionDep, svc: ServiceDep, u
         snapshot.pop("functions", None)
     viewer = await resolve_user(session, preview_as) if preview_as else user
     if any(
-        principal.ontology_role != "owner"
+        principal.ontology_role not in ("owner", "editor")
         or principal.func.get("connections") != "manage"
         or principal.func.get("object-types") != "manage"
         for principal in (user, viewer)

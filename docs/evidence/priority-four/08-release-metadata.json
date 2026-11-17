@@ -1,0 +1,226 @@
+{
+  "backendTestsRun": false,
+  "ontology": 16,
+  "currentRequests": [
+    {
+      "elapsedMs": 17,
+      "status": 200,
+      "data": {
+        "current": "v2026.11.8",
+        "next": "v2026.11.9",
+        "release": {
+          "ver": "v2026.11.8",
+          "scope": "formal",
+          "publishedAt": "2026-11-08 22:55:25",
+          "by": "admin",
+          "byId": "U010001",
+          "note": "四项优先修复合成本体完整发布验收",
+          "parentVer": "v2026.11.7",
+          "kind": "发布",
+          "rollbackOf": null,
+          "changeOrderIds": []
+        },
+        "lockVersion": 466,
+        "formalCurrent": "v2026.11.8",
+        "formalRelease": {
+          "ver": "v2026.11.8",
+          "scope": "formal",
+          "publishedAt": "2026-11-08 22:55:25",
+          "by": "admin",
+          "byId": "U010001",
+          "note": "四项优先修复合成本体完整发布验收",
+          "parentVer": "v2026.11.7",
+          "kind": "发布",
+          "rollbackOf": null,
+          "changeOrderIds": []
+        }
+      }
+    },
+    {
+      "elapsedMs": 15,
+      "status": 200,
+      "data": {
+        "current": "v2026.11.8",
+        "next": "v2026.11.9",
+        "release": {
+          "ver": "v2026.11.8",
+          "scope": "formal",
+          "publishedAt": "2026-11-08 22:55:25",
+          "by": "admin",
+          "byId": "U010001",
+          "note": "四项优先修复合成本体完整发布验收",
+          "parentVer": "v2026.11.7",
+          "kind": "发布",
+          "rollbackOf": null,
+          "changeOrderIds": []
+        },
+        "lockVersion": 466,
+        "formalCurrent": "v2026.11.8",
+        "formalRelease": {
+          "ver": "v2026.11.8",
+          "scope": "formal",
+          "publishedAt": "2026-11-08 22:55:25",
+          "by": "admin",
+          "byId": "U010001",
+          "note": "四项优先修复合成本体完整发布验收",
+          "parentVer": "v2026.11.7",
+          "kind": "发布",
+          "rollbackOf": null,
+          "changeOrderIds": []
+        }
+      }
+    },
+    {
+      "elapsedMs": 14,
+      "status": 200,
+      "data": {
+        "current": "v2026.11.8",
+        "next": "v2026.11.9",
+        "release": {
+          "ver": "v2026.11.8",
+          "scope": "formal",
+          "publishedAt": "2026-11-08 22:55:25",
+          "by": "admin",
+          "byId": "U010001",
+          "note": "四项优先修复合成本体完整发布验收",
+          "parentVer": "v2026.11.7",
+          "kind": "发布",
+          "rollbackOf": null,
+          "changeOrderIds": []
+        },
+        "lockVersion": 466,
+        "formalCurrent": "v2026.11.8",
+        "formalRelease": {
+          "ver": "v2026.11.8",
+          "scope": "formal",
+          "publishedAt": "2026-11-08 22:55:25",
+          "by": "admin",
+          "byId": "U010001",
+          "note": "四项优先修复合成本体完整发布验收",
+          "parentVer": "v2026.11.7",
+          "kind": "发布",
+          "rollbackOf": null,
+          "changeOrderIds": []
+        }
+      }
+    }
+  ],
+  "formalPublish": {
+    "status": 201,
+    "data": {
+      "ver": "v2026.11.8",
+      "scope": "formal",
+      "publishedAt": "2026-11-08 22:55:25",
+      "by": "admin",
+      "byId": "U010001",
+      "note": "四项优先修复合成本体完整发布验收",
+      "parentVer": "v2026.11.7",
+      "kind": "发布",
+      "rollbackOf": null,
+      "changeOrderIds": []
+    }
+  },
+  "paged": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "ver": "v2026.11.8",
+          "scope": "formal",
+          "publishedAt": "2026-11-08 22:55:25",
+          "by": "admin",
+          "byId": "U010001",
+          "note": "四项优先修复合成本体完整发布验收",
+          "parentVer": "v2026.11.7",
+          "kind": "发布",
+          "rollbackOf": null,
+          "changeOrderIds": []
+        }
+      ],
+      "current": "v2026.11.8",
+      "total": 1,
+      "page": 1,
+      "size": 1
+    }
+  },
+  "picker": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "ver": "v2026.11.8",
+          "scope": "formal",
+          "publishedAt": "2026-11-08 22:55:25",
+          "by": "admin",
+          "byId": "U010001",
+          "note": "四项优先修复合成本体完整发布验收",
+          "parentVer": "v2026.11.7",
+          "kind": "发布",
+          "rollbackOf": null,
+          "changeOrderIds": []
+        }
+      ],
+      "current": "v2026.11.8"
+    }
+  },
+  "detail": {
+    "status": 200,
+    "data": {
+      "ver": "v2026.11.8",
+      "scope": "formal",
+      "publishedAt": "2026-11-08 22:55:25",
+      "by": "admin",
+      "byId": "U010001",
+      "note": "四项优先修复合成本体完整发布验收",
+      "parentVer": "v2026.11.7",
+      "kind": "发布",
+      "rollbackOf": null,
+      "changeOrderIds": [],
+      "snapshotSha256": "dacdb932feb561a581c81db1f60f6bea83888e02bb602c673dbd94ed3f94a75d",
+      "changeSummary": {
+        "snapshot": "complete",
+        "changeOrders": 0
+      }
+    }
+  },
+  "snapshot": {
+    "status": 200,
+    "keys": [
+      "links",
+      "rules",
+      "terms",
+      "metrics",
+      "qaPaths",
+      "functions",
+      "dimensions",
+      "eventTypes",
+      "lifecycles",
+      "properties",
+      "actionTypes",
+      "objectTypes",
+      "qualityChecks",
+      "objectBindings",
+      "objectInterfaces",
+      "sharedProperties"
+    ]
+  },
+  "workspaces": [
+    {
+      "ontology": 1,
+      "workersPaused": true
+    },
+    {
+      "ontology": 8,
+      "workersPaused": true
+    },
+    {
+      "ontology": 10,
+      "workersPaused": true
+    },
+    {
+      "ontology": 16,
+      "workersPaused": true
+    }
+  ],
+  "passed": true
+}

@@ -1,0 +1,231 @@
+{
+  "saved": {
+    "status": 200,
+    "data": {
+      "revision": 5
+    }
+  },
+  "session": "S0005",
+  "read": {
+    "turn": {
+      "id": "S0005-T001",
+      "kind": "answer",
+      "time": "2026-11-07 00:28:32",
+      "question": "仅查询MirrorDeviceObservation的record_id和temperature，不排序、不筛选、不聚合，不限时间。",
+      "answer": {
+        "card": "table",
+        "text": "查询返回 共 4 行。 时间范围：未限定，按当前口径及权限范围查询。",
+        "basis": {
+          "perm": "已按行级权限过滤",
+          "notes": [
+            "数据直接查询 Elasticsearch，未复制到平台镜像。"
+          ],
+          "scope": "",
+          "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+          "timeRange": "未限定",
+          "sessionCaliber": null
+        },
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": "M1-OLD",
+              "c1": 10
+            },
+            {
+              "c0": "M1-NEW",
+              "c1": 20
+            },
+            {
+              "c0": "M2",
+              "c1": 20
+            },
+            {
+              "c0": "M999",
+              "c1": 99
+            }
+          ],
+          "paged": false,
+          "title": "仅查询MirrorDeviceObservation的rec",
+          "total": 4,
+          "columns": [
+            {
+              "key": "c0",
+              "title": "record_id",
+              "dataType": "text"
+            },
+            {
+              "key": "c1",
+              "align": "right",
+              "title": "temperature"
+            }
+          ],
+          "summary": "共 4 行"
+        },
+        "dataAsOf": null,
+        "dataSources": [
+          {
+            "mode": "native",
+            "index": "rengu-es-multisource-mw5485sf",
+            "readMode": "native",
+            "objectType": "MirrorDeviceObservation",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-001"
+          }
+        ]
+      },
+      "pinnable": true
+    },
+    "body": "使用/\n操作中心/\n智能助手\n智能助手\n新建会话\n历史会话5\n全部时间\n今天\n仅查询MirrorDeviceObser\n开始新的问题：只查MirrorDevic\n仅查询MirrorDeviceObser\n新会话\n仅查询MirrorDeviceObser\n2026-11-07 00:28:32\n仅查询MirrorDeviceObservation的record_id和temperature，不排序、不筛选、不聚合，不限时间。\na\n查询返回 共 4 行。 时间范围：未限定，按当前口径及权限范围查询。\n表格\n柱状图\n折线图\n共 4 行\nrecord_id\ttemperature\n\n \n\t\n \n\nM1-OLD\t10\nM1-NEW\t20\nM2\t20\nM999\t99\n数据来源Elasticsearch\n发送"
+  },
+  "alias-sort": {
+    "turn": {
+      "id": "S0005-T001",
+      "kind": "answer",
+      "time": "2026-11-07 00:28:32",
+      "question": "仅查询MirrorDeviceObservation的record_id和temperature，不排序、不筛选、不聚合，不限时间。",
+      "answer": {
+        "card": "table",
+        "text": "查询返回 共 4 行。 时间范围：未限定，按当前口径及权限范围查询。",
+        "basis": {
+          "perm": "已按行级权限过滤",
+          "notes": [
+            "数据直接查询 Elasticsearch，未复制到平台镜像。"
+          ],
+          "scope": "",
+          "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+          "timeRange": "未限定",
+          "sessionCaliber": null
+        },
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": "M1-OLD",
+              "c1": 10
+            },
+            {
+              "c0": "M1-NEW",
+              "c1": 20
+            },
+            {
+              "c0": "M2",
+              "c1": 20
+            },
+            {
+              "c0": "M999",
+              "c1": 99
+            }
+          ],
+          "paged": false,
+          "title": "仅查询MirrorDeviceObservation的rec",
+          "total": 4,
+          "columns": [
+            {
+              "key": "c0",
+              "title": "record_id",
+              "dataType": "text"
+            },
+            {
+              "key": "c1",
+              "align": "right",
+              "title": "temperature"
+            }
+          ],
+          "summary": "共 4 行"
+        },
+        "dataAsOf": null,
+        "dataSources": [
+          {
+            "mode": "native",
+            "index": "rengu-es-multisource-mw5485sf",
+            "readMode": "native",
+            "objectType": "MirrorDeviceObservation",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-001"
+          }
+        ]
+      },
+      "pinnable": true
+    },
+    "body": "使用/\n操作中心/\n智能助手\n智能助手\n新建会话\n历史会话5\n全部时间\n今天\n仅查询MirrorDeviceObser\n开始新的问题：只查MirrorDevic\n仅查询MirrorDeviceObser\n新会话\n仅查询MirrorDeviceObser\n2026-11-07 00:28:32\n仅查询MirrorDeviceObservation的record_id和temperature，不排序、不筛选、不聚合，不限时间。\na\n查询返回 共 4 行。 时间范围：未限定，按当前口径及权限范围查询。\n表格\n柱状图\n折线图\n共 4 行\nrecord_id\ttemperature\n\n \n\t\n \n\nM1-OLD\t10\nM1-NEW\t20\nM2\t20\nM999\t99\n数据来源Elasticsearch\n开始新的问题：读取MirrorDeviceObservation的temperature，显示别名为“观测温度”，必须按该输出别名“观测温度”降序排列，不改变其他条件、不限时间。\na\n原问题尚未确认保存\n复制原问题\n恢复到输入框\n会话已同步，未确认原问题已保存（角色未获得相应用途、操作或标签等级授权（GOVERNANCE_DENIED））；请核对历史后再发送。\n发送"
+  },
+  "aggregate-alias-sort": {
+    "turn": {
+      "id": "S0005-T001",
+      "kind": "answer",
+      "time": "2026-11-07 00:28:32",
+      "question": "仅查询MirrorDeviceObservation的record_id和temperature，不排序、不筛选、不聚合，不限时间。",
+      "answer": {
+        "card": "table",
+        "text": "查询返回 共 4 行。 时间范围：未限定，按当前口径及权限范围查询。",
+        "basis": {
+          "perm": "已按行级权限过滤",
+          "notes": [
+            "数据直接查询 Elasticsearch，未复制到平台镜像。"
+          ],
+          "scope": "",
+          "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+          "timeRange": "未限定",
+          "sessionCaliber": null
+        },
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": "M1-OLD",
+              "c1": 10
+            },
+            {
+              "c0": "M1-NEW",
+              "c1": 20
+            },
+            {
+              "c0": "M2",
+              "c1": 20
+            },
+            {
+              "c0": "M999",
+              "c1": 99
+            }
+          ],
+          "paged": false,
+          "title": "仅查询MirrorDeviceObservation的rec",
+          "total": 4,
+          "columns": [
+            {
+              "key": "c0",
+              "title": "record_id",
+              "dataType": "text"
+            },
+            {
+              "key": "c1",
+              "align": "right",
+              "title": "temperature"
+            }
+          ],
+          "summary": "共 4 行"
+        },
+        "dataAsOf": null,
+        "dataSources": [
+          {
+            "mode": "native",
+            "index": "rengu-es-multisource-mw5485sf",
+            "readMode": "native",
+            "objectType": "MirrorDeviceObservation",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-001"
+          }
+        ]
+      },
+      "pinnable": true
+    },
+    "body": "使用/\n操作中心/\n智能助手\n智能助手\n新建会话\n历史会话5\n全部时间\n今天\n仅查询MirrorDeviceObser\n开始新的问题：只查MirrorDevic\n仅查询MirrorDeviceObser\n新会话\n仅查询MirrorDeviceObser\n2026-11-07 00:28:32\n仅查询MirrorDeviceObservation的record_id和temperature，不排序、不筛选、不聚合，不限时间。\na\n查询返回 共 4 行。 时间范围：未限定，按当前口径及权限范围查询。\n表格\n柱状图\n折线图\n共 4 行\nrecord_id\ttemperature\n\n \n\t\n \n\nM1-OLD\t10\nM1-NEW\t20\nM2\t20\nM999\t99\n数据来源Elasticsearch\n开始新的问题：仅按MirrorDeviceObservation的group_kind分组，计算temperature总和并显示为“温度合计”，必须按输出别名“温度合计”降序排序，不限时间。\na\n原问题尚未确认保存\n复制原问题\n恢复到输入框\n会话已同步，未确认原问题已保存（角色未获得相应用途、操作或标签等级授权（GOVERNANCE_DENIED））；请核对历史后再发送。\n发送"
+  },
+  "restored": {
+    "status": 200,
+    "data": {
+      "revision": 6
+    }
+  }
+}

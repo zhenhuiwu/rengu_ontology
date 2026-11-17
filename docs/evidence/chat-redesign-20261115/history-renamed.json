@@ -1,0 +1,44 @@
+{
+  "path": "/api/qa/v1/sessions/S0009",
+  "status": 200,
+  "at": "2026-11-15T10:58:24.916Z",
+  "body": {
+    "id": "S0009",
+    "title": "界面验收·资产盘点说明",
+    "date": "2026-11-15",
+    "scope": null,
+    "caliber": null,
+    "ownerId": "U010001",
+    "turns": [
+      {
+        "id": "S0009-T001",
+        "kind": "answer",
+        "time": "2026-11-15 18:27:58",
+        "question": "用两句话解释资产盘点能帮我解决什么问题。",
+        "answer": {
+          "card": "text",
+          "text": "资产盘点能帮你把“账面上登记的资产”与“现场实际存在的资产”逐项核对一致，从而发现盘盈、盘亏、重复登记、账实不符等问题，让资产台账真实可信。它还能明确每项资产的位置、使用人、使用状态和责任人，为采购决策、成本分摊、审计合规和闲置资产再利用提供依据，减少资产流失和重复购买。",
+          "basis": {
+            "scope": null,
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "evidence": [],
+          "consistency": null,
+          "dataSources": [],
+          "sourceLabel": "本会话与模型知识",
+          "completeness": {
+            "total": null,
+            "complete": null,
+            "nextPage": null,
+            "truncated": false
+          },
+          "discoveryReads": [],
+          "queryExecution": null,
+          "conditionChecks": []
+        },
+        "pinnable": false
+      }
+    ]
+  }
+}

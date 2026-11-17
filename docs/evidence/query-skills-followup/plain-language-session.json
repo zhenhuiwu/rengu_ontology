@@ -1,0 +1,437 @@
+{
+  "ontology": 10,
+  "steps": [
+    {
+      "name": "plain-dictionary-and-knowledge",
+      "question": "可用的验收高分设备有哪些？给我编号和分数。",
+      "elapsedMs": 3400,
+      "turn": {
+        "id": "S0029-T001",
+        "kind": "answer",
+        "time": "2026-11-07 02:07:46",
+        "question": "可用的验收高分设备有哪些？给我编号和分数。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 2,
+                "c1": 40
+              }
+            ],
+            "paged": false,
+            "title": "可用的验收高分设备有哪些？给我编号和分数。",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "编号"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "分数"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "plain-negation",
+      "question": "排除可用的，其余条件不变。",
+      "elapsedMs": 3244,
+      "turn": {
+        "id": "S0029-T002",
+        "kind": "answer",
+        "time": "2026-11-07 02:07:49",
+        "question": "排除可用的，其余条件不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 1 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [
+                  {
+                    "op": "ne",
+                    "field": "reliability_device.status",
+                    "value": "ready"
+                  }
+                ],
+                "replace": [
+                  "reliability_device.status"
+                ],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0029-T001"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 3,
+                "c1": 45
+              }
+            ],
+            "paged": false,
+            "title": "排除可用的，其余条件不变。",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "编号"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "分数"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "count-this-batch",
+      "question": "这批有多少台？",
+      "elapsedMs": 4372,
+      "turn": {
+        "id": "S0029-T003",
+        "kind": "answer",
+        "time": "2026-11-07 02:07:54",
+        "question": "这批有多少台？",
+        "answer": {
+          "card": "table",
+          "text": "数量：1",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": true,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0029-T002"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 1
+              }
+            ],
+            "paged": false,
+            "title": "这批有多少台？",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "数量"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "plain-new-metric",
+      "question": "上面的筛选结束。验收设备数是多少？",
+      "elapsedMs": 3659,
+      "turn": {
+        "id": "S0029-T004",
+        "kind": "answer",
+        "time": "2026-11-07 02:07:58",
+        "question": "上面的筛选结束。验收设备数是多少？",
+        "answer": {
+          "card": "table",
+          "text": "验收设备数：3",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "指标层（MetricFlow 导出 + 内置编译器生成 SQL）",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 3
+              }
+            ],
+            "paged": false,
+            "title": "上面的筛选结束。验收设备数是多少？",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "验收设备数"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "metricQuery": {
+            "time": null,
+            "filters": [],
+            "metrics": [
+              {
+                "name": "qa_skill_device_count",
+                "label": "验收设备数"
+              }
+            ],
+            "dimensions": []
+          },
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    }
+  ],
+  "backendTestsRun": false,
+  "session": "S0029",
+  "passed": true
+}

@@ -1,0 +1,37 @@
+{
+  "type": "人大金仓 KingbaseES",
+  "fields": [
+    {
+      "type": "text",
+      "disabled": false
+    },
+    {
+      "type": "text",
+      "disabled": false
+    },
+    {
+      "type": "search",
+      "disabled": false
+    },
+    {
+      "type": "text",
+      "disabled": true
+    },
+    {
+      "type": "text",
+      "disabled": true
+    },
+    {
+      "type": "text",
+      "disabled": true
+    },
+    {
+      "type": "text",
+      "disabled": true
+    },
+    {
+      "type": "password",
+      "disabled": true
+    }
+  ]
+}

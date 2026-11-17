@@ -1,4 +1,4 @@
-"""固定受控对象的质量检查；不执行用户 SQL，不生成演示结果。"""
+"""按已发布对象及显式字段绑定执行质量检查。"""
 
 import re
 from datetime import datetime, timedelta
@@ -10,49 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.auth import CurrentUser
 from app.common.ontology import require_ontology_id
 from app.common.pagination import PageParams
-from app.common.row_filter import apply_row_filter
 from app.core import clock
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
 from app.core.schema import _fmt_dt
 from app.core.schema import _fmt_dt_seconds as _display_dt
-from app.modules.biz.governance import ORDER_COLUMNS, ORDER_LINKS, PRODUCT_COLUMNS, STORE_COLUMNS
-from app.modules.biz.models import BizOrder, OrderLine, Product, Store
 from app.modules.data.quality_models import QualityCheck, QualityRun, QualityScheduleCursor
 from app.modules.static.models import ObjectType
-
-# name, ORM, business key, null field, source time, foreign reference
-TARGETS = {
-    "order": (
-        BizOrder,
-        BizOrder.code,
-        BizOrder.store_id,
-        BizOrder.created_at_biz,
-        (BizOrder.store_id, Store.id),
-    ),
-    "order_line": (OrderLine, OrderLine.id, OrderLine.product_id, None, (OrderLine.product_id, Product.id)),
-    "store": (Store, Store.code, Store.big_region, None, None),
-    "product": (Product, Product.code, Product.category, None, None),
-}
-KINDS = ["新鲜度", "空值率", "唯一性", "引用完整性"]
-
-
-def kinds(code: str, ontology_id: int) -> list[str]:
-    t = TARGETS.get(code) if ontology_id == 1 else None
-    return [
-        k for k in KINDS if t and (k not in {"新鲜度", "引用完整性"} or (t[3] if k == "新鲜度" else t[4]))
-    ]
-
-
-def rule_text(code: str, kind: str) -> str:
-    t = TARGETS[code]
-    if kind == "新鲜度":
-        return "最新下单时间距检测时刻的延迟"
-    if kind == "空值率":
-        return f"{t[2].key} 为空的比例"
-    if kind == "唯一性":
-        return f"{t[1].key} 不重复"
-    return f"{t[4][0].key} 引用 {t[4][1].table.name}.{t[4][1].key}"
 
 
 async def quality_binding(session, code, field, kind):
@@ -128,8 +92,8 @@ async def meta(session: AsyncSession, ver: str | None = None, user: CurrentUser 
             {
                 "key": code,
                 "name": row.get("name", code),
-                "kinds": kinds(code, require_ontology_id(session)),
-                "rules": {k: rule_text(code, k) for k in kinds(code, require_ontology_id(session))},
+                "kinds": [],
+                "rules": {},
             }
             for code, row in snapshot.get("objectTypes", {}).items()
         ]
@@ -151,10 +115,10 @@ async def meta(session: AsyncSession, ver: str | None = None, user: CurrentUser 
         {
             "key": t.code,
             "name": t.display_name,
-            "kinds": kinds(t.code, require_ontology_id(session)) or ([k for k, fields in fields_by_kind(bindings[t.code]).items() if fields] if t.code in bindings else []),
-            "fields": sorted(bindings[t.code].projection) if t.code in bindings and not kinds(t.code, require_ontology_id(session)) else [],
-            "fieldsByKind": fields_by_kind(bindings[t.code]) if t.code in bindings and not kinds(t.code, require_ontology_id(session)) else {},
-            "rules": {k: rule_text(t.code, k) for k in kinds(t.code, require_ontology_id(session))},
+            "kinds": [k for k, fields in fields_by_kind(bindings[t.code]).items() if fields] if t.code in bindings else [],
+            "fields": sorted(bindings[t.code].projection) if t.code in bindings else [],
+            "fieldsByKind": fields_by_kind(bindings[t.code]) if t.code in bindings else {},
+            "rules": {},
         }
         for t in (await session.scalars(select(ObjectType).order_by(ObjectType.id))).all()
     ]
@@ -403,9 +367,7 @@ async def list_checks(session, owner, page: PageParams, type_key=None, kind=None
                 else obj.display_name
                 if obj
                 else value["typeKey"],
-                "rule": f'{value["field"]} · {value["kind"]}' if value.get("field") else rule_text(value["typeKey"], value["kind"])
-                if value["kind"] in kinds(value["typeKey"], require_ontology_id(session))
-                else "—",
+                "rule": f'{value["field"]} · {value["kind"]}' if value.get("field") else value["kind"],
                 "actual": run.actual if run else "尚未运行",
                 "result": run.result if run else "未运行",
                 "lastRun": _display_dt(run.time) if run else "",
@@ -455,16 +417,6 @@ async def list_checks(session, owner, page: PageParams, type_key=None, kind=None
     }
 
 
-async def visible_query(user: CurrentUser, code: str):
-    model = TARGETS[code][0]
-    query = select(model.__table__)
-    if code == "order_line":
-        orders = await apply_row_filter(select(BizOrder.id), user, "order", ORDER_COLUMNS, ORDER_LINKS)
-        return query.where(OrderLine.order_id.in_(orders))
-    columns = {"order": ORDER_COLUMNS, "store": STORE_COLUMNS, "product": PRODUCT_COLUMNS}[code]
-    return await apply_row_filter(query, user, code, columns, ORDER_LINKS if code == "order" else {})
-
-
 async def evaluate(session: AsyncSession, user: CurrentUser, code: str, kind: str, limit: float, field: str | None = None, format_rule: str | None = None):
     if field:
         from app.common.sql_guard import run_guarded
@@ -505,42 +457,8 @@ async def evaluate(session: AsyncSession, user: CurrentUser, code: str, kind: st
         value = bad / total * 100 if kind == "空值率" else bad
         actual = f"{value:.2f}%（{bad}/{total} 条）" if kind == "空值率" else f"不合格 {bad} 条（{format_rule}）" if kind == "格式" else f"重复 {bad} 条"
         return ("通过" if value <= limit else "失败"), actual, None
-    if require_ontology_id(session) != 1:
-        raise AppError(
-            "当前本体尚未绑定可执行的数据质量检查数据源", code="DATA_NOT_CONFIGURED", status_code=503
-        )
-    t = TARGETS[code]
-    source = (await visible_query(user, code)).subquery()
-    total = await session.scalar(select(func.count()).select_from(source))
-    if not total:
-        return "无数据", "当前可见范围没有记录，未判定通过或失败", None
-    latest = None
-    if kind == "新鲜度":
-        latest = await session.scalar(select(func.max(source.c[t[3].key])))
-        if latest is None:
-            return "无数据", "没有有效的业务时间", None
-        value = (clock.now() - latest).total_seconds() / 3600
-        actual = f"最新下单时间 {_fmt_dt(latest)}，延迟 {value:.2f} 小时"
-        passed = 0 <= value <= limit
-    elif kind == "空值率":
-        count = await session.scalar(
-            select(func.count()).select_from(source).where(source.c[t[2].key].is_(None))
-        )
-        value = count / total * 100
-        actual, passed = f"{value:.2f}%（{count}/{total} 条）", value <= limit
-    elif kind == "唯一性":
-        distinct = await session.scalar(select(func.count(func.distinct(source.c[t[1].key]))))
-        value = total - distinct
-        actual, passed = f"重复 {value} 条（按 {t[1].key}）", value <= limit
-    else:
-        local, foreign = t[4]
-        value = await session.scalar(
-            select(func.count())
-            .select_from(source)
-            .where(~select(foreign).where(foreign == source.c[local.key]).exists())
-        )
-        actual, passed = f"找不到 {value} 条", value <= limit
-    return "通过" if passed else "失败", actual, latest
+    raise AppError("原检查未保存明确的检查字段，请在原检查中配置字段后继续",
+                   code="QUALITY_NOT_CONFIGURED", status_code=422)
 
 
 async def execute_check(
@@ -570,7 +488,7 @@ async def execute_check(
             "name": check.name,
             "typeKey": obj.code,
             "kind": check.kind,
-            "rule": f"{check.field} · {check.kind}" if check.field else rule_text(obj.code, check.kind),
+            "rule": f"{check.field} · {check.kind}" if check.field else check.kind,
             "field": check.field,
             "formatRule": check.format_rule,
             "threshold": check.threshold,

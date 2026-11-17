@@ -1,0 +1,18 @@
+{
+  "api": 200,
+  "frontend": 200,
+  "release": "v2026.11.16",
+  "workersPaused": true,
+  "governanceRevision": 6,
+  "governanceRemainsEmpty": true,
+  "sqlMirror": {
+    "count": 3,
+    "mode": "mirror",
+    "complete": "full"
+  },
+  "es": {
+    "count": 4,
+    "mode": "native"
+  },
+  "backendTestsRun": false
+}

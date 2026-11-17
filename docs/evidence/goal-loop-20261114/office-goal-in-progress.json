@@ -1,0 +1,2073 @@
+{
+  "savedAt": "2026-11-13T23:29:23.736Z",
+  "workspace": 23,
+  "goal": {
+    "id": "QT-ab09924210eb4be496d85dde6c689d8c",
+    "version": 147,
+    "goal": "为发生故障的这台办公设备持续推进维修：先计算已发布的办公设备故障数量和位置缺失数量指标，调用办公台账异常评估函数，再启动办公异常核查流程；根据实际结果建立工单并指派可办理人员，等待真实维修反馈和人工验收，返修后继续原目标，验收通过后关单。",
+    "relationId": null,
+    "readMode": "current",
+    "inspectionType": "goal-agent-v1",
+    "taskType": "goal-agent-v1",
+    "goalRevision": 1,
+    "qualityGoal": null,
+    "officeGoal": null,
+    "goalRuntime": {
+      "done": {
+        "open_ticket": "r1s037",
+        "assign_ticket": "r1s038"
+      },
+      "goal": "为发生故障的这台办公设备持续推进维修：先计算已发布的办公设备故障数量和位置缺失数量指标，调用办公台账异常评估函数，再启动办公异常核查流程；根据实际结果建立工单并指派可办理人员，等待真实维修反馈和人工验收，返修后继续原目标，验收通过后关单。",
+      "mode": "auto",
+      "plan": {
+        "steps": [
+          {
+            "id": "open_ticket",
+            "name": "为目标故障设备建立维修工单",
+            "tool": "office_operation",
+            "arguments": {
+              "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+              "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+              "priority": "normal",
+              "operation": "open_ticket"
+            },
+            "dependsOn": []
+          },
+          {
+            "id": "assign_ticket",
+            "name": "指派可办理人员 U010001 处理工单",
+            "tool": "office_operation",
+            "arguments": {
+              "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+              "assignee": "U010001",
+              "operation": "assign_ticket"
+            },
+            "dependsOn": [
+              "open_ticket"
+            ]
+          }
+        ],
+        "summary": "已完成全部前置查询与计算：已发布指标显示当前故障设备 1 台、位置缺失 0 台；办公台账异常评估函数（FN-001 v1.0.0）返回 pendingCount=1、repairRequired=true、inventoryRequired=false；办公异常核查流程 v1 已运行并成功。目标设备 OA-4d1fe3d2ae13dd0a2f61e85b（打印机，health=fault，location=软件验收区）当前无工单。可办理人员搜索结果仅有 U010001（admin），据此建立工单并指派。维修反馈与验收须由人提交，故本计划只覆盖建单与指派；待真实维修反馈与人工验收通过后，再另行关单，不以建单或指派代替目标达成。",
+        "acceptance": {
+          "op": "eq",
+          "kind": "office_ticket",
+          "field": null,
+          "match": {},
+          "query": {},
+          "metric": null,
+          "measure": "count",
+          "outcome": "closed",
+          "version": null,
+          "assetIds": [
+            "OA-4d1fe3d2ae13dd0a2f61e85b"
+          ],
+          "assignee": null,
+          "children": [],
+          "expected": null,
+          "objectId": null,
+          "priority": "normal",
+          "objectType": null,
+          "maxGapSeconds": 120,
+          "durationSeconds": 60,
+          "intervalSeconds": 60,
+          "freshnessSeconds": 300
+        }
+      },
+      "phase": "verifying",
+      "scope": [
+        {
+          "objectIds": [
+            "OA-4d1fe3d2ae13dd0a2f61e85b"
+          ],
+          "collection": null,
+          "objectType": "office.asset"
+        }
+      ],
+      "domain": "office-maintenance",
+      "events": [
+        {
+          "at": "2026-11-13T23:04:26.681782+00:00",
+          "id": "outbox:660",
+          "type": "office.asset.changed",
+          "objectId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+          "objectType": "office.asset"
+        }
+      ],
+      "answers": [],
+      "version": 2,
+      "deadline": "2026-11-20T23:04:27.157958+00:00",
+      "planHash": "67e5538635afba567ac77bac4e7cc59ad52a19a34b58c49ac7bd17ea31c830e9",
+      "lastIssue": {
+        "code": "QA_TASK_READ_FAILED",
+        "message": "本次处理未完成，请查看任务进展后继续"
+      },
+      "acceptance": {
+        "op": "eq",
+        "kind": "office_ticket",
+        "field": null,
+        "match": {},
+        "query": {},
+        "metric": null,
+        "measure": "count",
+        "outcome": "closed",
+        "version": null,
+        "assetIds": [
+          "OA-4d1fe3d2ae13dd0a2f61e85b"
+        ],
+        "assignee": null,
+        "children": [],
+        "expected": null,
+        "objectId": null,
+        "priority": "normal",
+        "objectType": null,
+        "maxGapSeconds": 120,
+        "durationSeconds": 60,
+        "intervalSeconds": 60,
+        "freshnessSeconds": 300
+      },
+      "eventCount": 1,
+      "waitChecks": 1,
+      "corrections": 0,
+      "deliverable": "business",
+      "dependencies": {
+        "functions:FN-001": {
+          "id": "FN-001",
+          "kind": "functions",
+          "version": "239f326506c1375b0412ed754f3f52a39fcd837727fdb2ce417f830dddaccc00"
+        },
+        "metrics:M-795827e4-faults": {
+          "id": "M-795827e4-faults",
+          "kind": "metrics",
+          "version": "9d0bc37b6b624c018705eead24f8488047a46154b8cf98fee55426ecb1013af5"
+        },
+        "automations:AF-OFFICE-795827e4": {
+          "id": "AF-OFFICE-795827e4",
+          "kind": "automations",
+          "version": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd"
+        },
+        "metrics:M-795827e4-missing_locations": {
+          "id": "M-795827e4-missing_locations",
+          "kind": "metrics",
+          "version": "fc71f1fe2f75f013b31c63c1b38225a2ec3d4161e299bc617927d89a638bf3a1"
+        }
+      },
+      "eventRevision": 1,
+      "officeTargets": {
+        "OA-4d1fe3d2ae13dd0a2f61e85b": "WO-50fb972bf3d141ad"
+      },
+      "planGeneration": 1,
+      "resourceStatus": {
+        "status": "succeeded",
+        "resources": [
+          {
+            "phase": "waiting_workflow",
+            "status": "succeeded",
+            "message": null,
+            "receipt": {
+              "id": "FLOW-3444c3ee6b764f9ba13f",
+              "name": "办公异常核查流程",
+              "actor": "U010001",
+              "phase": "forward",
+              "state": "succeeded",
+              "steps": [
+                {
+                  "id": "assess",
+                  "kind": "function",
+                  "name": "计算办公异常待办",
+                  "jobId": null,
+                  "phase": "forward",
+                  "state": "succeeded",
+                  "action": null,
+                  "inputs": {
+                    "fault_count": 1,
+                    "missing_locations": 0
+                  },
+                  "result": {
+                    "output": {
+                      "pendingCount": 1,
+                      "repairRequired": true,
+                      "inventoryRequired": false
+                    },
+                    "invocationId": "FI-54478f25f9d047ab9ef818378ad6d1ce"
+                  },
+                  "history": [],
+                  "attempts": 1,
+                  "errorCode": null,
+                  "startedAt": "2026-11-14 07:18:07",
+                  "finishedAt": "2026-11-14 07:18:07",
+                  "errorMessage": null
+                },
+                {
+                  "id": "route",
+                  "kind": "branch",
+                  "name": "按实际异常决定是否需要处理",
+                  "jobId": null,
+                  "phase": "forward",
+                  "state": "succeeded",
+                  "action": null,
+                  "inputs": null,
+                  "result": {
+                    "matched": true
+                  },
+                  "history": [],
+                  "attempts": 1,
+                  "errorCode": null,
+                  "startedAt": "2026-11-14 07:18:07",
+                  "finishedAt": "2026-11-14 07:18:07",
+                  "errorMessage": null
+                }
+              ],
+              "cursor": null,
+              "inputs": {
+                "fault_count": 1,
+                "missing_locations": 0
+              },
+              "origin": {
+                "kind": "goal"
+              },
+              "version": 1,
+              "errorCode": null,
+              "expiresAt": "2026-11-14 08:18:05",
+              "startedAt": "2026-11-14 07:18:05",
+              "definition": {
+                "code": "AF-OFFICE-795827e4",
+                "steps": [
+                  {
+                    "id": "assess",
+                    "kind": "function",
+                    "name": "计算办公异常待办",
+                    "next": null,
+                    "calls": [],
+                    "items": null,
+                    "params": {
+                      "fault_count": {
+                        "path": "fault_count",
+                        "value": null,
+                        "source": "input"
+                      },
+                      "missing_locations": {
+                        "path": "missing_locations",
+                        "value": null,
+                        "source": "input"
+                      }
+                    },
+                    "target": "FN-001",
+                    "version": "v1.0.0",
+                    "objectId": null,
+                    "condition": null,
+                    "otherwise": null,
+                    "collection": null,
+                    "concurrency": 1,
+                    "repeatCount": 1,
+                    "compensation": null
+                  },
+                  {
+                    "id": "route",
+                    "kind": "branch",
+                    "name": "按实际异常决定是否需要处理",
+                    "next": "__end__",
+                    "calls": [],
+                    "items": null,
+                    "params": {},
+                    "target": "",
+                    "version": "",
+                    "objectId": null,
+                    "condition": {
+                      "op": "gt",
+                      "left": {
+                        "path": "assess.output.pendingCount",
+                        "value": null,
+                        "source": "step"
+                      },
+                      "right": {
+                        "path": "",
+                        "value": 0,
+                        "source": "literal"
+                      }
+                    },
+                    "otherwise": "__end__",
+                    "collection": null,
+                    "concurrency": 1,
+                    "repeatCount": 1,
+                    "compensation": null
+                  }
+                ],
+                "inputs": [
+                  {
+                    "api": "fault_count",
+                    "name": "故障设备数量",
+                    "type": "integer",
+                    "required": true
+                  },
+                  {
+                    "api": "missing_locations",
+                    "name": "位置缺失数量",
+                    "type": "integer",
+                    "required": true
+                  }
+                ],
+                "failure": "stop",
+                "validitySeconds": 3600
+              },
+              "finishedAt": "2026-11-14 07:18:07",
+              "automationId": "AF-OFFICE-795827e4",
+              "errorMessage": null,
+              "valuesUnavailable": null
+            },
+            "resource": {
+              "id": "FLOW-3444c3ee6b764f9ba13f",
+              "kind": "automation"
+            },
+            "unknownFunctions": []
+          }
+        ]
+      },
+      "acceptanceState": {},
+      "acceptanceLabels": {},
+      "approvalSnapshot": "48d13a46b1ed98ba9559c3266a2f3a26132d7a3451d0c322092d3cc7f9505797",
+      "planVerification": [
+        {
+          "kind": "office_ticket",
+          "outcome": "assigned",
+          "assetIds": [
+            "OA-4d1fe3d2ae13dd0a2f61e85b"
+          ],
+          "assignee": "U010001",
+          "priority": "normal"
+        }
+      ],
+      "remainingSeconds": 1132.422351,
+      "officeRequirement": null,
+      "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e"
+    },
+    "olderStepsCursor": 73,
+    "nextWakeAt": null,
+    "acceptance": null,
+    "origin": {
+      "kind": "event",
+      "eventId": "outbox:660",
+      "triggerId": "GT-533d61e5a9be591f1f08cd4f",
+      "businessKey": "OA-4d1fe3d2ae13dd0a2f61e85b",
+      "triggerChain": [
+        "GT-533d61e5a9be591f1f08cd4f"
+      ],
+      "triggerVersion": 2
+    },
+    "conversationId": null,
+    "allowActions": false,
+    "actionSuggestions": false,
+    "readOnlyConstraint": false,
+    "messages": [],
+    "revisions": [
+      {
+        "at": "2026-11-14 07:04:27",
+        "goal": "为发生故障的这台办公设备持续推进维修：先计算已发布的办公设备故障数量和位置缺失数量指标，调用办公台账异常评估函数，再启动办公异常核查流程；根据实际结果建立工单并指派可办理人员，等待真实维修反馈和人工验收，返修后继续原目标，验收通过后关单。",
+        "revision": 1
+      }
+    ],
+    "acceptedMessageIds": [],
+    "pendingAction": null,
+    "suggestedAction": null,
+    "actionRun": null,
+    "verificationOutcome": null,
+    "state": "failed",
+    "question": null,
+    "steps": [
+      {
+        "id": "r1s010",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "M-795827e4-faults",
+            "kind": "metrics"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "M-795827e4-faults",
+            "kind": "metrics"
+          },
+          "operationKey": "8abd239ef78c2d484ba14463ea61c417fdf302e3a0e23e194f3f97ffda0728a7"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "M-795827e4-faults",
+          "data": {
+            "id": "M-795827e4-faults",
+            "api": "office_795827e4_faults",
+            "dims": {
+              "path": [
+                "dims"
+              ],
+              "size": 0,
+              "type": "list",
+              "readMore": true
+            },
+            "name": "办公设备故障数量",
+            "unit": "台",
+            "group": "办公管理",
+            "query": {
+              "path": [
+                "query"
+              ],
+              "size": 4,
+              "type": "dict",
+              "readMore": true
+            },
+            "version": "v1",
+            "dimensions": {
+              "path": [
+                "dimensions"
+              ],
+              "size": 0,
+              "type": "list",
+              "readMore": true
+            },
+            "hasTimeField": false
+          },
+          "path": [],
+          "total": 15,
+          "section": "metrics",
+          "nextOffset": 10,
+          "fingerprint": "9d0bc37b6b624c018705eead24f8488047a46154b8cf98fee55426ecb1013af5"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s011",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_definition",
+            "arguments": {
+              "id": "M-795827e4-faults",
+              "kind": "metrics",
+              "path": [
+                "query"
+              ]
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s012",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "M-795827e4-faults",
+            "kind": "metrics",
+            "path": [
+              "query"
+            ]
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "M-795827e4-faults",
+            "kind": "metrics",
+            "path": [
+              "query"
+            ]
+          },
+          "operationKey": "f06db69245310199fafe7bd3ddfc6c9754c8d4ab66336bfda7ee0e9d6cb41d07"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "M-795827e4-faults",
+          "data": {
+            "path": "/api/qa/v1/metrics/M-795827e4-faults/query",
+            "method": "POST",
+            "scopes": {
+              "path": [
+                "query",
+                "scopes"
+              ],
+              "size": 2,
+              "type": "list",
+              "readMore": true
+            },
+            "inputSchema": {
+              "path": [
+                "query",
+                "inputSchema"
+              ],
+              "size": 5,
+              "type": "dict",
+              "readMore": true
+            }
+          },
+          "path": [
+            "query"
+          ],
+          "total": 4,
+          "section": "metrics",
+          "nextOffset": null,
+          "fingerprint": "9d0bc37b6b624c018705eead24f8488047a46154b8cf98fee55426ecb1013af5"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s013",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_definition",
+            "arguments": {
+              "id": "M-795827e4-faults",
+              "kind": "metrics",
+              "path": [
+                "query",
+                "inputSchema"
+              ]
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s014",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "M-795827e4-faults",
+            "kind": "metrics",
+            "path": [
+              "query",
+              "inputSchema"
+            ]
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "M-795827e4-faults",
+            "kind": "metrics",
+            "path": [
+              "query",
+              "inputSchema"
+            ]
+          },
+          "operationKey": "8abfecbf37e16a17ea1ee8139e854e5733c133275b187827f80947423c6e0241"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "M-795827e4-faults",
+          "data": {
+            "type": "object",
+            "$defs": {
+              "path": [
+                "query",
+                "inputSchema",
+                "$defs"
+              ],
+              "size": 1,
+              "type": "dict",
+              "readMore": true
+            },
+            "title": "MetricQueryIn",
+            "properties": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties"
+              ],
+              "size": 11,
+              "type": "dict",
+              "readMore": true
+            },
+            "additionalProperties": false
+          },
+          "path": [
+            "query",
+            "inputSchema"
+          ],
+          "total": 5,
+          "section": "metrics",
+          "nextOffset": null,
+          "fingerprint": "9d0bc37b6b624c018705eead24f8488047a46154b8cf98fee55426ecb1013af5"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s015",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_definition",
+            "arguments": {
+              "id": "M-795827e4-faults",
+              "kind": "metrics",
+              "path": [
+                "query",
+                "inputSchema",
+                "properties"
+              ],
+              "offset": 0
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s016",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "M-795827e4-faults",
+            "kind": "metrics",
+            "path": [
+              "query",
+              "inputSchema",
+              "properties"
+            ],
+            "offset": 0
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "M-795827e4-faults",
+            "kind": "metrics",
+            "path": [
+              "query",
+              "inputSchema",
+              "properties"
+            ],
+            "offset": 0
+          },
+          "operationKey": "f781caad0430d28080207e63d12dc7540a66f02b848678da0f8ab305660a4659"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "M-795827e4-faults",
+          "data": {
+            "at": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties",
+                "at"
+              ],
+              "size": 3,
+              "type": "dict",
+              "readMore": true
+            },
+            "asOf": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties",
+                "asOf"
+              ],
+              "size": 3,
+              "type": "dict",
+              "readMore": true
+            },
+            "days": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties",
+                "days"
+              ],
+              "size": 5,
+              "type": "dict",
+              "readMore": true
+            },
+            "page": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties",
+                "page"
+              ],
+              "size": 4,
+              "type": "dict",
+              "readMore": true
+            },
+            "period": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties",
+                "period"
+              ],
+              "size": 4,
+              "type": "dict",
+              "readMore": true
+            },
+            "filters": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties",
+                "filters"
+              ],
+              "size": 3,
+              "type": "dict",
+              "readMore": true
+            },
+            "groupBy": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties",
+                "groupBy"
+              ],
+              "size": 3,
+              "type": "dict",
+              "readMore": true
+            },
+            "snapshot": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties",
+                "snapshot"
+              ],
+              "size": 3,
+              "type": "dict",
+              "readMore": true
+            },
+            "metricVersion": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties",
+                "metricVersion"
+              ],
+              "size": 3,
+              "type": "dict",
+              "readMore": true
+            },
+            "releaseVersion": {
+              "path": [
+                "query",
+                "inputSchema",
+                "properties",
+                "releaseVersion"
+              ],
+              "size": 3,
+              "type": "dict",
+              "readMore": true
+            }
+          },
+          "path": [
+            "query",
+            "inputSchema",
+            "properties"
+          ],
+          "total": 11,
+          "section": "metrics",
+          "nextOffset": 10,
+          "fingerprint": "9d0bc37b6b624c018705eead24f8488047a46154b8cf98fee55426ecb1013af5"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s017",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "query_metric",
+            "arguments": {
+              "id": "M-795827e4-faults",
+              "input": {},
+              "version": "v1"
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s018",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "query_metric",
+          "arguments": {
+            "id": "M-795827e4-faults",
+            "input": {},
+            "version": "v1"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "M-795827e4-faults",
+            "input": {},
+            "version": "v1"
+          },
+          "operationKey": "b3b605a8763546be2e21650d5893aab08e4567c37fee61fe9df2da54c781538a"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 3,
+        "result": {
+          "id": "M-795827e4-faults",
+          "crId": null,
+          "page": 1,
+          "rows": [
+            {
+              "date": "当前",
+              "value": "1"
+            }
+          ],
+          "size": 10,
+          "scope": "当前快照 · 当前用户可见数据",
+          "total": 1,
+          "formula": "COUNT(\"oa_795827e4\".\"code\") WHERE \"oa_795827e4\".\"health\" = 'fault' AND \"oa_795827e4\".\"archived\" = FALSE",
+          "sources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-14 07:17:19",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "version": "v1",
+          "complete": true,
+          "dataMode": "current",
+          "nextPage": null,
+          "timeZone": "Asia/Shanghai",
+          "warnings": [],
+          "dataCutoff": null,
+          "observedAt": "2026-11-13T23:17:19.183002+00:00",
+          "sourceRead": {
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "dataSources": [
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-14 07:17:19",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "schemaVersion": 1
+          },
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-14 07:17:19",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "definitionVersion": "v1",
+          "executionContractDigest": "423c50bfb263c5a4e56960e556185a72def8f7635ce4f891b2a7512a59daf184"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s019",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "query_metric",
+            "arguments": {
+              "id": "M-795827e4-missing_locations",
+              "input": {},
+              "version": "v1"
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s020",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "query_metric",
+          "arguments": {
+            "id": "M-795827e4-missing_locations",
+            "input": {},
+            "version": "v1"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "M-795827e4-missing_locations",
+            "input": {},
+            "version": "v1"
+          },
+          "operationKey": "0e3f2857fc78decfdc4515f7b1fe6f348f3795d6a215b1d8880de77a92248dad"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "M-795827e4-missing_locations",
+          "crId": null,
+          "page": 1,
+          "rows": [
+            {
+              "date": "当前",
+              "value": "0"
+            }
+          ],
+          "size": 10,
+          "scope": "当前快照 · 当前用户可见数据",
+          "total": 1,
+          "formula": "COUNT(\"oa_795827e4\".\"code\") WHERE \"oa_795827e4\".\"location\" = '' AND \"oa_795827e4\".\"archived\" = FALSE",
+          "sources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-14 07:17:26",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "version": "v1",
+          "complete": true,
+          "dataMode": "current",
+          "nextPage": null,
+          "timeZone": "Asia/Shanghai",
+          "warnings": [],
+          "dataCutoff": null,
+          "observedAt": "2026-11-13T23:17:26.568092+00:00",
+          "sourceRead": {
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "dataSources": [
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-14 07:17:26",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "schemaVersion": 1
+          },
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-14 07:17:26",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "definitionVersion": "v1",
+          "executionContractDigest": "ddd9ea5e426f7f8e697182e662dc4bb117f777ed5ea37cad584d24283a46d347"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s021",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_definition",
+            "arguments": {
+              "id": "FN-001",
+              "kind": "functions"
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s022",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "FN-001",
+            "kind": "functions"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "FN-001",
+            "kind": "functions"
+          },
+          "operationKey": "c49059f9eed7ff3a3f575a08e5d4e929744d52c6778621ca2c182964d18bf260"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "FN-001",
+          "data": {
+            "id": "FN-001",
+            "name": "office_assessment_795827e4",
+            "title": "办公台账异常评估",
+            "inputs": [
+              {
+                "desc": "",
+                "name": "fault_count",
+                "type": "int",
+                "required": true
+              },
+              {
+                "desc": "",
+                "name": "missing_locations",
+                "type": "int",
+                "required": true
+              }
+            ],
+            "machine": {
+              "invoke": {
+                "path": "/api/ontology/v1/machine/functions/FN-001:invoke",
+                "scope": "functions:invoke",
+                "method": "POST"
+              }
+            },
+            "outputs": [
+              {
+                "desc": "",
+                "name": "result",
+                "type": "dict"
+              }
+            ],
+            "runtime": "受限纯计算表达式",
+            "version": "v1.0.0",
+            "description": "纯计算：依据故障数量与位置缺失数量生成待处理项，结果不是人工维修或实物盘点证明。",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "fault_count",
+                "missing_locations"
+              ],
+              "properties": {
+                "fault_count": {
+                  "type": "integer"
+                },
+                "missing_locations": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            },
+            "runtimeMode": "local",
+            "outputSchema": {
+              "type": "object"
+            },
+            "resourceKind": "functions",
+            "resourceLabels": [],
+            "resourceVersion": "239f326506c1375b0412ed754f3f52a39fcd837727fdb2ce417f830dddaccc00"
+          },
+          "path": [],
+          "total": 15,
+          "section": "functions",
+          "nextOffset": null,
+          "fingerprint": "239f326506c1375b0412ed754f3f52a39fcd837727fdb2ce417f830dddaccc00"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s023",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "invoke_function",
+            "arguments": {
+              "id": "FN-001",
+              "input": {
+                "fault_count": 1,
+                "missing_locations": 0
+              },
+              "version": "v1.0.0"
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s024",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "invoke_function",
+          "arguments": {
+            "id": "FN-001",
+            "input": {
+              "fault_count": 1,
+              "missing_locations": 0
+            },
+            "version": "v1.0.0"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "FN-001",
+            "input": {
+              "fault_count": 1,
+              "missing_locations": 0
+            },
+            "version": "v1.0.0"
+          },
+          "operationKey": "1f1be24a5e68177d36ada82a14ff5d8c8b86cc9adf739665d33ad9f71ed0c827"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "at": "2026-11-14 07:17:45",
+          "ms": 52,
+          "ok": true,
+          "output": {
+            "pendingCount": 1,
+            "repairRequired": true,
+            "inventoryRequired": false
+          },
+          "version": "v1.0.0",
+          "functionId": "FN-001",
+          "invocationId": "FI-1cd9f87d3e1047c89297bb93df06a5a1"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s025",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_definition",
+            "arguments": {
+              "id": "AF-OFFICE-795827e4",
+              "kind": "automations"
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s026",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "AF-OFFICE-795827e4",
+            "kind": "automations"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "AF-OFFICE-795827e4",
+            "kind": "automations"
+          },
+          "operationKey": "2c048dd9a79e3b023fec25e971878abdd9e6645f2430e9fc2898e4ced05a4e49"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "AF-OFFICE-795827e4",
+          "data": {
+            "id": "AF-OFFICE-795827e4",
+            "name": "办公异常核查流程",
+            "version": 1,
+            "definition": {
+              "steps": [
+                {
+                  "id": "assess",
+                  "kind": "function",
+                  "name": "计算办公异常待办",
+                  "next": null,
+                  "calls": [],
+                  "items": null,
+                  "params": {
+                    "fault_count": {
+                      "path": "fault_count",
+                      "value": null,
+                      "source": "input"
+                    },
+                    "missing_locations": {
+                      "path": "missing_locations",
+                      "value": null,
+                      "source": "input"
+                    }
+                  },
+                  "target": "FN-001",
+                  "version": "v1.0.0",
+                  "objectId": null,
+                  "condition": null,
+                  "otherwise": null,
+                  "collection": null,
+                  "concurrency": 1,
+                  "repeatCount": 1,
+                  "compensation": null
+                },
+                {
+                  "id": "route",
+                  "kind": "branch",
+                  "name": "按实际异常决定是否需要处理",
+                  "next": "__end__",
+                  "calls": [],
+                  "items": null,
+                  "params": {},
+                  "target": "",
+                  "version": "",
+                  "objectId": null,
+                  "condition": {
+                    "op": "gt",
+                    "left": {
+                      "path": "assess.output.pendingCount",
+                      "value": null,
+                      "source": "step"
+                    },
+                    "right": {
+                      "path": "",
+                      "value": 0,
+                      "source": "literal"
+                    }
+                  },
+                  "otherwise": "__end__",
+                  "collection": null,
+                  "concurrency": 1,
+                  "repeatCount": 1,
+                  "compensation": null
+                }
+              ],
+              "inputs": [
+                {
+                  "api": "fault_count",
+                  "name": "故障设备数量",
+                  "type": "integer",
+                  "required": true
+                },
+                {
+                  "api": "missing_locations",
+                  "name": "位置缺失数量",
+                  "type": "integer",
+                  "required": true
+                }
+              ],
+              "failure": "stop",
+              "validitySeconds": 3600
+            },
+            "resourceKind": "automations",
+            "resourceVersion": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd"
+          },
+          "path": [],
+          "total": 6,
+          "section": "automations",
+          "nextOffset": null,
+          "fingerprint": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd",
+          "executionAllowed": true
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s027",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "start_automation",
+            "arguments": {
+              "id": "AF-OFFICE-795827e4",
+              "input": {
+                "fault_count": 1,
+                "missing_locations": 0
+              },
+              "version": 1
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s028",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "start_automation",
+          "arguments": {
+            "id": "AF-OFFICE-795827e4",
+            "input": {
+              "fault_count": 1,
+              "missing_locations": 0
+            },
+            "version": 1
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "AF-OFFICE-795827e4",
+            "input": {
+              "fault_count": 1,
+              "missing_locations": 0
+            },
+            "version": 1
+          },
+          "operationKey": "346c68f6ca2861318ee0f925039042031851b60a5e70e528793691780cbd656c"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "status": "running",
+          "waiting": true,
+          "resource": {
+            "id": "FLOW-3444c3ee6b764f9ba13f",
+            "kind": "automation"
+          }
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s029",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "tool": "start_automation",
+          "deferred": false,
+          "arguments": {
+            "id": "AF-OFFICE-795827e4",
+            "input": {
+              "fault_count": 1,
+              "missing_locations": 0
+            },
+            "version": 1
+          },
+          "resources": [
+            {
+              "id": "FLOW-3444c3ee6b764f9ba13f",
+              "kind": "automation"
+            }
+          ],
+          "planStepId": null,
+          "sourceStep": "r1s028",
+          "operationKey": "346c68f6ca2861318ee0f925039042031851b60a5e70e528793691780cbd656c"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "status": "succeeded",
+          "resources": [
+            {
+              "phase": "waiting_workflow",
+              "status": "succeeded",
+              "message": null,
+              "receipt": {
+                "id": "FLOW-3444c3ee6b764f9ba13f",
+                "name": "办公异常核查流程",
+                "actor": "U010001",
+                "phase": "forward",
+                "state": "succeeded",
+                "steps": [
+                  {
+                    "id": "assess",
+                    "kind": "function",
+                    "name": "计算办公异常待办",
+                    "jobId": null,
+                    "phase": "forward",
+                    "state": "succeeded",
+                    "action": null,
+                    "inputs": {
+                      "fault_count": 1,
+                      "missing_locations": 0
+                    },
+                    "result": {
+                      "output": {
+                        "pendingCount": 1,
+                        "repairRequired": true,
+                        "inventoryRequired": false
+                      },
+                      "invocationId": "FI-54478f25f9d047ab9ef818378ad6d1ce"
+                    },
+                    "history": [],
+                    "attempts": 1,
+                    "errorCode": null,
+                    "startedAt": "2026-11-14 07:18:07",
+                    "finishedAt": "2026-11-14 07:18:07",
+                    "errorMessage": null
+                  },
+                  {
+                    "id": "route",
+                    "kind": "branch",
+                    "name": "按实际异常决定是否需要处理",
+                    "jobId": null,
+                    "phase": "forward",
+                    "state": "succeeded",
+                    "action": null,
+                    "inputs": null,
+                    "result": {
+                      "matched": true
+                    },
+                    "history": [],
+                    "attempts": 1,
+                    "errorCode": null,
+                    "startedAt": "2026-11-14 07:18:07",
+                    "finishedAt": "2026-11-14 07:18:07",
+                    "errorMessage": null
+                  }
+                ],
+                "cursor": null,
+                "inputs": {
+                  "fault_count": 1,
+                  "missing_locations": 0
+                },
+                "origin": {
+                  "kind": "goal"
+                },
+                "version": 1,
+                "errorCode": null,
+                "expiresAt": "2026-11-14 08:18:05",
+                "startedAt": "2026-11-14 07:18:05",
+                "definition": {
+                  "code": "AF-OFFICE-795827e4",
+                  "steps": [
+                    {
+                      "id": "assess",
+                      "kind": "function",
+                      "name": "计算办公异常待办",
+                      "next": null,
+                      "calls": [],
+                      "items": null,
+                      "params": {
+                        "fault_count": {
+                          "path": "fault_count",
+                          "value": null,
+                          "source": "input"
+                        },
+                        "missing_locations": {
+                          "path": "missing_locations",
+                          "value": null,
+                          "source": "input"
+                        }
+                      },
+                      "target": "FN-001",
+                      "version": "v1.0.0",
+                      "objectId": null,
+                      "condition": null,
+                      "otherwise": null,
+                      "collection": null,
+                      "concurrency": 1,
+                      "repeatCount": 1,
+                      "compensation": null
+                    },
+                    {
+                      "id": "route",
+                      "kind": "branch",
+                      "name": "按实际异常决定是否需要处理",
+                      "next": "__end__",
+                      "calls": [],
+                      "items": null,
+                      "params": {},
+                      "target": "",
+                      "version": "",
+                      "objectId": null,
+                      "condition": {
+                        "op": "gt",
+                        "left": {
+                          "path": "assess.output.pendingCount",
+                          "value": null,
+                          "source": "step"
+                        },
+                        "right": {
+                          "path": "",
+                          "value": 0,
+                          "source": "literal"
+                        }
+                      },
+                      "otherwise": "__end__",
+                      "collection": null,
+                      "concurrency": 1,
+                      "repeatCount": 1,
+                      "compensation": null
+                    }
+                  ],
+                  "inputs": [
+                    {
+                      "api": "fault_count",
+                      "name": "故障设备数量",
+                      "type": "integer",
+                      "required": true
+                    },
+                    {
+                      "api": "missing_locations",
+                      "name": "位置缺失数量",
+                      "type": "integer",
+                      "required": true
+                    }
+                  ],
+                  "failure": "stop",
+                  "validitySeconds": 3600
+                },
+                "finishedAt": "2026-11-14 07:18:07",
+                "automationId": "AF-OFFICE-795827e4",
+                "errorMessage": null,
+                "valuesUnavailable": null
+              },
+              "resource": {
+                "id": "FLOW-3444c3ee6b764f9ba13f",
+                "kind": "automation"
+              },
+              "unknownFunctions": []
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s030",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_office",
+            "arguments": {}
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s031",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_office",
+          "arguments": {},
+          "planStepId": null,
+          "argumentRefs": {},
+          "operationKey": "5ad4cff8ae9184bb86eaed398548bb26567bdbfec5971754a5e7e74279de7184"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "assets": [
+            {
+              "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+              "kind": "printer",
+              "name": "链路验收-打印机-1114",
+              "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+              "health": "fault",
+              "version": 1,
+              "archived": false,
+              "location": "软件验收区"
+            }
+          ],
+          "tickets": {
+            "OA-4d1fe3d2ae13dd0a2f61e85b": null
+          },
+          "observedAt": "2026-11-14 07:18:15"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s032",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "search_members",
+            "arguments": {
+              "page": 1,
+              "query": ""
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s033",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "search_members",
+          "arguments": {
+            "page": 1,
+            "query": ""
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "page": 1,
+            "query": ""
+          },
+          "operationKey": "521913e91015bb8271e316de6f72e083218fad1f1a0ae6252ce7973a072b5477"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "page": 1,
+          "size": 20,
+          "items": [
+            {
+              "id": "U010001",
+              "name": "admin"
+            }
+          ],
+          "query": "",
+          "total": 1,
+          "nextPage": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s034",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 2,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "search_resources",
+            "arguments": {
+              "kind": "actions",
+              "query": "办公维修 工单"
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s035",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "search_resources",
+          "arguments": {
+            "kind": "actions",
+            "query": "办公维修 工单"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "kind": "actions",
+            "query": "办公维修 工单"
+          },
+          "operationKey": "6a13fc352851d50164fcfa12c31e8019c04e858ea99bcff858fd622927ba0959"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "items": [],
+          "query": "办公维修 工单",
+          "omitted": [],
+          "complete": true,
+          "nextCursor": null,
+          "visibility": "authorized"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s036",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "plan",
+            "plan": {
+              "steps": [
+                {
+                  "id": "open_ticket",
+                  "name": "为目标故障设备建立维修工单",
+                  "tool": "office_operation",
+                  "arguments": {
+                    "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "priority": "normal",
+                    "operation": "open_ticket"
+                  },
+                  "dependsOn": []
+                },
+                {
+                  "id": "assign_ticket",
+                  "name": "指派可办理人员 U010001 处理工单",
+                  "tool": "office_operation",
+                  "arguments": {
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "assignee": "U010001",
+                    "operation": "assign_ticket"
+                  },
+                  "dependsOn": [
+                    "open_ticket"
+                  ]
+                }
+              ],
+              "summary": "已完成全部前置查询与计算：已发布指标显示当前故障设备 1 台、位置缺失 0 台；办公台账异常评估函数（FN-001 v1.0.0）返回 pendingCount=1、repairRequired=true、inventoryRequired=false；办公异常核查流程 v1 已运行并成功。目标设备 OA-4d1fe3d2ae13dd0a2f61e85b（打印机，health=fault，location=软件验收区）当前无工单。可办理人员搜索结果仅有 U010001（admin），据此建立工单并指派。维修反馈与验收须由人提交，故本计划只覆盖建单与指派；待真实维修反馈与人工验收通过后，再另行关单，不以建单或指派代替目标达成。",
+              "acceptance": {
+                "op": "eq",
+                "kind": "office_ticket",
+                "field": null,
+                "match": {},
+                "query": {},
+                "metric": null,
+                "measure": "count",
+                "outcome": "closed",
+                "version": null,
+                "assetIds": [
+                  "OA-4d1fe3d2ae13dd0a2f61e85b"
+                ],
+                "assignee": null,
+                "children": [],
+                "expected": null,
+                "objectId": null,
+                "priority": "normal",
+                "objectType": null,
+                "maxGapSeconds": 120,
+                "durationSeconds": 60,
+                "intervalSeconds": 60,
+                "freshnessSeconds": 300
+              }
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": "48d13a46b1ed98ba9559c3266a2f3a26132d7a3451d0c322092d3cc7f9505797"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s037",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "office_operation",
+          "arguments": {
+            "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "priority": "normal",
+            "operation": "open_ticket"
+          },
+          "planStepId": "open_ticket",
+          "argumentRefs": {
+            "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "priority": "normal",
+            "operation": "open_ticket"
+          },
+          "operationKey": "7ce9e12d3138520de2140ef301b2feeb7b6e3701f1790439e475c90cc10951fd"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "runId": "OR-11b4e80fec3b415ea16946e25b67de2d",
+          "status": "succeeded",
+          "ticket": {
+            "id": "WO-50fb972bf3d141ad",
+            "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+            "status": "open",
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "version": 1,
+            "assignee": null,
+            "priority": "normal",
+            "acceptedAt": null,
+            "acceptedBy": null,
+            "reportedBy": null,
+            "repairReport": ""
+          },
+          "replayed": false,
+          "observedAt": "2026-11-14 07:28:24"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s038",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "office_operation",
+          "arguments": {
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "assignee": "U010001",
+            "operation": "assign_ticket"
+          },
+          "planStepId": "assign_ticket",
+          "argumentRefs": {
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "assignee": "U010001",
+            "operation": "assign_ticket"
+          },
+          "operationKey": "61ed3fcd7cdc817ba9ecfdeb3c50efd7c7b6cc85ce04caff126acdcc3d03bf2d"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "runId": "OR-7950c2e3efed45eba5e76d0a705a1af8",
+          "status": "succeeded",
+          "ticket": {
+            "id": "WO-50fb972bf3d141ad",
+            "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+            "status": "assigned",
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "version": 2,
+            "assignee": "U010001",
+            "priority": "normal",
+            "acceptedAt": null,
+            "acceptedBy": null,
+            "reportedBy": null,
+            "repairReport": ""
+          },
+          "replayed": false,
+          "observedAt": "2026-11-14 07:28:26"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s039",
+        "name": "goal_verify",
+        "operation": "goal_verify",
+        "params": {},
+        "goalRevision": 1,
+        "state": "failed",
+        "attempts": 1,
+        "result": null,
+        "errorCode": "QA_TASK_READ_FAILED",
+        "errorMessage": "本次处理未完成，请查看任务进展后继续"
+      }
+    ],
+    "conclusion": null,
+    "budget": {
+      "limit": 512,
+      "used": 10,
+      "remaining": 502,
+      "expiresAt": null,
+      "durationMinutes": 30,
+      "modelLimit": 64,
+      "modelUsed": 21,
+      "modelRemaining": 43,
+      "toolLimit": 256,
+      "toolUsed": 21,
+      "toolRemaining": 235
+    },
+    "error": {
+      "code": "QA_TASK_READ_FAILED",
+      "message": "本次处理未完成，请查看任务进展后继续"
+    },
+    "evidenceUnavailable": null,
+    "createdAt": "2026-11-14 07:04:27",
+    "updatedAt": "2026-11-14 07:28:28"
+  },
+  "trigger": {
+    "id": "GT-533d61e5a9be591f1f08cd4f",
+    "name": "办公故障持续跟进 · 实际链路验收",
+    "owner": "U010001",
+    "eventType": "office.asset.changed",
+    "enabled": true,
+    "version": 2,
+    "definition": {
+      "name": "办公故障持续跟进 · 实际链路验收",
+      "enabled": true,
+      "eventType": "office.asset.changed",
+      "filters": {
+        "object.health": {
+          "op": "eq",
+          "value": "fault"
+        }
+      },
+      "watchFields": [
+        "health"
+      ],
+      "maxStartsPerWindow": 100,
+      "windowSeconds": 600,
+      "businessKey": "objectId",
+      "template": {
+        "goal": "为发生故障的这台办公设备持续推进维修：先计算已发布的办公设备故障数量和位置缺失数量指标，调用办公台账异常评估函数，再启动办公异常核查流程；根据实际结果建立工单并指派可办理人员，等待真实维修反馈和人工验收，返修后继续原目标，验收通过后关单。",
+        "mode": "auto",
+        "deliverable": "business",
+        "scope": [
+          {
+            "objectType": "office.asset",
+            "objectIds": [
+              "${objectId}"
+            ],
+            "collection": null
+          }
+        ],
+        "acceptance": {
+          "kind": "office_ticket",
+          "objectType": null,
+          "objectId": null,
+          "field": null,
+          "metric": null,
+          "version": null,
+          "query": {},
+          "match": {},
+          "measure": "count",
+          "op": "eq",
+          "expected": null,
+          "children": [],
+          "durationSeconds": 60,
+          "intervalSeconds": 60,
+          "maxGapSeconds": 120,
+          "freshnessSeconds": 300,
+          "assetIds": [
+            "${objectId}"
+          ],
+          "outcome": "closed",
+          "priority": "normal",
+          "assignee": null
+        },
+        "officeRequirement": null,
+        "deadline": null
+      }
+    },
+    "retired": false,
+    "lastError": null
+  },
+  "capabilities": {
+    "objects": {
+      "assets": "oa_795827e4",
+      "tickets": "ot_795827e4"
+    },
+    "metrics": {
+      "faults": "M-795827e4-faults",
+      "missing_locations": "M-795827e4-missing_locations"
+    },
+    "function": "FN-001",
+    "automation": "AF-OFFICE-795827e4",
+    "interface": "if_office_795827e4",
+    "inventoryFunction": "FN-002",
+    "inventoryAutomation": "AF-INVENTORY-795827e4",
+    "asyncFunction": "FN-003"
+  }
+}

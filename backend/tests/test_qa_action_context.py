@@ -100,6 +100,28 @@ def test_ai_revision_plan_rejects_unbounded_unknown_or_coerced_values(changes):
     assert draft["params"] == {"score": 40, "reason": "检查"}
 
 
+@pytest.mark.parametrize("params", ['{"score":NaN}', {"score": float("inf")}, {"reason": "bad\x00"}])
+def test_invalid_stored_suggestion_params_are_not_a_recovery_source(params):
+    _, turn, conversation, release = fixture()
+    turn.snapshot["answer"]["action"]["params"] = params
+    assert previous(conversation, release) is None
+
+
+def test_legacy_revision_and_new_proposal_reject_unavailable_parameter_contracts():
+    catalog, _, conversation, release = fixture()
+    draft = previous(conversation, release)
+    catalog[0]["params"][0]["type"] = "Unsupported"
+    assert action_context.revision("把score改为35", draft, catalog)[1]
+    catalog[0]["params"][0]["type"] = "整数"
+    question = "请为编号1的设备生成调整建议"
+    proposal, problem = intent.parse_action_plan({
+        "type": "adjust", "target": {"by": "id", "value": "1", "quote": "编号1的设备"},
+        "params": {"score": float("nan")}, "reason": "合成验证",
+    }, catalog, question=question)
+    assert proposal is None and problem
+    assert draft["params"] == {"score": 40, "reason": "检查"}
+
+
 def test_ai_revision_plan_rejects_foreign_sources_targets_and_execution_authority():
     catalog, source, conversation, release = fixture()
     draft = previous(conversation, release)
@@ -229,8 +251,18 @@ def test_action_draft_cannot_be_retrieved_past_a_task_or_trust_boundary(barrier)
                           sql="SELECT id FROM devices" if barrier == "query" else None)
         if barrier == "runtime":
             reply.sem_plan["runtime"] = "changed"
+        elif barrier == "reset":
+            reply.sem_plan["contextReset"] = True
         elif barrier == "system":
             reply.kind = "system"
+    assert previous(conversation, release) is None
+
+
+def test_reset_words_without_a_committed_marker_do_not_select_an_action_boundary():
+    _, source, conversation, release = fixture()
+    reply = add_reply(conversation, source, "解释‘换个话题’这几个字，不要结束原任务", {"card": "text"})
+    assert previous(conversation, release)["sourceTurnId"] == source.code
+    reply.sem_plan["contextReset"] = True
     assert previous(conversation, release) is None
 
 

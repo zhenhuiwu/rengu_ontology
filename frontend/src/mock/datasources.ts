@@ -19,7 +19,7 @@ export interface Datasource {
 }
 export interface DsTable { schema: string; name: string; comment: string; rows: number; cols: number; objectType: string | null; updatedAt: string; /** 参考表：说明以哪张表为准 */ ref?: string }
 
-export const DS_TYPES: DsType[] = ['PostgreSQL', '达梦 DM8', '人大金仓 KingbaseES', 'MySQL', 'ERP', 'Elasticsearch'];
+export const DS_TYPES: DsType[] = ['PostgreSQL', '达梦 DM8', 'MySQL', 'Elasticsearch'];
 export const DS_DEFAULT_PORT: Record<DsType, number> = { PostgreSQL: 5432, '达梦 DM8': 5236, '人大金仓 KingbaseES': 54321, MySQL: 3306, ERP: 443, Elasticsearch: 9200 };
 export const DM_COMPAT = ['Oracle', 'MySQL', 'PostgreSQL', 'SQL Server', '不兼容'];
 export const KB_MODES = ['oracle', 'pg', 'mysql'];

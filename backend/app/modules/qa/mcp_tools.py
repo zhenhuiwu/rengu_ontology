@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -256,6 +257,29 @@ def _int(args: dict[str, Any], key: str, default: int, lo: int, hi: int) -> int:
 
 
 _STR = {"type": "string"}
+async def _condition_facts(c: Ctx, args: dict[str, Any]) -> Any:
+    from app.modules.semantics.maintenance import facts
+    from app.modules.semantics.schemas import FactQuery
+    try:
+        body = FactQuery.model_validate(args)
+    except ValueError as error:
+        raise _ParamError(str(error)) from None
+    return await facts(c.session, c.user, body.id, after=body.after, size=body.size)
+
+
+async def _condition_query(c: Ctx, args: dict[str, Any]) -> Any:
+    from app.modules.semantics.schemas import Evaluation
+    from app.modules.semantics.service import evaluate
+    code = args.get("id")
+    if not isinstance(code, str) or not 1 <= len(code) <= 64:
+        raise _ParamError("请选择已发布业务条件编号")
+    try:
+        body = Evaluation.model_validate({k: v for k, v in args.items() if k != "id"})
+    except ValueError as error:
+        raise _ParamError(str(error)) from None
+    return await evaluate(c.session, c.user, code, body.version, body.object_id)
+
+
 TOOLS: dict[str, Tool] = {
     t.name: t
     for t in (
@@ -327,6 +351,14 @@ TOOLS: dict[str, Tool] = {
             },
             _metric_query,
         ),
+        Tool("condition_evaluate", "业务条件核验", "按固定版本核验已发布业务条件，返回实际事实与推导证据。无需调用模型。编号从能力发现服务取得。", "objects:read",
+             {"type": "object", "properties": {"id": {"type": "string", "minLength": 1, "maxLength": 64},
+              "version": {"type": "integer", "minimum": 1}, "objectId": {"type": "string", "minLength": 1, "maxLength": 128}},
+              "required": ["id", "version", "objectId"], "additionalProperties": False}, _condition_query),
+        Tool("condition_facts", "持续维护的条件事实", "分页读取本人权限及用途范围下的维护事实。过期、撤回、待重算返回未知，业务验收仍须独立核验。", "objects:read",
+             {"type": "object", "properties": {"id": {"type": "string", "minLength": 1, "maxLength": 64},
+              "after": {"type": "integer", "minimum": 0}, "size": {"type": "integer", "minimum": 1, "maximum": 50}},
+              "required": ["id"], "additionalProperties": False}, _condition_facts),
     )
 }
 
@@ -416,14 +448,25 @@ async def _call_machine(c: Ctx, name: str, args: dict[str, Any], rid: Any) -> di
         return _err(rid, INVALID_PARAMS, "arguments 须为对象")
     extra = {h: _idempotency_key(c, name, args, rid) for h in binding.get("headers") or []}
     body, path = dict(args), binding["path"]
+    if binding["kind"] == "action":
+        if set(body) - {"objKind", "objId", "params", "expectedTypeVersion", "idempotencyKey"}:
+            return _err(rid, INVALID_PARAMS, "动作工具包含未支持的字段")
+        if "idempotencyKey" in body:
+            key = body.pop("idempotencyKey")
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", key):
+                return _err(rid, INVALID_PARAMS, "idempotencyKey须为1至80位字母、数字、下划线或连字符")
+            extra["Idempotency-Key"] = key
+    if binding["kind"] == "action_run":
+        run_id = body.pop("runId", None)
+        if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", run_id) or body:
+            return _err(rid, INVALID_PARAMS, "需要有效的runId")
+        path, body = path.replace("{runId}", run_id), None
     if binding["kind"] == "function_job_submit":
         key = body.pop("idempotencyKey", None)
         if not isinstance(key, str) or not 1 <= len(key) <= 200 or any(not 33 <= ord(char) <= 126 for char in key):
             return _err(rid, INVALID_PARAMS, "异步任务需要1至200位可见ASCII字符的稳定idempotencyKey")
         extra["Idempotency-Key"] = key
     if binding["kind"] == "function_job":
-        import re
-
         job_id = body.pop("jobId", None)
         if not isinstance(job_id, str) or not re.fullmatch(r"FJ-[A-Za-z0-9_-]{1,61}", job_id) or body:
             return _err(rid, INVALID_PARAMS, "需要有效的jobId")

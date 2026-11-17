@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import Annotated, Protocol
 
+import httpx
 from fastapi import Depends
 from openai import APIConnectionError, APIError, APIStatusError, AsyncOpenAI, omit
 
@@ -92,10 +93,14 @@ def observe_answer(func):
 
 
 async def timed_generate_sql(llm, messages: list[dict[str, str]]) -> str:
+    if llm is None:
+        raise AppError("尚未配置智能问答模型，请在系统设置中配置模型后重试", code="QA_LLM_UNAVAILABLE", status_code=503)
     return await _timed_generate(llm.generate_sql, messages)
 
 
 async def timed_generate_json(llm, messages: list[dict[str, str]]) -> str:
+    if llm is None:
+        raise AppError("尚未配置智能问答模型，请在系统设置中配置模型后重试", code="QA_LLM_UNAVAILABLE", status_code=503)
     generate = getattr(llm, "generate_json", None)
     return await _timed_generate(generate if callable(generate) else llm.generate_sql, messages)
 
@@ -143,6 +148,11 @@ class QaLlmFailed(AppError):
     message = "调用大模型失败"
 
 
+class QaLlmPaymentRequired(QaLlmFailed):
+    code = "QA_LLM_PAYMENT_REQUIRED"
+    message = "模型服务拒绝计费请求，请管理员核对服务额度后继续原目标（HTTP 402）"
+
+
 class LLMClient(Protocol):
     async def generate_sql(self, prompt: list[dict[str, str]]) -> str: ...
 
@@ -177,14 +187,21 @@ def _json_mode_unsupported(error: APIStatusError) -> bool:
 class DashScopeLLM:
     """AsyncOpenAI(base_url=DashScope).chat.completions.create，返回首条回复原文（SQL 由调用方抽取）。"""
 
-    def __init__(self, api_key: str, model: str, base_url: str, timeout_s: float) -> None:
+    def __init__(
+        self, api_key: str, model: str, base_url: str, timeout_s: float, *, before_dispatch=None,
+        streaming: bool = False, temperature: float = 0,
+    ) -> None:
         self.model = model
         self._no_auth = not api_key
         self.base_url = base_url.rstrip("/")
         self.timeout_s = timeout_s
+        self.temperature = temperature
         self._json_supported = True
+        self._before_dispatch = before_dispatch
+        self._streaming = streaming
         self._client = AsyncOpenAI(
-            api_key=api_key or "unused", base_url=self.base_url, timeout=timeout_s, max_retries=1
+            api_key=api_key or "unused", base_url=self.base_url, timeout=timeout_s,
+            max_retries=0 if before_dispatch is not None else 1,
         )
 
     def __repr__(self) -> str:  # 不把 key 带进日志 / traceback
@@ -205,23 +222,53 @@ class DashScopeLLM:
 
     async def _generate(self, prompt: list[dict[str, str]], *, json_mode: bool = False) -> str:
         options = {"response_format": {"type": "json_object"}} if json_mode else {}
+        transport = {"stream": True} if self._streaming else {}
         try:
             try:
+                if self._before_dispatch is not None:
+                    await self._before_dispatch()
                 response = await self._client.chat.completions.create(
-                    model=self.model, messages=prompt, temperature=0, **options,
+                    model=self.model, messages=prompt, temperature=self.temperature, **options, **transport,
                     **({"extra_headers": {"Authorization": omit}} if self._no_auth else {}))
             except APIStatusError as error:
                 if not json_mode or not _json_mode_unsupported(error):
                     raise
                 self._json_supported = False
                 _timing_log.info("qa_json_mode fallback=unsupported_parameter status=%s", error.status_code)
+                if self._before_dispatch is not None:
+                    await self._before_dispatch()
                 response = await self._client.chat.completions.create(
-                    model=self.model, messages=prompt, temperature=0,
+                    model=self.model, messages=prompt, temperature=self.temperature, **transport,
                     **({"extra_headers": {"Authorization": omit}} if self._no_auth else {}))
+            if self._streaming:
+                parts, size, finished = [], 0, False
+                async with response:
+                    async for chunk in response:
+                        if not chunk.choices:
+                            continue
+                        choice = chunk.choices[0]
+                        content = choice.delta.content or ""
+                        size += len(content)
+                        if size > 100000:
+                            raise QaLlmFailed("大模型回复超出决策长度限制")
+                        parts.append(content)
+                        if choice.finish_reason is not None:
+                            if choice.finish_reason != "stop":
+                                raise QaLlmFailed("大模型回复未完整结束")
+                            finished = True
+                if not finished:
+                    raise QaLlmFailed("大模型流式回复中断，未执行不完整决策")
+                return "".join(parts)
         except APIStatusError as error:
+            if error.status_code == 402:
+                raise QaLlmPaymentRequired() from None
             raise QaLlmFailed(f"大模型返回 {error.status_code}") from None
         except APIConnectionError as error:
             raise QaLlmFailed(f"调用大模型失败：{type(error).__name__}") from None
+        except httpx.TimeoutException:
+            raise QaLlmFailed("调用大模型失败：APITimeoutError") from None
+        except httpx.TransportError:
+            raise QaLlmFailed("调用大模型失败：APIConnectionError") from None
         except APIError:
             raise QaLlmFailed("大模型返回格式无法解析") from None
         if not response.choices:

@@ -95,6 +95,37 @@ def test_new_business_turn_blocks_older_federated_task(monkeypatch):
     assert federated_context.previous_plan(None, None, 1, 1) is None
 
 
+async def test_new_or_non_federated_question_never_builds_a_navigation_catalog(monkeypatch):
+    from app.modules.qa import federated_catalog
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("unexpected whole-catalog construction")
+    monkeypatch.setattr(federated_catalog, "build_catalog", forbidden)
+    monkeypatch.setattr(federated_context, "history_turns", lambda *args, **kwargs: iter([]))
+    assert await federated_context.restore(None, SimpleNamespace(ontology_id=8), None, None, 4) == (None, None)
+    turn = SimpleNamespace(snapshot={"answer": {"card": "table"}}, kind="answer", sql_text=None, sem_plan={})
+    monkeypatch.setattr(federated_context, "history_turns", lambda *args, **kwargs: iter([turn]))
+    assert await federated_context.restore(None, SimpleNamespace(ontology_id=8), None, None, 4) == (None, None)
+
+
+async def test_scoped_continuation_revalidates_original_scope_before_rebasing(monkeypatch):
+    from app.core.errors import AppError
+    from app.modules.qa import federated_catalog
+    calls = []
+    async def build(session, user, request=None, **kwargs):
+        calls.append(kwargs)
+        return {"fingerprint": "original", "objects": {"Device": {}}}
+    monkeypatch.setattr(federated_catalog, "build_catalog", build)
+    previous = {"catalogFingerprint": "original", "catalogScope": {"objectScope": ["Device"], "metricScope": []},
+                "plan": {"steps": [{"object": "Device"}]}}
+    value = await federated_context.continuation(None, None, previous, {"fingerprint": "expanded", "objects": {"Device": {}, "Type": {}}})
+    assert calls == [{"object_codes": ["Device"], "metric_codes": []}]
+    assert value["catalogFingerprint"] == "expanded" and previous["catalogFingerprint"] == "original"
+    with pytest.raises(AppError):
+        await federated_context.continuation(None, None, {**previous, "catalogFingerprint": "changed"}, {"objects": {"Device": {}}})
+    with pytest.raises(AppError):
+        await federated_context.continuation(None, None, previous, {"objects": {"Other": {}}})
+
+
 def test_filter_only_followup_keeps_verified_original_semantic_provenance(monkeypatch):
     proof = {'kind': 'federated-query-v1', 'catalogFingerprint': 'current',
              'plan': {'steps': [{'id': 'base', 'object': 'Device'}], 'finish': {'baseStep': 'base'}},

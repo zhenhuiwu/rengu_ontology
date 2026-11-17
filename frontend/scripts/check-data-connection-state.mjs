@@ -22,13 +22,13 @@ assert.equal(JSON.stringify(refreshCalls[1][1]), JSON.stringify({ schemas: ['app
 assert.match(script, /await refreshDatasourceTables\(id\);/);
 const fn = ts.createSourceFile('connection.ts', script, ts.ScriptTarget.Latest, true).statements
   .find((node) => ts.isFunctionDeclaration(node) && node.name.text === 'testConn').getText();
-const list = vue.ref([{ id: 'WF', status: '未测试' }]), detail = { id: 'WF', status: '未测试' };
+const list = vue.ref([{ id: 'WF', status: '未测试' }]), detail = { id: 'WF', type:'PostgreSQL', status: '未测试' };
 const testing = vue.ref(false), readonly = vue.ref(false), real = vue.ref(true), selected = vue.ref(detail);
 let context = 'scope2', finish;
 let test = async () => ({ ok: true, ms: 41, msg: '连接成功' });
 const exports = {};
 runInNewContext(ts.transpileModule(`${fn}\nexports.run=testConn;`, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, {
-  exports, list, testing, readonly, real, selected, listSeq: 1, contextKey: () => context,
+  exports, list, testing, readonly, real, selected, listSeq: 1, contextKey: () => context, supportsType:type=>type==='PostgreSQL',
   testDatasource: (...args) => test(...args), getDatasource: async () => ({ id: 'WF', status: '正常' }),
   loadTables: async () => {}, message: { success() {}, error() {} }, apiFail: () => { throw Error('unexpected failure'); },
 });
@@ -54,14 +54,18 @@ const api = vue.reactive({ ontologyId: '8', demoAs: 'u', ver: '', previewAs: '',
 const query = vue.reactive({});
 const app = vue.reactive({ workspace: { id: 8, role: 'owner', code: 'w', name: '空间', description: '', domain: '', isDefault: true } });
 const details = new Map(), creates = [], updates = [], workspaceCalls = [], cdcOps = [], warnings = [];
+const successMessages = [];
+let connectionTest = async () => ({ ok:true,ms:1 });
 const pageReadonly = vue.ref(false);
 let updateError = null;
+const connectorMetadata = { types:['PostgreSQL','达梦 DM8','MySQL','Elasticsearch'], defaultPort:{PostgreSQL:5432,'达梦 DM8':5236,MySQL:3306,Elasticsearch:9200}, dmCompat:['Oracle','SQL Server'], kbModes:[],erpSystems:[] };
+let metadataRequest = async () => connectorMetadata;
 const page = {};
 const timers = new Set();
 const scope = vue.effectScope();
 async function settle() { for (let i = 0; i < 8; i += 1) { await vue.nextTick(); await Promise.resolve(); } }
 function fill(type) { page.form.name = '库'; page.form.host = '10.0.0.8'; page.form.user = 'app'; page.form.password = 'pw'; page.form.database = type === '达梦 DM8' ? '' : 'appdb'; }
-const pageJs = ts.transpileModule(`${script}\nexports.form=form; exports.save=save; exports.writeBody=writeBody; exports.mirrorModeOptions=mirrorModeOptions; exports.roleError=roleError; exports.workspaceRole=workspaceRole; exports.syncModeHelp=syncModeHelp; exports.cdcDetail=cdcDetail; exports.cdcStates=cdcStates; exports.cdcAction=cdcAction;`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+const pageJs = ts.transpileModule(`${script}\nObject.assign(exports,{form,save,writeBody,formTest,mirrorModeOptions,roleError,workspaceRole,syncModeHelp,cdcDetail,cdcStates,cdcAction,connectorMeta,supportedTypes,metadataReady,connectionLocked,metadataMaintenance,typeOptions,loadConnectorMeta,metaError,tab});`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 try {
   scope.run(() => runInNewContext(pageJs, {
     exports: page, console, Promise, URL, Blob, Error,
@@ -70,24 +74,26 @@ try {
     require: (name) => {
       if (name === 'vue') return vue;
       if (name === 'vue-router') return { useRoute: () => ({ query }), useRouter: () => ({ replace(next) { const incoming = next?.query ?? {}; for (const key of Object.keys(query)) delete query[key]; for (const [key, value] of Object.entries(incoming)) if (value !== undefined) query[key] = value; } }) };
-      if (name === 'ant-design-vue') return { message: { warning(text) { warnings.push(text); }, error(text) { warnings.push(text); }, success() {} } };
+      if (name === 'ant-design-vue') return { message: { warning(text) { warnings.push(text); }, error(text) { warnings.push(text); }, success(text) { successMessages.push(text); } } };
       if (name === '@/api/http') return { currentApiContext: () => ({ ontologyId: api.ontologyId, demoAs: api.demoAs, ver: api.ver, previewAs: api.previewAs, dataPurpose: api.dataPurpose }), isApiError: (e) => !!(e && e.apiError) };
       if (name === '@/api/workspaces') return { currentWorkspace: (id) => { const task = deferred(); workspaceCalls.push({ id, ...task }); return task.promise; } };
       if (name === '@/stores/app') return { useAppStore: () => app };
       if (name === '@/stores/auth') return { useAuthStore: () => ({ user: { name: '管理员', account: 'admin' } }) };
+      if (name === '@/tableColumns') return { fitColumns: columns => columns };
       if (name === '@/stores/confirm') return { useConfirmStore: () => ({ ask: async () => false }) };
       if (name === '@/composables/useReadonly') return { useReadonly: () => ({ readonly: pageReadonly, reason: vue.ref('') }) };
       if (name === '@/composables/useUnsavedGuard') return { useUnsavedGuard() {}, confirmDiscard: async () => true };
       if (name === '@/mock') return { paginate: (items) => ({ items, total: items.length }), fmtInt: (n) => String(n), EMPTY: '—' };
       if (name === '@/utils/dateTime') return { formatDateTime: (value) => value };
       if (name === '@/api/objectImport') return { fetchDatasourceMappings: async () => [] };
-      if (name === '@/mock/datasources') return { DATASOURCES: [], DS_TYPES: ['PostgreSQL', '达梦 DM8', '人大金仓 KingbaseES', 'MySQL', 'ERP', 'Elasticsearch'], DS_DEFAULT_PORT: { PostgreSQL: 5432, '达梦 DM8': 5236, '人大金仓 KingbaseES': 54321, MySQL: 3306, ERP: 443, Elasticsearch: 9200 }, DM_COMPAT: ['Oracle'], KB_MODES: ['oracle'], ERP_SYSTEMS: ['用友 NC Cloud'], dsTables: () => [] };
+      if (name === '@/mock/datasources') return { DATASOURCES: [], DS_TYPES: connectorMetadata.types, DS_DEFAULT_PORT: { ...connectorMetadata.defaultPort,'人大金仓 KingbaseES':54321, ERP:443 }, DM_COMPAT: ['Oracle'], dsTables: () => [] };
       if (name === '@/api/datasources') return {
+        getDatasourceMeta:()=>metadataRequest(),
         isDataReal: () => true, queryDatasources: async () => ({ items: [], total: 0, page: 1 }), queryDsTables: async () => ({ items: [], total: 0, page: 1 }), queryDsRuns: async () => ({ items: [], total: 0, page: 1 }),
         getDatasource: async (id) => details.get(id) || row({ id, type: 'PostgreSQL', port: 5432 }),
         createDatasource: async (body) => { creates.push(body); const item = row({ id: `DS-N${creates.length}`, name: body.name, type: body.type, host: body.host, port: body.port, database: body.database, user: body.user, ssl: body.ssl, owner: body.owner, sync: { mode: body.mode, cron: body.cron } }); details.set(item.id, item); return item; },
         updateDatasource: async (id, body) => { updates.push({ id, body }); if (updateError) throw updateError; const item = row({ ...(details.get(id) || {}), id, name: body.name, owner: body.owner, type: body.type, sync: { mode: body.mode, cron: body.cron } }); details.set(id, item); return item; },
-        deleteDatasource: async () => {}, testDatasource: async () => ({ ok: true, ms: 1 }), testDatasourceParams: async () => ({ ok: true, ms: 1 }), listDatasourceSchemas: async () => ({ items: [] }), refreshDatasourceTables: async () => {}, getObjectMirror: async () => ({}), listObjectMirrorRuns: async () => ({ items: [], total: 0, page: 1 }), getMirrorScheduler: async () => ({ active: false, lastHeartbeat: null, error: null }),
+        deleteDatasource: async () => {}, testDatasource: async () => ({ ok: true, ms: 1 }), testDatasourceParams: () => connectionTest(), listDatasourceSchemas: async () => ({ items: [] }), refreshDatasourceTables: async () => {}, getObjectMirror: async () => ({}), listObjectMirrorRuns: async () => ({ items: [], total: 0, page: 1 }), getMirrorScheduler: async () => ({ active: false, lastHeartbeat: null, error: null }),
         getObjectCdc: async (...args) => { cdcOps.push(args); }, probeObjectCdc: async (...args) => { cdcOps.push(args); }, planObjectCdc: async (...args) => { cdcOps.push(args); }, installObjectCdc: async (...args) => { cdcOps.push(args); }, enableObjectCdc: async (...args) => { cdcOps.push(args); }, pauseObjectCdc: async (...args) => { cdcOps.push(args); }, resumeObjectCdc: async (...args) => { cdcOps.push(args); }, consumeObjectCdcOnce: async (...args) => { cdcOps.push(args); },
       };
       if (name.endsWith('.vue')) return {};
@@ -259,5 +265,51 @@ try {
   for (const action of ['enable', 'resume', 'reinitialize', 'consume']) await page.cdcAction(action);
   assert.equal(cdcOps.length, 0, 'paused workspaces cannot enable or advance CDC through another entry');
   assert.equal(warnings.length, 4); assert.ok(warnings.every(text => text.includes('本体后台任务已暂停')));
+
+  app.workspace.workersPaused = false;
+  query.form='new';await settle();fill('PostgreSQL');
+  const delayedTest=deferred();connectionTest=()=>delayedTest.promise;
+  const successfulBefore=successMessages.length, staleFormTest=page.formTest();
+  page.form.host='edited-during-test.example';delayedTest.resolve({ok:true,ms:1});await staleFormTest;
+  assert.equal(successMessages.length,successfulBefore,'a completed test cannot label changed or replaced connection parameters as usable');
+  connectionTest=async()=>({ok:true,ms:1});
+  for (const kind of ['PostgreSQL','Elasticsearch']) {
+    query.form='new';await settle();page.form.type=kind;await settle();
+    assert.equal(page.form.mode,'手动');
+    page.form.mode='实时（CDC）';page.form.cron='0 * * * *';
+    assert.equal(page.writeBody().mode,'手动');assert.equal(page.writeBody().cron,'-');
+  }
+  const originalLegacy = row({id:'DS-ERP',type:'ERP',port:443,host:'old.example',database:'APP',user:'legacy-user',
+    compatMode:undefined,databaseMode:undefined,erpSystem:undefined,appId:undefined,sync:{mode:'定时增量',cron:'0 * * * *'}});
+  details.set(originalLegacy.id,originalLegacy);
+  query.ds=originalLegacy.id;query.form='edit';await settle();
+  assert.equal(page.connectionLocked.value,true);assert.equal(page.metadataMaintenance.value,true);
+  assert.equal(page.typeOptions.value.find(option=>option.value==='ERP').disabled,true);
+  page.form.name='历史资料新名称';page.form.owner='新负责人';
+  page.form.host='must-not-save.example';page.form.password='must-not-save';page.form.ssl=true;page.form.mode='实时（CDC）';
+  const maintenance=page.writeBody();
+  for (const field of ['type','host','port','database','user','compatMode','databaseMode','erpSystem','appId','ssl'])
+    assert.equal(maintenance[field],originalLegacy[field],`historical ${field} remains its exact saved value`);
+  assert.equal(maintenance.mode,originalLegacy.sync.mode);assert.equal(maintenance.cron,originalLegacy.sync.cron);assert.equal(maintenance.password,'');
+  assert.equal(maintenance.name,'历史资料新名称');assert.equal(maintenance.owner,'新负责人');
+  page.save();await settle();assert.equal(updates.at(-1).body.host,'old.example');
+  query.form='edit';await settle();page.form.type='PostgreSQL';await settle();fill('PostgreSQL');page.form.password='';
+  const beforeConversion=updates.length;page.save();await settle();assert.equal(updates.length,beforeConversion);assert.match(warnings.at(-1),/需要填写密码/);
+  page.form.password='new-fake-password';page.save();await settle();assert.equal(updates.at(-1).body.type,'PostgreSQL');assert.equal(updates.at(-1).body.databaseMode,undefined);
+  for (const kind of ['PostgreSQL','Elasticsearch','人大金仓 KingbaseES','ERP']) {
+    const id='NO-SYNC-'+kind;details.set(id,row({id,type:kind}));query.ds=id;query.form=undefined;await settle();query.tab='sync';await settle();
+    assert.equal(page.tab.value,'params');assert.equal(query.tab,undefined,`${kind} cannot retain a hidden sync route`);
+  }
+  metadataRequest=async()=>{throw Error('类型元数据不可用');};await page.loadConnectorMeta();
+  assert.equal(page.metadataReady.value,false);assert.equal(page.supportedTypes.value.length,0);assert.match(page.metaError.value,/元数据不可用/);
+  query.form='new';await settle();fill('PostgreSQL');const beforeUnavailable=creates.length;page.save();await settle();assert.equal(creates.length,beforeUnavailable);
+  assert.equal(page.typeOptions.value.length,0,'metadata failure never falls back to static choices');
+  const delayedMetadata=deferred();metadataRequest=()=>delayedMetadata.promise;const oldMetadata=page.loadConnectorMeta();
+  metadataRequest=async()=>connectorMetadata;api.demoAs='latest-user';await settle();
+  delayedMetadata.resolve({...connectorMetadata,types:['ERP']});await oldMetadata;
+  assert.deepEqual(Array.from(page.supportedTypes.value),connectorMetadata.types,'late metadata cannot cross the current identity');
+  const leavingMetadata=deferred();metadataRequest=()=>leavingMetadata.promise;const metadataAfterUnmount=page.loadConnectorMeta();
+  scope.stop();leavingMetadata.resolve(connectorMetadata);await metadataAfterUnmount;
+  assert.equal(page.connectorMeta.value,null,'unmounted metadata result is discarded');
 } finally { scope.stop(); for (const id of timers) clearInterval(id); }
 console.log('Connection sync mode, cron, legacy value, and owner gate checks passed.');

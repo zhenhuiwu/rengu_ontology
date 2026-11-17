@@ -13,7 +13,8 @@ from app.modules.static.capabilities import _functions
 async def test_local_required_inputs_use_published_defaults():
     fn = SimpleNamespace(id=1, code="FN-001", name="label", title="Label", runtime="python", description="")
     version = SimpleNamespace(function_id=1, ver="v1.0.0", snapshot={
-        "name": "label", "code": "def label(value: int, prefix: str = 'device') -> str:\n    return prefix\n",
+        "name": "label", "timeoutS": 5,
+        "code": "def label(value: int, prefix: str = 'device') -> str:\n    return prefix\n",
     })
     fields = [SimpleNamespace(function_id=1, direction="in", name=name, type=kind, obj_type=None, desc="")
               for name, kind in (("value", "int"), ("prefix", "str"))]

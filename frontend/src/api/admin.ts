@@ -75,7 +75,7 @@ export async function downloadAuditExport(jobId: string, checkContext: () => voi
 // queryUsers 仅在显式 mock 模式返回 null。
 
 /** 页面用的行：后台字段 pendingApprovals 映射成页面原来的 pending */
-export type UserRow = AdminUser & { pending: number; lockVersion?: number };
+export type UserRow = AdminUser & { pending: number; lockVersion?: number; loginEnabled?: boolean; mustChangePassword?: boolean };
 export type AccountDetails = Omit<AdminUser, 'role'>;
 export const fetchCurrentAccount = async () =>
   (await api.get<{ accountDetails: AccountDetails | null }>('/me', { query: { includeAccount: true } })).accountDetails;
@@ -101,6 +101,7 @@ export async function fetchDepts(): Promise<string[]> {
 export const fetchUserOptions = () => api.get<{ depts: string[]; roles: { name: string }[]; canAssignRole: boolean }>('/users/options', { ontologyScope: false, readonlyParams: false });
 
 export const createUser = async (f: UserForm) => toRow(await api.post<WireUser>('/users', f));
+export const setUserPassword = (id: string, password: string) => api.post(`/users/${encodeURIComponent(id)}:set-password`, { password }, { ontologyScope: false, readonlyParams: false });
 export const updateUser = async (id: string, f: Omit<UserForm, 'account'> & { lockVersion?: number }) =>
   toRow(await api.put<WireUser>(`/users/${encodeURIComponent(id)}`, { name: f.name, dept: f.dept, role: f.role, status: f.status, lockVersion: f.lockVersion }));
 /** 导入预览（只校验不写库）：CSV 原文 / XLSX base64 / 已解析行。 */

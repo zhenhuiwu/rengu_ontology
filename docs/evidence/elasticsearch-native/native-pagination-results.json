@@ -1,0 +1,168 @@
+{
+  "results": [
+    {
+      "name": "page2",
+      "ms": 869,
+      "body": {
+        "page": 2,
+        "size": 5,
+        "withFacets": false,
+        "sort": "-score"
+      },
+      "status": 200,
+      "total": 10025,
+      "page": 2,
+      "rows": [
+        {
+          "id": "ES-00599",
+          "title": "ES验收设备599",
+          "score": 99,
+          "status": "standby"
+        },
+        {
+          "id": "ES-00699",
+          "title": "ES验收设备699",
+          "score": 99,
+          "status": "standby"
+        },
+        {
+          "id": "ES-00799",
+          "title": "ES验收设备799",
+          "score": 99,
+          "status": "standby"
+        },
+        {
+          "id": "ES-00899",
+          "title": "ES验收设备899",
+          "score": 99,
+          "status": "standby"
+        },
+        {
+          "id": "ES-00999",
+          "title": "ES验收设备999",
+          "score": 99,
+          "status": "standby"
+        }
+      ],
+      "facets": [],
+      "error": {}
+    },
+    {
+      "name": "deep-page",
+      "ms": 1480,
+      "body": {
+        "page": 2005,
+        "size": 5,
+        "withFacets": false,
+        "sort": "-score"
+      },
+      "status": 200,
+      "total": 10025,
+      "page": 2005,
+      "rows": [
+        {
+          "id": "ES-09600",
+          "title": "ES验收设备9600",
+          "score": 0,
+          "status": "ready"
+        },
+        {
+          "id": "ES-09700",
+          "title": "ES验收设备9700",
+          "score": 0,
+          "status": "ready"
+        },
+        {
+          "id": "ES-09800",
+          "title": "ES验收设备9800",
+          "score": 0,
+          "status": "ready"
+        },
+        {
+          "id": "ES-09900",
+          "title": "ES验收设备9900",
+          "score": 0,
+          "status": "ready"
+        },
+        {
+          "id": "ES-10000",
+          "title": "ES验收设备10000",
+          "score": 0,
+          "status": "ready"
+        }
+      ],
+      "facets": [],
+      "error": {}
+    },
+    {
+      "name": "ready-filter",
+      "ms": 47,
+      "body": {
+        "page": 1,
+        "size": 5,
+        "withFacets": false,
+        "filters": {
+          "active": [
+            "true"
+          ]
+        }
+      },
+      "status": 422,
+      "error": {
+        "code": "VALIDATION_FAILED",
+        "message": "筛选值格式不对",
+        "details": {
+          "fields": [
+            {
+              "field": "filters.active",
+              "message": "应为 true / false"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "detail": {
+    "status": 200,
+    "data": {
+      "id": "ES-00002",
+      "title": "ES验收设备2",
+      "values": {
+        "_id": "ES-00002",
+        "__es__timestamp_0b6e6f63c2a6": "2026-11-06 16:00:00",
+        "active": true,
+        "detail": "{\"owner\":\"验收员\"}",
+        "name": "ES验收设备2",
+        "observed_at": "2026-11-06 16:00:00",
+        "region": "南区",
+        "score": 2,
+        "status": "ready",
+        "tags": "[\"验收\",\"设备\"]"
+      },
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "_id",
+        "__es__timestamp_0b6e6f63c2a6",
+        "active",
+        "detail",
+        "name",
+        "observed_at",
+        "region",
+        "score",
+        "status",
+        "tags"
+      ],
+      "dataVersion": "current",
+      "mirrorCompleteness": null,
+      "dataSource": {
+        "mode": "native",
+        "readMode": "native",
+        "sourceType": "Elasticsearch",
+        "objectType": "EsAcceptanceDevice",
+        "datasourceId": "DS-001",
+        "index": "rengu-ontology-es-check-c5ac8ce4"
+      }
+    }
+  }
+}

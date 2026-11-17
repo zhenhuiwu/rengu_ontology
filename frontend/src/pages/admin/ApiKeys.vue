@@ -7,13 +7,14 @@
  */
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { message } from 'ant-design-vue';
-import { CopyOutlined, ExclamationCircleOutlined } from '@ant-design/icons-vue';
+import { Grid, message } from 'ant-design-vue';
+import { CopyOutlined, StopOutlined, ExclamationCircleOutlined } from '@ant-design/icons-vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { useConfirmStore } from '@/stores/confirm';
 import { useReadonly } from '@/composables/useReadonly';
 import { confirmDiscard, useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { usePagedQuery } from '@/composables/usePagedQuery';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import { paginate, fmtInt, EMPTY } from '@/mock';
 import { API_KEYS, KEY_SCOPES, SERVICE_ACCOUNTS, SA_SCOPES, bindingText, keyActor, keyCalls, newSecret, type ApiKey, type KeyBinding, type KeyScope, type KeyStatus } from '@/mock/apikeys';
 import { ROLES } from '@/mock/roles';
@@ -91,13 +92,14 @@ const kw = qref('kw', '');
 const searchText = ref(kw.value);
 watch(kw, value => { searchText.value = value; });
 const tableEl = ref<HTMLElement | null>(null);
-const pq = usePagedQuery({ defaultSize: 18, filters: [statusF, scopeF, kw], adaptive: { container: tableEl, rowHeight: 70, reserve: 92, min: 5, max: 50 } });
+const pq = usePagedQuery({ defaultSize: 18, filters: [statusF, scopeF, kw], adaptive: { container: tableEl, rowHeight: 60, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 5, max: 50 } });
 const rows = computed(() => keys.value.filter((k) =>
   (statusF.value === '全部' || k.status === statusF.value)
   && (scopeF.value === '全部' || k.scopes.includes(scopeF.value as KeyScope))
   && (!kw.value || `${k.name} ${k.prefix} ${k.creator} ${k.id}`.toLowerCase().includes(kw.value.trim().toLowerCase()))));
 const paged = computed(() => real ? remote.value ?? { items: [], total: 0 } : paginate(rows.value, { page: pq.page.value, size: pq.size.value }));
 const count = (s: KeyStatus) => real ? remote.value?.counts[s] ?? '—' : keys.value.filter((k) => k.status === s).length;
+const statusFilters: KeyStatus[] = ['有效', '即将过期', '已过期', '已吊销'];
 const errorText = (e: unknown) => e instanceof Error ? e.message : '请求失败';
 let listSeq = 0;
 async function reload() {
@@ -116,7 +118,8 @@ async function reload() {
 }
 watch([statusF, scopeF, kw, pq.page, pq.size, () => JSON.stringify(currentApiContext())], reload, { immediate: true });
 const badge = (_s: KeyStatus) => 'default';
-const columns = fitColumns([
+const screens = Grid.useBreakpoint();
+const columns = computed(() => fitColumns([
   { title: '名称 / 密钥', key: 'name', width: 240, ellipsis: true },
   { title: '权限范围', key: 'scopes', width: 184, ellipsis: true },
   { title: '绑定身份', key: 'binding', width: 160, ellipsis: true },
@@ -125,7 +128,7 @@ const columns = fitColumns([
   { title: '状态', key: 'status', width: 96 },
   { title: '近 7 天调用', key: 'calls', width: 88, align: 'right' as const },
   { title: '操作', key: 'op', width: 128 },
-]);
+].filter(column => screens.value.xl || !('key' in column) || !['lastUsed', 'expires', 'calls'].includes(column.key))));
 
 // 吊销
 async function revoke(k: ApiKey) {
@@ -209,7 +212,7 @@ watch([createOpen, () => q('from'), () => JSON.stringify(currentApiContext())], 
   const src = keys.value.find((k) => k.id === q('from')) ?? (remoteDetail.value?.id === q('from') ? remoteDetail.value : null);
   cloneSourceScope.value = real && q('from') ? (src ? rk(src).ontologyIds?.join('、') || '未知' : '未知') : '';
   cloneBlocked.value = real && q('from') && !canCopyKeyWorkspace(src ? rk(src).ontologyIds : undefined, currentApiContext().ontologyId)
-    ? `复制未应用：来源本体 ${cloneSourceScope.value}，当前目标本体 ${currentApiContext().ontologyId ?? 1}。请切换到来源唯一绑定的本体后重试；多本体或未知绑定请改为手动新建并重新授权。`
+    ? `复制未应用：来源本体 ${cloneSourceScope.value}，当前目标本体 ${currentApiContext().ontologyId || '尚未选择'}。请切换到来源唯一绑定的本体后重试；多本体或未知绑定请改为手动新建并重新授权。`
     : '';
   if (src && !cloneBlocked.value) Object.assign(form, { name: `${src.name}-new`, env: src.env, scopes: [...src.scopes], bindKind: src.binding.kind === '服务账号' ? '服务账号' : '角色', principal: src.binding.kind === '服务账号' ? '服务账号' : '用户', saId: rk(src).binding.serviceAccountId, limitActions: rk(src).actionTypes != null, actionTypes: [...(rk(src).actionTypes ?? [])], limitEvents: rk(src).eventTypes != null, eventTypes: [...(rk(src).eventTypes ?? [])], limitFunctions: rk(src).functionTypes != null, functionTypes: [...(rk(src).functionTypes ?? [])], rate: rk(src).ratePerMinute ?? null, quota: rk(src).quotaPerDay ?? null, role: src.binding.role, account: src.binding.account, saScope: src.binding.kind === '服务账号' ? src.binding.scope : undefined, ip: src.ipAllow.join('\n'), note: `替换 ${src.name}（${src.id}）` });
   formSnap.value = JSON.stringify(blank());
@@ -356,6 +359,17 @@ async function rotate(k: RemoteKey) {
 const saOpen = computed(() => real && activeTab.value === 'sa');
 const saCreateOpen = ref(false);
 const accounts = ref<ServiceAccount[]>([]);
+const serviceAccountColumns = fitColumns([
+  { title: '编号', dataIndex: 'id', key: 'id', width: 96, ellipsis: true },
+  { title: '名称', dataIndex: 'name', key: 'name', ellipsis: true },
+  { title: '服务角色', dataIndex: 'roleName', key: 'roleName', width: 140, ellipsis: true },
+  { title: '有效密钥', dataIndex: 'activeKeys', key: 'activeKeys', width: 88, align: 'right' as const },
+  { title: '状态', dataIndex: 'status', key: 'status', width: 88 },
+  { title: '操作', key: 'op', width: 80 },
+]);
+const accountsViewport = ref<HTMLElement | null>(null), accountsPage = ref(1);
+const { size: accountsSize } = useAdaptivePageSize({ container: accountsViewport, rowHeight: 40, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50 });
+watch([accountsSize, () => JSON.stringify(currentApiContext())], () => { accountsPage.value = 1; });
 const saError = ref('');
 const roleOptions = ref<{ value: string; label: string }[]>([]);
 const saForm = reactive({ name: '', description: '', roleId: undefined as string | undefined });
@@ -447,13 +461,15 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
 </script>
 
 <template>
-  <div class="panel ak">
+  <div class="panel admin-workspace ak">
     <div class="ak-tab-head">
       <a-tabs v-model:active-key="activeTab" class="ak-tabs">
         <a-tab-pane key="keys" tab="API 密钥" />
         <a-tab-pane key="sa" tab="服务账号" />
         <a-tab-pane key="sdk" tab="TypeScript SDK" />
       </a-tabs>
+      <a-tooltip v-if="activeTab === 'keys'" :title="reason"><a-button type="primary" :disabled="readonly || busy" @click="setQuery({ form: 'create', from: undefined })">新建密钥</a-button></a-tooltip>
+      <a-space v-else-if="activeTab === 'sa' && real"><a-button :disabled="busy" @click="loadAccounts">刷新</a-button><a-button v-if="canManageSa" type="primary" @click="saCreateOpen = true">新建服务账号</a-button></a-space>
     </div>
 
     <template v-if="activeTab === 'keys'">
@@ -461,43 +477,33 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
       <div class="ak-toolbar">
         <div class="ak-filters">
           <a-input-search v-model:value="searchText" placeholder="名称 / 前缀 / 创建人" class="ak-search" allow-clear aria-label="搜索密钥" @search="(v: string) => (kw = v)" />
-          <a-select v-model:value="statusF" class="ak-w120" aria-label="密钥状态" :options="['全部', '有效', '即将过期', '已过期', '已吊销'].map((v) => ({ value: v, label: v === '全部' ? '全部状态' : v }))" />
           <a-select v-model:value="scopeF" class="ak-w140" aria-label="权限范围" :options="[{ value: '全部', label: '全部权限范围' }, ...scopeOptions]" />
         </div>
         <div class="ak-actions">
-          <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || busy" @click="setQuery({ form: 'create', from: undefined })">新建密钥</a-button></a-tooltip>
+          <a-button :loading="loading" :disabled="busy" @click="reload">刷新</a-button>
         </div>
       </div>
-      <div class="ak-summary t-12 c-3">
-        <span>有效 <span class="num c-1">{{ count('有效') }}</span></span>
-        <span>即将过期 <span class="num c-1">{{ count('即将过期') }}</span></span>
-        <span>已过期 <span class="num c-1">{{ count('已过期') }}</span></span>
-        <span>已吊销 <span class="num c-1">{{ count('已吊销') }}</span></span>
+      <div class="ak-summary" aria-label="按密钥状态筛选">
+        <button type="button" :class="{ active: statusF === '全部' }" :aria-pressed="statusF === '全部'" :disabled="busy" @click="statusF = '全部'">全部</button>
+        <button v-for="status in statusFilters" :key="status" type="button" :class="{ active: statusF === status }" :aria-pressed="statusF === status" :disabled="busy" @click="statusF = status">{{ status }} <span class="num">{{ count(status) }}</span></button>
       </div>
       <div ref="tableEl" class="ak-table paged-scroll">
-        <a-table size="middle" row-key="id" :columns="columns" :data-source="paged.items" :pagination="false" :loading="loading" :scroll="{ x: 1120 }" :locale="{ emptyText: loadError || '没有符合条件的密钥' }">
+        <a-table size="small" row-key="id" :columns="columns" :data-source="paged.items" :pagination="false" :loading="loading" :locale="{ emptyText: loadError || '没有符合条件的密钥' }">
           <template #bodyCell="{ column, record }">
             <div v-if="column.key === 'name'"><span class="ak-name"><button type="button" class="ui-text-btn ak-name-btn" :title="record.name" @click="setQuery({ key: record.id })">{{ record.name }}</button><a-tag v-if="record.env === '测试'" class="ak-env">测试</a-tag></span><span class="t-12 num c-3">{{ mask(record) }}</span></div>
             <a-tooltip v-else-if="column.key === 'scopes'" :title="scopesText(record.scopes)"><span class="ak-scopes"><a-tag v-for="s in record.scopes" :key="s">{{ scopeLabel(s) }}</a-tag></span></a-tooltip>
             <a-tooltip v-else-if="column.key === 'binding'" :title="bindText(record.binding)"><span class="c-2 ak-binding">{{ record.binding.kind === '用户' ? `${record.binding.userName}（${record.binding.userId}）` : record.binding.kind === '角色' ? record.binding.role : record.binding.serviceAccountName ?? record.binding.account }}</span></a-tooltip>
-            <span v-else-if="column.key === 'lastUsed'" class="num ak-date" :class="record.lastUsed ? 'c-2' : 'c-3'">{{ record.lastUsed ?? '从未使用' }}</span>
-            <span v-else-if="column.key === 'expires'" class="num ak-date">
+            <span v-else-if="column.key === 'lastUsed'" class="num ak-date" :title="record.lastUsed ?? '从未使用'" :class="record.lastUsed ? 'c-2' : 'c-3'">{{ record.lastUsed ?? '从未使用' }}</span>
+            <span v-else-if="column.key === 'expires'" class="num ak-date" :title="record.expiresAt ?? '永不过期'">
               <template v-if="!record.expiresAt"><span class="c-3">永不过期</span></template>
               <template v-else>{{ record.expiresAt }}<span v-if="record.status === '即将过期'" class="t-12 c-2"> 剩 {{ daysLeft(record.expiresAt) }} 天</span></template>
             </span>
             <a-badge v-else-if="column.key === 'status'" :status="badge(record.status)" :text="record.status" :class="{ 'ak-off': record.status === '已吊销' }" />
             <span v-else-if="column.key === 'calls'" class="num" :class="record.calls7d ? 'c-1' : 'c-3'">{{ record.calls7d ? fmtInt(record.calls7d) : EMPTY }}</span>
-            <a-space v-else-if="column.key === 'op'" :size="12">
+            <a-space v-else-if="column.key === 'op'" :size="4">
               <button type="button" class="ui-text-btn" @click="setQuery({ key: record.id })">详情</button>
-              <a-dropdown :trigger="['click']">
-                <a-button type="text" size="small" :aria-label="`${record.name} 更多操作`">更多</a-button>
-                <template #overlay>
-                  <a-menu>
-                    <a-menu-item :disabled="readonly" @click="!readonly && setQuery({ form: 'create', from: record.id })">复制配置新建</a-menu-item>
-                    <a-menu-item v-if="record.status !== '已吊销'" danger :disabled="readonly || busy" @click="!readonly && !busy && revoke(record)">吊销密钥</a-menu-item>
-                  </a-menu>
-                </template>
-              </a-dropdown>
+              <a-tooltip :trigger="['hover', 'focus']" title="复制配置新建"><a-button type="text" size="small" :disabled="readonly" :aria-label="`复制${record.name}的配置新建`" @click="!readonly && setQuery({ form: 'create', from: record.id })"><CopyOutlined /></a-button></a-tooltip>
+              <a-tooltip v-if="record.status !== '已吊销'" :trigger="['hover', 'focus']" title="吊销密钥"><a-button type="text" danger size="small" :disabled="readonly || busy" :aria-label="`吊销${record.name}`" @click="!readonly && !busy && revoke(record)"><StopOutlined /></a-button></a-tooltip>
             </a-space>
           </template>
         </a-table>
@@ -514,19 +520,16 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
         <a-alert v-if="saError" type="error" show-icon :message="saError" />
         <a-alert v-else-if="!meta?.canManageServiceAccounts" type="info" show-icon message="管理服务账号需要“API 密钥”和“角色与权限”的管理权限" />
         <div class="ak-sa-grid">
-          <div class="ak-sa-list">
-            <div class="ak-sa-head">
-              <span class="t-16 fw-600 c-1">服务账号列表</span>
-              <a-space><a-button @click="loadAccounts">刷新</a-button><a-button v-if="canManageSa" type="primary" @click="saCreateOpen = true">新建服务账号</a-button></a-space>
-            </div>
-            <a-table size="small" row-key="id" :pagination="false" :data-source="accounts" :locale="{ emptyText: '还没有服务账号' }"
-              :columns="[{ title: '编号', dataIndex: 'id', key: 'id', width: 96 }, { title: '名称', dataIndex: 'name', key: 'name' }, { title: '服务角色', dataIndex: 'roleName', key: 'roleName', width: 140 }, { title: '有效密钥', dataIndex: 'activeKeys', key: 'activeKeys', width: 88, align: 'right' }, { title: '状态', dataIndex: 'status', key: 'status', width: 88 }, { title: '操作', key: 'op', width: 80 }]">
+          <div ref="accountsViewport" class="ak-sa-list">
+            <a-table size="small" table-layout="fixed" row-key="id" :pagination="false" :data-source="accounts.slice((accountsPage - 1) * accountsSize, accountsPage * accountsSize)" :locale="{ emptyText: '还没有服务账号' }"
+              :columns="serviceAccountColumns">
               <template #bodyCell="{ column, record }">
                 <span v-if="column.key === 'op' && record.status !== '已吊销'" class="ak-tip-wrap"><button type="button" class="ui-text-btn" :disabled="!canManageSa || busy" @click="canManageSa && !busy && revokeAccount(record)">吊销</button></span>
               </template>
             </a-table>
           </div>
-          <a-modal v-if="canManageSa" :open="saCreateOpen" title="新建服务账号" :width="600" centered :mask-closable="!busy" :closable="!busy" :keyboard="!busy" @cancel="saCreateOpen = false">
+          <AppPagination v-model:page="accountsPage" :size="accountsSize" :total="accounts.length" variant="simple" unit="个账号" :empty="false" />
+          <a-modal v-if="canManageSa" :open="saCreateOpen" title="新建服务账号" :width="'min(600px, 94vw)'" centered :mask-closable="!busy" :closable="!busy" :keyboard="!busy" @cancel="saCreateOpen = false">
             <a-form layout="vertical" :disabled="busy">
               <a-form-item label="名称" required :validate-status="saForm.name && !saNameOk ? 'error' : undefined" help="小写字母、数字和短横线，3–64 个字符">
                 <a-input v-model:value="saForm.name" placeholder="例如 svc-bi-sync" />
@@ -544,7 +547,7 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
 
     <div v-else class="ak-subpage scroll-area">
       <div class="ak-sdk-card">
-        <div class="t-16 fw-600 c-1">当前本体的 TypeScript SDK</div>
+        <div class="t-16 fw-600 c-1">TypeScript SDK</div>
         <p class="t-14 c-2 ak-sdk-desc">含对象属性与动作的客户端封装。</p>
         <a-alert v-if="sdkError" type="error" show-icon :message="sdkError" class="ak-mb12" />
         <div class="ak-sdk-example t-14">
@@ -584,6 +587,7 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
         <a-descriptions-item v-if="real" label="备注" :span="2">{{ rk(detail).note || '—' }}</a-descriptions-item>
         <a-descriptions-item label="创建"><span class="num">{{ detail.createdAt }}</span> · {{ detail.creator }}</a-descriptions-item>
         <a-descriptions-item label="最近使用"><span class="num">{{ detail.lastUsed ? `${detail.lastUsed} · ${detail.lastIp}` : '从未使用' }}</span></a-descriptions-item>
+        <a-descriptions-item label="近 7 天调用"><span class="num">{{ typeof detail.calls7d === 'number' ? fmtInt(detail.calls7d) : '未观测' }}</span></a-descriptions-item>
         <a-descriptions-item v-if="detail.revokedAt" label="吊销" :span="2"><span class="num">{{ detail.revokedAt }}</span> · {{ detail.revokedBy }}</a-descriptions-item>
       </a-descriptions>
       <div class="t-14 fw-600 c-1 ak-h">最近调用</div>
@@ -614,7 +618,6 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
       <a-alert v-if="cloneBlocked" type="warning" show-icon :message="cloneBlocked" class="ak-mb8" />
       <a-form layout="vertical" class="ak-create-form" :model="form" :disabled="busy || !!cloneBlocked">
         <h3 class="ak-form-section">基本信息</h3>
-        <a-form-item v-if="real" label="绑定本体" help="仅绑定当前本体；更换本体请先切换空间，再明确重新签发。"><span class="num">{{ currentApiContext().ontologyId ?? 1 }}</span></a-form-item>
         <a-form-item v-if="cloneSourceScope" label="复制来源本体"><span class="num">{{ cloneSourceScope }}</span></a-form-item>
         <a-form-item label="名称" required :validate-status="form.name && (!nameOk || nameTaken) ? 'error' : undefined"
           :help="form.name && !nameOk ? '小写字母、数字和短横线，3–40 个字符' : nameTaken ? '已有同名的有效密钥' : '建议写调用方系统名，例如 bi-sync-prod'">
@@ -635,21 +638,23 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
           <a-form-item v-else :validate-status="tried && !form.saId ? 'error' : undefined" :help="saOptions.length ? undefined : '还没有启用的服务账号，请先在“服务账号”页签新建'">
             <a-select v-model:value="form.saId" placeholder="选择服务账号" :options="saOptions" />
           </a-form-item>
-          <a-form-item label="动作类型白名单" help="开启后只允许调用列出的动作类型编号；空列表 = 全部拒绝">
+          <details class="ak-advanced" :open="form.limitActions || form.limitEvents || form.limitFunctions || !!form.rate || !!form.quota"><summary>指定资源与调用额度<small v-if="form.limitActions || form.limitEvents || form.limitFunctions || form.rate || form.quota">已配置</small></summary><div>
+          <a-form-item v-if="form.limitActions || form.scopes.some(scope => scope.startsWith('actions:'))" label="动作类型白名单" help="开启后只允许调用列出的动作类型编号；空列表 = 全部拒绝">
             <a-switch v-model:checked="form.limitActions" size="small" />
             <a-select v-if="form.limitActions" v-model:value="form.actionTypes" mode="tags" class="num ak-mt8" placeholder="输入动作类型编号后回车" :token-separators="[',', ' ']" />
           </a-form-item>
-          <a-form-item label="事件类型白名单" help="开启后只允许写入列出的事件类型编号；空列表全部拒绝。外部事件接入请选择事件写入权限。">
+          <a-form-item v-if="form.limitEvents || form.scopes.includes('events:ingest' as KeyScope)" label="事件类型白名单" help="开启后只允许写入列出的事件类型编号；空列表全部拒绝。外部事件接入请选择事件写入权限。">
             <a-switch v-model:checked="form.limitEvents" size="small" />
             <a-select v-if="form.limitEvents" v-model:value="form.eventTypes" mode="tags" class="num ak-mt8" placeholder="输入事件类型编号后回车" :token-separators="[',', ' ']" />
           </a-form-item>
-          <a-form-item v-if="form.scopes.includes('functions:invoke' as KeyScope)" label="函数白名单" help="在密钥绑定本体范围内按函数编号授权；空列表全部拒绝">
+          <a-form-item v-if="form.limitFunctions || form.scopes.includes('functions:invoke' as KeyScope)" label="函数白名单" help="在密钥绑定本体范围内按函数编号授权；空列表全部拒绝">
             <a-switch v-model:checked="form.limitFunctions" size="small" />
             <a-select v-if="form.limitFunctions" v-model:value="form.functionTypes" mode="tags" class="num ak-mt8" placeholder="输入函数编号后回车" :token-separators="[',', ' ']" />
           </a-form-item>
           <a-form-item label="限流与配额" help="留空表示不限制；超出返回 429">
             <a-space class="ak-quota-fields"><a-space direction="vertical"><label for="ak-create-rate">每分钟请求数</label><a-input-number id="ak-create-rate" v-model:value="form.rate" :min="1" :max="100000" aria-label="每分钟请求数" class="num" /></a-space><a-space direction="vertical"><label for="ak-create-quota">每日请求数</label><a-input-number id="ak-create-quota" v-model:value="form.quota" :min="1" :max="100000000" aria-label="每日请求数" class="num" /></a-space></a-space>
           </a-form-item>
+          </div></details>
         </template>
         <template v-else>
           <a-form-item label="绑定身份" required class="ak-mb8">
@@ -670,8 +675,10 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
         </template>
         <h3 class="ak-form-section">有效期与访问限制</h3>
         <a-form-item label="有效期"><a-select v-model:value="form.life" :options="LIFE" /></a-form-item>
-        <a-form-item label="IP 白名单" help="每行一个 IP 或网段；留空表示不限制"><a-textarea v-model:value="form.ip" :rows="3" class="num" placeholder="10.12.0.0/16" /></a-form-item>
-        <a-form-item label="备注"><a-input v-model:value="form.note" :maxlength="real ? 512 : undefined" /></a-form-item>
+        <details class="ak-advanced" :open="!!form.ip || !!form.note"><summary>IP 限制与备注<small v-if="form.ip">已设置 IP 白名单</small></summary><div>
+          <a-form-item label="IP 白名单" help="每行一个 IP 或网段；留空表示不限制"><a-textarea v-model:value="form.ip" :rows="3" class="num" placeholder="10.12.0.0/16" /></a-form-item>
+          <a-form-item label="备注"><a-input v-model:value="form.note" :maxlength="real ? 512 : undefined" /></a-form-item>
+        </div></details>
       </a-form>
     </template>
     <template v-else>
@@ -740,28 +747,32 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
 .ak-mt8 { margin-top: 8px; }
 .ak-mb12 { margin-bottom: 12px; }
 .ak { flex: 1; min-width: 0; min-height: 0; }
-.ak-tab-head { flex: none; padding: 0 24px; border-bottom: var(--border); }
+.ak-tab-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); flex: none; padding: 0 var(--detail-inline-padding); border-bottom: var(--border); min-height: 58px; }
+.ak-tabs { min-width: 0; }
 .ak-tabs :deep(.ant-tabs-nav) { margin: 0; }
 .ak-tabs :deep(.ant-tabs-nav::before) { border-bottom: 0; }
-.ak-alert { flex: none; margin: 12px 24px 0; }
-.ak-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; flex: none; gap: 16px; min-height: 64px; padding: 14px 24px; }
+.ak-alert { flex: none; margin: var(--space-3) var(--space-5) 0; }
+.ak-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; flex: none; gap: var(--space-4); padding: var(--detail-header-padding); }
 .ak-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; }
 .ak-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 .ak-search { width: 260px; }
-.ak-summary { display: flex; flex-wrap: wrap; gap: 20px; flex: none; padding: 0 24px 12px; }
-.ak-table { flex: 1; min-width: 0; min-height: 0; padding: 0 24px; }
-.ak-pager { min-height: 56px; padding: 8px 24px; border-top: var(--border); }
-.ak-subpage { flex: 1; min-height: 0; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
-.ak-sa-grid { min-width: 0; }
-.ak-sa-list { min-width: 0; }
-.ak-sa-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 24px; }
-.ak-sdk-card { max-width: 820px; border: var(--border); border-radius: var(--radius); padding: 20px 24px; background: var(--g1); }
+.ak-summary { display: flex; flex-wrap: wrap; gap: var(--space-2); flex: none; padding: 0 var(--detail-inline-padding) var(--space-3); border-bottom: var(--border); }
+.ak-summary button { display: inline-flex; align-items: center; gap: var(--space-2); padding: 4px 10px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-2); cursor: pointer; }
+.ak-summary button.active { background: var(--brand-bg); color: var(--brand); border-color: var(--brand); }.ak-summary button:hover:not(:disabled) { background: var(--surface-subtle); }.ak-summary button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ak-summary .num { font-size: var(--font-caption); }
+.ak-table { flex: 1; min-width: 0; min-height: 0; }
+.ak-pager { min-height: 44px; padding: var(--space-2) var(--space-5); border-top: var(--border); }
+.ak-subpage { flex: 1; min-height: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-4); }
+.ak-sa-grid { display:flex; flex-direction:column; flex:1; min-height:0; min-width: 0; }
+.ak-sa-list { flex:1; min-height:0; min-width: 0; }
+.ak-sa-head { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; justify-content: space-between; margin-bottom: var(--space-4); }
+.ak-sdk-card { max-width: 820px; border: var(--border); border-radius: var(--radius); padding: var(--space-4); background: var(--g1); }
 .ak-sdk-desc { margin: 8px 0 0; }
 .ak-sdk-example { display: grid; gap: 10px; margin: 18px 0 22px; padding: 14px 16px; border: var(--border); border-radius: var(--radius); background: var(--g2); }
 .ak-sdk-example code { display: block; overflow-wrap: anywhere; }
 .ak-w120 { width: 120px; }
 .ak-table :deep(td) { white-space: nowrap; }
-.ak-date { display: inline-block; white-space: normal; }
+.ak-date { display: block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ak-scopes { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ak-w140 { width: 168px; }
 .ak-name { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-bottom: 6px; }
@@ -782,13 +793,16 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
 .ak-secret { display: flex; gap: 8px; }
 .ak-mt { margin-top: 16px; }
 .ak-ell { display: block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ak-create-form :deep(.ant-form-item) { margin-bottom: 24px; }
-.ak-form-section { font-size:16px; font-weight:600; padding-top:24px; margin:0 0 24px; border-top:var(--border); }
+.ak-create-form :deep(.ant-form-item) { margin-bottom: var(--space-4); }
+.ak-form-section { font-size:var(--font-section); line-height:22px; font-weight:var(--fw-strong); padding-top:var(--space-4); margin:0 0 var(--space-4); border-top:var(--border); }
 .ak-form-section:first-child { padding-top:0; border-top:0; }
 .ak-create-form :deep(.ant-checkbox-group) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
 .ak-create-form :deep(.ant-checkbox-wrapper) { margin: 0; align-items: flex-start; }
 .ak-quota-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px !important; width: 100%; align-items: start; }
 .ak-quota-fields :deep(.ant-space-vertical), .ak-quota-fields :deep(.ant-input-number) { width: 100%; }
+.ak-advanced { margin-top: var(--space-2); border: var(--border); border-radius: var(--radius); }
+.ak-advanced summary { display: flex; justify-content: space-between; gap: var(--space-2); padding: var(--space-3); color: var(--text-2); cursor: pointer; }.ak-advanced summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ak-advanced summary small { color: var(--text-3); }.ak-advanced > div { padding: 0 var(--space-3); }
 @media (max-width: 1000px) {
   .ak-sa-grid { grid-template-columns: minmax(0, 1fr); }
 }
@@ -798,7 +812,6 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
   .ak-filters { flex: 1; }
   .ak-search { width: 100%; }
   .ak-summary { padding: 0 16px 12px; }
-  .ak-table { padding: 0 16px; }
   .ak-subpage { padding: 16px; }
   .ak-pager { padding: 8px 16px; }
 }

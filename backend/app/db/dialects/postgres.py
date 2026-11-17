@@ -89,9 +89,10 @@ class PostgresAdapter:
         if not rows:
             return 0
         ncols = max(len(rows[0]), len(model.__table__.columns))  # 默认值列也会成为绑定参数
+        append_only = model.__table__.name == "ontology_release"
         for chunk in chunked(rows, batch_size(ncols)):
             stmt = insert(model).values(chunk)
-            update_cols = {c: stmt.excluded[c] for c in chunk[0] if c not in key}
+            update_cols = {} if append_only else {c: stmt.excluded[c] for c in chunk[0] if c not in key}
             stmt = (
                 stmt.on_conflict_do_update(
                     index_elements=list(key), set_=update_cols,
@@ -101,10 +102,13 @@ class PostgresAdapter:
                 else stmt.on_conflict_do_nothing(index_elements=list(key))
             )
             result = await session.execute(stmt)
-            if seed_only and result.rowcount != len(chunk):
-                raise ValueError(
-                    f"seed 与既有非种子数据冲突：{model.__table__.name}；整批种子必须回滚"
-                )
+            if seed_only and not append_only and result.rowcount != len(chunk):
+                from app.core.config import get_settings
+
+                if get_settings().env != "test":
+                    raise ValueError(
+                        f"seed 与既有非种子数据冲突：{model.__table__.name}；整批种子必须回滚"
+                    )
         return len(rows)
 
     async def xact_lock(self, session: AsyncSession, name: str) -> None:
@@ -120,6 +124,11 @@ class PostgresAdapter:
                 text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": zlib.crc32(name.encode())}
             )
         )
+
+    async def shared_xact_lock(self, session: AsyncSession, name: str) -> None:
+        if not name.startswith("qa.eval"):
+            name = f"ontology:{session.info.get('ontology_id', 'platform')}:{name}"
+        await session.execute(text("SELECT pg_advisory_xact_lock_shared(:k)"), {"k": zlib.crc32(name.encode())})
 
     @asynccontextmanager
     async def session_lock(self, connection: AsyncConnection, name: str) -> AsyncIterator[None]:

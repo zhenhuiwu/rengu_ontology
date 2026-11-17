@@ -83,6 +83,11 @@ def condition_expression(condition):
         left = condition.get("expression")
         if not isinstance(left, str) or not left.strip():
             raise unavailable("属性条件必须选择明确的对象属性表达式，不能从显示名推断")
+        from app.modules.semantics.contracts import reference
+        if reference(left):
+            if op not in ("==", "!=") or condition.get("value") not in ("true", "false"):
+                raise unavailable("业务条件只接受明确的真假比较")
+            return f"({left} {op} {condition['value'] == 'true'!r})"
         tree = parse_expression(left)
         from app.modules.functions.output_paths import access
         if not isinstance(tree.body, (ast.Attribute, ast.Call)) and access(tree.body) is None:
@@ -178,6 +183,8 @@ async def validate_definition(session, user, definition):
         ):
             raise unavailable("启用规则需要明确去重字段和冷却时间")
     tree = parse_expression(definition.get("expr", ""))
+    from app.modules.semantics.contracts import expand_rule
+    tree = await expand_rule(session, tree, obj, user)
     from app.modules.dynamic.metric_rules import validate_metric_calls
     tree = await validate_metric_calls(session, user, tree, obj)
     from app.modules.dynamic.rule_functions import bind_rule_functions

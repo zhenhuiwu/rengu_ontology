@@ -1,0 +1,25 @@
+{
+  "schemas": {
+    "status": 200,
+    "data": {
+      "items": [
+        "office_demo"
+      ]
+    }
+  },
+  "sameDatabase": {
+    "status": 200,
+    "objects": [
+      "Office Device"
+    ]
+  },
+  "crossDatabase": {
+    "status": 502,
+    "data": {
+      "code": "INTROSPECT_FAILED",
+      "message": "读取源表结构失败：所选 schema 与数据源限定范围不一致；名称区分大小写",
+      "details": null,
+      "requestId": "e86acd52d08a4876a3f881ba3f9a8389"
+    }
+  }
+}

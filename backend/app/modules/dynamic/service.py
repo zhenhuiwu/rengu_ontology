@@ -14,6 +14,7 @@ from sqlalchemy import Select, String, and_, case, cast, column, func, or_, sele
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.ontology import uses_unscoped_identity
 from app.common.auth import CurrentUser, check_func, resolve_user
 from app.common.context import ViewContext
 from app.common.pagination import PageParams
@@ -832,7 +833,7 @@ class ActionService:
         return t
 
     async def _replay_or_conflict(
-        self, key: str, same: dict[str, Any], *, include_seed: bool = True
+        self, key: str, same: dict[str, Any], *, include_seed: bool = True, check_read: bool = False
     ) -> ActionRun | None:
         """[推断 P9] 同一幂等键：内容相同返回已有记录，不同 409 IDEMPOTENCY_CONFLICT。
 
@@ -843,7 +844,24 @@ class ActionService:
                 continue
             if old.deleted_at is not None:
                 raise IdempotencyConflict("原幂等记录已删除，仍保留执行事实；不能用原键重新执行")
+            if check_read:
+                await self.get(old.code)
             mine = {k: getattr(old, k) for k in same}
+            if mine != same and "params_text" in same:
+                from app.modules.action.checker import structured_params
+                from app.modules.action.condition_expr import Unavailable
+
+                try:
+                    original = json.dumps(
+                        structured_params(mine["params_text"]), sort_keys=True, allow_nan=False
+                    )
+                    supplied = json.dumps(
+                        structured_params(same["params_text"]), sort_keys=True, allow_nan=False
+                    )
+                    if original == supplied:
+                        mine["params_text"] = same["params_text"]
+                except Unavailable:
+                    pass  # Legacy summaries only replay when their exact original text matches.
             if mine == same:
                 return old
             raise IdempotencyConflict(details={"idemKey": key, "id": old.code})
@@ -967,24 +985,61 @@ class ActionService:
         except Unavailable as exc:
             raise validation_failed("params", str(exc)) from None
 
-    async def stage(self, body: StageIn) -> tuple[ActionRun, bool]:
+    async def stage(
+        self, body: StageIn, *, expected_type_version: str | None = None, goal_origin: dict | None = None
+    ) -> tuple[ActionRun, bool]:
         """POST /action-runs:stage → (记录, 是否新建)。只生成待确认，不调外部系统。"""
+        src, key = body.source, None
+        if goal_origin is not None:
+            from app.modules.qa.goal_runtime import action_admission
+            await action_admission(self.session, self.user, goal_origin, body.type_id, body.obj_kind, body.obj_id)
+        if src.type == "手动":
+            body.obj_label = body.obj_id
+            src.confirmer = None if self.user.is_service_account else self.user.id
+            if not body.idempotency_key:
+                raise validation_failed("idempotencyKey", "手动发起须提供请求幂等键")
+            key = f"manual-{self.user.ontology_id}-{self.user.id}-{body.idempotency_key}"
+            if not uses_unscoped_identity(self.user.ontology_id):
+                key = f"ont-{self.user.ontology_id}-{key}"
+            from app.db.dialects import get_adapter as db_adapter
+
+            await db_adapter(self.session).xact_lock(self.session, f"dynamic.action.stage.{key}")
+            code = body.type_id or self._type_of(name=body.action, code=None)["id"]
+            old = await self._replay_or_conflict(key, {
+                "action_type_code": code, "obj_id": body.obj_id, "params_text": body.params,
+                "confirmer": src.confirmer,
+                **({"action_name": body.action} if body.action else {}),
+                **({"obj_kind": body.obj_kind} if body.obj_kind is not None else {}),
+                **({"type_version": expected_type_version} if expected_type_version is not None else {}),
+            }, check_read=True)
+            if old is not None:
+                return old, False
         t = self._type_of(name=body.action, code=body.type_id)
         meta = self.catalog.action_meta(t["id"]) or {}
-        src = body.source
+        if src.type == "手动":
+            from app.modules.action.models import ActionType
+
+            current_version = await self.session.scalar(
+                select(ActionType.version).where(ActionType.code == t["id"]).with_for_update()
+            )
+            catalog_version = meta.get("version") or t.get("version")
+            if current_version != catalog_version or (
+                expected_type_version is not None and expected_type_version != current_version
+            ):
+                raise AppError(
+                    "动作定义版本已变化，请重新读取能力目录并核对计划",
+                    code="ACTION_DEFINITION_VERSION_MISMATCH", status_code=409,
+                    details={"actionId": t["id"], "expectedVersion": expected_type_version or catalog_version,
+                             "currentVersion": current_version, "field": "expectedTypeVersion"},
+                )
         from app.modules.action import policy as action_policy
 
         action_policy.gate(
             await action_policy.load(self.session, t["id"], meta.get("version") or t.get("version")),
-            action_policy.caller_of(src.type, self.user),
+            "AI" if goal_origin is not None else action_policy.caller_of(src.type, self.user),
         )
         if src.type == "手动":
             await self.validate_launch(t["id"], body.obj_kind, body.obj_id, body.params)
-            body.obj_label = body.obj_id
-            # 服务账号（机器接口）不是在用用户：不指定确认人，超限转人工后由有权限的人确认。
-            src.confirmer = None if self.user.is_service_account else self.user.id
-            if not body.idempotency_key:
-                raise validation_failed("idempotencyKey", "手动发起须提供请求幂等键")
         alert: Alert | None = None
         if src.alert_id:
             from app.db.dialects import get_adapter as db_adapter
@@ -997,12 +1052,11 @@ class ActionService:
         if src.type == "规则" and not confirmer and rule_code:
             rule = self.catalog.rule(rule_code)
             confirmer = rule.get("confirmer") if rule else None  # [推断] 规则固定确认人
-        key = f"act-{alert.code.lower()}" if alert else None
-        if src.type == "手动":
-            key = f"manual-{self.user.ontology_id}-{self.user.id}-{body.idempotency_key}"
-        if key and self.user.ontology_id != 1:
-            key = f"ont-{self.user.ontology_id}-{key}"
-        if key:
+        if src.type != "手动":
+            key = f"act-{alert.code.lower()}" if alert else None
+            if key and not uses_unscoped_identity(self.user.ontology_id):
+                key = f"ont-{self.user.ontology_id}-{key}"
+        if key and src.type != "手动":
             old = await self._replay_or_conflict(
                 key,
                 {
@@ -1044,6 +1098,8 @@ class ActionService:
             scenario_code=src.scenario_id,
             scenario_name=src.scenario_name,
         )
+        if goal_origin is not None:
+            run.review_snapshot = {**(run.review_snapshot or {}), "goalTask": {**goal_origin, "runId": run.code}}
         # buildLog 的前几行
         if st == SourceType.rule:
             tail = f"（告警 {alert.code}）" if alert else ""
@@ -1093,6 +1149,9 @@ class ActionService:
         self.policy_mode = policy.mode
         if policy.mode != "auto" or r.status != ActionStatus.staged:
             return r
+        from app.modules.qa import workbench_actions
+        await workbench_actions.lock_origin(self.session, r)
+        await workbench_actions.preflight(self.session, r)
         if r.code in getattr(self, "_human_runs", set()):
             self.policy_overflow = "提交条件含需人工核对的自然语言规则，不能自动执行"
             await self._log(
@@ -1102,7 +1161,7 @@ class ActionService:
                 TimelineStatus.warn,
             )
             return r
-        caller = action_policy.caller_of(r.source_type.value, self.user)
+        caller = "AI" if (r.review_snapshot or {}).get("goalTask", {}).get("runtimeVersion") == 2 else action_policy.caller_of(r.source_type.value, self.user)
         caller_id = r.rule_code if caller == "规则" and r.rule_code else self.user.id
         meta = self.catalog.action_meta(r.action_type_code) or {}
         free = (meta.get("approval") or "").strip() == "免审"
@@ -1135,8 +1194,15 @@ class ActionService:
     async def confirm(self, code: str) -> ActionRun:
         from app.modules.integration.reconcile import lock_run
 
-        await self.get(code)
+        visible = await self.get(code)
+        from app.modules.qa import workbench_actions
+        await workbench_actions.lock_origin(self.session, visible)
+        from app.modules.qa.task_actions import lock_task_origin
+        await lock_task_origin(self.session, visible)
         r = await lock_run(self.session, code)
+        await workbench_actions.preflight(self.session, r)
+        from app.modules.qa.task_actions import preflight_task_action
+        await preflight_task_action(self.session, r)
         await self._operation_access(r)
         ensure_transition(ACTION_TRANSITIONS, r.status, ActionStatus.approving)
         if self._not_mine(r):
@@ -1176,8 +1242,15 @@ class ActionService:
         """历史审批中记录仅在用户确认后进入执行。"""
         from app.modules.integration.reconcile import lock_run
 
-        await self.get(code)
+        visible = await self.get(code)
+        from app.modules.qa import workbench_actions
+        await workbench_actions.lock_origin(self.session, visible)
+        from app.modules.qa.task_actions import lock_task_origin
+        await lock_task_origin(self.session, visible)
         r = await lock_run(self.session, code)
+        await workbench_actions.preflight(self.session, r)
+        from app.modules.qa.task_actions import preflight_task_action
+        await preflight_task_action(self.session, r)
         await self._operation_access(r)
         ensure_transition(ACTION_TRANSITIONS, r.status, ActionStatus.executing)
         if self._not_mine(r):
@@ -1197,8 +1270,12 @@ class ActionService:
         """失败 → 新动作（执行中，新幂等键 -rN，沿用原审批）→ submit；原记录写 retried_as。"""
         from app.modules.integration.reconcile import lock_run
 
-        await self.get(code)
+        visible = await self.get(code)
+        from app.modules.qa import workbench_actions
+        await workbench_actions.lock_origin(self.session, visible)
         a = await lock_run(self.session, code)
+        from app.modules.qa.task_actions import reject_task_resubmit
+        await reject_task_resubmit(self.session, a)
         reason = await self._automation_retry_reason(a)
         if reason:
             raise AppError(reason, code="AUTOMATION_RETRY_REQUIRED", status_code=409)
@@ -1214,6 +1291,7 @@ class ActionService:
             raise AlreadyResubmitted(
                 details={"retriedAs": (await self.repo.get_or_404(a.retried_as_id)).code}
             )
+        await workbench_actions.preflight(self.session, a)
         new_key = new_resubmit_key(a.idem_key)
         keep = a.source_type in (SourceType.alert, SourceType.rule, SourceType.alert_ops)
         t = self.catalog.action_type(a.action_type_code) or {
@@ -1983,7 +2061,7 @@ class AlertService:
         await self.get(code)
         await db_adapter(self.session).xact_lock(self.session, f"dynamic.alert.stage.{self.user.ontology_id}.{code}")
         stage_key = f"act-{code.lower()}"
-        if self.user.ontology_id != 1:
+        if not uses_unscoped_identity(self.user.ontology_id):
             stage_key = f"ont-{self.user.ontology_id}-{stage_key}"
         for previous in await self.runs.by_idem_key(stage_key):
             if not previous.is_seed:
@@ -2001,7 +2079,7 @@ class AlertService:
         acts = ActionService(self.session, self.user, self.catalog, self.ports)
         t = acts._type_of(name=rule["action"], code=rule.get("actionTypeId"))
         key = f"act-{a.code.lower()}"
-        if self.user.ontology_id != 1:
+        if not uses_unscoped_identity(self.user.ontology_id):
             key = f"ont-{self.user.ontology_id}-{key}"
         from app.modules.dynamic.action_options import launch_definition
         from app.modules.integration.execution import preflight

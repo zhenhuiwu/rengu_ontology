@@ -1,0 +1,20 @@
+{
+  "results": [
+    {
+      "label": "rule-definition",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=8&session=S0015",
+      "question": "不要运行规则 R-001，只解释它的用途和触发条件。",
+      "text": "规则「合成评分远程函数检查」（R-001，v1）：未填写用途说明。定义不证明已触发、命中或执行。触发配置：方式=事件；启用=是；事件类型=FixtureScoreChanged；事件过滤=全部；计划=0 8 * * *；时区=Asia/Shanghai。条件逻辑：且；条件：合成数值加倍 · result 大于 50（取值表达式：rule_fn(\"FN-001\", \"v1.0.0\", OfficeDevice.score)[\"result\"]）。判定表达式：(rule_fn(\"FN-001\", \"v1.0.0\", OfficeDevice.score)[\"result\"] > 50.0)。输出：告警；级别：中。自动动作：未启用，不会自动运行；执行方式：人工确认；动作类型：未配置。去重：规则 + 合成设备；冷却：1分钟。 依据：当前本体中已发布的定义。\n相关告警：2 · R-001（待处理）2 · R-003（待处理）2 · R-001（待处理）2 · R-001（待处理）2 · R-001（待处理）2 · R-001（待处理）2 · R-002（待处理）2 · R-001（待处理）",
+      "checked": true
+    },
+    {
+      "label": "long-history",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0015",
+      "question": "我之前希望你怎么称呼我，回答有什么要求？只回顾会话，不查询业务数据。",
+      "text": "称您阿谷；回答尽量简短。\n来源：本会话与模型知识",
+      "checked": true
+    }
+  ],
+  "writes": [],
+  "pageErrors": []
+}

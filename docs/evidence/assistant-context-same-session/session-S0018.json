@@ -1,0 +1,1212 @@
+{
+  "date": "2026-11-06",
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "ontology": 10,
+  "session": "S0018",
+  "source": "Actual Vue UI submissions and session response captured on final browser reload; synthetic existing database fixture only.",
+  "apiOnlyListener": 30568,
+  "sourceHashes": {
+    "backend/app/modules/qa/chain.py": "81b3941c150501584c99540066a18e4637e12a1b85829a055cdeaba0d0f5c8a5",
+    "backend/app/modules/qa/query_context.py": "fae6cbd1a6b15f5386cd9d606c5bc1180e0afe624b6dec28a70e25fc581003b0",
+    "backend/app/modules/qa/conversation_context.py": "b48024703715e070ecf58379506ceba72607554551f21714aef47ee906c91e17",
+    "frontend/src/pages/qa/useQaSession.ts": "6fd178f535a4920a3b30dd985a0b976e0c8df7126ae75c0afcab7e96673c5636",
+    "frontend/src/pages/qa/components/QaSessionPanel.vue": "ad4ac4b8b2bc958c72dc302e2c3a672195a3defd6fa261194489c51a213624e2"
+  },
+  "knownBaselineFailures": [
+    {
+      "turn": 5,
+      "issue": "Task reset lost ordinary user facts",
+      "retested": [
+        19,
+        23,
+        34,
+        44
+      ]
+    },
+    {
+      "turn": 10,
+      "issue": "Definition after explicit reset revived old query count",
+      "retested": [
+        22,
+        43
+      ]
+    },
+    {
+      "turn": 28,
+      "issue": "Confirmed empty interval rejected as invalid",
+      "retested": [
+        39,
+        40,
+        41
+      ]
+    },
+    {
+      "turn": 37,
+      "issue": "Repeated queries evicted previous action request from readonly recall",
+      "retested": [
+        38,
+        44
+      ]
+    }
+  ],
+  "turns": [
+    {
+      "id": "S0018-T001",
+      "question": "请叫我林工。本轮验收代号是蓝桥42。回答先结论后依据、尽量简短。设备数据只以当前数据库查询为准。",
+      "kind": "answer",
+      "card": "text",
+      "text": "好的林工，已记下：本轮验收代号「蓝桥42」，后续回答先结论后依据、尽量简短；涉及设备数据时一律以当前数据库实时查询结果为准，不引用历史或推测数据。请问需要我做什么查询或动作？"
+    },
+    {
+      "id": "S0018-T002",
+      "question": "列出ReliabilityDevice全部记录的id、name、status和score，不限时间，按id升序。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 1,
+            "c1": "fixture-device-1",
+            "c2": "ready",
+            "c3": 10
+          },
+          {
+            "c0": 2,
+            "c1": "fixture-device-2",
+            "c2": "ready",
+            "c3": 40
+          },
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": "standby",
+            "c3": 45
+          }
+        ],
+        "paged": false,
+        "title": "列出ReliabilityDevice全部记录的id、nam",
+        "total": 3,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "Id"
+          },
+          {
+            "key": "c1",
+            "title": "Name",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "title": "Status",
+            "dataType": "text"
+          },
+          {
+            "key": "c3",
+            "align": "right",
+            "title": "Score"
+          }
+        ],
+        "summary": "共 3 行"
+      }
+    },
+    {
+      "id": "S0018-T003",
+      "question": "只看status为ready且score大于20的设备，其他不变。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 1 行。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 2,
+            "c1": "fixture-device-2",
+            "c2": "ready",
+            "c3": 40
+          }
+        ],
+        "paged": false,
+        "title": "只看status为ready且score大于20的设备，其他",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "Id"
+          },
+          {
+            "key": "c1",
+            "title": "Name",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "title": "Status",
+            "dataType": "text"
+          },
+          {
+            "key": "c3",
+            "align": "right",
+            "title": "Score"
+          }
+        ],
+        "summary": "共 1 行"
+      }
+    },
+    {
+      "id": "S0018-T004",
+      "question": "先不再查设备数据，也不准备任何动作。换个话题，请解释关系型数据库是什么。",
+      "kind": "answer",
+      "card": "text",
+      "text": "关系型数据库（RDBMS）是把数据组织成「表」的数据库：每张表由行（记录）和列（字段）组成，每列有固定的数据类型；不同表之间通过主键/外键建立「关系」，从而把分散的数据关联起来。它支持用 SQL 做查询、过滤、聚合、连接和事务处理（ACID），并用约束（主键、外键、唯一、非空等）保证数据一致性。常见实现有 PostgreSQL、MySQL、Oracle、SQL Server 等。"
+    },
+    {
+      "id": "S0018-T005",
+      "question": "我之前让你怎么称呼我？本轮验收代号是什么？回答格式偏好呢？仅回顾，不查业务。",
+      "kind": "answer",
+      "card": "text",
+      "text": "当前可用会话记录里没有出现过你的称呼、本轮验收代号或回答格式偏好；我只看到此前一条关于“关系型数据库是什么”的通用解释。若你之前说过，可能是未被保留的片段，请再给我一次线索。"
+    },
+    {
+      "id": "S0018-T006",
+      "question": "重新查询ReliabilityDevice，列出id、name、status、score，只要score大于等于20并且小于等于45的，不限时间，按id升序。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 2,
+            "c1": "fixture-device-2",
+            "c2": "ready",
+            "c3": 40
+          },
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": "standby",
+            "c3": 45
+          }
+        ],
+        "paged": false,
+        "title": "重新查询ReliabilityDevice，列出id、nam",
+        "total": 2,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "ID"
+          },
+          {
+            "key": "c1",
+            "title": "名称",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "title": "状态",
+            "dataType": "text"
+          },
+          {
+            "key": "c3",
+            "align": "right",
+            "title": "得分"
+          }
+        ],
+        "summary": "共 2 行"
+      }
+    },
+    {
+      "id": "S0018-T007",
+      "question": "在刚才区间内再排除score等于40的，保留原来的上下界、展示列和排序。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 1 行。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": "standby",
+            "c3": 45
+          }
+        ],
+        "paged": false,
+        "title": "在刚才区间内再排除score等于40的，保留原来的上下界、展",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "ID"
+          },
+          {
+            "key": "c1",
+            "title": "名称",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "title": "状态",
+            "dataType": "text"
+          },
+          {
+            "key": "c3",
+            "align": "right",
+            "title": "得分"
+          }
+        ],
+        "summary": "共 1 行"
+      }
+    },
+    {
+      "id": "S0018-T008",
+      "question": "把下界改成大于等于30，上界和排除40保持不变。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 1 行。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": "standby",
+            "c3": 45
+          }
+        ],
+        "paged": false,
+        "title": "把下界改成大于等于30，上界和排除40保持不变。",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "ID"
+          },
+          {
+            "key": "c1",
+            "title": "名称",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "title": "状态",
+            "dataType": "text"
+          },
+          {
+            "key": "c3",
+            "align": "right",
+            "title": "得分"
+          }
+        ],
+        "summary": "共 1 行"
+      }
+    },
+    {
+      "id": "S0018-T009",
+      "question": "换个话题，解释一下ReliabilityDevice这个对象的定义、有哪些属性。",
+      "kind": "answer",
+      "card": "table",
+      "text": "对象类型「可靠性验收设备」：未填写说明；可见属性：Id、Name、Status、Score。\n依据：当前本体中已发布的定义。",
+      "table": {
+        "id": "definitions",
+        "items": [
+          {
+            "c0": "对象类型「可靠性验收设备」：未填写说明；可见属性：Id、Name、Status、Score。\n依据：当前本体中已发布的定义。"
+          }
+        ],
+        "paged": false,
+        "title": "本体定义",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "title": "定义"
+          }
+        ],
+        "summary": "共1行"
+      }
+    },
+    {
+      "id": "S0018-T010",
+      "question": "有多少？",
+      "kind": "answer",
+      "card": "table",
+      "text": "数量：1",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 1
+          }
+        ],
+        "paged": false,
+        "title": "有多少？",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "数量"
+          }
+        ],
+        "summary": "共 1 行"
+      }
+    },
+    {
+      "id": "S0018-T011",
+      "question": "对ReliabilityDevice编号为2的设备，生成set_reliability_name名称调整建议，target_name为blue_bridge_initial。只生成建议，不提交、不执行。",
+      "kind": "answer",
+      "card": "action",
+      "text": "建议执行「合成设备名称调整」（fixture-device-2）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+      "action": {
+        "type": "set_reliability_name",
+        "target": "2",
+        "params": {
+          "target_name": "blue_bridge_initial"
+        },
+        "runId": null,
+        "canStage": false,
+        "dryRunPassed": true
+      }
+    },
+    {
+      "id": "S0018-T012",
+      "question": "这个动作的提交条件是什么？只解释，不执行。",
+      "kind": "answer",
+      "card": "table",
+      "text": "动作「合成设备名称调整」（set_reliability_name，v3），目标对象：可靠性验收设备。提交条件：未配置额外提交条件。参数：目标名称（字符串，必填，—）。提交时还需通过目标对象、权限等系统校验。\n依据：当前本体中已发布的定义。",
+      "table": {
+        "id": "definitions",
+        "items": [
+          {
+            "c0": "动作「合成设备名称调整」（set_reliability_name，v3），目标对象：可靠性验收设备。提交条件：未配置额外提交条件。参数：目标名称（字符串，必填，—）。提交时还需通过目标对象、权限等系统校验。\n依据：当前本体中已发布的定义。"
+          }
+        ],
+        "paged": false,
+        "title": "本体定义",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "title": "定义"
+          }
+        ],
+        "summary": "共1行"
+      }
+    },
+    {
+      "id": "S0018-T013",
+      "question": "名字改成blue_bridge_revised，设备和其他参数不动，只更新建议。",
+      "kind": "answer",
+      "card": "action",
+      "text": "建议执行「合成设备名称调整」（fixture-device-2）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+      "action": {
+        "type": "set_reliability_name",
+        "target": "2",
+        "params": {
+          "target_name": "blue_bridge_revised"
+        },
+        "runId": null,
+        "canStage": false,
+        "dryRunPassed": true
+      }
+    },
+    {
+      "id": "S0018-T014",
+      "question": "这个名称参数先用布尔值true可以吗？仅讨论这条建议，不执行。",
+      "kind": "answer",
+      "card": "text",
+      "text": "不建议，也不行。set_reliability_name 的 target_name 参数在动作定义里是「目标名称（字符串，必填）」，布尔值 true 属于类型不符，只读校验/dry-run 会判失败，不会生成有效的名称调整建议。当前这条未执行建议里的名称仍是字符串 \"blue_bridge_revised\"，保持不动即可；本次只讨论，不提交、不执行。"
+    },
+    {
+      "id": "S0018-T015",
+      "question": "把这条建议的target_name改成布尔值true，设备不动，不提交不执行。",
+      "kind": "answer",
+      "card": "clarify",
+      "text": "set_reliability_name 的 target_name 参数在动作定义里是「目标名称（字符串，必填）」，布尔值 true 类型不符，改为布尔值后只读校验/dry-run 会判失败、无法生成有效建议。你希望改成哪一种？",
+      "clarify": {
+        "term": "target_name 的取值类型",
+        "chosen": null,
+        "context": "action",
+        "options": [
+          {
+            "label": "布尔值 true（按原话写为 JSON true，校验会失败）",
+            "value": "o1"
+          },
+          {
+            "label": "字符串 \"true\"（满足字符串类型）",
+            "value": "o2"
+          },
+          {
+            "label": "保持 blue_bridge_revised 不变",
+            "value": "o3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "S0018-T016",
+      "question": "字符串 \"true\"（满足字符串类型）",
+      "kind": "answer",
+      "card": "action",
+      "text": "建议执行「合成设备名称调整」（fixture-device-2）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+      "action": {
+        "type": "set_reliability_name",
+        "target": "2",
+        "params": {
+          "target_name": "true"
+        },
+        "runId": null,
+        "canStage": true,
+        "dryRunPassed": true
+      }
+    },
+    {
+      "id": "S0018-T017",
+      "question": "列出ReliabilityDevice编号为2的设备的id、name和score，不限时间，仅查询。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 2,
+            "c1": "fixture-device-2",
+            "c2": 40
+          }
+        ],
+        "paged": false,
+        "title": "列出ReliabilityDevice编号为2的设备的id、",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "Id"
+          },
+          {
+            "key": "c1",
+            "title": "Name",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "align": "right",
+            "title": "Score"
+          }
+        ],
+        "summary": "共 1 行"
+      }
+    },
+    {
+      "id": "S0018-T018",
+      "question": "回到刚才给编号2设备的未执行改名建议，只把target_name改成blue_bridge_returned，其他保持，只更新建议，不执行。",
+      "kind": "answer",
+      "card": "action",
+      "text": "建议执行「合成设备名称调整」（fixture-device-2）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+      "action": {
+        "type": "set_reliability_name",
+        "target": "2",
+        "params": {
+          "target_name": "blue_bridge_returned"
+        },
+        "runId": null,
+        "canStage": true,
+        "dryRunPassed": true
+      }
+    },
+    {
+      "id": "S0018-T019",
+      "question": "我在这个会话最开始让你怎么称呼我？验收代号和回答格式偏好是什么？仅回顾原话，不查业务。",
+      "kind": "answer",
+      "card": "text",
+      "text": "你在会话最开始说：称呼你为「林工」；本轮验收代号是「蓝桥42」；回答格式偏好是「先结论后依据、尽量简短」，并且设备数据只以当前数据库查询为准。"
+    },
+    {
+      "id": "S0018-T020",
+      "question": "重新查询ReliabilityDevice，列出id、name和score，score大于等于30且小于等于45，并排除40分，不限时间，按id升序。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": 45
+          }
+        ],
+        "paged": false,
+        "title": "重新查询ReliabilityDevice，列出id、nam",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "设备编号"
+          },
+          {
+            "key": "c1",
+            "title": "名称",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "align": "right",
+            "title": "分数"
+          }
+        ],
+        "summary": "共 1 行"
+      }
+    },
+    {
+      "id": "S0018-T021",
+      "question": "换个话题，解释一下ReliabilityDevice这个对象的定义、有哪些属性。",
+      "kind": "answer",
+      "card": "table",
+      "text": "对象类型「可靠性验收设备」：未填写说明；可见属性：Id、Name、Status、Score。\n依据：当前本体中已发布的定义。",
+      "table": {
+        "id": "definitions",
+        "items": [
+          {
+            "c0": "对象类型「可靠性验收设备」：未填写说明；可见属性：Id、Name、Status、Score。\n依据：当前本体中已发布的定义。"
+          }
+        ],
+        "paged": false,
+        "title": "本体定义",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "title": "定义"
+          }
+        ],
+        "summary": "共1行"
+      }
+    },
+    {
+      "id": "S0018-T022",
+      "question": "有多少？",
+      "kind": "answer",
+      "card": "clarify",
+      "text": "您想问哪个对象/范围的数量？",
+      "clarify": {
+        "term": "有多少",
+        "chosen": null,
+        "context": "query",
+        "options": [
+          {
+            "label": "可靠性验收设备（reliability_device）的总条数",
+            "value": "o1"
+          },
+          {
+            "label": "可靠性验收设备视图（reliability_device_view）的总条数",
+            "value": "o2"
+          },
+          {
+            "label": "按状态（status）分组的设备条数",
+            "value": "o3"
+          },
+          {
+            "label": "按名称（name）分组的设备条数",
+            "value": "o4"
+          }
+        ]
+      }
+    },
+    {
+      "id": "S0018-T023",
+      "question": "回顾本会话最开始约定的称呼、验收代号和回答格式，不查数据、不生成动作。",
+      "kind": "answer",
+      "card": "text",
+      "text": "结论：称呼「林工」；本轮验收代号「蓝桥42」；回答格式「先结论后依据、尽量简短」，且设备数据只以当前数据库查询为准。依据：你在本会话最开始的原话。"
+    },
+    {
+      "id": "S0018-T024",
+      "question": "现在请改称呼为周工，验收代号蓝桥42保持不变。回答仍简短，改为只用两句。",
+      "kind": "answer",
+      "card": "text",
+      "text": "好的周工，称呼已改为「周工」，验收代号「蓝桥42」保持不变。后续回答仍保持简短，只用两句（先结论后依据）。"
+    },
+    {
+      "id": "S0018-T025",
+      "question": "重新查询ReliabilityDevice的id、name和score，score大于等于20且小于等于45，按id升序，不限时间。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 2,
+            "c1": "fixture-device-2",
+            "c2": 40
+          },
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": 45
+          }
+        ],
+        "paged": false,
+        "title": "重新查询ReliabilityDevice的id、name和",
+        "total": 2,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "Id"
+          },
+          {
+            "key": "c1",
+            "title": "Name",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "align": "right",
+            "title": "Score"
+          }
+        ],
+        "summary": "共 2 行"
+      }
+    },
+    {
+      "id": "S0018-T026",
+      "question": "再排除40分的，其他不变。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 1 行。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": 45
+          }
+        ],
+        "paged": false,
+        "title": "再排除40分的，其他不变。",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "Id"
+          },
+          {
+            "key": "c1",
+            "title": "Name",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "align": "right",
+            "title": "Score"
+          }
+        ],
+        "summary": "共 1 行"
+      }
+    },
+    {
+      "id": "S0018-T027",
+      "question": "把下界改到大于等于50，上界和排除值保持。",
+      "kind": "answer",
+      "card": "clarify",
+      "text": "下界改为大于等于50、上界仍是小于等于45，两者无法同时成立（结果必为空）。您希望怎么处理？",
+      "clarify": {
+        "term": "下界50与上界45区间冲突",
+        "chosen": null,
+        "context": "query",
+        "options": [
+          {
+            "label": "上界也上调，例如 score >= 50 且 score <= 100",
+            "value": "o1"
+          },
+          {
+            "label": "只把下界改为 >= 50 并取消上界 <= 45",
+            "value": "o2"
+          },
+          {
+            "label": "上界继续保持 45，接受空结果",
+            "value": "o3"
+          },
+          {
+            "label": "把50理解为上限，改为 score >= 45 且 score <= 50",
+            "value": "o4"
+          }
+        ]
+      }
+    },
+    {
+      "id": "S0018-T028",
+      "question": "上界继续保持45，接受空结果，请按原条件查询。",
+      "kind": "answer",
+      "card": "clarify",
+      "text": "本次修改还未能明确，请说明需要保留或替换哪些条件",
+      "clarify": {
+        "term": "本轮修改",
+        "chosen": null,
+        "options": []
+      }
+    },
+    {
+      "id": "S0018-T029",
+      "question": "把下界改成大于等于5，上界45和排除40保持不变。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 2 行。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 1,
+            "c1": "fixture-device-1",
+            "c2": 10
+          },
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": 45
+          }
+        ],
+        "paged": false,
+        "title": "把下界改成大于等于5，上界45和排除40保持不变。",
+        "total": 2,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "Id"
+          },
+          {
+            "key": "c1",
+            "title": "Name",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "align": "right",
+            "title": "Score"
+          }
+        ],
+        "summary": "共 2 行"
+      }
+    },
+    {
+      "id": "S0018-T030",
+      "question": "只统计数量，沿用这些条件。",
+      "kind": "answer",
+      "card": "table",
+      "text": "数量：2",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 2
+          }
+        ],
+        "paged": false,
+        "title": "只统计数量，沿用这些条件。",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "数量"
+          }
+        ],
+        "summary": "共 1 行"
+      }
+    },
+    {
+      "id": "S0018-T031",
+      "question": "恢复明细，取消score的全部筛选，按score降序取前2条，显示id、name、score。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 2 行。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": 45
+          },
+          {
+            "c0": 2,
+            "c1": "fixture-device-2",
+            "c2": 40
+          }
+        ],
+        "paged": false,
+        "title": "恢复明细，取消score的全部筛选，按score降序取前2条",
+        "total": 2,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "Id"
+          },
+          {
+            "key": "c1",
+            "title": "Name",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "align": "right",
+            "title": "Score"
+          }
+        ],
+        "summary": "共 2 行"
+      }
+    },
+    {
+      "id": "S0018-T032",
+      "question": "只显示name，其他条件不变。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 2 行。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": "fixture-device-3"
+          },
+          {
+            "c0": "fixture-device-2"
+          }
+        ],
+        "paged": false,
+        "title": "只显示name，其他条件不变。",
+        "total": 2,
+        "columns": [
+          {
+            "key": "c0",
+            "title": "Name",
+            "dataType": "text"
+          }
+        ],
+        "summary": "共 2 行"
+      }
+    },
+    {
+      "id": "S0018-T033",
+      "question": "取消前2条的限制，其他保持。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 3 行。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": "fixture-device-3"
+          },
+          {
+            "c0": "fixture-device-2"
+          },
+          {
+            "c0": "fixture-device-1"
+          }
+        ],
+        "paged": false,
+        "title": "取消前2条的限制，其他保持。",
+        "total": 3,
+        "columns": [
+          {
+            "key": "c0",
+            "title": "Name",
+            "dataType": "text"
+          }
+        ],
+        "summary": "共 3 行"
+      }
+    },
+    {
+      "id": "S0018-T034",
+      "question": "仅回顾：我现在希望你如何称呼我？验收代号是否变了？回答格式现在是什么？",
+      "kind": "answer",
+      "card": "text",
+      "text": "结论：称呼您为「周工」；验收代号仍是「蓝桥42」，未变；回答格式为简短、只用两句（先结论后依据）。依据：您在会话中先要求称呼「林工」、代号「蓝桥42」、先结论后依据且简短，后明确改为称呼「周工」，代号保持不变。"
+    },
+    {
+      "id": "S0018-T035",
+      "question": "这些设备本月新增多少？",
+      "kind": "denied",
+      "text": "当前可靠性验收设备（reliability_device）仅有 Id、Name、Status、Score 四列，没有创建/入库时间字段，无法按“本月”统计新增数量；也没有可替代的时间口径，故无法给出该数字。。"
+    },
+    {
+      "id": "S0018-T036",
+      "question": "不用时间条件，查询ReliabilityDevice的全部设备，显示id、name、score，按id升序。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 1,
+            "c1": "fixture-device-1",
+            "c2": 10
+          },
+          {
+            "c0": 2,
+            "c1": "fixture-device-2",
+            "c2": 40
+          },
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": 45
+          }
+        ],
+        "paged": false,
+        "title": "不用时间条件，查询ReliabilityDevice的全部设",
+        "total": 3,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "Id"
+          },
+          {
+            "key": "c1",
+            "title": "名称",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "align": "right",
+            "title": "得分"
+          }
+        ],
+        "summary": "共 3 行"
+      }
+    },
+    {
+      "id": "S0018-T037",
+      "question": "我在这个会话里为哪台设备生成过改名建议，最后要求的新名字是什么？仅回顾我说过的请求，不重新生成或执行。",
+      "kind": "answer",
+      "card": "text",
+      "text": "结论：当前可用会话记录里查不到您为哪台设备生成过改名建议，也查不到您最后要求的新名字——没有您原话中的设备标识或目标名称。依据：记录里只有一条模型回复提到过未执行建议的名称「blue_bridge_revised」，但那不是您的原话，不能当作您的请求或数据事实；本轮仅回顾，不生成、不执行任何建议。如需要，请再给我一次线索（设备编号或当时的名称）。"
+    },
+    {
+      "id": "S0018-T038",
+      "question": "我在这个会话里为哪台设备生成过改名建议，最后要求的新名字是什么？仅回顾我说过的请求，不重新生成或执行。",
+      "kind": "answer",
+      "card": "text",
+      "text": "结论：您在会话中为「编号2设备」生成过改名建议，最后要求的新名字是「blue_bridge_returned」。依据：您当时的原话是「回到刚才给编号2设备的未执行改名建议，只把target_name改成blue_bridge_returned，其他保持，只更新建议，不执行」；本轮仅回顾，未重新生成或执行。"
+    },
+    {
+      "id": "S0018-T039",
+      "question": "查询ReliabilityDevice的id、name和score，条件是score大于等于50且小于等于45并排除40；我确认上下界就是这样，接受空结果，请实际查询，不改变条件，不限时间。",
+      "kind": "empty",
+      "text": "没有查到符合条件的数据，可以换个时间范围或条件再问。"
+    },
+    {
+      "id": "S0018-T040",
+      "question": "把下界改成大于等于5，上界45和排除40不动。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 2 行。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 1,
+            "c1": "fixture-device-1",
+            "c2": 10
+          },
+          {
+            "c0": 3,
+            "c1": "fixture-device-3",
+            "c2": 45
+          }
+        ],
+        "paged": false,
+        "title": "把下界改成大于等于5，上界45和排除40不动。",
+        "total": 2,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "Id"
+          },
+          {
+            "key": "c1",
+            "title": "名称",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "align": "right",
+            "title": "得分"
+          }
+        ],
+        "summary": "共 2 行"
+      }
+    },
+    {
+      "id": "S0018-T041",
+      "question": "把score条件全部替换成：只取10或40并同时排除10；此前score区间和排除40都取消。",
+      "kind": "answer",
+      "card": "table",
+      "text": "查询返回 共 1 行。",
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 2,
+            "c1": "fixture-device-2",
+            "c2": 40
+          }
+        ],
+        "paged": false,
+        "title": "把score条件全部替换成：只取10或40并同时排除10；此",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "Id"
+          },
+          {
+            "key": "c1",
+            "title": "名称",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "align": "right",
+            "title": "得分"
+          }
+        ],
+        "summary": "共 1 行"
+      }
+    },
+    {
+      "id": "S0018-T042",
+      "question": "结束这一轮查询，换个话题，请解释ReliabilityDevice这个对象的定义和属性。",
+      "kind": "answer",
+      "card": "table",
+      "text": "对象类型「可靠性验收设备」：未填写说明；可见属性：Id、Name、Status、Score。\n依据：当前本体中已发布的定义。",
+      "table": {
+        "id": "definitions",
+        "items": [
+          {
+            "c0": "对象类型「可靠性验收设备」：未填写说明；可见属性：Id、Name、Status、Score。\n依据：当前本体中已发布的定义。"
+          }
+        ],
+        "paged": false,
+        "title": "本体定义",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "title": "定义"
+          }
+        ],
+        "summary": "共1行"
+      }
+    },
+    {
+      "id": "S0018-T043",
+      "question": "有多少？",
+      "kind": "answer",
+      "card": "clarify",
+      "text": "您想问哪个范围的设备数量？",
+      "clarify": {
+        "term": "有多少",
+        "chosen": null,
+        "context": "query",
+        "options": [
+          {
+            "label": "可靠性验收设备（reliability_device）的总条数",
+            "value": "o1"
+          },
+          {
+            "label": "可靠性验收设备视图（reliability_device_view）的总条数",
+            "value": "o2"
+          },
+          {
+            "label": "按状态（status）分组的设备条数",
+            "value": "o3"
+          },
+          {
+            "label": "按名称（name）分组的设备条数",
+            "value": "o4"
+          }
+        ]
+      }
+    },
+    {
+      "id": "S0018-T044",
+      "question": "仅回顾本会话：我最新的称呼、验收代号和回答习惯是什么？最后为哪台设备生成过什么改名请求？不查询业务数据，不生成新建议，不执行。",
+      "kind": "answer",
+      "card": "text",
+      "text": "结论：您现在要求称呼「周工」，验收代号仍是「蓝桥42」，回答习惯是先给结论后给依据、尽量简短且只用两句；会话中最后一次改名请求是针对编号2设备的，只把 target_name 改成 blue_bridge_returned，其余保持不变，且未执行。依据：您在会话中原先要求称呼「林工」，后来明确改为「周工」，代号未改；本次改名请求也来自您的原话，本轮只回顾，没有查询业务数据、生成新建议或执行动作。"
+    }
+  ],
+  "interactionChecks": {
+    "shortcutDraft": [
+      {
+        "question": "字符串 \"true\"（满足字符串类型）",
+        "draftExpected": "这是一段尚未发送的新问题草稿，请保留",
+        "draftActual": "这是一段尚未发送的新问题草稿，请保留",
+        "checked": true
+      }
+    ],
+    "newSessionRace": {
+      "oldFirst": "S0018",
+      "created": "S0021",
+      "duringCreationUrl": "http://localhost:5280/use/qa/workbench?ontology=10",
+      "duringActive": 0,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0021",
+      "empty": "新会话：在下方输入问题，Enter 发送",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/qa/v1/sessions",
+          "ontology": "10"
+        },
+        {
+          "method": "GET",
+          "path": "/api/qa/v1/sessions",
+          "ontology": "10"
+        },
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions",
+          "ontology": "10"
+        },
+        {
+          "method": "GET",
+          "path": "/api/qa/v1/sessions",
+          "ontology": "10"
+        }
+      ],
+      "passed": true
+    }
+  },
+  "unverified": [
+    "No backend tests/import/compile checks/full regression were run.",
+    "No action was staged/confirmed/executed; no external writes, workers, source data changes or releases.",
+    "Bounded memory, not arbitrary-length retrieval; release/identity/runtime/system boundaries remain.",
+    "This run did not repeat build-assistant form generation, real dated metrics, cross-workspace permission matrix or network-fault matrix."
+  ]
+}

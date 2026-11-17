@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {
+      "name": "create-relation-metric",
+      "status": 422,
+      "data": {
+        "code": "METRIC_RELATION_INVALID",
+        "message": "日期范围计算需要明确的关系指标时间字段",
+        "details": {
+          "reason": "RELATION_PLAN_INVALID"
+        },
+        "requestId": "dbca2299acd84810bf445123c9f86800"
+      }
+    }
+  ],
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "backendTestsRun": false
+}

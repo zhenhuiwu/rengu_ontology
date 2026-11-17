@@ -52,12 +52,10 @@ class AmountLimit(_Strict):
 
 
 class Limits(_Strict):
-    daily_count: Annotated[int, Field(alias="dailyCount", ge=1, le=10_000)]
-    per_caller_daily_count: Annotated[int | None, Field(alias="perCallerDailyCount", ge=1, le=10_000)] = None
+    daily_count: Annotated[int, Field(alias="dailyCount", ge=1)]
+    per_caller_daily_count: Annotated[int | None, Field(alias="perCallerDailyCount", ge=1)] = None
     amount: AmountLimit | None = None
-    objects: Annotated[
-        list[Annotated[str, Field(min_length=1, max_length=64)]] | None, Field(max_length=500)
-    ] = None
+    objects: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -100,8 +98,6 @@ def parse(value: Any) -> Policy:
     except ValidationError as exc:
         errors = (f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
         raise ValueError("; ".join(errors)) from None
-    if policy.mode == "auto" and policy.limits is None:
-        raise ValueError("自动执行必须设置每日上限 limits.dailyCount")
     if policy.mode != "auto" and policy.limits is not None:
         raise ValueError("只有自动执行才能设置上限")
     return policy
@@ -181,8 +177,12 @@ async def auto_decision(session, run, policy: Policy, caller: str, caller_id: st
     from app.modules.dynamic.models import ActionRun, ActionRunLog
 
     limits = policy.limits
-    if policy.mode != "auto" or limits is None:
+    if policy.mode != "auto":
         return False, None, None
+    if limits is None:
+        if not approval_free:
+            return False, "动作需审批，不能自动执行", None
+        return True, None, caller_label(caller, caller_id)
     if not approval_free:
         return False, "动作需审批，不能自动执行", None
     if limits.objects is not None and run.obj_id not in limits.objects:
@@ -208,9 +208,7 @@ async def auto_decision(session, run, policy: Policy, caller: str, caller_id: st
         )
     )
     used = int(await session.scalar(base) or 0)
-    if used >= limits.daily_count:
-        return False, f"今日自动执行已达上限 {limits.daily_count}", None
-    note = f"{caller_label(caller, caller_id)} · 今日 {used + 1}/{limits.daily_count}"
+    note = f"{caller_label(caller, caller_id)} · 今日 {used + 1}"
     if limits.per_caller_daily_count is not None:
         mine = int(
             await session.scalar(
@@ -220,7 +218,5 @@ async def auto_decision(session, run, policy: Policy, caller: str, caller_id: st
             )
             or 0
         )
-        if mine >= limits.per_caller_daily_count:
-            return False, f"该调用方今日自动执行已达上限 {limits.per_caller_daily_count}", None
-        note += f" · 本调用方 {mine + 1}/{limits.per_caller_daily_count}"
+        note += f" · 本调用方 {mine + 1}"
     return True, None, note

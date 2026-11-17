@@ -1,0 +1,77 @@
+{
+  "question": "仅查询MirrorDeviceObservation，按group_kind分组统计文档数量，先按数量降序，数量相同时group_kind降序，空分组值放最后。不限时间，不关联其他对象。",
+  "elapsedMs": 21619,
+  "turn": {
+    "id": "S0001-T001",
+    "kind": "answer",
+    "time": "2026-11-06 23:28:17",
+    "question": "仅查询MirrorDeviceObservation，按group_kind分组统计文档数量，先按数量降序，数量相同时group_kind降序，空分组值放最后。不限时间，不关联其他对象。",
+    "answer": {
+      "card": "table",
+      "text": "查询返回 共 4 行。 时间范围：未限定，按当前口径及权限范围查询。",
+      "basis": {
+        "perm": "已按行级权限过滤",
+        "notes": [
+          "数据直接查询 Elasticsearch，未复制到平台镜像。"
+        ],
+        "scope": "",
+        "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+        "timeRange": "未限定",
+        "sessionCaliber": null
+      },
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": null,
+            "c1": 1
+          },
+          {
+            "c0": "c",
+            "c1": 1
+          },
+          {
+            "c0": "b",
+            "c1": 1
+          },
+          {
+            "c0": "a",
+            "c1": 1
+          }
+        ],
+        "paged": false,
+        "title": "仅查询MirrorDeviceObservation，按gr",
+        "total": 4,
+        "columns": [
+          {
+            "key": "c0",
+            "title": "分组类型",
+            "dataType": "text"
+          },
+          {
+            "key": "c1",
+            "align": "right",
+            "title": "文档数量"
+          }
+        ],
+        "summary": "共 4 行"
+      },
+      "dataAsOf": null,
+      "dataSources": [
+        {
+          "mode": "native",
+          "index": "rengu-es-multisource-mw5485sf",
+          "readMode": "native",
+          "objectType": "MirrorDeviceObservation",
+          "sourceType": "Elasticsearch",
+          "datasourceId": "DS-001"
+        }
+      ]
+    },
+    "pinnable": true
+  },
+  "failures": [],
+  "errors": [],
+  "body": "使用/\n操作中心/\n智能助手\n智能助手\n新建会话\n历史会话1\n全部时间\n今天\n仅查询MirrorDeviceObser\n2026-11-06 23:28:17\n仅查询MirrorDeviceObservation，按group_kind分组统计文档数量，先按数量降序，数量相同时group_kind降序，空分组值放最后。不限时间，不关联其他对象。\na\n查询返回 共 4 行。 时间范围：未限定，按当前口径及权限范围查询。\n分组类型\t文档数量\n\n \n\t\n \n\n\t1\nc\t1\nb\t1\na\t1\n数据来源Elasticsearch\n发送",
+  "stored": true
+}

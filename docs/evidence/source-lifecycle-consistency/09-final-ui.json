@@ -1,0 +1,344 @@
+{
+  "backendTestsRun": false,
+  "sourceWrites": false,
+  "savedFromUi": {
+    "status": 201,
+    "data": {
+      "targetId": "atomic_lifecycle_verify",
+      "ver": "v2026.11.44",
+      "crId": "CR-0027",
+      "created": true
+    }
+  },
+  "action": {
+    "status": 200,
+    "data": {
+      "id": "atomic_lifecycle_verify",
+      "name": "生命周期条件执行验收",
+      "api": "atomic_lifecycle_verify",
+      "group": "平台验收",
+      "status": "已发布",
+      "version": "v4",
+      "target": "可靠性验收设备视图",
+      "targetApi": "ReliabilityDeviceView",
+      "targetKind": "ReliabilityDeviceView",
+      "policy": {
+        "mode": "confirm",
+        "overflow": "stage"
+      },
+      "policyStored": null,
+      "policyStatus": "unconfigured",
+      "owner": "admin",
+      "desc": "仅调用本机受控接收端，保留真实合同和幂等回执",
+      "runners": "admin",
+      "approval": "免审",
+      "sysId": "EXT-N03",
+      "system": "本机生命周期条件执行验收",
+      "endpoint": "POST /atomic",
+      "idemKey": "Idempotency-Key",
+      "httpMapping": {
+        "request": [
+          {
+            "source": "objId",
+            "target": "objectId"
+          },
+          {
+            "source": "actionRunId",
+            "target": "runId"
+          }
+        ],
+        "response": {
+          "code": "code",
+          "failed": "FAILED",
+          "reason": "reason",
+          "status": "status",
+          "success": "SUCCESS",
+          "unknown": "UNKNOWN",
+          "receiptId": "receiptId"
+        },
+        "lifecycle": {
+          "v": 1,
+          "to": {
+            "value": "standby"
+          },
+          "objectType": "ReliabilityDeviceView",
+          "concurrency": {
+            "mode": "state"
+          },
+          "lifecycleVersion": 2
+        }
+      },
+      "httpEndpointId": null,
+      "timeout": "1 秒",
+      "retry": "不重试：外部明确失败转人工；超时标记结果未知，人工对账",
+      "idempotent": true,
+      "usedBy": []
+    }
+  },
+  "mappingReloaded": true,
+  "interfacePage": {
+    "status": 200,
+    "data": {
+      "interfaceId": "ReadableAssetVerify",
+      "interfaceVersion": 13,
+      "items": [
+        {
+          "objectType": "ReliabilityDeviceView",
+          "id": "3",
+          "values": {
+            "shared_reading_verify": 45,
+            "shared_state_verify": "standby"
+          }
+        }
+      ],
+      "total": 10,
+      "page": 4,
+      "size": 3,
+      "columns": [
+        {
+          "key": "shared_reading_verify",
+          "title": "共享读数验收",
+          "type": "number",
+          "filterable": true
+        },
+        {
+          "key": "shared_state_verify",
+          "title": "共享状态验收",
+          "type": "string",
+          "filterable": true
+        }
+      ],
+      "sources": [
+        {
+          "objectType": "MirrorDeviceObservation",
+          "mode": "native",
+          "readMode": "native",
+          "sourceType": "Elasticsearch",
+          "datasourceId": "DS-002",
+          "index": "rengu-es-multisource-mw5485sf"
+        },
+        {
+          "objectType": "ReliabilityDevice",
+          "mode": "mirror",
+          "status": "succeeded",
+          "mirrorRunId": 36,
+          "dataVersion": 18,
+          "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+          "scanId": 36,
+          "baselinePending": false,
+          "mirrorCompleteness": "full",
+          "deletionsAligned": true,
+          "dataUpdatedAt": "2026-11-06 04:53:41",
+          "dataCheckedAt": "2026-11-06 04:53:41",
+          "dataPublishedAt": "2026-11-06 04:53:41"
+        },
+        {
+          "objectType": "ReliabilityDeviceView",
+          "mode": "mirror",
+          "status": "succeeded",
+          "mirrorRunId": 38,
+          "dataVersion": 21,
+          "bindingSignature": "277bf941a45788fcdefc2a447e317ad1b8b0745db113b33288a91e5e18da9272",
+          "scanId": 38,
+          "baselinePending": false,
+          "mirrorCompleteness": "full",
+          "deletionsAligned": true,
+          "dataUpdatedAt": "2026-11-07 16:07:48",
+          "dataCheckedAt": "2026-11-07 16:07:48",
+          "dataPublishedAt": "2026-11-07 16:07:48"
+        }
+      ],
+      "consistency": {
+        "mode": "independent_source_snapshots",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      }
+    }
+  },
+  "object": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "id": "1",
+          "title": "fixture-device-1",
+          "values": {
+            "id": 1,
+            "name": "fixture-device-1",
+            "status": "ready",
+            "score": 10
+          }
+        },
+        {
+          "id": "2",
+          "title": "fixture-device-2",
+          "values": {
+            "id": 2,
+            "name": "fixture-device-2",
+            "status": "ready",
+            "score": 40
+          }
+        },
+        {
+          "id": "3",
+          "title": "fixture-device-3",
+          "values": {
+            "id": 3,
+            "name": "fixture-device-3",
+            "status": "standby",
+            "score": 45
+          }
+        }
+      ],
+      "total": 3,
+      "page": 1,
+      "size": 10,
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "id",
+        "name",
+        "status",
+        "score"
+      ],
+      "facets": [],
+      "canExport": false,
+      "dataVersion": "current",
+      "mirrorCompleteness": "full",
+      "dataSource": {
+        "objectType": "ReliabilityDeviceView",
+        "mode": "mirror",
+        "status": "succeeded",
+        "mirrorRunId": 38,
+        "dataVersion": 21,
+        "bindingSignature": "277bf941a45788fcdefc2a447e317ad1b8b0745db113b33288a91e5e18da9272",
+        "scanId": 38,
+        "baselinePending": false,
+        "mirrorCompleteness": "full",
+        "deletionsAligned": true,
+        "dataUpdatedAt": "2026-11-07 16:07:48",
+        "dataCheckedAt": "2026-11-07 16:07:48",
+        "dataPublishedAt": "2026-11-07 16:07:48"
+      },
+      "consistency": {
+        "mode": "shared_local_snapshot",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      }
+    }
+  },
+  "cdcPlan": {
+    "status": 200,
+    "request": {
+      "version": 1,
+      "previewOnly": true
+    },
+    "data": {
+      "capture": {
+        "schemaVersion": 2,
+        "schema": "smrw",
+        "table": "dep_deploy_point",
+        "primaryKey": "point_id",
+        "primaryKind": "string",
+        "readColumns": [
+          "array_group",
+          "array_type",
+          "deploy_time",
+          "depth_m",
+          "lat",
+          "lon",
+          "owner_platform_id",
+          "point_id",
+          "seq_no",
+          "status"
+        ],
+        "structureSignature": "494f129a2efcbcbd2e8790b72f05ec49283df8e02d2b34019964980c3c6579f2",
+        "bindingSignature": "48e0908dc3c84a13db91f51e75e54d843e176e6a83ebdd54a94413e64bc4415f",
+        "generation": "5acc1294f9014ff7b6e2c28c33b27748",
+        "resources": {
+          "metadata": "RGCDC_M_5acc1294f9014ff7b6e2c28c33b27748",
+          "journal": "RGCDC_J_5acc1294f9014ff7b6e2c28c33b27748",
+          "trigger": "RGCDC_T_5acc1294f9014ff7b6e2c28c33b27748"
+        },
+        "imageColumnTypes": {
+          "array_group": "VARCHAR(16 CHAR)",
+          "array_type": "VARCHAR(32 CHAR)",
+          "deploy_time": "TIMESTAMP(6)",
+          "depth_m": "DOUBLE",
+          "lat": "DOUBLE",
+          "lon": "DOUBLE",
+          "owner_platform_id": "VARCHAR(32 CHAR)",
+          "point_id": "VARCHAR(32 CHAR)",
+          "seq_no": "INTEGER",
+          "status": "VARCHAR(16 CHAR)"
+        }
+      },
+      "sql": [
+        "CREATE TABLE \"smrw\".\"RGCDC_M_5acc1294f9014ff7b6e2c28c33b27748\" AS SELECT\nCAST('5acc1294f9014ff7b6e2c28c33b27748' AS VARCHAR(32)) AS \"generation\",\nCAST('b0a9f97ce2a603edd6dd678e0bc9750a64a194316b5fd4388c335833c1526750' AS VARCHAR(64)) AS \"config_hash\"\nFROM DUAL",
+        "CREATE TABLE \"smrw\".\"RGCDC_J_5acc1294f9014ff7b6e2c28c33b27748\" (\n\"event_id\" BIGINT IDENTITY(1,1) PRIMARY KEY,\n\"generation\" VARCHAR(32) DEFAULT '5acc1294f9014ff7b6e2c28c33b27748' NOT NULL,\n\"operation\" CHAR(1) NOT NULL,\n\"old_key\" VARCHAR(32 CHAR), \"new_key\" VARCHAR(32 CHAR),\n\"captured_at\" TIMESTAMP(6) NOT NULL,\n\"before_0\" VARCHAR(16 CHAR),\n\"after_0\" VARCHAR(16 CHAR),\n\"before_1\" VARCHAR(32 CHAR),\n\"after_1\" VARCHAR(32 CHAR),\n\"before_2\" TIMESTAMP(6),\n\"after_2\" TIMESTAMP(6),\n\"before_3\" DOUBLE,\n\"after_3\" DOUBLE,\n\"before_4\" DOUBLE,\n\"after_4\" DOUBLE,\n\"before_5\" DOUBLE,\n\"after_5\" DOUBLE,\n\"before_6\" VARCHAR(32 CHAR),\n\"after_6\" VARCHAR(32 CHAR),\n\"before_7\" VARCHAR(32 CHAR),\n\"after_7\" VARCHAR(32 CHAR),\n\"before_8\" INTEGER,\n\"after_8\" INTEGER,\n\"before_9\" VARCHAR(16 CHAR),\n\"after_9\" VARCHAR(16 CHAR))",
+        "CREATE TRIGGER \"smrw\".\"RGCDC_T_5acc1294f9014ff7b6e2c28c33b27748\" AFTER INSERT OR UPDATE OR DELETE ON \"smrw\".\"dep_deploy_point\" FOR EACH ROW\nBEGIN\nIF INSERTING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_5acc1294f9014ff7b6e2c28c33b27748\" (\"generation\", \"operation\", \"captured_at\", \"new_key\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\", \"after_5\", \"after_6\", \"after_7\", \"after_8\", \"after_9\") VALUES ('5acc1294f9014ff7b6e2c28c33b27748', 'I', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :NEW.\"point_id\", :NEW.\"array_group\", :NEW.\"array_type\", :NEW.\"deploy_time\", :NEW.\"depth_m\", :NEW.\"lat\", :NEW.\"lon\", :NEW.\"owner_platform_id\", :NEW.\"point_id\", :NEW.\"seq_no\", :NEW.\"status\");\nELSIF DELETING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_5acc1294f9014ff7b6e2c28c33b27748\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"before_5\", \"before_6\", \"before_7\", \"before_8\", \"before_9\") VALUES ('5acc1294f9014ff7b6e2c28c33b27748', 'D', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"point_id\", :OLD.\"array_group\", :OLD.\"array_type\", :OLD.\"deploy_time\", :OLD.\"depth_m\", :OLD.\"lat\", :OLD.\"lon\", :OLD.\"owner_platform_id\", :OLD.\"point_id\", :OLD.\"seq_no\", :OLD.\"status\");\nELSE\nINSERT INTO \"smrw\".\"RGCDC_J_5acc1294f9014ff7b6e2c28c33b27748\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"new_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"before_5\", \"before_6\", \"before_7\", \"before_8\", \"before_9\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\", \"after_5\", \"after_6\", \"after_7\", \"after_8\", \"after_9\") VALUES ('5acc1294f9014ff7b6e2c28c33b27748', 'U', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"point_id\", :NEW.\"point_id\", :OLD.\"array_group\", :OLD.\"array_type\", :OLD.\"deploy_time\", :OLD.\"depth_m\", :OLD.\"lat\", :OLD.\"lon\", :OLD.\"owner_platform_id\", :OLD.\"point_id\", :OLD.\"seq_no\", :OLD.\"status\", :NEW.\"array_group\", :NEW.\"array_type\", :NEW.\"deploy_time\", :NEW.\"depth_m\", :NEW.\"lat\", :NEW.\"lon\", :NEW.\"owner_platform_id\", :NEW.\"point_id\", :NEW.\"seq_no\", :NEW.\"status\");\nEND IF;\nEND;"
+      ],
+      "planDigest": "bf8debdab4916b6c50115f25b0de55f9e0d4eca10f60183c6139b84cd0086b4d",
+      "bootstrapFenceSql": "LOCK TABLE \"smrw\".\"dep_deploy_point\" IN EXCLUSIVE MODE NOWAIT",
+      "bootstrapFenceRequired": true,
+      "mechanism": "transactional-trigger-row-image",
+      "sourceCommitPosition": null,
+      "unsupportedOperations": [
+        "TRUNCATE",
+        "trigger-bypassing-load",
+        "administrator-capture-tampering"
+      ],
+      "rowImagesAvailable": true,
+      "sourceWriteImpact": "行镜像日志与业务变更同事务写入；日志写入失败会使业务变更失败",
+      "requiresExplicitInstall": true,
+      "sourceTransactionAtomicMirror": false,
+      "previewOnly": true,
+      "requiresPause": true
+    }
+  },
+  "cdcAfter": {
+    "status": 200,
+    "data": {
+      "phase": "streaming",
+      "enabled": true,
+      "installed": true,
+      "captureMode": "trigger",
+      "supported": true,
+      "serverId": null,
+      "captureSchemaVersion": 1,
+      "rowImagesAvailable": false,
+      "historyCapability": "current_state_only",
+      "captureUpgradeRequired": true,
+      "migrationRequired": false,
+      "version": 1,
+      "subscriptionVersion": 1,
+      "heartbeatAt": "2026-11-07T08:20:18.007816+00:00",
+      "leaseUntil": null,
+      "workerActive": true,
+      "pendingAckCount": 0,
+      "pendingCount": 0,
+      "lastSourceEventAt": "2026-11-05T11:46:21.570000+00:00",
+      "lastObservedAt": "2026-11-07T08:20:18.007816+00:00",
+      "lastAppliedAt": "2026-11-06T00:38:07.256880+00:00",
+      "lastCommitAt": null,
+      "sourceCommitPosition": null,
+      "sourcePendingAgeSeconds": null,
+      "observedSourcePosition": null,
+      "positionObservation": {
+        "state": "caught_up",
+        "basis": "pending_queue",
+        "observedAt": "2026-11-07T08:20:18.007816+00:00"
+      },
+      "error": null,
+      "errorCode": null,
+      "restartRequired": false,
+      "recoveryAction": null,
+      "sourceGeneration": "2d4b4d3d17db4347bd9524ea951effab",
+      "bootstrapFenced": true,
+      "appliedCount": 4712,
+      "workerHeartbeatAt": "2026-11-07T08:20:17.352483+00:00",
+      "workerError": null
+    }
+  },
+  "passed": true
+}

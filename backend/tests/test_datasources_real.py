@@ -158,7 +158,7 @@ async def test_optional_driver_missing_fails_without_connecting(monkeypatch):
         raise ModuleNotFoundError("fixture missing driver")
 
     monkeypatch.setattr(connector, "_engine", missing)
-    for kind in ("达梦 DM8", "MySQL", "人大金仓 KingbaseES"):
+    for kind in ("达梦 DM8", "MySQL"):
         assert connector.supports(kind)
         result = await connector.test_real(kind, {})
         assert not result.ok and "驱动未安装" in result.message

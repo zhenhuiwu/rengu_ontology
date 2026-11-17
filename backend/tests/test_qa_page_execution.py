@@ -190,16 +190,20 @@ async def test_shared_viewer_runs_own_filter_without_mutating_owner_cache(data):
     assert (await data.client.get(f"{B}/pages/{page['id']}/export", headers=CHEN)).status_code == 403
 
 
-async def test_owner_current_permission_revoked_masks_prior_cache(data):
+async def test_workspace_owner_keeps_page_access_when_role_object_grants_are_empty(data):
     page, _ = await create(data)
     from app.modules.admin.models import SysRole
 
+    before = await data.client.get(f"{B}/pages/{page['id']}")
+    assert before.status_code == 200, before.text
+    items = before.json()["cards"][0].get("items", [])
+    assert items
     role = await data.session.scalar(select(SysRole).where(SysRole.code == "R-01"))
     role.objs = []
     await data.session.flush()
     response = await data.client.get(f"{B}/pages/{page['id']}")
     assert response.status_code == 200, response.text
-    assert response.json()["cards"][0].get("items", []) == []
+    assert response.json()["cards"][0].get("items", []) == items
 
 
 async def test_failed_source_is_not_accepted_as_success(data):

@@ -1,5 +1,7 @@
 """Interface inheritance preserves declared shared-property identities and concrete mappings."""
-from sqlalchemy import select
+
+from sqlalchemy import cast, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app.common.ontology import require_ontology_id
 from app.core.errors import AppError
@@ -23,7 +25,10 @@ def slots(code, definitions, trail=()):
     for parent in parents:
         for item in slots(parent, definitions, (*trail, code)):
             previous = result.get(item["propertyId"])
-            result[item["propertyId"]] = {**item, "required": bool(item.get("required") or previous and previous.get("required"))}
+            result[item["propertyId"]] = {
+                **item,
+                "required": bool(item.get("required") or previous and previous.get("required")),
+            }
     own = definition.get("properties") or []
     if len({item["propertyId"] for item in own}) != len(own):
         invalid("接口不能重复使用同一共享属性")
@@ -39,6 +44,7 @@ def slots(code, definitions, trail=()):
 
 def members(code, definitions):
     fields = {item["propertyId"] for item in slots(code, definitions)}
+
     def extends(candidate, trail=()):
         if candidate == code:
             return True
@@ -46,7 +52,10 @@ def members(code, definitions):
             invalid("接口继承不能循环且最多8层")
         if candidate not in definitions:
             invalid(f"父接口 {candidate} 不在当前本体中")
-        return any(extends(parent, (*trail, candidate)) for parent in definitions[candidate].get("parents") or [])
+        return any(
+            extends(parent, (*trail, candidate)) for parent in definitions[candidate].get("parents") or []
+        )
+
     result = {}
     for child, definition in definitions.items():
         if not extends(child):
@@ -55,7 +64,11 @@ def members(code, definitions):
         if len({item["objectType"] for item in own}) != len(own):
             invalid("同一接口不能重复声明对象实现")
         for item in own:
-            mapping = dict(item["mapping"]) if child == code else {key: value for key, value in item["mapping"].items() if key in fields}
+            mapping = (
+                dict(item["mapping"])
+                if child == code
+                else {key: value for key, value in item["mapping"].items() if key in fields}
+            )
             previous = result.get(item["objectType"])
             if previous and previous["mapping"] != mapping:
                 invalid("同一对象在父子接口中的共享属性映射冲突")
@@ -63,17 +76,60 @@ def members(code, definitions):
     return list(result.values())
 
 
-async def graph(session, row=None):
-    rows = list(await session.scalars(select(ObjectInterface).where(ObjectInterface.ontology_id == require_ontology_id(session))))
+async def graph(session, row=None, *, root=None, descendants=True):
+    statement = select(ObjectInterface).where(ObjectInterface.ontology_id == require_ontology_id(session))
+    if root is None:
+        rows = list(await session.scalars(statement))
+    else:
+        rows = list(await session.scalars(statement.where(ObjectInterface.code == root)))
+        if row is not None and all(item.code != row.code for item in rows):
+            rows.append(row)
+        known = {item.code: item for item in rows}
+        frontier = {root}
+        if descendants:
+            for _ in range(8):
+                children = list(
+                    await session.scalars(
+                        statement.where(
+                            ObjectInterface.code.not_in(known),
+                            or_(
+                                *(cast(ObjectInterface.parents, JSONB).contains([code]) for code in frontier)
+                            ),
+                        )
+                    )
+                )
+                if not children:
+                    break
+                known.update({item.code: item for item in children})
+                frontier = {item.code for item in children}
+            else:
+                invalid("接口继承最多8层")
+        for _ in range(8):
+            parents = {code for item in known.values() for code in item.parents or []} - known.keys()
+            if not parents:
+                break
+            ancestors = list(await session.scalars(statement.where(ObjectInterface.code.in_(parents))))
+            if {item.code for item in ancestors} != parents:
+                invalid("父接口不存在")
+            known.update({item.code: item for item in ancestors})
+        else:
+            invalid("接口继承最多8层")
+        rows = list(known.values())
     if row is not None and all(item.code != row.code for item in rows):
         rows.append(row)
-    return {item.code: {"parents": getattr(item, "parents", None) or [], "properties": item.properties or [],
-                       "implementations": item.implementations or []} for item in rows}
+    return {
+        item.code: {
+            "parents": getattr(item, "parents", None) or [],
+            "properties": item.properties or [],
+            "implementations": item.implementations or [],
+        }
+        for item in rows
+    }
 
 
 async def resolved_slots(session, row):
-    return slots(row.code, await graph(session, row))
+    return slots(row.code, await graph(session, row, root=row.code, descendants=False))
 
 
 async def resolved_members(session, row):
-    return members(row.code, await graph(session, row))
+    return members(row.code, await graph(session, row, root=row.code))

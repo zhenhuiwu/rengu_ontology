@@ -1,0 +1,352 @@
+{
+  "steps": [
+    {
+      "name": "fresh-after-contract-change",
+      "turn": {
+        "id": "S0031-T009",
+        "kind": "answer",
+        "time": "2026-11-07 13:51:11",
+        "question": "开始新问题：按当前版本的“可读资产共享接口验收”，统计全部实现的记录总数，不限时间，不保留以前的筛选。",
+        "answer": {
+          "card": "table",
+          "text": "符合条件的记录共 10 条。",
+          "basis": {
+            "perm": "已按各具体对象的字段、行级范围和用途权限过滤",
+            "scope": "",
+            "sources": [
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "mirrorRunId": 36,
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDeviceView",
+                "mirrorRunId": 37,
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "interfaceId": "ReadableAssetVerify",
+            "sessionCaliber": null,
+            "interfaceVersion": 13
+          },
+          "table": {
+            "id": "interface-result",
+            "items": [
+              {
+                "c0": 10
+              }
+            ],
+            "paged": false,
+            "title": "接口查询",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "符合条件的数量"
+              }
+            ],
+            "summary": "符合条件的记录共 10 条。"
+          },
+          "canPin": false,
+          "truncated": false,
+          "resultTotal": 10
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "follow-current-contract",
+      "turn": {
+        "id": "S0031-T010",
+        "kind": "answer",
+        "time": "2026-11-07 13:51:15",
+        "question": "只看共享读数验收不低于45，再数一下，其他要求不变。",
+        "answer": {
+          "card": "table",
+          "text": "符合条件的记录共 3 条。",
+          "basis": {
+            "perm": "已按各具体对象的字段、行级范围和用途权限过滤",
+            "scope": "",
+            "context": {
+              "summary": "保留未声明变更的筛选，并重新读取全部授权实现",
+              "sourceTurnId": "S0031-T009"
+            },
+            "sources": [
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "mirrorRunId": 36,
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDeviceView",
+                "mirrorRunId": 37,
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "interfaceId": "ReadableAssetVerify",
+            "sessionCaliber": null,
+            "interfaceVersion": 13
+          },
+          "table": {
+            "id": "interface-result",
+            "items": [
+              {
+                "c0": 3
+              }
+            ],
+            "paged": false,
+            "title": "接口查询",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "符合条件的数量"
+              }
+            ],
+            "summary": "符合条件的记录共 3 条。"
+          },
+          "canPin": false,
+          "truncated": false,
+          "resultTotal": 3
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "explain-contract",
+      "turn": {
+        "id": "S0031-T011",
+        "kind": "answer",
+        "time": "2026-11-07 13:51:22",
+        "question": "请解释本体中“可读资产共享接口验收”的共享属性合同和实现对象，给出信息来源，不需要执行数据查询。",
+        "answer": {
+          "card": "table",
+          "text": "对象接口「可读资产共享接口验收」（ReadableAssetVerify）：统一读取设备分数与ES温度，保留具体类型和身份，复用同一读数规则。共享属性：共享读数验收（shared_reading_verify，必需映射）、共享状态验收（shared_state_verify，可选映射）。授权实现的显式映射：可靠性验收设备：{\"shared_state_verify\": \"status\", \"shared_reading_verify\": \"score\"}；镜像设备 ES 状态：{\"shared_state_verify\": \"state\", \"shared_reading_verify\": \"temperature\"}；可靠性验收设备视图：{\"shared_state_verify\": \"status\", \"shared_reading_verify\": \"score\"}。接口不是物理表或对象关系；必需映射不保证数据值非空。公共规则须单独配置并经现有规则通道执行，接口读取不触发规则。\n依据：当前本体中已发布的定义。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "definitions",
+            "items": [
+              {
+                "c0": "对象接口「可读资产共享接口验收」（ReadableAssetVerify）：统一读取设备分数与ES温度，保留具体类型和身份，复用同一读数规则。共享属性：共享读数验收（shared_reading_verify，必需映射）、共享状态验收（shared_state_verify，可选映射）。授权实现的显式映射：可靠性验收设备：{\"shared_state_verify\": \"status\", \"shared_reading_verify\": \"score\"}；镜像设备 ES 状态：{\"shared_state_verify\": \"state\", \"shared_reading_verify\": \"temperature\"}；可靠性验收设备视图：{\"shared_state_verify\": \"status\", \"shared_reading_verify\": \"score\"}。接口不是物理表或对象关系；必需映射不保证数据值非空。公共规则须单独配置并经现有规则通道执行，接口读取不触发规则。\n依据：当前本体中已发布的定义。"
+              }
+            ],
+            "paged": false,
+            "title": "本体定义",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "定义"
+              }
+            ],
+            "summary": "共1行"
+          },
+          "canPin": false,
+          "definition": {
+            "ids": [
+              "interfaces:ReadableAssetVerify"
+            ]
+          }
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    }
+  ],
+  "backendTestsRun": false,
+  "capability": {
+    "id": "ReadableAssetVerify",
+    "name": "可读资产共享接口验收",
+    "description": "统一读取设备分数与ES温度，保留具体类型和身份，复用同一读数规则",
+    "lockVersion": 13,
+    "properties": [
+      {
+        "id": "shared_reading_verify",
+        "name": "共享读数验收",
+        "type": "number",
+        "unit": "",
+        "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+        "required": true
+      },
+      {
+        "id": "shared_state_verify",
+        "name": "共享状态验收",
+        "type": "string",
+        "unit": "",
+        "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+        "required": false
+      }
+    ],
+    "implementations": [
+      {
+        "objectType": "ReliabilityDevice",
+        "name": "可靠性验收设备",
+        "mapping": {
+          "shared_state_verify": "status",
+          "shared_reading_verify": "score"
+        },
+        "rowAccess": "all"
+      },
+      {
+        "objectType": "MirrorDeviceObservation",
+        "name": "镜像设备 ES 状态",
+        "mapping": {
+          "shared_state_verify": "state",
+          "shared_reading_verify": "temperature"
+        },
+        "rowAccess": "all"
+      },
+      {
+        "objectType": "ReliabilityDeviceView",
+        "name": "可靠性验收设备视图",
+        "mapping": {
+          "shared_state_verify": "status",
+          "shared_reading_verify": "score"
+        },
+        "rowAccess": "all"
+      }
+    ],
+    "query": {
+      "method": "POST",
+      "path": "/api/qa/v1/interfaces/ReadableAssetVerify/search",
+      "scope": "objects:read"
+    }
+  },
+  "passed": true,
+  "checkNote": "定义说明沿用现有table卡片和definition.ids依据；最初脚本错误断言card=definition，已按真实响应合同更正，没有重新调用模型。"
+}

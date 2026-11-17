@@ -1,0 +1,18 @@
+{
+  "types": [
+    "PostgreSQL",
+    "达梦 DM8",
+    "MySQL",
+    "Elasticsearch"
+  ],
+  "legacy": {
+    "type": "人大金仓 KingbaseES",
+    "testEnabled": false,
+    "tableTab": 0,
+    "syncTab": 0
+  },
+  "postgresql": {
+    "syncTab": 0,
+    "sameDatabaseBinding": true
+  }
+}

@@ -412,8 +412,6 @@ def get_adapter(system: ExtSystem, operation: str = "query") -> HttpAdapter:
         if not isinstance(mapping, dict) or type(system.ontology_id) is not int:
             raise ValueError
         binding = mapping.get(f"{system.ontology_id}/{system.code}")
-        if binding is None and system.ontology_id == 1:
-            binding = mapping.get(system.code)
         if not isinstance(binding, dict):
             raise ValueError
         config = AdapterConfig.model_validate(binding)

@@ -133,7 +133,8 @@ class NativeSource:
     async def execute(self, statement):
         if not getattr(statement, 'is_select', False):
             raise unsupported('Elasticsearch 原生读取仅接受受控 SELECT')
-        dialect = postgresql.dialect()
+        # sqlglot consumes literal SQL directly, before any DBAPI percent interpolation.
+        dialect = postgresql.dialect(paramstyle='named')
         dialect._backslash_escapes = False  # Match PostgreSQL standard_conforming_strings when parsing literal SQL.
         sql = str(statement.compile(dialect=dialect, compile_kwargs={'literal_binds': True}))
         tree = sqlglot.parse_one(sql, read='postgres')
@@ -160,7 +161,10 @@ async def source_snapshot(session, governed):
     try:
         async with asyncio.timeout(max(0.001, get_settings().qa_statement_timeout_ms / 1000)):
             cfg, index, specs = await source_context(session, governed)
-    except (es.ElasticsearchError, TimeoutError):
+    except TimeoutError:
+        raise AppError('Elasticsearch 查询超过本体问数执行时限，请缩小筛选范围或分页窗口',
+                       code='ES_QUERY_TIMEOUT', status_code=504) from None
+    except es.ElasticsearchError:
         raise AppError('ES来源快照无法建立，请检查连接后重试', code='ES_READ_FAILED', status_code=503) from None
     stack = session.info.get('local_read_stack')
     cache = session.info.setdefault('es_read_snapshots', {}) if stack is not None else {}
@@ -171,7 +175,10 @@ async def source_snapshot(session, governed):
         try:
             async with asyncio.timeout(max(0.001, get_settings().qa_statement_timeout_ms / 1000)):
                 snapshot = {'pitId': await es.open_snapshot(cfg, index)}
-        except (es.ElasticsearchError, TimeoutError):
+        except TimeoutError:
+            raise AppError('Elasticsearch 查询超过本体问数执行时限，请缩小筛选范围或分页窗口',
+                           code='ES_QUERY_TIMEOUT', status_code=504) from None
+        except es.ElasticsearchError:
             raise AppError('ES来源快照无法建立，请检查连接后重试', code='ES_READ_FAILED', status_code=503) from None
         snapshot['readSnapshotId'] = uuid4().hex
         snapshot['snapshotStartedAt'] = _fmt_dt_seconds(now())
@@ -863,7 +870,7 @@ async def run_guarded(session, user, tree, governed):
     from app.common.sql_guard import _condition
     condition = _condition(governed, await row_filter(user, governed.scope_object_type), user.attrs)
     statement = select(1).select_from(governed.table).where(condition)
-    dialect = postgresql.dialect()
+    dialect = postgresql.dialect(paramstyle='named')
     dialect._backslash_escapes = False
     predicate = sqlglot.parse_one(str(statement.compile(dialect=dialect, compile_kwargs={'literal_binds': True})), read='postgres').args['where'].this
     latest = session.info.get('federated_native_latest')

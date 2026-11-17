@@ -33,4 +33,8 @@ permObjects.value[0].actionRefs.push({ id: 'AT-DUPLICATE-NAME', api: 'other_acti
 const ambiguous = { objType: '订单', actions: [oldAction.name] };
 assert.deepEqual(Array.from(output.selectedActions(ambiguous)), [`legacy:${oldAction.name}`]);
 assert.equal(output.actionOptions(ambiguous).find((option) => option.value === `legacy:${oldAction.name}`).disabled, false);
-console.log('Role checkbox aliases stay visibly selected, retain old spellings and stale values, and add stable codes only.');
+const originalActions = Array.from(row.actions);
+output.updateActions(row, 'invalid-scalar');
+output.updateActions(row, [{ value: oldAction.id }]);
+assert.deepEqual(Array.from(row.actions), originalActions, 'unexpected selector payloads cannot change grants');
+console.log('Role selections retain old spellings and stale values, add stable codes, and reject malformed selector payloads.');

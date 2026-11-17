@@ -30,7 +30,7 @@ for (const name of ['Actions', 'Alerts']) {
   const variables = new Set(['kw', 'searchKw', 'pq', 'page', 'pageSize', 'actionName', 'system', 'status', 'level', 'ruleId', 'objKind', 'dimSel',
     'listLoading', 'listSeq', 'detailSeq', 'facetSeq', 'mounted', 'listRequest', 'detailRequest', 'metaRequest', 'facetRequest', 'decisionRequest', 'peopleRequest',
     'alertQuery', 'decisionSeq', 'peopleSeq', 'transferTo', 'transferOpen', 'peopleLoading', 'peopleError']);
-  const functions = new Set(['loadList', 'loadDetail', 'loadFacets', 'loadPeople', 'doTransfer']);
+  const functions = new Set(['loadList', 'loadDetail', 'loadFacets', 'loadPeople', 'doTransfer', 'scheduleDetailPoll']);
   const pieces = tree.statements.filter(node => {
     if (ts.isVariableStatement(node)) return node.declarationList.declarations.some(declaration => variables.has(declaration.name.getText(tree)));
     if (ts.isFunctionDeclaration(node)) return functions.has(node.name?.text);
@@ -58,7 +58,7 @@ for (const name of ['Actions', 'Alerts']) {
     transferAlert() { throw Error('mutation must not be reached'); },
   };
   const scope = vue.effectScope(); let page;
-  scope.run(() => { page = evaluate(`${pieces}\nexport { kw, searchKw, pq, loadList, loadDetail${name === 'Alerts' ? ', loadFacets, transferOpen, transferTo, peopleError, loadPeople, doTransfer' : ''} };`, {}, globals); });
+  scope.run(() => { page = evaluate(`let detailPoll;\n${pieces}\nexport { kw, searchKw, pq, loadList, loadDetail${name === 'Alerts' ? ', loadFacets, transferOpen, transferTo, peopleError, loadPeople, doTransfer' : ''} };`, {}, globals); });
   const reply = (call, id) => ({ items: [{ id }], total: 40, counts: {}, page: call.query.page });
   assert.equal(read('list').length, 1); assert.equal(read('list')[0].query.page, 2);
   read('list')[0].resolve(reply(read('list')[0], 'A')); await flush();

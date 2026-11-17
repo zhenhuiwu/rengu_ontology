@@ -5,6 +5,7 @@ import io
 import operator
 import re
 import tokenize
+from decimal import Decimal
 from typing import Any
 
 from app.core.errors import AppError
@@ -15,12 +16,34 @@ class Unavailable(ValueError):
     pass
 
 
+MISSING = object()
+
+
 class ConditionInterpreter(Interpreter):
-    def __init__(self, values: dict[str, Any], roles: set[str]):
+    def __init__(self, values: dict[str, Any], roles: set[str], *, semantics=1):
         super().__init__(values, 1)
         self.roles = roles
+        self.semantics = semantics
 
     def value(self, node: ast.AST) -> Any:
+        if self.semantics == 2 and isinstance(node, ast.BoolOp):
+            from app.common.condition_values import combine
+            truths = []
+            for child in node.values:
+                try:
+                    value = self.value(child)
+                    truths.append("true" if value is True else "false" if value is False else "unknown")
+                except (ValueError, TypeError, AppError, ArithmeticError):
+                    truths.append("unknown")
+            truth = combine("all" if isinstance(node.op, ast.And) else "any", truths)
+            if truth not in ("true", "false"):
+                raise Unavailable("组合条件缺少可核验事实")
+            return truth == "true"
+        if self.semantics == 2 and isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            value = self.value(node.operand)
+            if type(value) is not bool:
+                raise Unavailable("缺少可验证属性事实")
+            return not value
         if isinstance(node, ast.Set):
             return bounded([self.value(item) for item in node.elts])
         if not isinstance(node, ast.Compare):
@@ -38,6 +61,8 @@ class ConditionInterpreter(Interpreter):
         }
         for op, right_node in zip(node.ops, node.comparators, strict=True):
             b = self.value(right_node)
+            if self.semantics == 2 and (a is MISSING or b is MISSING):
+                raise Unavailable("缺少可验证属性事实")
             role = isinstance(left_node, ast.Name) and left_node.id in self.roles
             if role:
                 if isinstance(op, ast.Eq | ast.NotEq) and isinstance(b, str):
@@ -48,6 +73,13 @@ class ConditionInterpreter(Interpreter):
                     raise Unavailable("角色条件仅支持角色代码/名称等于或属于集合")
                 if isinstance(op, ast.NotEq | ast.NotIn):
                     result = not result
+            elif self.semantics == 2:
+                from app.common.condition_values import compare
+                codes = {ast.Eq: "eq", ast.NotEq: "ne", ast.Lt: "lt", ast.LtE: "lte",
+                         ast.Gt: "gt", ast.GtE: "gte", ast.In: "in", ast.NotIn: "notIn"}
+                if type(op) not in codes:
+                    raise Unavailable("不支持此比较运算")
+                result = compare(a, codes[type(op)], b)
             elif isinstance(op, ast.In | ast.NotIn):
                 if not isinstance(b, list) or isinstance(a, list | dict):
                     raise Unavailable("仅支持标量属于字面量集合")
@@ -68,7 +100,9 @@ class ConditionInterpreter(Interpreter):
         return True
 
 
-def evaluate(text: str, references: dict[tuple[str, str], Any]) -> bool:
+def evaluate(text: str, references: dict[tuple[str, str], Any], *, semantics=1) -> bool:
+    if type(semantics) is not int or semantics not in (1, 2):
+        raise Unavailable("不支持的条件语义版本")
     if not isinstance(text, str) or not text:
         raise Unavailable("缺少可执行表达式或表达式过长")
     try:
@@ -130,11 +164,17 @@ def evaluate(text: str, references: dict[tuple[str, str], Any]) -> bool:
                     end += 2
                     path.append(tokens[end].string)
                 ref = (token.string, ".".join(path))
-                if ref not in references:
+                if ref not in references and semantics == 1:
                     raise Unavailable(f"缺少可用参数、身份或对象上下文：{ref[0]}.{ref[1]}")
                 key = f"_ref_{len(values)}"
-                value = references[ref]
-                bounded(value)
+                value = references.get(ref, MISSING)
+                if semantics == 2 and value is MISSING:
+                    pass
+                elif semantics == 2 and isinstance(value, Decimal):
+                    if not value.is_finite() or len(str(value)) > 256:
+                        raise Unavailable("条件数值不是有界有限数")
+                else:
+                    bounded(value)
                 values[key] = value
                 if ref == ("当前用户", "角色"):
                     role_refs.add(key)
@@ -212,7 +252,7 @@ def evaluate(text: str, references: dict[tuple[str, str], Any]) -> bool:
                     for child in children
                 ):
                     raise Unavailable("未声明名称不能作为独立条件")
-        result = ConditionInterpreter(values, role_refs).value(tree.body)
+        result = ConditionInterpreter(values, role_refs, semantics=semantics).value(tree.body)
         if type(result) is not bool:
             raise Unavailable("条件必须产生布尔结果")
         return result

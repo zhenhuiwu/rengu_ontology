@@ -164,7 +164,8 @@ async def test_action_success_exposes_actual_parameters_to_forward_and_compensat
     )
     original_inputs = {"objectId": "object-1", "params": {"base": 5}}
     step = SimpleNamespace(state="waiting_action", action_run_id=11, inputs=original_inputs, result=None)
-    run = SimpleNamespace(state="waiting_action", phase="forward", cursor="write", inputs={}, origin={})
+    run = SimpleNamespace(state="waiting_action", phase="forward", cursor="write", inputs={}, origin={},
+                          expires_at=None)
     record = SimpleNamespace(
         code="ACT-known",
         status=ActionStatus.succeeded,
@@ -177,8 +178,12 @@ async def test_action_success_exposes_actual_parameters_to_forward_and_compensat
     monkeypatch.setattr(runner, "locked_run", AsyncMock(return_value=run))
     monkeypatch.setattr(runner, "step_rows", AsyncMock(return_value=rows))
     monkeypatch.setattr(runner, "plan_of", lambda _run: plan)
-    await runner.advance(SimpleNamespace(get=AsyncMock(return_value=record)), "FLOW-known")
-    assert step.result["params"] == {"base": 5, "score": 10}
+    session = SimpleNamespace(scalar=AsyncMock(return_value=record))
+    assert await runner.advance(session, "FLOW-known") == {"continue": True}
+    session.scalar.assert_awaited_once()
+    assert step.state == run.state == "succeeded" and run.cursor is None
+    assert step.result == {"status": "succeeded", "runId": "ACT-known", "receiptId": "receipt-known",
+                           "params": {"base": 5, "score": 10}}
     assert step.inputs == original_inputs
     context = runner.context_of(run, rows)
     assert resolve(plan.steps[0].compensation.params["score"], context) == 10

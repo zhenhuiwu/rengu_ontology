@@ -22,7 +22,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
-from app.common.ontology import DEFAULT_ONTOLOGY_ID, require_ontology_id, set_ontology_scope
+from app.common.ontology import require_ontology_id, set_ontology_scope
 from app.core import clock
 from app.core.errors import AppError
 from app.db.dialects import get_adapter
@@ -446,9 +446,8 @@ async def _background(
 ) -> None:
     from app.db.session import get_engine
 
-    # Pre-migration queue arguments belong only to the retained retail workspace.
     if ontology_id is None:
-        ontology_id = DEFAULT_ONTOLOGY_ID
+        raise AppError("评测任务缺少本体工作空间，不能推断执行范围", code="ONTOLOGY_CONTEXT_REQUIRED", status_code=422)
 
     # 同一连接跨逐题commit持有全局和单run锁；Procrastinate本身也使用全局lock。
     async with get_engine().connect() as connection:

@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref, useId, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import { useAuthStore } from '@/stores/auth';
 import { isApiError } from '@/api/http';
 
-const props = defineProps<{ open: boolean }>();
+const props = defineProps<{ open: boolean; required?: boolean }>();
 const emit = defineEmits<{ 'update:open': [value: boolean] }>();
 const currentPassword = ref(''), newPassword = ref(''), confirmation = ref(''), error = ref(''), saving = ref(false);
 const auth = useAuthStore();
+const fieldId = useId();
 function clear() { currentPassword.value = ''; newPassword.value = ''; confirmation.value = ''; error.value = ''; }
 watch(() => props.open, clear);
-function close() { if (!saving.value) emit('update:open', false); }
+function close() { if (!saving.value) { if (props.required) void auth.signOut(); else emit('update:open', false); } }
 async function save() {
   if (saving.value) return;
   error.value = '';
@@ -28,12 +29,12 @@ async function save() {
 </script>
 
 <template>
-  <a-modal :open="open" title="修改密码" :width="'min(480px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="saving" :closable="!saving" :mask-closable="false" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" ok-text="保存密码" @cancel="close" @ok="save">
+  <a-modal :open="open" :title="required ? '首次登录，请设置自己的密码' : '修改密码'" :width="'min(480px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="saving" :closable="!saving && !required" :mask-closable="false" :keyboard="!saving && !required" :cancel-button-props="{ disabled: saving }" :cancel-text="required ? '退出登录' : '取消'" ok-text="保存密码" @cancel="close" @ok="save">
     <form class="password-form" :aria-busy="saving" @submit.prevent="save">
-      <div class="password-field"><label for="change-current-password">原密码</label><a-input-password id="change-current-password" v-model:value="currentPassword" autocomplete="current-password" :disabled="saving" /></div>
-      <div class="password-field"><label for="change-new-password">新密码</label><a-input-password id="change-new-password" v-model:value="newPassword" autocomplete="new-password" :disabled="saving" aria-describedby="password-requirements" /></div>
-      <p id="password-requirements" class="password-requirements">8–128位，不能与原密码相同。</p>
-      <div class="password-field"><label for="change-confirm-password">确认新密码</label><a-input-password id="change-confirm-password" v-model:value="confirmation" autocomplete="new-password" :disabled="saving" /></div>
+      <div class="password-field"><label :for="`${fieldId}-current`">原密码</label><a-input-password :id="`${fieldId}-current`" v-model:value="currentPassword" autocomplete="current-password" :disabled="saving" /></div>
+      <div class="password-field"><label :for="`${fieldId}-new`">新密码</label><a-input-password :id="`${fieldId}-new`" v-model:value="newPassword" autocomplete="new-password" :disabled="saving" :aria-describedby="`${fieldId}-requirements`" /></div>
+      <p :id="`${fieldId}-requirements`" class="password-requirements">8–128位，不能与原密码相同。</p>
+      <div class="password-field"><label :for="`${fieldId}-confirmation`">确认新密码</label><a-input-password :id="`${fieldId}-confirmation`" v-model:value="confirmation" autocomplete="new-password" :disabled="saving" /></div>
       <p v-if="error" class="password-error" role="alert">{{ error }}</p>
       <button type="submit" class="password-enter" tabindex="-1" aria-hidden="true" :disabled="saving">保存密码</button>
     </form>

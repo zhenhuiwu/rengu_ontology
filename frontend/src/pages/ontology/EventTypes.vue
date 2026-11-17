@@ -24,6 +24,7 @@ import EventDeliveries from '@/components/EventDeliveries.vue';
 import DeliveryExceptions from '@/components/DeliveryExceptions.vue';
 import { useDrawer } from '@/composables/useDrawer';
 import { usePagedQuery } from '@/composables/usePagedQuery';
+import { fitColumns } from '@/tableColumns';
 import { useDebouncedRef } from '@/composables/useDebouncedRef';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useConfirmStore } from '@/stores/confirm';
@@ -40,6 +41,7 @@ import {
 import DraftBanner from './parts/DraftBanner.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
 import NewActionEventForm from './parts/NewActionEventForm.vue';
+import BasicDefinitionEditor from './parts/BasicDefinitionEditor.vue';
 import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import { useDraftView, draftOf, forgetTarget } from './parts/useDraftView';
 import { draftFields, useStaticCr } from './parts/useStaticCr';
@@ -105,13 +107,18 @@ const cur = computed<EventType>(() => {
   return (route.query.event ? all.find((e) => e.id === route.query.event) : all[0]) ?? (real ? emptyEvent : EVENT_TYPES[0]);
 });
 const RESET = { view: undefined, fpage: undefined, fsize: undefined, epage: undefined };
-const statusColor = (s: EventType['status']) => (s === '变更中' ? 'warning' : 'default');
 
-const TABS = ['overview', 'payload', 'subs', 'recent', 'exceptions'];
+const TABS = ['overview', 'payload', 'subs', 'stats', 'recent', 'exceptions'];
 const tab = computed({
   get: () => (TABS.includes(route.query.tab as string) ? (route.query.tab as string) : 'overview'),
   set: (v) => router.replace({ query: { ...route.query, ...RESET, view: route.query.view, tab: v === 'overview' ? undefined : v } }),
 });
+const secondaryTabs = ['stats', 'recent', 'exceptions'];
+const secondaryOpen = computed(() => secondaryTabs.includes(tab.value));
+const lastConfigTab = ref('overview');
+const configTab = computed({ get: () => secondaryOpen.value ? lastConfigTab.value : tab.value, set: (value: string) => { tab.value = value; } });
+watch(tab, value => { if (!secondaryTabs.includes(value)) lastConfigTab.value = value; }, { immediate: true });
+
 
 /* 保存即生效：真实模式下不建草稿，已发布定义直接可编辑，保存后立即生成版本 */
 const view = useDraftView('event', () => cur.value.id);
@@ -138,8 +145,7 @@ const dedupWindowHelp = '从最近一次未被去重的接收时间起计算，�
 const dedupSnapshot = ref('');
 const dedupDirty = computed(() => dedupOpen.value && JSON.stringify(dedupForm) !== dedupSnapshot.value);
 const dedupGuard = useUnsavedGuard(dedupDirty);
-const canEditDedup = computed(() => real && isDraft.value && !readonly.value && ready.value
-  && !dedupCr.loading.value && !dedupCr.error.value && dedupCr.head.value?.status === '草稿');
+const canEditDedup = computed(() => real && isDraft.value && !readonly.value && ready.value && !dedupSaving.value);
 function editDedup() {
   if (!canEditDedup.value) return;
   Object.assign(dedupForm, { dedupKey: String(dedupValues.value.dedupKey ?? ''), dedupWindow: String(dedupValues.value.dedupWindow ?? '') });
@@ -155,7 +161,13 @@ async function saveDedup() {
       .map(field => ({ key: field, op: 'update', before: cur.value[field], after: dedupForm[field] })))) {
       if (key === actionContextKey() && id === cur.value.id) {
         if (dedupCr.head.value) crChanges[dedupCr.head.value.id] = dedupCr.head.value.changes;
-        dedupOpen.value = false; message.success('去重设置已保存到草稿');
+        dedupOpen.value = false; message.success('去重设置已保存');
+        invalidateActionSnapshot();
+        try { await loadEventDetail(id, true); }
+        catch (cause) {
+          if (key === actionContextKey() && id === cur.value.id)
+            message.warning(`去重设置已保存，刷新失败：${apiMsg(cause)}`);
+        }
       }
     }
   } finally { dedupSaving.value = false; }
@@ -184,6 +196,13 @@ async function onStart(opts: { join?: string; title?: string; desc?: string }) {
   try { start(await crStart({ kind: 'event', ...crTarget() }, opts)); } catch (e) { message.error(`发起变更失败：${crErrText(e)}`); }
 }
 const creating = ref(false);
+async function onBasicSaved(id: string) {
+  const key = actionContextKey();
+  await onCreated(id);
+  if (key !== actionContextKey() || cur.value.id !== id) return;
+  try { await loadEventDetail(id, true); }
+  catch (cause) { if (key === actionContextKey() && cur.value.id === id) message.warning(`基本信息已保存，刷新失败：${apiMsg(cause)}`); }
+}
 async function onCreated(id: string) {
   const key = actionContextKey();
   try {
@@ -208,14 +227,13 @@ const changeTarget = ref('');
 const openChange = (name: string, isNew = false) => { if (isNew && real) { createOptions.value = {}; createOpen.value = true; return; } creating.value = isNew; changeTarget.value = name; changeOpen.value = true; };
 /** 切换左侧选中项：清掉抽屉与分页；有未保存修改先确认 */
 const pick = (id: string) => de.guard(() => router.replace({ query: { ...route.query, ...RESET, drawer: undefined, drawer2: undefined, event: id } }));
-const onView = (v: 'published' | 'draft') => (v === 'published' ? de.guard(() => setView('published')) : setView(v));
 
 const fieldSec = de.section<PayloadField>('payload', () => cur.value.specific, (f) => f.api);
 const subSec = de.section<Subscriber>('subs', () => subscribersOf(cur.value), (x) => x.name);
 const SECS = { payload: fieldSec, subs: subSec } as const;
 type SecName = keyof typeof SECS;
-const flat = <T extends object>(rows: DiffRow<T>[]) => rows.map((r) => ({ ...r.data, _key: r.key, _mark: r.mark }));
-const editCol = (cols: any[]) => (isDraft.value ? [...cols, { title: '改动', key: '_mark', width: 64 }, { title: '操作', key: '_op', width: 96 }] : cols);
+const flat = <T extends object>(rows: DiffRow<T>[]) => rows.filter(row => row.mark !== '删除').map((r) => ({ ...r.data, _key: r.key, _mark: r.mark }));
+const editCol = (cols: any[]) => fitColumns(isDraft.value ? [...cols, { title: '操作', key: '_op', width: 96 }] : cols);
 const delRow = (r: { _mark: string; _env?: boolean }) => (r._mark === '删除' ? 'et-del' : '');
 
 interface FieldDef { k: string; label: string; kind?: 'input' | 'select' | 'switch'; options?: { value: any; label: string }[]; required?: boolean }
@@ -312,7 +330,9 @@ async function loadRt(id: string) {
     Object.assign(rt, { typeId: id, stats: null, err });
   }
 }
-if (real) watch([() => cur.value.id, actionContextKey, ready], () => loadRt(cur.value.id), { immediate: true });
+if (real) watch([() => cur.value.id, actionContextKey, ready, tab], () => {
+  if (['stats', 'recent', 'exceptions'].includes(tab.value)) void loadRt(cur.value.id);
+}, { immediate: true });
 const rtOn = computed(() => live.value && rt.key === actionContextKey() && rt.typeId === cur.value.id);
 const daily = computed(() => (live.value ? (rtOn.value ? rt.stats?.daily ?? [] : []) : eventDaily(cur.value.id, cur.value.weekly)));
 const weekly = computed(() => real ? rtOn.value ? rt.stats?.weekly ?? 0 : 0 : cur.value.weekly);
@@ -355,7 +375,12 @@ async function settleInert() {
 }
 
 /* 载荷字段 */
-const fq = usePagedQuery({ defaultSize: real ? 10 : 12, prefix: 'f' });
+const payloadViewport = ref<HTMLElement | null>(null);
+const recentViewport = ref<HTMLElement | null>(null);
+const subscriberViewport = ref<HTMLElement | null>(null);
+const fq = usePagedQuery({ defaultSize: 10, prefix: 'f', adaptive: { container: payloadViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50 } });
+const sq = usePagedQuery({ defaultSize: 10, prefix: 's', adaptive: { container: subscriberViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50 } });
+const subscriberPage = computed(() => paginate(subs.value, { page: sq.page.value, size: sq.size.value }));
 const envelope = computed(() => payloadOf(cur.value).filter((f) => !cur.value.specific.some((x) => x.api === f.api)).map((f) => ({ ...f, _key: `env:${f.api}`, _mark: '', _env: true })));
 const fieldRows = computed(() => [...flat(fieldSec.rows.value), ...envelope.value]);
 const payloadPage = reactive({ items: [] as (PayloadField & { _key: string; _mark: string; _env: boolean })[], total: 0 });
@@ -405,7 +430,7 @@ const outcome = computed({
   get: () => (OUTCOMES.includes(route.query.oc as string) ? (route.query.oc as string) : '全部'),
   set: (v) => router.replace({ query: { ...route.query, oc: v === '全部' ? undefined : v, epage: undefined } }),
 });
-const eq = usePagedQuery({ defaultSize: real ? 10 : 14, prefix: 'e' });
+const eq = usePagedQuery({ defaultSize: 10, prefix: 'e', adaptive: { container: recentViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50 } });
 const CUTOFF_24H = '2026-10-24 15:42:18';
 const recentRows = computed(() => recentAll.value.filter((r) => (range.value === '7d' || r.at >= CUTOFF_24H) && (outcome.value === '全部' || r.outcome === outcome.value)));
 /* 真接口：近期事件页签按 range / 结果 / 页码走后台分页 */
@@ -442,7 +467,7 @@ onScopeDispose(() => { ++recentSeq; recentRequest?.abort(); });
 const rtErr = computed(() => (rtOn.value ? rt.err : ''));
 const recentErr = computed(() => (live.value && realRecent.key === recentKey.value ? realRecent.err : ''));
 const recent = computed(() => live.value ? realRecent.key === recentKey.value ? { items: realRecent.items, total: realRecent.total } : { items: [], total: 0 } : paginate(recentRows.value, { page: eq.page.value, size: eq.size.value }));
-const recentCols = [
+const recentCols = fitColumns([
   { title: '时间', dataIndex: 'at', width: 172 },
   { title: '事件编号', key: 'id', width: 190 },
   { title: '对象', key: 'obj', width: 220, ellipsis: true },
@@ -450,7 +475,7 @@ const recentCols = [
   { title: '订阅方', key: 'subs', width: 88, align: 'right' as const },
   { title: '延迟', key: 'lat', width: 96, align: 'right' as const },
   { title: '结果', key: 'outcome', width: 120 },
-];
+]);
 const outcomeBadge = (o: EventRecord['outcome']) => (o === '投递失败' ? 'error' : o === '待投递' ? 'warning' : 'default');
 
 const deletion = useDefinitionDelete('event', {
@@ -492,7 +517,6 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
             <button type="button" class="side-list-item" :class="{ active: e.id === cur.id }" @click="pick(e.id)">
               <span class="et-row side-list-row">
                 <span class="t-14 et-name side-list-name">{{ e.name }}</span>
-                <span v-if="e.status !== '已发布'" class="t-12 side-list-meta" :class="e.status === '变更中' ? 'c-warning' : 'c-3'">{{ e.status }}</span>
               </span>
             </button>
           </li>
@@ -511,67 +535,44 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
       <DraftBanner v-if="isDraft && bannerDraft" :draft="bannerDraft"
         @submit="de.submit()" @discard="onDiscard()" />
       <div class="et-head">
-        <div class="et-heading"><div class="et-heading-title"><span class="t-16 fw-600 c-1">{{ cur.name }}</span><a-tag :color="statusColor(cur.status)">{{ cur.status }}</a-tag></div><div class="t-12 c-3 et-heading-meta"><span class="num">{{ cur.api }}</span><span>{{ cur.source }} · {{ cur.object }}</span></div></div>
-        <a-segmented v-if="draft && !readonly" size="small" :value="isDraft ? 'draft' : 'published'"
-          :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
-          @change="(v: any) => onView(v)" />
+        <div class="et-heading"><div class="et-heading-title"><span class="t-20 fw-600 c-1" :title="cur.name">{{ cur.name }}</span></div></div>
         <span class="et-sp" />
+        <a-button @click="tab = 'recent'">运行记录</a-button>
+        <BasicDefinitionEditor v-if="real" kind="event" :target="cur" :disabled="!ready || dirty" @saved="onBasicSaved" />
         <a-tooltip :title="real && readonly ? reason : real && dirty ? '请先保存草稿后校验' : undefined"><span><a-button :loading="simulating" :disabled="cur.status === '草稿' || (real && (readonly || dirty))" @click="simulate">模拟触发</a-button></span></a-tooltip>
         <a-tooltip v-if="!real && readonly" :title="reason"><a-button disabled>发起变更</a-button></a-tooltip>
         <a-button v-else-if="!real && !draft" type="primary" @click="openChange(`${cur.name}（${cur.api}）`)">发起变更</a-button>
         <a-button v-else-if="!real && draft && !isDraft" type="primary" @click="setView('draft')">继续编辑草稿</a-button>
       </div>
-      <a-tabs v-model:activeKey="tab" class="et-tabs">
+      <a-tabs v-model:activeKey="configTab" class="et-tabs">
         <a-tab-pane key="overview" tab="概览" />
         <a-tab-pane key="payload" tab="事件属性（载荷）" />
         <a-tab-pane key="subs" tab="订阅方" />
-        <a-tab-pane key="recent" tab="近期事件" />
-        <a-tab-pane v-if="real" key="exceptions" tab="投递异常" />
+
       </a-tabs>
 
-      <!-- 概览 -->
-      <div v-if="tab === 'overview'" class="et-body et-ov">
-        <div class="et-ov-content">
-        <div class="et-ov-left">
+      <!-- 定义与运行观测各自使用完整视口。 -->
+      <div v-if="configTab === 'overview'" class="et-body et-definition">
           <div class="et-sec t-14 fw-600 et-sec-row"><span>基本信息</span><a-button v-if="real && isDraft" size="small" :disabled="!canEditDedup" @click="editDedup">编辑去重设置</a-button></div>
-          <a-descriptions :column="2" layout="vertical" size="small" class="et-desc">
+          <a-descriptions :column="2" bordered size="small" class="et-desc">
             <a-descriptions-item label="来源">{{ cur.source }}</a-descriptions-item>
             <a-descriptions-item label="来源说明">
-              <template v-if="cur.ruleId"><ObjRef kind="rule" :id="cur.ruleId">{{ cur.ruleId }}</ObjRef><span class="et-gap">{{ RULES[cur.ruleId].name }}</span></template>
-              <template v-else>{{ cur.sourceRef }}</template>
+              <template v-if="cur.ruleId"><ObjRef kind="rule" :id="cur.ruleId">{{ cur.ruleId }}</ObjRef><span class="et-gap">{{ RULES[cur.ruleId]?.name || cur.sourceRef }}</span></template>
+              <span v-else class="et-read-value" :title="cur.sourceRef">{{ cur.sourceRef }}</span>
             </a-descriptions-item>
             <a-descriptions-item label="触发对象">{{ cur.object }}（{{ cur.objectApi }}）</a-descriptions-item>
             <a-descriptions-item label="负责人">{{ cur.owner }}</a-descriptions-item>
-            <a-descriptions-item label="说明" :span="2">{{ cur.desc || '—' }}</a-descriptions-item>
-            <a-descriptions-item label="载荷摘要" :span="2">{{ flat(fieldSec.rows.value).filter((f) => f._mark !== '删除').map((f) => f.name).join('、') }}<template v-if="!real || eventDetailReady(cur.id, true)">，另含 {{ envelope.length }} 个通用信封字段</template></a-descriptions-item>
-            <a-descriptions-item><template #label>去重键<InfoTip :text="dedupKeyHelp" /></template><span class="num">{{ dedupValues.dedupKey }}</span></a-descriptions-item>
+            <a-descriptions-item label="说明" :span="2"><span class="et-read-value" :title="cur.desc">{{ cur.desc || '—' }}</span></a-descriptions-item>
+            <a-descriptions-item label="载荷摘要" :span="2"><span class="et-read-value" :title="flat(fieldSec.rows.value).map(f => f.name).join('、')">{{ flat(fieldSec.rows.value).map(f => f.name).join('、') || '—' }}</span></a-descriptions-item>
+            <a-descriptions-item><template #label>去重键<InfoTip :text="dedupKeyHelp" /></template><span class="et-read-value num" :title="dedupValues.dedupKey">{{ dedupValues.dedupKey }}</span></a-descriptions-item>
             <a-descriptions-item><template #label>去重窗口<InfoTip :text="dedupWindowHelp" /></template>{{ dedupValues.dedupWindow }}</a-descriptions-item>
-            <a-descriptions-item label="投递保证">{{ cur.delivery }}</a-descriptions-item>
-            <a-descriptions-item label="顺序">{{ cur.ordering }}</a-descriptions-item>
-            <a-descriptions-item label="保留期">{{ cur.retention }}</a-descriptions-item>
-            <a-descriptions-item label="近 7 天">{{ fmtInt(weekly) }} 条</a-descriptions-item>
+            <a-descriptions-item label="投递保证"><span class="et-read-value" :title="cur.delivery">{{ cur.delivery }}</span></a-descriptions-item>
+            <a-descriptions-item label="顺序"><span class="et-read-value" :title="cur.ordering">{{ cur.ordering }}</span></a-descriptions-item>
+            <a-descriptions-item label="保留期"><span class="et-read-value" :title="cur.retention">{{ cur.retention }}</span></a-descriptions-item>
           </a-descriptions>
-        </div>
-        <div class="et-ov-right">
-          <div class="et-sec t-14 fw-600"><span>近 14 天事件数</span><span class="fw-400 c-2"> · 截至 {{ asOf }}</span></div>
-          <template v-if="cur.status !== '草稿'">
-            <div v-if="rtErr" class="et-err t-12"><span class="c-error et-err-m" :title="rtErr">运行统计加载失败：{{ rtErr }}</span><a-button size="small" @click="loadRt(cur.id)">重试</a-button></div>
-            <div class="et-chart"><EChart :option="chartOption" /></div>
-            <div class="et-stats">
-              <div><span class="t-12 c-3">近 7 天</span><span class="t-16 fw-600 c-1 num">{{ fmtInt(weekly) }}</span></div>
-              <div><span class="t-12 c-3">处理延迟 P95</span><span class="t-16 fw-600 c-1 num">{{ health.p95 == null ? '未知' : `${health.p95} 毫秒` }}</span></div>
-              <div v-if="live"><span class="t-12 c-3">待投递（尚未投递）</span><span class="t-16 fw-600 c-1 num">{{ health.pending }}</span></div>
-              <div><span class="t-12 c-3">去重丢弃（近期样本）</span><span class="t-16 fw-600 c-1 num">{{ health.dedup }}</span></div>
-              <div><span class="t-12 c-3">投递失败 / 部分投递</span><span class="t-16 fw-600 num"><span :class="health.failed ? 'c-error' : 'c-1'">{{ health.failed }}</span><span class="c-3"> / </span><span class="c-1">{{ health.partial }}</span></span></div>
-            </div>
-          </template>
-          <a-empty v-else class="et-empty" description="草稿未发布，暂无事件" />
-        </div>
-        </div>
       </div>
-
       <!-- 载荷字段 -->
-      <div v-else-if="tab === 'payload'" class="et-body">
+      <div v-else-if="configTab === 'payload'" class="et-body">
         <div class="et-tool">
           <span class="t-14 c-1">载荷字段 {{ fields.total }} 个</span><InfoTip text="事件属性对应载荷字段，可选择对象或数组定义嵌套结构，例如 config；通用信封字段由平台提供，不可修改" />
           <span class="et-sp" />
@@ -582,8 +583,8 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
           </template>
           <a-tooltip :title="editTip"><a-button size="small" :disabled="!canEdit" @click="openAdd('payload')">新增字段</a-button></a-tooltip>
         </div>
-        <div class="paged-scroll">
-          <a-table :columns="fieldCols" :data-source="fields.items" :pagination="false" size="middle" row-key="_key" :row-class-name="delRow">
+        <div ref="payloadViewport" class="paged-scroll">
+          <a-table :columns="fieldCols" :data-source="fields.items" :pagination="false" size="small" row-key="_key" :row-class-name="delRow">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'required'">{{ record.required ? '是' : '否' }}</template>
               <template v-else-if="column.dataIndex === 'name'">{{ record.name }}<span v-if="record._env"> · 信封</span></template>
@@ -596,11 +597,11 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
             </template>
           </a-table>
         </div>
-        <AppPagination v-model:page="fq.page.value" v-model:size="fq.size.value" variant="full" :total="fields.total" :default-size="fq.defaultSize" :empty="false" />
+        <AppPagination v-model:page="fq.page.value" v-model:size="fq.size.value" v-model:mode="fq.mode.value" variant="full" :total="fields.total" :default-size="fq.defaultSize" :empty="false" />
       </div>
 
       <!-- 订阅方 -->
-      <div v-else-if="tab === 'subs'" class="et-body">
+      <div v-else-if="configTab === 'subs'" class="et-body">
         <div class="et-tool">
           <span class="t-14 c-1">订阅方 {{ liveSubs.length }} 个</span><InfoTip text="规则、自动化、通知和外部订阅都按同一份载荷接收；点规则编号在当前页查看规则" />
           <span class="et-sp" />
@@ -611,8 +612,8 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
           </template>
           <a-tooltip :title="editTip"><a-button size="small" :disabled="!canEdit" @click="openAdd('subs')">新增订阅</a-button></a-tooltip>
         </div>
-        <div class="paged-scroll">
-        <a-table :columns="subCols" :data-source="subs" :pagination="false" size="middle" row-key="_key" :row-class-name="delRow">
+        <div ref="subscriberViewport" class="paged-scroll">
+        <a-table :columns="subCols" :data-source="subscriberPage.items" :pagination="false" size="small" row-key="_key" :row-class-name="delRow">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'name'">
               <template v-if="record.ruleId"><ObjRef kind="rule" :id="record.ruleId">{{ record.ruleId }}</ObjRef></template><span :class="{ 'et-gap': record.ruleId }">{{ record.name }}</span>
@@ -629,6 +630,29 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
           </template>
         </a-table>
         </div>
+        <AppPagination v-model:page="sq.page.value" v-model:size="sq.size.value" v-model:mode="sq.mode.value" :total="subscriberPage.total" variant="full" :empty="false" />
+      </div>
+
+
+    </div>
+  </div>
+
+  <a-drawer :open="secondaryOpen" title="事件运行记录" :width="'min(1180px, 94vw)'" :body-style="{display:'flex',flexDirection:'column',minHeight:0,padding:0}" @close="tab = lastConfigTab">
+    <a-tabs v-model:active-key="tab" class="secondary-tabs"><a-tab-pane key="stats" tab="运行概况" /><a-tab-pane key="recent" tab="近期事件" /><a-tab-pane key="exceptions" tab="投递异常" v-if="real" /></a-tabs>
+      <div v-if="tab === 'stats'" class="et-body et-monitor">
+          <div class="et-sec t-14 fw-600"><span>近 14 天事件数</span><span class="fw-400 c-2"> · 截至 {{ asOf }}</span></div>
+          <template v-if="cur.status !== '草稿'">
+            <div v-if="rtErr" class="et-err t-12"><span class="c-error et-err-m" :title="rtErr">运行统计加载失败：{{ rtErr }}</span><a-button size="small" @click="loadRt(cur.id)">重试</a-button></div>
+            <div class="et-chart"><EChart :option="chartOption" /></div>
+            <div class="et-stats">
+              <div><span class="t-12 c-3">近 7 天</span><span class="t-16 fw-600 c-1 num">{{ fmtInt(weekly) }}</span></div>
+              <div><span class="t-12 c-3">处理延迟 P95</span><span class="t-16 fw-600 c-1 num">{{ health.p95 == null ? '未知' : `${health.p95} 毫秒` }}</span></div>
+              <div v-if="live"><span class="t-12 c-3">待投递（尚未投递）</span><span class="t-16 fw-600 c-1 num">{{ health.pending }}</span></div>
+              <div><span class="t-12 c-3">去重丢弃（近期样本）</span><span class="t-16 fw-600 c-1 num">{{ health.dedup }}</span></div>
+              <div><span class="t-12 c-3">投递失败 / 部分投递</span><span class="t-16 fw-600 num"><span :class="health.failed ? 'c-error' : 'c-1'">{{ health.failed }}</span><span class="c-3"> / </span><span class="c-1">{{ health.partial }}</span></span></div>
+            </div>
+          </template>
+          <a-empty v-else class="et-empty" description="草稿未发布，暂无事件" />
       </div>
 
       <!-- 近期事件 -->
@@ -640,8 +664,8 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
           <span class="et-sp" /><a-button v-if="real && app.workspace?.role === 'owner'" size="small" :disabled="!canSettleInert" :loading="inertBusy" @click="settleInert">核对无订阅事件</a-button>
         </div>
         <div v-if="recentErr" class="et-err t-12"><span class="c-error et-err-m" :title="recentErr">近期事件加载失败：{{ recentErr }}</span><a-button size="small" @click="loadRecent(true)">重试</a-button></div>
-        <div class="paged-scroll">
-          <a-table :columns="recentCols" :data-source="recent.items" :loading="recentLoading" :pagination="false" :scroll="{ x: 1050 }" table-layout="fixed" size="middle" row-key="id"
+        <div ref="recentViewport" class="paged-scroll">
+          <a-table :columns="recentCols" :data-source="recent.items" :loading="recentLoading" :pagination="false" table-layout="fixed" size="small" row-key="id"
             :locale="{ emptyText: cur.status === '草稿' ? '草稿未发布，暂无事件' : '该时间范围内没有事件' }">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'id'"><button type="button" class="ui-text-btn num et-event-id" :title="record.id" @click="drawer.open('event', record.id)">{{ record.id }}</button></template>
@@ -664,11 +688,10 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
         <DeliveryExceptions :key="cur.id" :type-id="cur.id" />
       </div>
 
-    </div>
-  </div>
+  </a-drawer>
   <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="onStart" />
   <NewActionEventForm v-if="real" :assistant-draft="assistantDraft" v-model:open="createOpen" kind="event" :options="createOptions" :row-forms="createForms" @saved="onCreated" />
-  <a-modal :open="dedupOpen" title="编辑去重设置" ok-text="保存到草稿" :width="'min(520px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="dedupSaving" :keyboard="!dedupSaving" :cancel-button-props="{ disabled: dedupSaving }"
+  <a-modal :open="dedupOpen" title="编辑去重设置" ok-text="保存" :width="'min(520px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="dedupSaving" :keyboard="!dedupSaving" :cancel-button-props="{ disabled: dedupSaving }"
     :closable="!dedupSaving" :mask-closable="false" :ok-button-props="{ disabled: !canEditDedup || !dedupDirty || !dedupForm.dedupWindow.trim() }"
     @ok="saveDedup" @cancel="dedupGuard(() => { dedupOpen = false; })">
     <a-form layout="vertical">
@@ -725,16 +748,21 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
 .et-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .et-pager { flex: 1; min-height: 0; }
 .et-detail { flex: 1; min-width: 0; }
-.et-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 84px; padding: 16px 24px; flex: none; }
+.et-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding: var(--detail-header-padding); flex: none; }
 .et-heading { min-width: 0; }
-.et-heading-title { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.et-heading-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; overflow-wrap: anywhere; }
+.et-heading-title > .t-20 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.et-heading-title { display: flex; align-items: center; flex-wrap: nowrap; gap: 12px; }
 .et-head :deep(.ant-tag) { margin-inline-end: 0; }
 .et-sp { flex: 1; }
-.et-tabs { padding: 0 24px; flex: none; }
+.et-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
 .et-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.et-body { flex: 1; min-height: 0; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
-.et-ov { overflow: auto; }
+.et-body { flex: 1; min-height: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
+.et-definition { min-width: 0; }
+.et-read-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.et-monitor .et-chart { flex: 1; min-height: 140px; max-height: 340px; height: auto; }
+.et-monitor .et-stats { flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.et-body :deep(.ant-table-cell) { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.et-desc :deep(.ant-descriptions-item-content) { max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .et-ov-content { display: flex; gap: 32px; flex: none; min-height: 100%; }
 .et-ov-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
 .et-ov-right { width: 360px; flex: none; display: flex; flex-direction: column; gap: 16px; padding-left: 24px; border-left: var(--border); }
@@ -746,8 +774,8 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
 .et-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .et-stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 12px; border: var(--border); border-radius: var(--radius); white-space: nowrap; }
 .et-desc.et-desc :deep(.ant-descriptions-view > table) { table-layout: fixed; width: 100%; }
-.et-desc :deep(.ant-descriptions-item-label) { color: var(--g8); font-size: var(--fs-12); padding-bottom: 6px; }
-.et-desc :deep(.ant-descriptions-item-content) { white-space: normal; overflow-wrap: anywhere; line-height: 24px; padding-right: 24px; padding-bottom: 20px; }
+.et-desc :deep(.ant-descriptions-item-label) { width: 96px; color: var(--g8); font-size: var(--font-caption); padding: 8px 12px; }
+.et-desc :deep(.ant-descriptions-item-content) { white-space: nowrap; line-height: 20px; padding: 8px 12px; }
 .et-pg-nt > :deep(.num:first-child) { display: none; }
 .et-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .et-empty { margin-top: 32px; }

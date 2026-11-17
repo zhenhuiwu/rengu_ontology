@@ -48,8 +48,12 @@ from app.modules.notifications.router import router as notifications_router
 from app.modules.notifications.router import settings_router as notification_settings_router
 from app.modules.ontology.router import router as workspace_router
 from app.modules.qa.router import router as qa_router
+from app.modules.qa.task_router import router as qa_task_router
+from app.modules.qa.workbench_router import router as qa_workbench_router
+from app.modules.qa.message_queue import router as assistant_queue_router
 from app.modules.qa.eval.router import router as qa_eval_router
 from app.modules.static.router import router as static_router
+from app.modules.semantics.router import router as semantics_router
 from app.modules.static.metric_execution_api import router as metric_execution_router
 from app.modules.static.definition_delete import data_router as data_delete_router
 from app.modules.static.definition_delete import router as definition_delete_router
@@ -62,6 +66,7 @@ MOUNTS: list[tuple[str, APIRouter]] = [
     ("ontology", notifications_router),
     ("ontology", versioning_router),
     ("ontology", static_router),
+    ("ontology", semantics_router),
     ("ontology", interfaces_router),
     ("ontology", interface_rules_router),
     ("ontology", dynamic_router),
@@ -71,6 +76,9 @@ MOUNTS: list[tuple[str, APIRouter]] = [
     ("ontology", functions_router),
     ("ontology", machine_router),
     ("qa", qa_router),
+    ("qa", qa_task_router),
+    ("qa", qa_workbench_router),
+    ("qa", assistant_queue_router),
     ("qa", qa_eval_router),
     ("qa", metric_execution_router),
     ("data", data_router),

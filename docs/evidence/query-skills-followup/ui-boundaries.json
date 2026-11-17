@@ -1,0 +1,136 @@
+{
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "backendTestsRun": false,
+  "restorePendingInputDisabled": true,
+  "restoreReadyDraftPreserved": true,
+  "restoredTurn": "S0007-T008",
+  "restoredSkills": [
+    {
+      "id": "ontology-semantics",
+      "revision": "18075481a07b60c4"
+    },
+    {
+      "id": "query-continuation",
+      "revision": "43da5f08371a2af7"
+    },
+    {
+      "id": "elasticsearch-native",
+      "revision": "cfe1652096f5b6f3"
+    },
+    {
+      "id": "empty-result-grounding",
+      "revision": "a6cc6866ff7227d5"
+    }
+  ],
+  "crossOntologyDraftNotCarried": true,
+  "crossOntologySessionStatus": 404,
+  "waitingAllowsDraftButNotSecondSend": true,
+  "nextDraftSurvivesAnswer": true,
+  "metricTurn": {
+    "id": "S0027-T019",
+    "kind": "answer",
+    "time": "2026-11-07 02:25:56",
+    "question": "开始新问题：验收设备数是多少？",
+    "answer": {
+      "card": "table",
+      "text": "验收设备数：3 时间范围：未限定，按当前口径及权限范围查询。",
+      "basis": {
+        "perm": "已按行级权限过滤",
+        "notes": [
+          "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+        ],
+        "scope": "",
+        "caliber": "指标层（MetricFlow 导出 + 内置编译器生成 SQL）",
+        "timeRange": "未限定",
+        "sessionCaliber": null
+      },
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 3
+          }
+        ],
+        "paged": false,
+        "title": "开始新问题：验收设备数是多少？",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "验收设备数"
+          }
+        ],
+        "summary": "共 1 行"
+      },
+      "dataAsOf": null,
+      "dataSources": [
+        {
+          "mode": "mirror",
+          "status": "succeeded",
+          "objectType": "ReliabilityDevice",
+          "mirrorRunId": 36,
+          "dataCheckedAt": "2026-11-06 04:53:41",
+          "dataUpdatedAt": "2026-11-06 04:53:41",
+          "dataPublishedAt": "2026-11-06 04:53:41",
+          "deletionsAligned": true,
+          "mirrorCompleteness": "full"
+        }
+      ],
+      "metricQuery": {
+        "time": null,
+        "filters": [],
+        "metrics": [
+          {
+            "name": "qa_skill_device_count",
+            "label": "验收设备数"
+          }
+        ],
+        "dimensions": []
+      },
+      "mirrorCompleteness": "full"
+    },
+    "querySkills": [
+      {
+        "id": "ontology-semantics",
+        "revision": "18075481a07b60c4"
+      },
+      {
+        "id": "query-continuation",
+        "revision": "43da5f08371a2af7"
+      },
+      {
+        "id": "sql-sources",
+        "revision": "dd6bb15cef831b84"
+      },
+      {
+        "id": "elasticsearch-native",
+        "revision": "cfe1652096f5b6f3"
+      },
+      {
+        "id": "federated-navigation",
+        "revision": "112971403713d6c5"
+      },
+      {
+        "id": "empty-result-grounding",
+        "revision": "a6cc6866ff7227d5"
+      }
+    ],
+    "memory": {
+      "summary": {
+        "decision": "not-requested"
+      }
+    },
+    "pinnable": true
+  },
+  "layout": {
+    "width": 2560,
+    "height": 1440,
+    "scrollWidth": 2560,
+    "clientWidth": 2560
+  },
+  "passed": true
+}

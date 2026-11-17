@@ -1,0 +1,639 @@
+{
+  "steps": [
+    {
+      "name": "ui-filter-reading-gte40",
+      "status": 200,
+      "request": {
+        "page": 1,
+        "size": 22,
+        "filters": [
+          {
+            "propertyId": "shared_reading_verify",
+            "op": "gte",
+            "value": 40
+          }
+        ]
+      },
+      "data": {
+        "interfaceId": "ReadableAssetVerify",
+        "interfaceVersion": 4,
+        "items": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M999",
+            "values": {
+              "shared_reading_verify": 99,
+              "shared_state_verify": "orphan"
+            }
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "2",
+            "values": {
+              "shared_reading_verify": 40,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "3",
+            "values": {
+              "shared_reading_verify": 45,
+              "shared_state_verify": "standby"
+            }
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "2",
+            "values": {
+              "shared_reading_verify": 40,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "3",
+            "values": {
+              "shared_reading_verify": 45,
+              "shared_state_verify": "standby"
+            }
+          }
+        ],
+        "total": 5,
+        "page": 1,
+        "size": 22,
+        "columns": [
+          {
+            "key": "shared_reading_verify",
+            "title": "共享读数验收",
+            "type": "number",
+            "filterable": true
+          },
+          {
+            "key": "shared_state_verify",
+            "title": "共享状态验收",
+            "type": "string",
+            "filterable": true
+          }
+        ],
+        "sources": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-002",
+            "index": "rengu-es-multisource-mw5485sf"
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 36,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 37,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ui-clear-filters",
+      "status": 200,
+      "data": {
+        "interfaceId": "ReadableAssetVerify",
+        "interfaceVersion": 4,
+        "items": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M1-OLD",
+            "values": {
+              "shared_reading_verify": 10,
+              "shared_state_verify": "old"
+            }
+          },
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M1-NEW",
+            "values": {
+              "shared_reading_verify": 20,
+              "shared_state_verify": "warning"
+            }
+          },
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M2",
+            "values": {
+              "shared_reading_verify": 20,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M999",
+            "values": {
+              "shared_reading_verify": 99,
+              "shared_state_verify": "orphan"
+            }
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "1",
+            "values": {
+              "shared_reading_verify": 10,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "2",
+            "values": {
+              "shared_reading_verify": 40,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "3",
+            "values": {
+              "shared_reading_verify": 45,
+              "shared_state_verify": "standby"
+            }
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "1",
+            "values": {
+              "shared_reading_verify": 10,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "2",
+            "values": {
+              "shared_reading_verify": 40,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "3",
+            "values": {
+              "shared_reading_verify": 45,
+              "shared_state_verify": "standby"
+            }
+          }
+        ],
+        "total": 10,
+        "page": 1,
+        "size": 22,
+        "columns": [
+          {
+            "key": "shared_reading_verify",
+            "title": "共享读数验收",
+            "type": "number",
+            "filterable": true
+          },
+          {
+            "key": "shared_state_verify",
+            "title": "共享状态验收",
+            "type": "string",
+            "filterable": true
+          }
+        ],
+        "sources": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-002",
+            "index": "rengu-es-multisource-mw5485sf"
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 36,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 37,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "http-real-pagination-1",
+      "status": 200,
+      "data": {
+        "interfaceId": "ReadableAssetVerify",
+        "interfaceVersion": 4,
+        "items": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M1-OLD",
+            "values": {
+              "shared_reading_verify": 10,
+              "shared_state_verify": "old"
+            }
+          },
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M1-NEW",
+            "values": {
+              "shared_reading_verify": 20,
+              "shared_state_verify": "warning"
+            }
+          }
+        ],
+        "total": 10,
+        "page": 1,
+        "size": 2,
+        "columns": [
+          {
+            "key": "shared_reading_verify",
+            "title": "共享读数验收",
+            "type": "number",
+            "filterable": true
+          },
+          {
+            "key": "shared_state_verify",
+            "title": "共享状态验收",
+            "type": "string",
+            "filterable": true
+          }
+        ],
+        "sources": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-002",
+            "index": "rengu-es-multisource-mw5485sf"
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 36,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 37,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "http-real-pagination-2",
+      "status": 200,
+      "data": {
+        "interfaceId": "ReadableAssetVerify",
+        "interfaceVersion": 4,
+        "items": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M2",
+            "values": {
+              "shared_reading_verify": 20,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M999",
+            "values": {
+              "shared_reading_verify": 99,
+              "shared_state_verify": "orphan"
+            }
+          }
+        ],
+        "total": 10,
+        "page": 2,
+        "size": 2,
+        "columns": [
+          {
+            "key": "shared_reading_verify",
+            "title": "共享读数验收",
+            "type": "number",
+            "filterable": true
+          },
+          {
+            "key": "shared_state_verify",
+            "title": "共享状态验收",
+            "type": "string",
+            "filterable": true
+          }
+        ],
+        "sources": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-002",
+            "index": "rengu-es-multisource-mw5485sf"
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 36,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 37,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "http-real-pagination-3",
+      "status": 200,
+      "data": {
+        "interfaceId": "ReadableAssetVerify",
+        "interfaceVersion": 4,
+        "items": [
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "1",
+            "values": {
+              "shared_reading_verify": 10,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "2",
+            "values": {
+              "shared_reading_verify": 40,
+              "shared_state_verify": "ready"
+            }
+          }
+        ],
+        "total": 10,
+        "page": 3,
+        "size": 2,
+        "columns": [
+          {
+            "key": "shared_reading_verify",
+            "title": "共享读数验收",
+            "type": "number",
+            "filterable": true
+          },
+          {
+            "key": "shared_state_verify",
+            "title": "共享状态验收",
+            "type": "string",
+            "filterable": true
+          }
+        ],
+        "sources": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-002",
+            "index": "rengu-es-multisource-mw5485sf"
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 36,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 37,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "http-real-pagination-4",
+      "status": 200,
+      "data": {
+        "interfaceId": "ReadableAssetVerify",
+        "interfaceVersion": 4,
+        "items": [
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "3",
+            "values": {
+              "shared_reading_verify": 45,
+              "shared_state_verify": "standby"
+            }
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "1",
+            "values": {
+              "shared_reading_verify": 10,
+              "shared_state_verify": "ready"
+            }
+          }
+        ],
+        "total": 10,
+        "page": 4,
+        "size": 2,
+        "columns": [
+          {
+            "key": "shared_reading_verify",
+            "title": "共享读数验收",
+            "type": "number",
+            "filterable": true
+          },
+          {
+            "key": "shared_state_verify",
+            "title": "共享状态验收",
+            "type": "string",
+            "filterable": true
+          }
+        ],
+        "sources": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-002",
+            "index": "rengu-es-multisource-mw5485sf"
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 36,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 37,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "http-real-pagination-5",
+      "status": 200,
+      "data": {
+        "interfaceId": "ReadableAssetVerify",
+        "interfaceVersion": 4,
+        "items": [
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "2",
+            "values": {
+              "shared_reading_verify": 40,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "3",
+            "values": {
+              "shared_reading_verify": 45,
+              "shared_state_verify": "standby"
+            }
+          }
+        ],
+        "total": 10,
+        "page": 5,
+        "size": 2,
+        "columns": [
+          {
+            "key": "shared_reading_verify",
+            "title": "共享读数验收",
+            "type": "number",
+            "filterable": true
+          },
+          {
+            "key": "shared_state_verify",
+            "title": "共享状态验收",
+            "type": "string",
+            "filterable": true
+          }
+        ],
+        "sources": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-002",
+            "index": "rengu-es-multisource-mw5485sf"
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 36,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 37,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing-value-rejected",
+      "status": 422
+    },
+    {
+      "name": "numeric-string-rejected",
+      "status": 422
+    }
+  ],
+  "backendTestsRun": false,
+  "backendPaginationVerifiedViaHttp": true,
+  "passed": true
+}

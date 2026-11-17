@@ -1,0 +1,53 @@
+{
+  "path": "/api/ontology/v1/business-conditions/BC-8e074b61a9e40c777b1fabfd/publish",
+  "status": 200,
+  "at": "2026-11-15T12:49:43.133Z",
+  "body": {
+    "id": "BC-8e074b61a9e40c777b1fabfd",
+    "name": "设计交互核验-1115",
+    "objectType": "oa_795827e4",
+    "version": 2,
+    "publishedVersion": 1,
+    "enabled": true,
+    "retired": false,
+    "draft": {
+      "name": "设计交互核验-1115",
+      "expression": {
+        "op": "eq",
+        "kind": "all",
+        "field": null,
+        "match": {},
+        "query": {},
+        "value": null,
+        "metric": null,
+        "measure": "count",
+        "version": null,
+        "children": [
+          {
+            "op": "eq",
+            "kind": "field",
+            "field": "location",
+            "match": {},
+            "query": {},
+            "value": "设计交互验收区",
+            "metric": null,
+            "measure": "count",
+            "version": null,
+            "children": [],
+            "relation": null,
+            "condition": null,
+            "metricVersion": null,
+            "resourceVersion": null
+          }
+        ],
+        "relation": null,
+        "condition": null,
+        "metricVersion": null,
+        "resourceVersion": null
+      },
+      "objectType": "oa_795827e4",
+      "description": "核验本轮临时设备的办公位置。",
+      "freshnessSeconds": 300
+    }
+  }
+}

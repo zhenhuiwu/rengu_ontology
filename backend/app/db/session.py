@@ -68,10 +68,11 @@ def get_qa_readonly_engine() -> AsyncEngine:
     global _qa_engine
     if _qa_engine is None:
         s = get_settings()
-        if not s.qa_readonly_database_url:
+        ro_url = s.qa_readonly_database_url or (s.database_url if s.env == "dev" else None)
+        if not ro_url:
             raise QaReadonlyNotConfigured("未配置 RENGU_QA_READONLY_DATABASE_URL，问数网关拒绝执行")
         _qa_engine = create_async_engine(
-            s.qa_readonly_database_url, isolation_level="REPEATABLE READ",
+            ro_url, isolation_level="REPEATABLE READ",
             pool_size=s.qa_db_pool_size, max_overflow=s.qa_db_max_overflow,
             pool_timeout=s.qa_db_pool_timeout_s,
             **qa_readonly_engine_kwargs(s.qa_statement_timeout_ms)

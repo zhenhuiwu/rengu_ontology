@@ -69,6 +69,8 @@ from app.modules.versioning.schemas import ReleaseOut
 
 router = APIRouter(tags=["static"])
 router.include_router(lineage_router)
+from app.modules.qa.resource_router import router as resource_router
+router.include_router(resource_router)
 
 
 # 功能权限（api-index 权限表）：页面 key·view；
@@ -313,6 +315,7 @@ async def ontology_graph(svc: Svc) -> Any:
 
 @get("/link-types", "link-types", response_model=RecPage)
 async def list_link_types(
+    request: Request,
     svc: Svc,
     p: P10,
     q: Kw = "",
@@ -320,6 +323,14 @@ async def list_link_types(
     st: Kw = "",
     focus_id: Focus = None,
 ) -> Any:
+    if getattr(request.state, "api_key", None) is not None:
+        from app.modules.machine.metadata import links
+        from app.modules.static.service import paginate
+
+        rows = await links(svc.session, svc.user, request, ver=svc.ver)
+        rows = [row for row in rows if (not src or row["from"] == src) and (not st or row["status"] == st)
+                and (not q or any(q in row[field] for field in ("name", "api", "from", "to")))]
+        return paginate(rows, p, focus_id)
     return await svc.link_list(q, src, st, p, focus_id)
 
 
@@ -387,7 +398,15 @@ async def recommend_link_fields(body: LinkRecommendationIn, svc: Svc) -> Any:
 
 
 @get("/link-types/{id}", "link-types", response_model=Rec)
-async def get_link_type(id: str, svc: Svc) -> Any:
+async def get_link_type(id: str, request: Request, svc: Svc) -> Any:
+    if getattr(request.state, "api_key", None) is not None:
+        from app.core.errors import NotFound
+        from app.modules.machine.metadata import links
+
+        for row in await links(svc.session, svc.user, request, ver=svc.ver):
+            if row["id"] == id:
+                return row
+        raise NotFound("关系类型不存在或无权查看")
     return await svc.link_detail(id)
 
 
@@ -613,6 +632,10 @@ async def apply_model_change(body: ApplyModelIn, session: SessionDep, user: Curr
     ver = await PublishService(session).publish(
         user, body.note, lock_version=body.lock_version, draft_code=code, save_mode=True
     )
+    if target.kind == "object" and initial.id and user.func.get("connections") == "manage":
+        from app.modules.data.managed_storage import sync_managed_object_if_bound
+
+        await sync_managed_object_if_bound(session, user, initial.id)
     return {"targetId": initial.id, "ver": ver, "crId": code, "created": created}
 
 

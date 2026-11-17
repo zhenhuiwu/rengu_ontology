@@ -1,0 +1,512 @@
+{
+  "ontology": 10,
+  "session": "S0027",
+  "steps": [
+    {
+      "name": "simple-or",
+      "question": "开始新问题：查询ReliabilityDevice中score小于20或者大于42的设备，两个范围满足任意一个即可。仅列id和score，按id升序，不限时间。",
+      "elapsedMs": 4678,
+      "turn": {
+        "id": "S0027-T014",
+        "kind": "answer",
+        "time": "2026-11-07 02:24:29",
+        "question": "开始新问题：查询ReliabilityDevice中score小于20或者大于42的设备，两个范围满足任意一个即可。仅列id和score，按id升序，不限时间。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 1,
+                "c1": 10
+              },
+              {
+                "c0": 3,
+                "c1": 45
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：查询ReliabilityDevice中scor",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "分数"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "in-with-exclusion",
+      "question": "开始新问题：只查ReliabilityDevice中score属于10或40这两个值，并且排除score等于10的设备，仅列id和score，按id升序，不限时间。",
+      "elapsedMs": 4416,
+      "turn": {
+        "id": "S0027-T015",
+        "kind": "answer",
+        "time": "2026-11-07 02:24:34",
+        "question": "开始新问题：只查ReliabilityDevice中score属于10或40这两个值，并且排除score等于10的设备，仅列id和score，按id升序，不限时间。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 2,
+                "c1": 40
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：只查ReliabilityDevice中scor",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "设备ID"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "分数"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "remove-exclusion-preserve-in",
+      "question": "只取消排除score等于10的条件，仍只限10和40这两个分值，其他不变。",
+      "elapsedMs": 4014,
+      "turn": {
+        "id": "S0027-T016",
+        "kind": "answer",
+        "time": "2026-11-07 02:24:38",
+        "question": "只取消排除score等于10的条件，仍只限10和40这两个分值，其他不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [
+                  {
+                    "op": "eq",
+                    "field": "reliability_device.score",
+                    "value": 10
+                  },
+                  {
+                    "op": "eq",
+                    "field": "reliability_device.score",
+                    "value": 40
+                  }
+                ],
+                "replace": [
+                  "reliability_device.score"
+                ],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0027-T015"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 1,
+                "c1": 10
+              },
+              {
+                "c0": 2,
+                "c1": 40
+              }
+            ],
+            "paged": false,
+            "title": "只取消排除score等于10的条件，仍只限10和40这两个分",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "设备ID"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "分数"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "empty-intersection",
+      "question": "开始新问题：查询ReliabilityDevice中score不低于50同时不高于45的设备，仅列id和score，不限时间；我接受真实空结果，请不要放宽条件。",
+      "elapsedMs": 3805,
+      "turn": {
+        "id": "S0027-T017",
+        "kind": "empty",
+        "time": "2026-11-07 02:24:41",
+        "question": "开始新问题：查询ReliabilityDevice中score不低于50同时不高于45的设备，仅列id和score，不限时间；我接受真实空结果，请不要放宽条件。",
+        "tag": "无数据",
+        "bold": "",
+        "lead": "没有查到符合条件的数据",
+        "tail": "，可以换个时间范围或条件再问。",
+        "dataSources": [
+          {
+            "mode": "mirror",
+            "status": "succeeded",
+            "objectType": "ReliabilityDevice",
+            "mirrorRunId": 36,
+            "dataCheckedAt": "2026-11-06 04:53:41",
+            "dataUpdatedAt": "2026-11-06 04:53:41",
+            "dataPublishedAt": "2026-11-06 04:53:41",
+            "deletionsAligned": true,
+            "mirrorCompleteness": "full"
+          }
+        ],
+        "mirrorCompleteness": "full",
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "not-contradiction",
+      "question": "开始新问题：查询ReliabilityDevice设备，条件是不满足“score同时等于10并且等于40”，即对括号里的整个条件取反。仅列id和score，按id升序，不限时间。",
+      "elapsedMs": 10649,
+      "turn": {
+        "id": "S0027-T018",
+        "kind": "answer",
+        "time": "2026-11-07 02:24:52",
+        "question": "开始新问题：查询ReliabilityDevice设备，条件是不满足“score同时等于10并且等于40”，即对括号里的整个条件取反。仅列id和score，按id升序，不限时间。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 1,
+                "c1": 10
+              },
+              {
+                "c0": 2,
+                "c1": 40
+              },
+              {
+                "c0": 3,
+                "c1": 45
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：查询ReliabilityDevice设备，条件",
+            "total": 3,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "编号"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "分值"
+              }
+            ],
+            "summary": "共 3 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "updated",
+            "throughTurnId": "S0027-T009",
+            "throughSeq": 9,
+            "noteCount": 4
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    }
+  ],
+  "backendTestsRun": false,
+  "passed": true
+}

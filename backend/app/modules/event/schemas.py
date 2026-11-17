@@ -1,10 +1,20 @@
 """对外 Schema（字段名 = 前端 mock：EVENT_TYPES / payloadOf / subscribersOf / versionsOf）。"""
 
-from pydantic import field_validator
+import warnings
+
+from pydantic import ConfigDict, field_validator
 
 from app.core.schema import ApiModel, DateTimeMin, DateTimeSec
 from app.modules.action.models import TypeStatus
 from app.modules.event.models import EventOutcome, EventSource, SubscriberKind, SubscriberStatus
+
+# 载荷字段的对外名字必须是 schema。Pydantic 2.14 仍会在类创建时警告它遮住 BaseModel.schema，
+# protected_namespaces 压不住这条。属性名不能改，否则 getattr(field, "schema") 会拿到父类方法。
+warnings.filterwarnings(
+    "ignore",
+    message=r'Field name "schema" in "FieldOut" shadows an attribute in parent "ApiModel"',
+    category=UserWarning,
+)
 
 
 class EventTypeOut(ApiModel):
@@ -26,6 +36,8 @@ class EventTypeListOut(ApiModel):
 
 
 class FieldOut(ApiModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     name: str
     api: str
     type: str

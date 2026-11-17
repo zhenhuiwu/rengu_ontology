@@ -50,6 +50,11 @@ METADATA_ROUTES = {
     "/object-types/brief": "data-quality",
     "/object-types/{id}": "object-types",
     "/object-types/{id}/properties": "object-types",
+    "/link-types": "link-types",
+    "/link-types/{id}": "link-types",
+    "/functions": "functions",
+    "/functions/{code}": "functions",
+    "/functions/{code}/versions": "functions",
     "/shared-properties": "object-types",
     "/shared-properties/{id}": "object-types",
     "/object-interfaces": "object-types",
@@ -648,14 +653,16 @@ async def create_key(
         bound = await session.scalar(select(SysUser).where(SysUser.code == user.id))
         from app.modules.ontology.models import OntologyMember
 
-        membership = await session.scalar(
-            select(OntologyMember.id).where(
+        membership_role = await session.scalar(
+            select(OntologyMember.role).where(
                 OntologyMember.ontology_id == ontology_id, OntologyMember.user_id == bound.id
             )
         )
-        if membership is None:
+        if membership_role not in ("owner", "editor", "viewer"):
             raise Forbidden("没有此本体工作空间的访问权限")
-        grants = user.func
+        from app.common.auth import workspace_role_permissions
+
+        grants = workspace_role_permissions(membership_role, user.func)
         principal = f"绑定 {user.id}"
     else:
         # A service key carries a shared role's grants: only role administrators may mint one.
@@ -992,6 +999,7 @@ class ApiKeyContext:
     service_account_code: str | None = None
     role_id: int | None = None
     user_id: int | None = None
+    func_snapshot: dict[str, str] | None = None
 
 
 def token_page(method: str, route: str) -> str | None:
@@ -1140,6 +1148,19 @@ async def authenticate_key(
             raise Unauthorized("密钥绑定身份不存在")
         user = await resolve_user(session, bound.code, tenant_id)
         current = user.func
+        raw_oid = request.headers.get("x-ontology-id")
+        if raw_oid and raw_oid.isascii() and raw_oid.isdecimal() and len(raw_oid) <= 19:
+            req_oid = int(raw_oid)
+            if req_oid in (key.ontology_ids or ()):
+                from app.common.auth import workspace_role_permissions
+                from app.modules.ontology.models import OntologyMember
+
+                member_role = await session.scalar(
+                    select(OntologyMember.role).where(
+                        OntologyMember.ontology_id == req_oid, OntologyMember.user_id == bound.id
+                    )
+                )
+                current = workspace_role_permissions(member_role, current)
     permissions = clamp_permissions(key.func_snapshot, current)
     if page is not None:
         check_func(replace(user, func=permissions), page)
@@ -1157,6 +1178,7 @@ async def authenticate_key(
         service_account_code=account.code if account else None,
         role_id=account.role_id if account else None,
         user_id=key.user_id,
+        func_snapshot=dict(key.func_snapshot or {}),
     )
     request.state.api_key = context
     caller = {
@@ -1200,6 +1222,16 @@ async def key_workspace_role(
         .join(SysUser, SysUser.id == OntologyMember.user_id)
         .where(OntologyMember.ontology_id == ontology_id, SysUser.code == user.id)
     )
+
+
+def key_permissions(request: Request, user: CurrentUser, role: str | None) -> dict[str, str]:
+    from app.common.auth import workspace_role_permissions
+
+    context: ApiKeyContext | None = getattr(request.state, "api_key", None)
+    if context is None or context.principal_kind == "service":
+        return dict(user.func)
+    base = user.platform_func if user.platform_func is not None else user.func
+    return clamp_permissions(context.func_snapshot or {}, workspace_role_permissions(role, base))
 
 
 async def key_row_filters(session: AsyncSession, request: Request, user: CurrentUser) -> dict:

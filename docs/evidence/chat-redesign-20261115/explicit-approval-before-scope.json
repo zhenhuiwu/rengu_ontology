@@ -1,0 +1,143 @@
+{
+  "dispatch": {
+    "status": 200,
+    "goalMode": "auto",
+    "revisionMode": "auto",
+    "sessionId": "Sca172cc89b04407d918ff862afc05fef",
+    "operation": "start_task",
+    "taskId": "QT-39d2a0d45a574c7aa8c31953be780acb",
+    "runtimeMode": "plan"
+  },
+  "task": {
+    "id": "QT-39d2a0d45a574c7aa8c31953be780acb",
+    "version": 9,
+    "goal": "另一个事项：为界面交付验收打印机-1115-待审批建立高优先级维修工单，指派给admin。等我审批后再执行，完成到已指派即可。",
+    "relationId": null,
+    "readMode": "current",
+    "inspectionType": "goal-agent-v1",
+    "taskType": "goal-agent-v1",
+    "goalRevision": 1,
+    "qualityGoal": null,
+    "officeGoal": null,
+    "goalRuntime": {
+      "done": {},
+      "goal": "另一个事项：为界面交付验收打印机-1115-待审批建立高优先级维修工单，指派给admin。等我审批后再执行，完成到已指派即可。",
+      "mode": "plan",
+      "phase": "clarifying",
+      "scope": [],
+      "domain": "office-maintenance",
+      "events": [],
+      "answers": [],
+      "version": 2,
+      "deadline": "2026-11-22T11:25:59.213533+00:00",
+      "question": "请选择本次要处理的设备/对象",
+      "lastIssue": {
+        "code": "GOAL_WRITE_SCOPE",
+        "message": "尚未选择办公设备范围，不能把空范围当作没有设备；请先查询已发布资产对象或请用户选择设备"
+      },
+      "acceptance": null,
+      "waitChecks": 0,
+      "deliverable": "business",
+      "dependencies": {},
+      "questionKind": "scope",
+      "requiredWork": [],
+      "worldVersion": 2,
+      "officeTargets": {},
+      "planGeneration": 0,
+      "acceptanceState": {},
+      "remainingSeconds": 1794.215564,
+      "officeRequirement": null,
+      "requirementsLocked": false,
+      "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e",
+      "requirementContractVersion": 1
+    },
+    "olderStepsCursor": null,
+    "nextWakeAt": null,
+    "acceptance": null,
+    "origin": null,
+    "conversationId": "Sca172cc89b04407d918ff862afc05fef",
+    "allowActions": false,
+    "actionSuggestions": false,
+    "readOnlyConstraint": false,
+    "messages": [],
+    "revisions": [
+      {
+        "at": "2026-11-15 19:25:59",
+        "goal": "另一个事项：为界面交付验收打印机-1115-待审批建立高优先级维修工单，指派给admin。等我审批后再执行，完成到已指派即可。",
+        "revision": 1
+      }
+    ],
+    "acceptedMessageIds": [],
+    "pendingAction": null,
+    "suggestedAction": null,
+    "actionRun": null,
+    "verificationOutcome": null,
+    "state": "waiting_input",
+    "question": {
+      "id": "63a3968590b74e7a9c1d772437fc4b3b",
+      "text": "请选择本次要处理的设备/对象",
+      "field": "text"
+    },
+    "steps": [
+      {
+        "id": "r1s001",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_office",
+            "arguments": {}
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s002",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_office",
+          "arguments": {},
+          "planStepId": null,
+          "argumentRefs": {},
+          "operationKey": "c3d28da235f886faa70c284e5b6346a08c6a21f403681f8cbd878a1a908bdd10",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "cancelled",
+        "attempts": 1,
+        "result": null,
+        "errorCode": "GOAL_WRITE_SCOPE",
+        "errorMessage": "尚未选择办公设备范围，不能把空范围当作没有设备；请先查询已发布资产对象或请用户选择设备"
+      }
+    ],
+    "conclusion": null,
+    "budget": {
+      "limit": 512,
+      "used": 1,
+      "remaining": 511,
+      "expiresAt": null,
+      "durationMinutes": 30,
+      "modelLimit": 64,
+      "modelUsed": 2,
+      "modelRemaining": 62,
+      "toolLimit": 256,
+      "toolUsed": 1,
+      "toolRemaining": 255
+    },
+    "error": null,
+    "evidenceUnavailable": null,
+    "createdAt": "2026-11-15 19:25:59",
+    "updatedAt": "2026-11-15 19:26:05"
+  }
+}

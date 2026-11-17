@@ -15,7 +15,7 @@ from app.modules.admin.api_keys import require_api_scope
 from app.modules.functions import runtime, service
 from app.modules.functions.executor import authorize, invoke_snapshot
 from app.modules.functions.remote import targets
-from app.modules.functions.schemas import CreateIn, JobCreateIn, JobLookupIn, RollbackIn, SaveIn, TestIn
+from app.modules.functions.schemas import CreateIn, JobCreateIn, JobLookupIn, JobNotAcceptedReview, RollbackIn, SaveIn, TestIn
 
 router = APIRouter(tags=["functions"], dependencies=[Depends(require_func("functions", "view"))])
 Manage = Depends(require_func("functions", "manage"))
@@ -31,6 +31,8 @@ def path_code(code: str) -> str:
 @router.get("/functions")
 async def list_functions(
     session: SessionDep,
+    user: CurrentUserDep,
+    request: Request,
     kw: str = Query("", max_length=128),
     status: str = Query("全部", max_length=64),
     page: int = 1,
@@ -38,6 +40,14 @@ async def list_functions(
 ) -> dict:
     runtime.json_value(kw)
     runtime.json_value(status)
+    if getattr(request.state, "api_key", None) is not None:
+        from app.modules.machine import metadata
+
+        rows = [row for row in await metadata.functions(session, user, request)
+                if kw.strip().casefold() in f"{row['name']} {row['title']}".casefold()
+                and status in ("", "全部", "已发布", "published")]
+        p = PageParams(page=page, size=size).clamp(len(rows))
+        return {"items": rows[p.offset:p.offset + p.size], "total": len(rows), "page": p.page, "size": p.size}
     return await service.list_page(session, kw, status, PageParams(page=page, size=size))
 
 
@@ -48,8 +58,14 @@ async def create_function(body: CreateIn, session: SessionDep, user: CurrentUser
 
 @router.get("/functions/{code}/versions")
 async def versions(
-    code: str, session: SessionDep, page: int = 1, size: int = Query(10, ge=1, le=200)
+    code: str, session: SessionDep, user: CurrentUserDep, request: Request,
+    page: int = 1, size: int = Query(10, ge=1, le=200)
 ) -> dict:
+    if getattr(request.state, "api_key", None) is not None:
+        from app.modules.machine import metadata
+        return await metadata.function_versions(
+            session, user, request, path_code(code), PageParams(page=page, size=size)
+        )
     return await service.history(session, path_code(code), PageParams(page=page, size=size))
 
 
@@ -172,6 +188,17 @@ async def resume_job(job_id: str, session: SessionDep, user: CurrentUserDep, bac
     return jobs.public(row)
 
 
+@router.post("/function-jobs/{job_id}:confirm-not-accepted",dependencies=[Manage])
+async def review_not_accepted(job_id:str,body:JobNotAcceptedReview,session:SessionDep,user:CurrentUserDep):
+    from app.modules.functions import jobs
+    if not body.confirmed_not_accepted:
+        raise AppError("须先在服务端核对原请求未被受理",code="FUNCTION_JOB_REVIEW_REQUIRED",status_code=422)
+    return jobs.public(await jobs.confirm_not_accepted(session,user,path_code(job_id),body.expected_version,body.note))
+
+
 @router.get("/functions/{code}")
-async def detail(code: str, session: SessionDep) -> dict:
+async def detail(code: str, session: SessionDep, user: CurrentUserDep, request: Request) -> dict:
+    if getattr(request.state, "api_key", None) is not None:
+        from app.modules.machine import metadata
+        return await metadata.function(session, user, request, path_code(code))
     return await service.detail(session, path_code(code))

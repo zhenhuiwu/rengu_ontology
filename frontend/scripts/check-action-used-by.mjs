@@ -22,30 +22,36 @@ function loadPage(name, real = true) {
     },
   };
   const imports = {
-    vue: { ...vue, watch() {}, onScopeDispose() {} }, 'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({}) },
+    vue: { ...vue, watch() {}, onScopeDispose() {} }, 'vue-router': { useRoute: () => ({ query: { tab: 'used' } }), useRouter: () => ({}) },
     'ant-design-vue': { message: { success: m => notices.push(['success', m]), warning: m => notices.push(['warning', m]), error: m => notices.push(['error', m]) } }, '@ant-design/icons-vue': {},
     '@/api/action': api, '@/api/http': { currentApiContext: () => context, isApiError: () => false },
     '@/api/fallback': { backend, fallBackIfDown: () => false },
-    '@/mock/actionEvent': { ACTION_TYPES: [type], EVENT_TYPES: [type], RULE_ACTION: {}, ruleConfirmer: () => '', withSystem: (x) => x },
+    '@/mock/actionEvent': { ACTION_TYPES: [type], EVENT_TYPES: [type], EVENT_SOURCES: ['全部'], eventsOf: () => [], eventDaily: () => [], RULE_ACTION: {}, ruleConfirmer: () => '', withSystem: (x) => x },
     '@/mock/dynamic': { RULES: { R: { name: 'Demo', trigger: '定时' } }, ALERTS: [] }, '@/mock/extsys': {},
-    '@/mock/paginate': {}, '@/mock/format': {}, '@/theme': {},
+    '@/mock/paginate': { paginate: (rows, { page, size }) => ({ items: rows.slice((page - 1) * size, page * size), total: rows.length }) }, '@/mock/format': { fmtInt: () => '', fmtPct: () => '' },
     '@/composables/useDrawer': { useDrawer: () => ({}) },
     '@/composables/useDefinitionVersion': { useDefinitionVersion: () => vue.ref('当前已发布版本') },
     '@/composables/useDefinitionDelete': { useDefinitionDelete: () => ({ allowed: vue.ref(false), busy: vue.ref(false), error: vue.ref('') }) },
-    '@/composables/useAssistantDraft': { useAssistantDraft() {} },
+    '@/composables/useAssistantDraft': { useAssistantDraft() {}, useAssistantCurrentDefinition() {} },
     '@/composables/useDebouncedRef': { useDebouncedRef: value => value },
     '@/composables/useUnsavedGuard': { useUnsavedGuard: () => fn => fn() },
     '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(12) }) },
+    '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10), mode: vue.ref('auto'), ready: vue.ref(true) }) },
+    '@/tableColumns': { fitColumns: columns => columns },
     '@/stores/confirm': { useConfirmStore: () => ({ ask: async () => { confirms++; return true; } }) },
+    '@/stores/app': { useAppStore: () => ({ workspace: { role: 'owner' } }) },
+    '@/utils/eventOutcome': { eventOutcomeText: () => '' },
+    '@/theme': { GRAY: new Proxy({}, { get: () => '#888' }), STATUS: new Proxy({}, { get: () => '#888' }) },
     './parts/useStaticCr': { draftFields: () => ({}), useStaticCr: () => ({ items: vue.ref([]), loading: vue.ref(false), error: vue.ref(''), head: vue.ref(null) }) },
- './parts/useDraftView': { useDraftView: () => ({ draft: vue.ref(null), isDraft: vue.ref(false), readonly: vue.ref(true) }) },
-    './useDraftEdits': { useDraftEdits: () => ({ section: () => ({ rows: vue.ref([]) }) }) },
+ './parts/useDraftView': { useDraftView: () => ({ draft: vue.ref(null), isDraft: vue.ref(false), readonly: vue.ref(true) }), draftOf: () => undefined, forgetTarget() {} },
+    './useDraftEdits': { useDraftEdits: () => ({ section: () => ({ rows: vue.ref([]) }), canEdit: vue.ref(false), editTip: vue.ref(''), dirty: vue.ref(false), bannerDraft: vue.ref(null), submit() {}, discard(fn) { fn?.(); } }) },
+    '@/utils/definitionCode': { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`, isGeneratedCode: value => /^[a-z]+[_-][0-9a-f]{16}$/.test(String(value)), functionCodeName: () => undefined },
   };
   const source = readFileSync(new URL(`../src/pages/ontology/${name}.vue`, import.meta.url), 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
   const expose = name === 'ActionTypes' ? 'loadUsedBy, usedState, usedBy, dryRun, trialOpen' : 'simulate';
   const { outputText } = ts.transpileModule(`${source}\nexport { ${expose} };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const exports = {};
-  runInNewContext(outputText, { exports, require: (key) => {
+  runInNewContext(outputText, { exports, AbortController, require: (key) => {
     if (key in imports) return imports[key];
     if (key.endsWith('.vue')) return {};
     throw new Error(`Missing boundary: ${key}`);

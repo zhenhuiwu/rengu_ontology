@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import ConditionReferencePicker from './parts/ConditionReferencePicker.vue';
 import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 
 /**
- * 动作类型：左侧动作列表，右侧详情。页签：概览 / 参数 / 提交条件 / 写回与副作用 / 执行记录。
+ * 动作类型：左侧动作列表，右侧按定义、参数、条件、写回、引用及运行记录分区。
  * URL：?action= 选中项，?tab= 页签，?ppage/psize 参数分页，?rpage/rsize 执行记录分页，?rs= 执行结果筛选，?view=draft 草稿，?ver= 历史版本只读。
  * 规则、执行记录在当前页用抽屉打开（useDrawer），不跳转。
  * 草稿：草稿来源与视图切换用公共 parts/useDraftView（与指标口径一致）；草稿里的增删改与改动标记用本页 useDraftEdits。
@@ -13,10 +14,11 @@ import { createDefinitionCode } from '@/utils/definitionCode';
  */
 import ActionHttpMappingEditor from './ActionHttpMappingEditor.vue';
 import HttpEndpointSelect from './parts/HttpEndpointSelect.vue';
+import ActionSimulationEditor from './parts/ActionSimulationEditor.vue';
 import { computed, reactive, ref, shallowRef, watch, onScopeDispose } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
-import { QuestionCircleOutlined } from '@ant-design/icons-vue';
+import { QuestionCircleOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons-vue';
 import AppPagination from '@/components/AppPagination.vue';
 import InfoTip from '@/components/InfoTip.vue';
 import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
@@ -25,6 +27,8 @@ import EChart from '@/components/EChart.vue';
 import StatusTimeline from '@/components/StatusTimeline.vue';
 import { useDrawer } from '@/composables/useDrawer';
 import { usePagedQuery } from '@/composables/usePagedQuery';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { fitColumns } from '@/tableColumns';
 import { GRAY, STATUS } from '@/theme';
 import { paginate } from '@/mock/paginate';
 import { fmtPct, fmtInt } from '@/mock/format';
@@ -33,11 +37,12 @@ import { extSystemById } from '@/mock/extsys';
 import {
   ACTION_TYPES, ACTION_GROUPS, RULE_ACTION, UNKNOWN_FOLLOWUP,
   runDaily, withSystem, ruleConfirmer,
-  type ActionType, type RunStatus, type ActionParam, type SubmitCond, type OntologyEdit, type SideEffect,
+  type ActionType, type ActionRun, type RunStatus, type ActionParam, type SubmitCond, type OntologyEdit, type SideEffect,
 } from '@/mock/actionEvent';
 import DraftBanner from './parts/DraftBanner.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
 import NewActionEventForm from './parts/NewActionEventForm.vue';
+import BasicDefinitionEditor from './parts/BasicDefinitionEditor.vue';
 import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import ActionTrialForm from './parts/ActionTrialForm.vue';
 import ActionExecutionEditor from './parts/ActionExecutionEditor.vue';
@@ -60,13 +65,13 @@ const group = ref('全部');
 const kw = ref('');
 const filtered = computed(() => ACTION_TYPES.filter((a) => (group.value === '全部' || a.group === group.value)
   && (!kw.value || a.name.includes(kw.value))));
-const LPAGE = actionApi.isReal() ? 20 : 22;
+const LPAGE = 10;
 const listEl = shallowRef<HTMLElement | null>(null);
 const listSize = shallowRef(LPAGE);
 const fitListSize = () => {
   const h = listEl.value?.clientHeight ?? 0;
   if (h > 0) {
-    const next = Math.max(5, Math.min(28, Math.floor((h - 16) / 38)));
+    const next = Math.max(1, Math.min(28, Math.floor((h - 16) / 36)));
     if (next !== listSize.value) listSize.value = next;
   }
 };
@@ -115,13 +120,19 @@ const cur = computed<ActionType>(() => {
   const all = actionTypes();
   return (route.query.action ? all.find((a) => a.id === route.query.action) : all[0]) ?? (real ? emptyAction : ACTION_TYPES[0]);
 });
-const statusColor = (s: ActionType['status']) => (s === '变更中' ? 'warning' : 'default');
 
-const TABS = ['overview', 'params', 'conds', 'writeback', 'runs'];
+const TABS = ['overview', 'params', 'conds', 'writeback', 'used', 'monitor', 'runs'];
+const writebackSection = ref('connection');
 const tab = computed({
   get: () => (TABS.includes(route.query.tab as string) ? (route.query.tab as string) : 'overview'),
   set: (v) => router.replace({ query: { ...route.query, tab: v === 'overview' ? undefined : v, ppage: undefined, psize: undefined, rpage: undefined, rsize: undefined } }),
 });
+const secondaryTabs = ['used', 'monitor', 'runs'];
+const secondaryOpen = computed(() => secondaryTabs.includes(tab.value));
+const lastConfigTab = ref('overview');
+const configTab = computed({ get: () => secondaryOpen.value ? lastConfigTab.value : tab.value, set: (value: string) => { tab.value = value; } });
+watch(tab, value => { if (!secondaryTabs.includes(value)) lastConfigTab.value = value; }, { immediate: true });
+
 
 /* 保存即生效：真实模式下不建草稿，已发布定义直接可编辑，保存后立即生成版本 */
 const view = useDraftView('action', () => cur.value.id);
@@ -161,6 +172,13 @@ async function onStart(opts: { join?: string; title?: string; desc?: string }) {
   try { start(await crStart({ kind: 'action', ...crTarget() }, opts)); } catch (e) { message.error(`发起变更失败：${crErrText(e)}`); }
 }
 const creating = ref(false);
+async function onBasicSaved(id: string) {
+  const key = actionContextKey();
+  await onCreated(id);
+  if (key !== actionContextKey() || cur.value.id !== id) return;
+  try { await loadActionDetail(id, true); }
+  catch (cause) { if (key === actionContextKey() && cur.value.id === id) message.warning(`基本信息已保存，刷新失败：${apiMsg(cause)}`); }
+}
 async function onCreated(id: string) {
   const key = actionContextKey();
   try {
@@ -185,7 +203,6 @@ const changeTarget = ref('');
 const openChange = (name: string, isNew = false) => { if (isNew && real) { createOptions.value = {}; createOpen.value = true; return; } creating.value = isNew; changeTarget.value = name; changeOpen.value = true; };
 /** 切换左侧选中项：清掉抽屉与分页；有未保存修改先确认 */
 const pick = (id: string) => de.guard(() => router.replace({ query: { ...route.query, action: id, view: undefined, drawer: undefined, drawer2: undefined, ppage: undefined, psize: undefined, rpage: undefined, rsize: undefined, rs: undefined } }));
-const onView = (v: 'published' | 'draft') => (v === 'published' ? de.guard(() => setView('published')) : setView(v));
 
 /* 草稿里可编辑的部分 */
 const paramSec = de.section<ActionParam>('params', () => paramsOf(cur.value), (p) => p.api);
@@ -204,8 +221,9 @@ function applyPolicy() { if (!canEdit.value || !policyEditor.value?.validate()) 
 watch(() => JSON.stringify([cur.value.id, actionContextKey(), isDraft.value]), () => { policyOpen.value = false; });
 const SECS = { params: paramSec, conds: condSec, edits: editSec, effects: effSec, config: cfgSec } as const;
 type SecName = keyof typeof SECS;
-const flat = <T extends object>(rows: DiffRow<T>[]) => rows.map((r) => ({ ...r.data, _key: r.key, _mark: r.mark }));
-const editCol = (cols: any[]) => (isDraft.value ? [...cols, { title: '改动', key: '_mark', width: 64 }, { title: '操作', key: '_op', width: 96 }] : cols);
+const flat = <T extends object>(rows: DiffRow<T>[]) => rows.filter(row => row.mark !== '删除').map((r) => ({ ...r.data, _key: r.key, _mark: r.mark }));
+const editCol = (cols: any[]) => fitColumns(isDraft.value ? [...cols, { title: '操作', key: '_op', width: 112 }] : cols)
+  .map(column => column.key === '_op' ? column : { ...column, ellipsis: { showTitle: true } });
 const delRow = (r: { _mark: string }) => (r._mark === '删除' ? 'at-del' : '');
 /** 草稿里生效的定义（写回目标等取草稿值），用于概览、写回页 */
 function resolvedSystem(action: ActionType): ActionType {
@@ -216,8 +234,6 @@ function resolvedSystem(action: ActionType): ActionType {
     : { ...action, system: action.sysId === cur.value.sysId ? cur.value.system || action.sysId : action.sysId };
 }
 const eff = computed<ActionType>(() => resolvedSystem({ ...cur.value, ...cfgSec.rows.value[0].data }));
-const cfgMark = computed(() => cfgSec.rows.value[0].mark);
-const cfgBase = computed(() => cfgSec.rows.value[0].base);
 
 /* 行编辑弹窗（参数 / 提交条件 / 本体编辑 / 副作用 / 写回配置共用） */
 interface FieldDef { k: string; label: string; kind?: 'input' | 'select' | 'switch' | 'textarea'; options?: { value: any; label: string }[]; required?: boolean }
@@ -285,22 +301,29 @@ const restoreItem = (sec: SecName, key: string) => canEdit.value && SECS[sec].re
 const dryKey = () => JSON.stringify([actionContextKey(), cur.value.id, isDraft.value, draft.value?.id]);
 const trialOpen = ref(false), hasTrialResult = ref(false);
 watch(dryKey, () => { trialOpen.value = false; hasTrialResult.value = false; editor.open = false; });
+function dryRun() {
+  if (!ready.value || dirty.value || currentApiContext().previewAs || cur.value.status === '草稿') return;
+  trialOpen.value = true;
+}
 
 /* 概览 */
 const emptyStats = () => ({ total: 0, ok: 0, failed: 0, unknown: 0, pending: 0, confirm: 0, rate: 0, avgMs: 0 });
 const remoteStats = ref<ActionRunStats>(emptyStats());
+const statsLoading = ref(false), statsError = ref('');
 if (real) {
   let seq = 0;
-  watch([() => cur.value.id, actionContextKey, ready], async () => {
+  watch([() => cur.value.id, actionContextKey, ready, tab], async () => {
     const n = ++seq, key = actionContextKey(), id = cur.value.id;
     remoteStats.value = emptyStats();
-    if (!ready.value || !id) return;
+    statsLoading.value = false; statsError.value = '';
+    if (!ready.value || !id || tab.value !== 'monitor') return;
+    statsLoading.value = true;
     try { const value = await getActionRunStats(id); if (mounted && n === seq && key === actionContextKey() && id === cur.value.id) remoteStats.value = value; }
-    catch (e) { if (mounted && n === seq && key === actionContextKey()) message.error(`执行统计加载失败：${apiMsg(e)}`); }
+    catch (e) { if (mounted && n === seq && key === actionContextKey()) statsError.value = `执行统计加载失败：${apiMsg(e)}`; }
+    finally { if (mounted && n === seq && key === actionContextKey()) statsLoading.value = false; }
   }, { immediate: true, flush: 'sync' });
 }
 const stats = computed(() => real ? remoteStats.value : runStats(cur.value.id));
-const statsAsOf = computed(() => real ? remoteStats.value.asOf : '2026-10-25 15:42');
 const mockUsedBy = computed(() => cur.value.usedBy.map((id) => {
   const r = RULES[id];
   const alerts = ALERTS.filter((al) => al.ruleId === id);
@@ -314,7 +337,7 @@ async function loadUsedBy() {
   const seq = ++usedSeq;
   const context = usedContext();
   Object.assign(usedState, { key: context, loading: false, error: '', items: [] });
-  if (!live.value || !ready.value || !cur.value.id) return;
+  if (!live.value || !ready.value || !cur.value.id || tab.value !== 'used') return;
   usedState.loading = true;
   try {
     const items = await getActionUsedBy(cur.value.id);
@@ -323,7 +346,7 @@ async function loadUsedBy() {
     if (mounted && seq === usedSeq && context === usedContext()) usedState.error = apiMsg(e);
   } finally { if (mounted && seq === usedSeq && context === usedContext()) usedState.loading = false; }
 }
-watch([() => cur.value.id, ready, live, usedContext], loadUsedBy, { immediate: true });
+watch([() => cur.value.id, ready, live, usedContext, tab], loadUsedBy, { immediate: true });
 const usedBy = computed(() => live.value ? (usedState.key === usedContext() ? usedState.items : []).map((r) => ({ id: r.ruleId, name: r.ruleName, trigger: r.trigger, mode: r.mode, alerts: r.alerts, open: r.openAlerts })) : mockUsedBy.value);
 const usedCols = [
   { title: '规则', key: 'rule', width: '36%' },
@@ -333,15 +356,19 @@ const usedCols = [
 ];
 /* 近 14 天执行量：真接口按选中类型取；typeId 对不上（切换中 / 草稿新类型 404）时读 mock */
 const rd = reactive<{ key: string; items: RunDaily[] }>({ key: '', items: [] });
+const trendLoading = ref(false), trendError = ref('');
 const dailyKey = () => JSON.stringify([actionContextKey(), cur.value.id]);
 if (real) {
   let n = 0;
-  watch([dailyKey, ready], async () => {
+  watch([dailyKey, ready, tab], async () => {
     const k = ++n; const key = dailyKey();
     Object.assign(rd, { key, items: [] });
-    if (!ready.value || !cur.value.id) return;
+    trendLoading.value = false; trendError.value = '';
+    if (!ready.value || !cur.value.id || tab.value !== 'monitor') return;
+    trendLoading.value = true;
     try { const items = await getRunDaily(cur.value.id); if (mounted && k === n && key === dailyKey()) rd.items = items; }
-    catch (e) { if (mounted && k === n && key === dailyKey()) message.error(`执行趋势加载失败：${apiMsg(e)}`); }
+    catch (e) { if (mounted && k === n && key === dailyKey()) trendError.value = `执行趋势加载失败：${apiMsg(e)}`; }
+    finally { if (mounted && k === n && key === dailyKey()) trendLoading.value = false; }
   }, { immediate: true, flush: 'sync' });
 }
 const daily = computed(() => live.value ? rd.key === dailyKey() ? rd.items : [] : runDaily(cur.value.id));
@@ -357,10 +384,43 @@ const chartOption = computed(() => ({
     { name: '失败', type: 'bar', stack: 'r', data: daily.value.map((d) => d.failed), itemStyle: { color: STATUS.error } },
   ],
 }));
-const recentAbnormal = computed(() => runsOf(cur.value.id).filter((r) => r.status === '失败' || r.status === '结果未知').slice(0, 4));
+const abnormalRows = shallowRef<ActionRun[]>([]), abnormalLoading = ref(false), abnormalError = ref('');
+if (real) {
+  let sequence = 0;
+  watch([dailyKey, ready, tab], async () => {
+    const revision = ++sequence, key = dailyKey();
+    abnormalRows.value = []; abnormalLoading.value = false; abnormalError.value = '';
+    if (!ready.value || !cur.value.id || tab.value !== 'monitor') return;
+    abnormalLoading.value = true;
+    try {
+      const results = await Promise.all(['失败', '结果未知'].map(status => listActionRuns(cur.value.id, { page: 1, size: 4, status })));
+      if (mounted && revision === sequence && key === dailyKey()) {
+        abnormalRows.value = results.flatMap(result => result.items).sort((left, right) => right.at.localeCompare(left.at)).slice(0, 4);
+      }
+    } catch (error) {
+      if (mounted && revision === sequence && key === dailyKey()) abnormalError.value = `异常记录加载失败：${apiMsg(error)}`;
+    } finally {
+      if (mounted && revision === sequence && key === dailyKey()) abnormalLoading.value = false;
+    }
+  }, { immediate: true });
+}
+const recentAbnormal = computed(() => real ? abnormalRows.value : runsOf(cur.value.id).filter((r) => r.status === '失败' || r.status === '结果未知').slice(0, 4));
 
 /* 参数 */
-const pq = usePagedQuery({ defaultSize: real ? 10 : 12, prefix: 'p' });
+const paramsViewport = shallowRef<HTMLElement | null>(null), runsViewport = shallowRef<HTMLElement | null>(null);
+const condViewport = shallowRef<HTMLElement | null>(null), usedViewport = shallowRef<HTMLElement | null>(null);
+const editViewport = shallowRef<HTMLElement | null>(null), effectViewport = shallowRef<HTMLElement | null>(null);
+const condPage = ref(1), usedPage = ref(1), editPage = ref(1), effectPage = ref(1);
+const pq = usePagedQuery({ defaultSize: 10, prefix: 'p', adaptive: { container: paramsViewport, rowHeight: 40, rowSelector: '.ant-table-row', min: 1 } });
+const { size: condSize } = useAdaptivePageSize({ container: condViewport, rowHeight: 40, rowSelector: '.ant-table-row', min: 1, initialSize: 1, onSizeChange: () => { condPage.value = 1; } });
+const { size: usedSize } = useAdaptivePageSize({ container: usedViewport, rowHeight: 40, rowSelector: '.ant-table-row', min: 1, initialSize: 1, onSizeChange: () => { usedPage.value = 1; } });
+const { size: editSize } = useAdaptivePageSize({ container: editViewport, rowHeight: 40, rowSelector: '.ant-table-row', min: 1, initialSize: 1, onSizeChange: () => { editPage.value = 1; } });
+const { size: effectSize } = useAdaptivePageSize({ container: effectViewport, rowHeight: 40, rowSelector: '.ant-table-row', min: 1, initialSize: 1, onSizeChange: () => { effectPage.value = 1; } });
+const visibleConds = computed(() => paginate(conds.value, { page: condPage.value, size: condSize.value }).items);
+const visibleUsedBy = computed(() => paginate(usedBy.value, { page: usedPage.value, size: usedSize.value }).items);
+const visibleEdits = computed(() => paginate(wbEdits.value, { page: editPage.value, size: editSize.value }).items);
+const visibleEffects = computed(() => paginate(wbEffects.value, { page: effectPage.value, size: effectSize.value }).items);
+watch(() => cur.value.id, () => { condPage.value = 1; usedPage.value = 1; editPage.value = 1; effectPage.value = 1; });
 const paramPage = reactive({ items: [] as (ActionParam & { _key: string; _mark: string })[], total: 0 });
 const paramsLoading = ref(false);
 if (real) {
@@ -466,7 +526,7 @@ const runFilter = computed({
   get: () => (RUN_FILTERS.includes(route.query.rs as string) ? (route.query.rs as string) : '全部'),
   set: (v) => router.replace({ query: { ...route.query, rs: v === '全部' ? undefined : v, rpage: undefined } }),
 });
-const rq = usePagedQuery({ defaultSize: real ? 10 : 14, prefix: 'r' });
+const rq = usePagedQuery({ defaultSize: 10, prefix: 'r', adaptive: { container: runsViewport, rowHeight: 40, rowSelector: '.ant-table-row', min: 1 } });
 const runRows = computed(() => runsOf(cur.value.id).filter((r) => runFilter.value === '全部' || r.status === runFilter.value));
 const remoteRuns = reactive({ items: [] as ReturnType<typeof runsOf>, total: 0 });
 if (real) {
@@ -536,7 +596,6 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
             <button type="button" class="side-list-item" :class="{ active: a.id === cur.id }" @click="pick(a.id)">
               <span class="at-row side-list-row">
                 <span class="t-14 at-name side-list-name">{{ a.name }}</span>
-                <span v-if="a.status !== '已发布'" class="t-12 side-list-meta" :class="a.status === '变更中' ? 'c-warning' : 'c-3'">{{ a.status }}</span>
               </span>
             </button>
           </li>
@@ -551,103 +610,50 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
       <DraftBanner v-if="isDraft && bannerDraft" :draft="bannerDraft"
         @submit="de.submit()" @discard="onDiscard()" />
       <div class="at-head">
-        <span class="t-16 fw-600 c-1">{{ cur.name }}</span>
-        <span class="t-14 c-3 num">{{ cur.api }}</span>
-        <span class="t-14 c-2">目标对象 {{ cur.target }}</span>
-        <a-tag :color="statusColor(cur.status)">{{ cur.status }}</a-tag>
-        <a-segmented v-if="draft && !readonly" size="small" :value="isDraft ? 'draft' : 'published'"
-          :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
-          @change="(v: any) => onView(v)" />
+        <span class="t-20 fw-600 c-1 at-title" :title="cur.name">{{ cur.name }}</span>
+
         <span class="at-sp" />
-        <a-button v-if="real && hasTrialResult" type="link" @click="trialOpen = true">查看校验结果</a-button>
+        <a-button @click="tab = 'used'">引用</a-button><a-button @click="tab = 'runs'">运行记录</a-button>
+        <BasicDefinitionEditor v-if="real" kind="action" :target="cur" :disabled="!ready || dirty" @saved="onBasicSaved" />
+        <ActionSimulationEditor v-if="real" :action-id="cur.id" :name="cur.name" :disabled="!canEdit || dirty" @saved="onBasicSaved" />
+        <a-button v-if="real" :disabled="!ready || dirty || !!currentApiContext().previewAs || cur.status === '草稿'" @click="dryRun">{{ hasTrialResult ? '查看校验结果' : '校验提交条件' }}</a-button>
         <a-tooltip v-if="!real && readonly" :title="reason"><a-button disabled>发起变更</a-button></a-tooltip>
         <a-button v-else-if="!real && !draft" type="primary" @click="openChange(`${cur.name}（${cur.api}）`)">发起变更</a-button>
         <a-button v-else-if="!real && draft && !isDraft" type="primary" @click="setView('draft')">继续编辑草稿</a-button>
       </div>
-      <a-tabs v-model:activeKey="tab" class="at-tabs">
+      <a-tabs v-model:activeKey="configTab" class="at-tabs">
         <a-tab-pane key="overview" tab="概览" />
         <a-tab-pane key="params" tab="参数" />
         <a-tab-pane key="conds" tab="提交条件" />
         <a-tab-pane key="writeback" tab="写回与副作用" />
-        <a-tab-pane key="runs" tab="执行记录" />
+
       </a-tabs>
 
-      <!-- 概览 -->
-      <div v-if="tab === 'overview'" class="at-body at-ov">
-        <div class="at-ov-content">
-        <div class="at-ov-left">
+      <div v-if="configTab === 'overview'" class="at-body">
+        <div class="at-definition">
           <div class="at-sec t-14 fw-600">基本信息</div>
           <a-descriptions :column="{ xs: 1, sm: 1, md: 2 }" bordered size="small" class="at-desc">
-            <a-descriptions-item label="目标对象">{{ cur.target }}（{{ cur.targetApi }}）</a-descriptions-item>
-            <a-descriptions-item label="负责人">{{ cur.owner }}</a-descriptions-item>
+            <a-descriptions-item label="目标对象"><span class="at-ell" :title="`${cur.target}（${cur.targetApi}）`">{{ cur.target }}（{{ cur.targetApi }}）</span></a-descriptions-item>
+            <a-descriptions-item label="负责人"><span class="at-ell" :title="cur.owner">{{ cur.owner }}</span></a-descriptions-item>
             <a-descriptions-item label="说明" :span="2"><span class="at-ell" :title="cur.desc">{{ cur.desc }}</span></a-descriptions-item>
-            <a-descriptions-item label="谁可以执行"><span class="at-ell" :title="cur.runners">{{ cur.runners }}</span></a-descriptions-item>
-            <a-descriptions-item label="写回系统">{{ eff.system }}<span v-if="eff.sysId" class="num"> · {{ eff.sysId }}</span></a-descriptions-item>
-            <a-descriptions-item label="写回接口" :span="2"><span class="num">{{ eff.endpoint }}</span></a-descriptions-item>
-            <a-descriptions-item label="幂等键规则" :span="2"><span class="num">{{ eff.idemKey }}</span></a-descriptions-item>
-            <a-descriptions-item label="超时"><span class="at-ell" :title="eff.timeout">{{ eff.timeout }}</span></a-descriptions-item>
-            <a-descriptions-item label="重试"><span class="at-ell" :title="eff.retry">{{ eff.retry }}</span></a-descriptions-item>
+            <a-descriptions-item label="谁可以执行" :span="2"><span class="at-ell" :title="cur.runners">{{ cur.runners }}</span></a-descriptions-item>
           </a-descriptions>
           <template v-if="real">
             <div class="at-sec t-14 fw-600 at-sec-row"><span>执行策略</span><a-button v-if="canEdit" :disabled="!policyInfo.policyStatus" size="small" @click="editPolicy">{{ shownPolicy == null ? '配置策略' : '编辑策略' }}</a-button></div>
             <div v-if="shownPolicy == null" class="t-14 c-2">{{ policyInfo.policyStatus === 'unconfigured' ? '未配置' : '未记录' }}</div>
             <div v-else-if="policyInfo.policyStatus === 'invalid' && !policySec.rows.value[0]?.mark" class="t-14 c-2">原策略格式不受支持，当前按确认执行；编辑时请核对原记录。</div>
             <div v-else class="t-14 c-2">{{ ({suggest:'仅建议',confirm:'确认后执行',auto:'满足条件后自动执行'} as Record<string,string>)[(shownPolicy as any)?.mode] ?? '未识别的原策略' }}</div>
-            <a-collapse v-if="shownPolicy != null" ghost><a-collapse-panel key="policy" header="查看策略记录"><pre class="at-policy-pre">{{ JSON.stringify(shownPolicy, null, 2) }}</pre></a-collapse-panel></a-collapse>
-            <div v-if="isDraft" class="at-tool">
+            <div v-if="isDraft && dirty" class="at-tool">
               <span class="t-12" :class="dirty ? 'c-warning' : 'c-3'">{{ dirty ? '有未保存的修改' : real ? '已保存并生效' : de.locked.value ? '历史变更单已锁定' : '草稿已保存' }}</span>
               <span class="at-sp" />
               <a-button size="small" :disabled="!dirty" @click="de.revert()">撤销修改</a-button>
               <a-button size="small" :disabled="!dirty || !ready" @click="de.save()">{{ real ? '保存' : '保存草稿' }}</a-button>
             </div>
           </template>
-          <div class="at-sec t-14 fw-600 at-sec-row">
-            <span>使用该动作的规则与告警<InfoTip text="点规则编号在当前页查看规则" /></span>
-          </div>
-          <div v-if="live && usedState.error" role="alert">引用规则加载失败：{{ usedState.error }} <a-button type="link" @click="loadUsedBy">重试</a-button></div>
-          <a-table v-else :loading="live && (!ready || usedState.loading)" :columns="usedCols" :data-source="usedBy" :pagination="false" size="small" table-layout="fixed" row-key="id"
-            :locale="{ emptyText: live && (!ready || usedState.loading) ? '正在加载引用规则…' : '暂无规则使用，可从问数、动作中心或对象详情发起' }">
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'rule'"><ObjRef kind="rule" :id="record.id">{{ record.id }}</ObjRef><span class="c-1 at-gap">{{ record.name }}</span></template>
-              <template v-else-if="column.key === 'alerts'">
-                <span class="num">{{ record.alerts }}</span><span v-if="record.open" class="t-12 c-warning num">（待处理 {{ record.open }}）</span>
-              </template>
-            </template>
-          </a-table>
-          <div class="at-sec t-14 fw-600 at-sec-row">
-            <span>提交条件 {{ liveConds.length }} 项<InfoTip text="表达式见“提交条件”页签" /></span>
-          </div>
-          <div v-for="c in liveConds.slice(0, 5)" :key="c._key" class="at-cond">
-            <span class="t-12 c-3">{{ c.kind }}</span><span class="t-14 c-1">{{ c.name }}</span><span class="t-12 c-3 at-cond-f" :title="c.fail">{{ c.fail }}</span>
-          </div>
-        </div>
-        <div class="at-ov-right">
-          <div class="at-sec t-14 fw-600"><span>近 30 天执行</span><span v-if="statsAsOf" class="fw-400 c-2"> · 截至 {{ statsAsOf }}</span></div>
-          <div class="at-stats">
-            <div><span class="t-12 c-3">执行次数</span><span class="t-16 fw-600 c-1 num">{{ fmtInt(stats.total) }}</span></div>
-            <div><span class="t-12 c-3">成功率</span><span class="t-16 fw-600 c-1 num">{{ stats.total ? fmtPct(stats.rate, 1) : '--' }}</span></div>
-            <div><span class="t-12 c-3">失败</span><span class="t-16 fw-600 num" :class="stats.failed ? 'c-error' : 'c-1'">{{ stats.failed }}</span></div>
-            <div><span class="t-12 c-3">结果未知 · 待对账</span><span class="t-16 fw-600 num" :class="stats.unknown ? 'c-warning' : 'c-1'">{{ stats.unknown }}</span></div>
-          </div>
-          <template v-if="stats.total">
-            <div class="at-chart"><EChart :option="chartOption" /></div>
-            <div class="at-sec t-14 fw-600">最近异常</div>
-            <a-empty v-if="!recentAbnormal.length" description="当前没有可展示的异常记录" />
-            <div v-for="r in recentAbnormal" :key="r.id" class="at-abn" :title="`${r.id} · ${r.at} · ${r.status === '结果未知' ? '结果未知 · 待对账' : r.code}`">
-              <button type="button" class="ui-text-btn t-14 num" @click="drawer.open('action', r.id)">{{ r.id }}</button>
-              <span class="t-12 c-2 num">{{ r.at }}</span>
-              <span class="t-12 at-abn-st" :class="r.status === '失败' ? 'c-error' : 'c-warning'" :title="r.status === '结果未知' ? '结果未知 · 待对账' : r.code">
-                <QuestionCircleOutlined v-if="r.status === '结果未知'" />{{ r.status === '结果未知' ? '结果未知 · 待对账' : r.code }}
-              </span>
-            </div>
-          </template>
-          <a-empty v-else class="at-empty" description="近 30 天暂无执行记录" />
-        </div>
         </div>
       </div>
-
       <!-- 参数 -->
-      <div v-else-if="tab === 'params'" class="at-body">
+      <div v-else-if="configTab === 'params'" class="at-body">
         <div class="at-tool">
           <span class="t-14 c-1">{{ real && (!ready || paramsLoading) ? '参数加载中…' : `参数 ${params.total} 个` }}</span><InfoTip text="提交时按顺序校验；对象引用类参数在执行面板里用对象选择器填写" />
           <span class="at-sp" />
@@ -658,14 +664,14 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
           </template>
           <a-tooltip :title="editTip"><a-button size="small" :disabled="!canEdit" @click="openAdd('params')">新增参数</a-button></a-tooltip>
         </div>
-        <div class="paged-scroll" :class="{ 'is-overflow': pq.overflow.value }">
-          <a-table :loading="real && (!ready || paramsLoading)" :columns="paramCols" :data-source="params.items" :pagination="false" size="middle" row-key="_key" :row-class-name="delRow" :locale="{ emptyText: real && (!ready || paramsLoading) ? '正在读取参数…' : '暂无参数' }">
+        <div ref="paramsViewport" class="paged-scroll at-table-viewport">
+          <a-table :loading="real && (!ready || paramsLoading)" :columns="paramCols" :data-source="params.items" :pagination="false" size="small" table-layout="fixed" row-key="_key" :row-class-name="delRow" :locale="{ emptyText: real && (!ready || paramsLoading) ? '正在读取参数…' : '暂无参数' }">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'required'">{{ record.required ? '是' : '否' }}</template>
               <template v-else-if="column.key === '_mark'"><a-tag v-if="record._mark">{{ record._mark }}</a-tag></template>
               <template v-else-if="column.key === '_op'">
                 <a-space v-if="record._mark === '删除'"><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="restoreItem('params', record._key)">恢复</button></a-space>
-                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="openEdit('params', record._key)">编辑</button><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="delItem('params', record._key)">删除</button></a-space>
+                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" title="编辑参数" aria-label="编辑参数" @click="openEdit('params', record._key)"><EditOutlined /></button><button type="button" class="ui-text-btn" :disabled="!canEdit" title="删除参数" aria-label="删除参数" @click="delItem('params', record._key)"><DeleteOutlined /></button></a-space>
               </template>
             </template>
           </a-table>
@@ -674,7 +680,7 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
       </div>
 
       <!-- 提交条件 -->
-      <div v-else-if="tab === 'conds'" class="at-body">
+      <div v-else-if="configTab === 'conds'" class="at-body">
         <div class="at-tool">
           <span class="t-14 c-1">提交条件 {{ liveConds.length }} 项</span><InfoTip text="全部满足才允许提交；条件模板分三类：当前用户、参数、上下文对象" />
           <span class="at-sp" />
@@ -685,26 +691,26 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
           </template>
           <a-tooltip :title="editTip"><a-button size="small" :disabled="!canEdit" @click="openAdd('conds')">新增条件</a-button></a-tooltip>
         </div>
-        <div class="paged-scroll">
-        <a-table :columns="condCols" :data-source="conds" :pagination="false" size="middle" row-key="_key" :row-class-name="delRow">
+        <div ref="condViewport" class="paged-scroll at-table-viewport">
+        <a-table :columns="condCols" :data-source="visibleConds" :pagination="false" size="small" table-layout="fixed" row-key="_key" :row-class-name="delRow">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'expr'"><span class="at-code t-12" :title="record.expr">{{ record.expr }}</span></template>
             <template v-else-if="column.key === '_mark'"><a-tag v-if="record._mark">{{ record._mark }}</a-tag></template>
               <template v-else-if="column.key === '_op'">
                 <a-space v-if="record._mark === '删除'"><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="restoreItem('conds', record._key)">恢复</button></a-space>
-                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="openEdit('conds', record._key)">编辑</button><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="delItem('conds', record._key)">删除</button></a-space>
+                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" title="编辑条件" aria-label="编辑条件" @click="openEdit('conds', record._key)"><EditOutlined /></button><button type="button" class="ui-text-btn" :disabled="!canEdit" title="删除条件" aria-label="删除条件" @click="delItem('conds', record._key)"><DeleteOutlined /></button></a-space>
               </template>
           </template>
         </a-table>
         </div>
+        <AppPagination v-model:page="condPage" :size="condSize" :total="conds.length" variant="simple" :empty="false" />
       </div>
 
-      <!-- 写回与副作用 -->
-      <div v-else-if="tab === 'writeback'" class="at-body at-ov">
-        <div class="at-ov-content">
-        <div class="at-ov-left">
+      <div v-else-if="configTab === 'writeback'" class="at-body">
+        <a-segmented v-model:value="writebackSection" :options="[{value:'connection',label:'连接配置'},{value:'edits',label:'本体编辑'},{value:'effects',label:'副作用'},{value:'order',label:'执行顺序'}]" class="at-section-switch" aria-label="写回配置分区" />
+        <div v-if="writebackSection === 'connection'" class="at-definition">
           <div class="at-sec t-14 fw-600 at-sec-row">
-            <span>写回（同步，决定动作结果）<a-tag v-if="cfgMark" class="at-mark">{{ cfgMark }}</a-tag></span>
+            <span>写回（同步，决定动作结果）</span>
             <span class="at-tool">
               <template v-if="isDraft">
                 <span class="t-12" :class="dirty ? 'c-warning' : 'c-3'">{{ dirty ? '有未保存的修改' : real ? '已保存并生效' : de.locked.value ? '历史变更单已锁定' : '草稿已保存' }}</span>
@@ -716,11 +722,11 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
           </div>
           <a-descriptions :column="{ xs: 1, sm: 1, md: 2 }" bordered size="small" class="at-desc">
             <a-descriptions-item label="外部系统">
-              {{ eff.system }}<span v-if="eff.sysId" class="num"> · {{ eff.sysId }}</span><span v-if="cfgMark && cfgBase && cfgBase.sysId !== eff.sysId"> · 原 {{ resolvedSystem({ ...cur, ...cfgBase }).system }}</span>
+              {{ eff.system }}<span v-if="eff.sysId" class="num"> · {{ eff.sysId }}</span>
             </a-descriptions-item>
-            <a-descriptions-item label="接口"><span class="num">{{ eff.endpoint }}</span></a-descriptions-item>
+            <a-descriptions-item label="接口"><span class="num at-ell" :title="eff.endpoint">{{ eff.endpoint }}</span></a-descriptions-item>
             <a-descriptions-item label="HTTP 字段映射" :span="2">{{ eff.httpMapping ? '已配置 · HTTP 字段映射' : '平台标准请求和响应' }}</a-descriptions-item>
-            <a-descriptions-item label="幂等键" :span="2"><span class="num">{{ eff.idemKey }}</span><span v-if="sys"> · 请求头 {{ sys.idemKey }}</span></a-descriptions-item>
+            <a-descriptions-item label="幂等键" :span="2"><span class="num at-ell" :title="eff.idemKey + (sys ? ` · 请求头 ${sys.idemKey}` : '')">{{ eff.idemKey }}<template v-if="sys"> · 请求头 {{ sys.idemKey }}</template></span></a-descriptions-item>
             <a-descriptions-item label="超时"><span class="at-ell" :title="eff.timeout">{{ eff.timeout }}</span></a-descriptions-item>
             <a-descriptions-item label="重试"><span class="at-ell" :title="eff.retry">{{ eff.retry }}</span></a-descriptions-item>
             <a-descriptions-item label="超时处理" :span="2">
@@ -728,39 +734,91 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
               <span v-else class="c-warning at-ell" :title="`结果未知 · 待对账：不重试，${UNKNOWN_FOLLOWUP}`"><QuestionCircleOutlined /> 结果未知 · 待对账：不重试，{{ UNKNOWN_FOLLOWUP }}</span>
             </a-descriptions-item>
           </a-descriptions>
+        </div>
+        <template v-else-if="writebackSection === 'edits'">
           <div class="at-sec t-14 fw-600 at-sec-row">
             <span>本体编辑（写回成功后提交）</span>
             <a-tooltip :title="editTip"><a-button size="small" :disabled="!canEdit" @click="openAdd('edits')">新增编辑</a-button></a-tooltip>
           </div>
-          <a-table :columns="editCols" :data-source="wbEdits" :pagination="false" size="small" row-key="_key" :row-class-name="delRow">
+          <div ref="editViewport" class="paged-scroll at-table-viewport"><a-table :columns="editCols" :data-source="visibleEdits" :pagination="false" size="small" row-key="_key" :row-class-name="delRow">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'field'">{{ mappingDescription(record.field, record.obj) }}</template>
               <template v-else-if="column.key === '_mark'"><a-tag v-if="record._mark">{{ record._mark }}</a-tag></template>
               <template v-else-if="column.key === '_op'">
                 <a-space v-if="record._mark === '删除'"><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="restoreItem('edits', record._key)">恢复</button></a-space>
-                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="openEdit('edits', record._key)">编辑</button><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="delItem('edits', record._key)">删除</button></a-space>
+                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" title="编辑本体编辑" aria-label="编辑本体编辑" @click="openEdit('edits', record._key)"><EditOutlined /></button><button type="button" class="ui-text-btn" :disabled="!canEdit" title="删除本体编辑" aria-label="删除本体编辑" @click="delItem('edits', record._key)"><DeleteOutlined /></button></a-space>
               </template>
             </template>
-          </a-table>
+          </a-table></div>
+          <AppPagination v-model:page="editPage" :size="editSize" :total="wbEdits.length" variant="simple" :empty="false" />
+        </template>
+        <template v-else-if="writebackSection === 'effects'">
           <div class="at-sec t-14 fw-600 at-sec-row">
             <span>副作用（异步，失败不影响动作结果）</span>
             <a-tooltip :title="editTip"><a-button size="small" :disabled="!canEdit" @click="openAdd('effects')">新增副作用</a-button></a-tooltip>
           </div>
-          <a-table :columns="effectCols" :data-source="wbEffects" :pagination="false" size="small" row-key="_key" :row-class-name="delRow">
+          <div ref="effectViewport" class="paged-scroll at-table-viewport"><a-table :columns="effectCols" :data-source="visibleEffects" :pagination="false" size="small" row-key="_key" :row-class-name="delRow">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'note'">{{ mappingDescription(record.note, '') }}</template>
               <template v-else-if="column.key === '_mark'"><a-tag v-if="record._mark">{{ record._mark }}</a-tag></template>
               <template v-else-if="column.key === '_op'">
                 <a-space v-if="record._mark === '删除'"><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="restoreItem('effects', record._key)">恢复</button></a-space>
-                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="openEdit('effects', record._key)">编辑</button><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="delItem('effects', record._key)">删除</button></a-space>
+                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" title="编辑副作用" aria-label="编辑副作用" @click="openEdit('effects', record._key)"><EditOutlined /></button><button type="button" class="ui-text-btn" :disabled="!canEdit" title="删除副作用" aria-label="删除副作用" @click="delItem('effects', record._key)"><DeleteOutlined /></button></a-space>
               </template>
             </template>
-          </a-table>
-        </div>
-        <div class="at-ov-right">
-          <div class="at-sec t-14 fw-600">执行顺序</div>
-          <StatusTimeline :items="flow" />
-        </div>
+          </a-table></div>
+          <AppPagination v-model:page="effectPage" :size="effectSize" :total="wbEffects.length" variant="simple" :empty="false" />
+        </template>
+        <StatusTimeline v-else :items="flow" class="at-order" />
+      </div>
+
+
+    </div>
+  </div>
+
+  <a-drawer :open="secondaryOpen" title="运行与引用" :width="'min(1180px, 94vw)'" :body-style="{display:'flex',flexDirection:'column',minHeight:0,padding:0}" @close="tab = lastConfigTab">
+    <a-tabs v-model:active-key="tab" class="secondary-tabs"><a-tab-pane key="used" tab="引用规则" /><a-tab-pane key="monitor" tab="运行概况" /><a-tab-pane key="runs" tab="执行记录" /></a-tabs>
+      <div v-if="tab === 'used'" class="at-body">
+          <div class="at-sec t-14 fw-600 at-sec-row">
+            <span>使用该动作的规则与告警<InfoTip text="点规则编号在当前页查看规则" /></span>
+          </div>
+          <div v-if="live && usedState.error" role="alert">引用规则加载失败：{{ usedState.error }} <a-button type="link" @click="loadUsedBy">重试</a-button></div>
+          <div v-else ref="usedViewport" class="paged-scroll at-table-viewport"><a-table :loading="live && (!ready || usedState.loading)" :columns="usedCols" :data-source="visibleUsedBy" :pagination="false" size="small" table-layout="fixed" row-key="id"
+            :locale="{ emptyText: live && (!ready || usedState.loading) ? '正在加载引用规则…' : '暂无规则使用，可从问数、动作中心或对象详情发起' }">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'rule'"><ObjRef kind="rule" :id="record.id">{{ record.id }}</ObjRef><span class="c-1 at-gap">{{ record.name }}</span></template>
+              <template v-else-if="column.key === 'alerts'">
+                <span class="num">{{ record.alerts }}</span><span v-if="record.open" class="t-12 c-warning num">（待处理 {{ record.open }}）</span>
+              </template>
+            </template>
+          </a-table></div>
+        <AppPagination v-model:page="usedPage" :size="usedSize" :total="usedBy.length" variant="simple" :empty="false" />
+      </div>
+      <div v-else-if="tab === 'monitor'" class="at-body">
+        <div class="at-monitor">
+          <section class="at-monitor-section">
+            <h3 class="t-16">执行统计</h3>
+            <a-spin v-if="real && (!ready || statsLoading)" />
+            <a-alert v-else-if="statsError" type="error" :message="statsError" show-icon />
+            <div v-else class="at-stats">
+              <div><span>执行次数</span><strong class="num">{{ fmtInt(stats.total) }}</strong></div>
+              <div><span>成功率</span><strong class="num">{{ stats.total ? fmtPct(stats.rate, 1) : '—' }}</strong></div>
+              <div><span>失败</span><strong class="num" :class="{ 'c-error': stats.failed }">{{ stats.failed }}</strong></div>
+              <div><span>结果未知</span><strong class="num" :class="{ 'c-warning': stats.unknown }">{{ stats.unknown }}</strong></div>
+            </div>
+            <div v-if="!statsLoading && !statsError && stats.total" class="at-chart"><a-spin v-if="trendLoading" /><a-alert v-else-if="trendError" type="error" :message="trendError" show-icon /><EChart v-else :option="chartOption" /></div>
+            <a-empty v-else-if="(!real || ready) && !statsLoading && !statsError" description="暂无执行记录" />
+          </section>
+          <section class="at-monitor-section">
+            <h3 class="t-16">最近异常</h3>
+            <a-spin v-if="real && (!ready || abnormalLoading)" />
+            <a-alert v-else-if="abnormalError" type="error" :message="abnormalError" show-icon />
+            <a-empty v-else-if="!recentAbnormal.length" description="暂无异常记录" />
+            <div v-for="r in recentAbnormal" :key="r.id" class="at-abn" :title="`${r.id} · ${r.at} · ${r.status} · ${r.code}`">
+              <button type="button" class="ui-text-btn num" @click="drawer.open('action', r.id)">{{ r.id }}</button>
+              <span class="at-ell">{{ r.at }}</span><span :class="r.status === '失败' ? 'c-error' : 'c-warning'">{{ r.status }}</span>
+            </div>
+          </section>
         </div>
       </div>
 
@@ -770,8 +828,8 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
           <a-segmented v-model:value="runFilter" :options="RUN_FILTERS.map(value => ({ value, label: value === '审批中' ? '历史待处理' : value }))" size="small" />
           <InfoTip text="规则生成的动作先待确认，确认人确认后才提交；点编号查看过程" />
         </div>
-        <div class="paged-scroll">
-          <a-table :columns="runCols" :data-source="runs.items" :pagination="false" size="middle" row-key="id"
+        <div ref="runsViewport" class="paged-scroll at-table-viewport">
+          <a-table :columns="fitColumns(runCols)" :data-source="runs.items" :pagination="false" size="small" table-layout="fixed" row-key="id"
             :locale="{ emptyText: cur.status === '草稿' ? '草稿未发布，暂无执行记录' : '没有符合条件的执行记录' }">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'id'"><button type="button" class="ui-text-btn num" @click="drawer.open('action', record.id)">{{ record.id }}</button></template>
@@ -795,8 +853,7 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
         <AppPagination v-model:page="rq.page.value" v-model:size="rq.size.value" variant="full" :total="runs.total" :default-size="rq.defaultSize" :empty="false" />
       </div>
 
-    </div>
-  </div>
+  </a-drawer>
   <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="onStart" />
   <NewActionEventForm v-if="real" :assistant-draft="assistantDraft" v-model:open="createOpen" kind="action" :options="createOptions" :row-forms="FORMS" @saved="onCreated" />
   <ActionTrialForm v-if="real && cur.id" :key="dryKey()" v-model:open="trialOpen" :action="cur" :cr="isDraft ? draft?.id : undefined"
@@ -805,16 +862,17 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
     <ActionPolicyEditor v-if="policyOpen" ref="policyEditor" :initial="policyInitial" :params="paramSec.rows.value.map(r => r.data)" />
   </a-modal>
   <a-modal v-model:open="editor.open" :title="`${editor.key === null ? '新增' : '编辑'}${editorDef.title}`" ok-text="确定" cancel-text="取消" :width="real && editor.sec === 'config' ? 'min(900px, 94vw)' : real && (editor.sec === 'edits' || editor.sec === 'effects') ? 'min(820px, 94vw)' : 'min(520px, 94vw)'" :body-style="real && editor.sec === 'config' ? { maxHeight: '65vh', overflowY: 'auto' } : { maxHeight: '72vh', overflowY: 'auto' }" @ok="saveEditor">
-    <ActionExecutionEditor v-if="real && editor.open && (editor.sec === 'edits' || editor.sec === 'effects')" ref="executionEditor" v-model="editor.form" :section="editor.sec" :action="cur" :params="flat(paramSec.rows.value)" />
-    <a-form v-else layout="vertical" class="at-form">
+    <ActionExecutionEditor v-if="real && editor.open && (editor.sec === 'edits' || editor.sec === 'effects')" ref="executionEditor" v-model="editor.form" :disabled="!canEdit" :section="editor.sec" :action="cur" :params="flat(paramSec.rows.value)" />
+    <a-form v-else layout="vertical" class="at-form" :disabled="!canEdit">
       <ActionParamFunctionEditor v-if="real && editor.open && editor.sec === 'params'" ref="paramFunctionEditor" v-model="editor.form.def" :params="flat(paramSec.rows.value)" :parameter-api="editor.form.api" />
+      <a-form-item v-if="real && editor.sec === 'conds'" label="引用业务条件（可选）"><ConditionReferencePicker v-model:value="editor.form.expr" :object-type="cur.targetKind" :disabled="!canEdit" @selected="row => Object.assign(editor.form,{kind:'上下文对象',name:editor.form.name||'核验已发布业务条件',fail:'未满足：'+row.name})" /></a-form-item>
       <a-form-item v-for="f in editorDef.fields().filter(f => !(real && editor.sec === 'params' && f.k === 'def' && parameterComputed))" :key="f.k" :label="f.label" :required="f.required && f.k !== 'api'">
-        <HttpEndpointSelect v-if="real && editor.sec === 'config' && f.k === 'endpoint'" v-model="editor.form" />
+        <HttpEndpointSelect v-if="real && editor.sec === 'config' && f.k === 'endpoint'" v-model="editor.form" :disabled="!canEdit" />
         <DefinitionCodeInput v-else-if="f.k === 'api'" v-model:value="editor.form[f.k]" :disabled="!canEdit || editor.key !== null" />
         <a-select v-else-if="f.kind === 'select'" v-model:value="editor.form[f.k]" :options="f.options" />
         <a-switch v-else-if="f.kind === 'switch'" v-model:checked="editor.form[f.k]" />
         <a-textarea v-else-if="f.kind === 'textarea'" v-model:value="editor.form[f.k]" :rows="2" />
-        <a-input v-else v-model:value="editor.form[f.k]" :disabled="f.k === 'endpoint' && editor.sec === 'config' && !editor.form.sysId" />
+        <a-input v-else v-model:value="editor.form[f.k]" :disabled="!canEdit || (f.k === 'endpoint' && editor.sec === 'config' && !editor.form.sysId)" />
       </a-form-item>
       <ActionHttpMappingEditor v-if="real && editor.open && editor.sec === 'config' && editor.form.sysId && !databaseWriteback && !editor.form.httpEndpointId" ref="httpMappingEditor" v-model="editor.form.httpMapping" :params="flat(paramSec.rows.value).filter(p => p._mark !== '删除')" :target-object="cur.targetKind" />
       <p v-if="editor.sec === 'config' && databaseWriteback" class="t-12 c-3">数据库字段映射与独立写账号在外部系统“数据库写回授权”中配置；这里填写逻辑接口说明与幂等键规则。</p>
@@ -835,28 +893,28 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
 .at-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .at-pager { flex: 1; min-height: 0; }
 .at-detail { flex: 1; min-width: 0; }
-.at-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 52px; padding: 8px 16px; flex: none; }
+.at-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--detail-header-padding); flex: none; }
 .at-head :deep(.ant-tag) { margin-inline-end: 0; }
+.at-title { min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .at-sp { flex: 1; }
-.at-tabs { padding: 0 16px; flex: none; }
+.at-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
 .at-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.at-body { flex: 1; min-width: 0; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
-.at-ov { overflow: auto; }
-.at-ov-content { display: flex; width: 100%; min-width: 0; gap: 16px; flex: none; min-height: 100%; }
-.at-ov-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.at-ov-right { width: 400px; flex: none; display: flex; flex-direction: column; gap: 8px; padding-left: 16px; border-left: var(--border); }
+.at-body { flex: 1; min-width: 0; min-height: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
+.at-definition { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; max-width: 1100px; }
+.at-table-viewport { flex: 1; min-width: 0; min-height: 0; }
+.at-table-viewport :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.at-section-switch { align-self: flex-start; flex: none; }
+.at-monitor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); min-width: 0; }
+.at-monitor-section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.at-order { min-width: 0; }
 .at-sec { margin-top: 4px; }
 .at-sec-row { display: flex; justify-content: space-between; align-items: center; }
 .at-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .at-stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 12px; border: var(--border); border-radius: var(--radius); white-space: nowrap; }
 .at-desc.at-desc :deep(.ant-descriptions-view > table) { table-layout: fixed; width: 100%; }
 .at-desc :deep(.ant-descriptions-item-label) { width: 96px; white-space: nowrap; }
-.at-desc :deep(.ant-descriptions-item-content) { white-space: normal; overflow-wrap: anywhere; }
-.at-desc .at-ell { white-space: normal; overflow-wrap: anywhere; }
-@media (max-width: 1480px) {
-  .at-ov-content { flex-direction: column; }
-  .at-ov-right { width: 100%; border-left: 0; border-top: var(--border); padding-left: 0; padding-top: 12px; }
-}
+.at-desc :deep(.ant-descriptions-item-content) { min-width: 0; overflow: hidden; }
+.at-desc :deep(.ant-descriptions-item-content), .at-desc :deep(.ant-descriptions-item-label) { padding: 8px 12px; }
 .at-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .at-nw { white-space: nowrap; }
 .at-chart { height: 180px; }
@@ -866,14 +924,16 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
 .at-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
 .at-code { font-family: Menlo, Consolas, "Noto Sans Mono CJK SC", monospace; color: var(--g9); }
 .at-gap { margin-left: 4px; }
-.at-cond { display: grid; grid-template-columns: 96px 160px 1fr; gap: 8px; align-items: center; padding: 6px 0; border-bottom: var(--border); }
-.at-cond-f { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.at-policy-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 
 
 .at-mark { margin-left: 8px; }
 .at-form :deep(.ant-form-item) { margin-bottom: 12px; }
+@media (max-height: 800px) {
+  .at-head { padding: 12px 16px; }
+  .at-body { padding: 12px 16px; gap: var(--space-2); }
+  .at-desc :deep(.ant-descriptions-item-content), .at-desc :deep(.ant-descriptions-item-label) { padding: 6px 10px; }
+}
 :deep(.at-del td) { text-decoration: line-through; color: var(--g8); }
 button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
 button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }

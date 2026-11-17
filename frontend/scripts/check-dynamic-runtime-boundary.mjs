@@ -27,6 +27,10 @@ const imports = {
   '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
   '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(12) }) },
   '@/composables/useUnsavedGuard': { useUnsavedGuard: () => {}, confirmDiscard: async () => true },
+  './localEffects': { localEffectsPending: () => false, localEffectsText: () => '' },
+  '@/composables/useDebouncedRef': { useDebouncedRef: source => source },
+  '@/tableColumns': { fitColumns: columns => columns },
+  '@/composables/useDebouncedRef': { useDebouncedRef: value => vue.ref(value) },
   '@/theme': { BRAND: '#123', GRAY: {} },
   '@/mock/paginate': { paginate: () => emptyPage },
   '@/mock/actions': { ACTIONS: [], ACTION_NAMES: [], ACTION_SYSTEMS: [], ACTION_META: {}, OBJ_KIND_LABEL: {}, stageAction: () => { throw Error('mock write'); } },
@@ -51,7 +55,7 @@ function load(file, expose) {
   assert.equal(compileTemplate({ source: descriptor.template.content, filename: file, id: file }).errors.length, 0);
   const { outputText } = ts.transpileModule(`${descriptor.scriptSetup.content}\n${expose}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const exports = {};
-  runInNewContext(outputText, { exports, AbortController, window: { setTimeout }, require: (name) => {
+  runInNewContext(outputText, { exports, AbortController, clearTimeout() {}, window: { setTimeout, clearTimeout() {} }, require: (name) => {
     if (name in imports) return imports[name];
     if (name.endsWith('.vue')) return {};
     throw Error(`Missing dependency ${name}`);
@@ -81,6 +85,6 @@ assert.equal(actions.callOf('重名动作', 'retired-missing-id'), '--');
 actions.pinned.value = 'DBACT';
 actions.remote.detail = { id: 'DBACT', typeId: 'A2', action: '真实免审动作', status: '待确认', source: { type: '手动' }, log: [], objKind: 'product', objLabel: '真实商品' };
 await actions.submit();
-assert.equal(messages.at(-1), '已提交：真实免审动作，成功');
+assert.equal(messages.at(-1), '已确认：真实免审动作，成功');
 actionScope.stop();
 console.log('dynamic runtime boundary checks passed');

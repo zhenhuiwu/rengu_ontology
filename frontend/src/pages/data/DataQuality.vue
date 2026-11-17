@@ -9,6 +9,7 @@ import AppPagination from '@/components/AppPagination.vue';
 import { fetchCurrentAfterWrite } from '@/api/static';
 import InfoTip from '@/components/InfoTip.vue';
 import { usePagedQuery } from '@/composables/usePagedQuery';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import { useDrawer } from '@/composables/useDrawer';
 import { useReadonly } from '@/composables/useReadonly';
 import { paginate } from '@/mock';
@@ -28,7 +29,8 @@ const KINDS: CheckKind[] = ['新鲜度', '记录时效', '空值率', '唯一性
 const typeF = computed({ get: () => q('type') || undefined, set: (v?: string) => setQuery({ type: v || undefined }) });
 const kindF = computed({ get: () => q('kind') || undefined, set: (v?: string) => setQuery({ kind: v || undefined }) });
 const resultF = computed({ get: () => q('result') || '全部', set: (v: string) => setQuery({ result: v === '全部' ? undefined : v }) });
-const pq = usePagedQuery({ defaultSize: 10, filters: [typeF, kindF, resultF] });
+const tableEl = ref<HTMLElement | null>(null), historyEl = ref<HTMLElement | null>(null);
+const pq = usePagedQuery({ defaultSize: 10, filters: [typeF, kindF, resultF], adaptive: { container: tableEl, rowHeight: 64, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50 } });
 const state = reactive<{ key: string; items: QualityCheck[]; objects: QualityObject[]; total: number; cutoff: string; summary: QualitySummary; error: string; loading: boolean }>({ key: '', items: [], objects: [], total: 0, cutoff: '', summary: { total: 0, passed: 0, failed: 0, unrun: 0, lastRun: '' }, error: '', loading: false });
 const metaContext = ref('');
 const automaticScheduling = ref(false), schedulingTimezone = ref('');
@@ -66,13 +68,14 @@ const cols = fitColumns([
   { title: '检查', dataIndex: 'kind', key: 'kind', width: 90 }, { title: '规则', dataIndex: 'rule', key: 'rule', width: 180, ellipsis: true },
   { title: '阈值', dataIndex: 'threshold', key: 'threshold', width: 110 }, { title: '最近结果', key: 'actual', width: 260, ellipsis: true },
   { title: '结果', key: 'result', width: 80 },
-  ...(real ? [{ title: '调度', key: 'schedule', width: 170 }, { title: '定义状态', key: 'definition', width: 150 }, { title: '操作', key: 'edit', width: 100 }] : []), { title: '最近运行', key: 'lastRun', width: 140 },
-]);
-const selected = computed(() => checks.value.find((c) => c.id === q('check')) ?? rows.value[0]);
-const HSIZE = 10; const hpage = ref(1);
+  ...(real ? [{ title: '调度', key: 'schedule', width: 170 }, { title: '定义状态', key: 'definition', width: 150 }, { title: '操作', key: 'edit', width: 150 }] : []), { title: '最近运行', key: 'lastRun', width: 140 },
+]).map(column => ({ ...column, ellipsis: true }));
+const selected = computed(() => q('check') ? checks.value.find((c) => c.id === q('check')) : rows.value[0]);
+const hpage = ref(1);
+const { size: historySize } = useAdaptivePageSize({ container: historyEl, rowHeight: 36, rowSelector: '.dq-hrow', reserve: 0, min: 1, max: 50, onSizeChange: () => { hpage.value = 1; } });
 const history = reactive<{ key: string; items: QualityRun[]; total: number; error: string }>({ key: '', items: [], total: 0, error: '' });
-const historyKey = () => JSON.stringify([contextKey(), selected.value?.id, hpage.value]);
-const hist = computed(() => real ? history.key === historyKey() ? history : { items: [], total: 0 } : paginate(selected.value?.history ?? [], { page: hpage.value, size: HSIZE }));
+const historyKey = () => JSON.stringify([contextKey(), selected.value?.id, hpage.value, historySize.value]);
+const hist = computed(() => real ? history.key === historyKey() ? history : { items: [], total: 0 } : paginate(selected.value?.history ?? [], { page: hpage.value, size: historySize.value }));
 const histFails = computed(() => hist.value.items.filter((r) => r.result === '失败').length);
 let histSeq = 0; const historyScope = ref('');
 async function loadHistory() {
@@ -82,7 +85,7 @@ async function loadHistory() {
   Object.assign(history, { key, items: [], total: historyScope.value === scope ? history.total : 0, error: '' });
   historyScope.value = scope;
   if (!id || selected.value?.hasPublished === false) return;
-  try { const r = await fetchQualityRuns(id, hpage.value, HSIZE); if (seq === histSeq && key === historyKey()) Object.assign(history, r); }
+  try { const r = await fetchQualityRuns(id, hpage.value, historySize.value); if (seq === histSeq && key === historyKey()) Object.assign(history, r); }
   catch (e) { if (seq === histSeq && key === historyKey()) history.error = errorText(e); }
 }
 watch(() => selected.value?.id, () => { hpage.value = 1; });
@@ -165,14 +168,13 @@ async function saveDefinition() {
   finally { if (current()) busy.value = false; }
 }
 
+const summaryOpen = ref(false);
 </script>
 
 <template>
   <Teleport defer to="#page-extra">
+    <a-button @click="summaryOpen = true">检查概况</a-button>
     <a-space wrap>
-      <span v-if="real" class="t-12 c-3">我的质量检查</span>
-      <span class="t-12 c-3">检测数据快照 <span class="num">{{ dataCutoff }}</span></span>
-      <span class="t-12 c-3">最近运行 <span class="num">{{ lastRun || '—' }}</span></span>
       <a-tooltip :title="reason"><a-button :disabled="readonly || busy" @click="openNew">新建检查</a-button></a-tooltip>
       <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || busy || (real && !totalCount)" @click="runNow(true)">全部运行</a-button></a-tooltip>
     </a-space>
@@ -197,12 +199,6 @@ async function saveDefinition() {
   </a-drawer>
   <div class="dq">
     <div v-if="state.error" role="alert">加载失败：{{ state.error }} <button type="button" class="ui-text-btn" @click="loadList">重试</button></div>
-    <div class="dq-sum">
-      <div class="panel dq-kpi"><div class="t-14 c-2">{{ real ? '生效检查项' : '检查项' }}<InfoTip v-if="!real" :text="`覆盖 ${objects.length} 个对象类型`" /></div><div class="t-kpi fw-600 num c-1">{{ totalCount }}</div></div>
-      <div class="panel dq-kpi"><div class="t-14 c-2">通过</div><div class="dq-kv"><span class="t-kpi fw-600 num c-1">{{ passedCount }}</span><span class="t-14 c-2 num">{{ passRate }}{{ totalCount ? '%' : '' }}</span></div></div>
-      <div class="panel dq-kpi"><div class="t-14 c-2">失败<InfoTip :text="`${real ? '本页' : ''}涉及 ${failedTypes.size} 个对象类型`" /></div><div class="t-kpi fw-600 num tl-failed">{{ failedCount }}</div></div>
-    </div>
-
     <div class="dq-main">
       <div class="panel dq-left">
         <div class="dq-filters">
@@ -212,13 +208,13 @@ async function saveDefinition() {
             <a-radio-button v-for="k in ['全部', '通过', '失败']" :key="k" :value="k">{{ k }}</a-radio-button>
           </a-radio-group>
         </div>
-        <div class="dq-table" :class="{ 'paged-scroll': pq.overflow.value }">
+        <div ref="tableEl" class="dq-table" :class="{ 'paged-scroll': pq.overflow.value }">
           <a-table size="small" row-key="id" :loading="state.loading" :columns="cols" :data-source="paged.items" :pagination="false" :custom-row="rowProps" table-layout="fixed">
             <template #bodyCell="{ column, record }">
               <template v-if="real && column.key === 'schedule'">
-                <div>{{ record.schedule }} · {{ record.scheduleStatus }}</div>
-                <div v-if="record.nextRun" class="t-12 c-3 num">下次 {{ record.nextRun }}</div>
-                <a-tooltip v-if="record.scheduleError" :title="record.scheduleError"><span class="t-12 tl-attention">{{ record.scheduleError }}</span></a-tooltip>
+                <div class="dq-ellip" :title="`${record.schedule} · ${record.scheduleStatus}`">{{ record.schedule }} · {{ record.scheduleStatus }}</div>
+                <div v-if="record.scheduleError" class="t-12 tl-attention dq-ellip" :title="record.scheduleError">{{ record.scheduleError }}</div>
+                <div v-else-if="record.nextRun" class="t-12 c-3 num dq-ellip" :title="record.nextRun">下次 {{ record.nextRun }}</div>
               </template>
               <template v-else-if="real && column.key === 'definition'">
                 <span v-if="record.retired" class="c-3">已退休</span>
@@ -230,8 +226,8 @@ async function saveDefinition() {
                 <a-button type="link" size="small" :disabled="readonly || busy || record.retired || record.hasPublished === false || !!record.pending && record.pending.status !== '草稿'" @click="deleteCheck(record)">删除</a-button>
               </a-space>
               <span v-else-if="column.key === 'type'">
-                <button v-if="record.result === '失败'" type="button" class="ui-text-btn" @click.stop="openType(record.typeKey)">{{ record.typeName }}</button>
-                <span v-else class="c-1">{{ record.typeName }}</span>
+                <button v-if="record.result === '失败'" type="button" class="ui-text-btn dq-ellip" :title="record.typeName" @click.stop="openType(record.typeKey)">{{ record.typeName }}</button>
+                <span v-else class="c-1 dq-ellip" :title="record.typeName">{{ record.typeName }}</span>
               </span>
               <a-tooltip v-else-if="column.key === 'actual'" :title="record.actual"><span :class="record.result === '失败' ? 'tl-failed' : 'c-2'">{{ record.actual }}</span></a-tooltip>
               <span v-else-if="column.key === 'result'" class="dq-res" :class="tl(record.result)"><span class="dq-dot" aria-hidden="true" />{{ record.result }}</span>
@@ -242,7 +238,8 @@ async function saveDefinition() {
         <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" :empty="false" unit="项" class="dq-pager" />
       </div>
 
-      <div v-if="selected" class="panel dq-right">
+      <a-drawer :open="!!q('check')" title="检查运行记录" :width="'min(640px, 100vw)'" :body-style="{ display: 'flex', flexDirection: 'column', minHeight: 0, padding: 0 }" @close="setQuery({ check: undefined })">
+      <div v-if="selected" class="dq-right">
         <div class="panel-head">
           <span class="t-16 fw-600">运行历史</span>
           <a-tooltip :title="reason"><a-button size="small" :disabled="readonly || busy || selected.retired || selected.hasPublished === false" @click="runNow(false)">立即运行</a-button></a-tooltip>
@@ -259,7 +256,7 @@ async function saveDefinition() {
           </div>
         </div>
         <div v-if="history.error" role="alert">历史加载失败：{{ history.error }}</div>
-        <div class="dq-hist">
+        <div ref="historyEl" class="dq-hist">
           <div v-for="r in hist.items" :key="r.id ?? r.time" class="dq-hrow">
             <span class="num c-2 dq-htime">{{ r.time }}</span>
             <a-tooltip v-if="r.trigger === 'scheduled'" :title="`计划时点：${r.scheduledAt ?? '—'}`"><span class="t-12 c-3">定时</span></a-tooltip>
@@ -268,10 +265,21 @@ async function saveDefinition() {
             <span class="num c-3 dq-hms">{{ (r.ms / 1000).toFixed(1) }} 秒</span>
           </div>
         </div>
-        <AppPagination v-model:page="hpage" variant="simple" :total="hist.total" :size="HSIZE" :empty="false" unit="次运行" class="dq-pager" />
+        <AppPagination v-model:page="hpage" variant="simple" :total="hist.total" :size="historySize" :empty="false" unit="次运行" class="dq-pager" />
       </div>
+      <a-empty v-else description="该检查不在当前页，请重新选择" />
+      </a-drawer>
     </div>
   </div>
+  <a-drawer :open="summaryOpen" title="检查概况" :width="'min(840px, 94vw)'" @close="summaryOpen = false">
+    <p class="c-3">检测数据快照 {{ dataCutoff }} · 最近运行 {{ lastRun || '—' }}</p>
+    <div class="dq-sum">
+      <div class="panel dq-kpi"><div class="t-14 c-2">{{ real ? '生效检查项' : '检查项' }}<InfoTip v-if="!real" :text="`覆盖 ${objects.length} 个对象类型`" /></div><div class="t-kpi fw-600 num c-1">{{ totalCount }}</div></div>
+      <div class="panel dq-kpi"><div class="t-14 c-2">通过</div><div class="dq-kv"><span class="t-kpi fw-600 num c-1">{{ passedCount }}</span><span class="t-14 c-2 num">{{ passRate }}{{ totalCount ? '%' : '' }}</span></div></div>
+      <div class="panel dq-kpi"><div class="t-14 c-2">失败<InfoTip :text="`${real ? '本页' : ''}涉及 ${failedTypes.size} 个对象类型`" /></div><div class="t-kpi fw-600 num tl-failed">{{ failedCount }}</div></div>
+    </div>
+
+  </a-drawer>
 </template>
 
 <style scoped>
@@ -282,18 +290,19 @@ async function saveDefinition() {
 .dq-hfail { margin-left: auto; }
 .dq-main { flex: 1; min-width: 0; min-height: 0; display: flex; gap: var(--gap); }
 .dq-left { flex: 1 1 0; min-width: 0; overflow: hidden; }
-.dq-right { width: 460px; min-width: 0; flex: none; overflow: hidden; }
+.dq-right { display: flex; flex-direction: column; width: 100%; flex: 1; min-width: 0; min-height: 0; }
 .dq-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px; flex: none; }
 .dq-sel { width: 160px; }
 .dq-table { flex: 1; min-width: 0; min-height: 0; max-width: 100%; overflow: auto; padding: 0 16px; }
 .dq-table :deep(.ant-table-row) { cursor: pointer; }
+.dq-table :deep(.ant-table-cell) { white-space: nowrap; }
 .dq-table :deep(.dq-row-on > td) { background: var(--brand-bg) !important; }
 .dq-pager { padding: 6px 16px 8px; }
 .dq-res { display: inline-flex; align-items: center; gap: 6px; }
 .dq-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .dq-hhead { padding: 0 16px 10px; border-bottom: var(--border); display: flex; flex-direction: column; gap: 4px; flex: none; }
 .dq-htitle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.dq-hist { flex: 1; min-height: 0; overflow: hidden; }
+.dq-hist { flex: 1; min-height: 0; overflow: auto; }
 .dq-hrow { display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 36px; border-bottom: var(--border); }
 .dq-htime { flex: none; width: 128px; }
 .dq-hres { flex: none; width: 52px; }
@@ -301,8 +310,6 @@ async function saveDefinition() {
 .dq-ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (max-width: 1100px) {
   .dq-sum { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
-  .dq-main { flex-direction: column; overflow: auto; }
-  .dq-left { flex: none; min-height: 360px; }
-  .dq-right { width: auto; flex: none; min-height: 240px; }
+  .dq-sel { width: min(160px, 100%); }
 }
 </style>

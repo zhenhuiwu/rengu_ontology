@@ -1,0 +1,130 @@
+{
+  "date": "2026-11-11",
+  "userAuthorizedLiveMigration": true,
+  "startingRevision": "data_0067_mirror_history",
+  "targetRevision": "qa_0070_goal_read_budget",
+  "ontologyId": 6,
+  "id": "QT-683bc6877be349e8b4825914bb620955",
+  "taskType": "relationship-integrity-v1",
+  "state": "completed",
+  "allowActions": false,
+  "actionRun": null,
+  "budget": {
+    "limit": 8,
+    "used": 4,
+    "remaining": 4,
+    "expiresAt": "2026-11-11 10:57:03",
+    "modelLimit": 12,
+    "modelUsed": 0,
+    "modelRemaining": 12,
+    "toolLimit": 12,
+    "toolUsed": 0,
+    "toolRemaining": 12
+  },
+  "summary": {
+    "status": "passed",
+    "orphans": 0,
+    "sourceRows": 59,
+    "targetRows": 9,
+    "checkedRows": 68,
+    "targetKeyNulls": 0,
+    "foreignKeyNulls": 0,
+    "targetKeyBlanks": 0,
+    "foreignKeyBlanks": 0,
+    "sourcePrimaryKeyNulls": 0,
+    "targetPrimaryKeyNulls": 0,
+    "sourcePrimaryKeyBlanks": 0,
+    "targetKeyDuplicateRows": 0,
+    "targetPrimaryKeyBlanks": 0,
+    "sourcePrimaryKeyDuplicateRows": 0,
+    "targetPrimaryKeyDuplicateRows": 0
+  },
+  "steps": [
+    {
+      "id": "source",
+      "state": "completed",
+      "attempts": 1,
+      "summary": {
+        "status": "passed",
+        "objectType": "PltPlatform",
+        "checkedRows": 59,
+        "primaryKeyNulls": 0,
+        "primaryKeyBlanks": 0,
+        "primaryKeyDuplicateRows": 0
+      }
+    },
+    {
+      "id": "target",
+      "state": "completed",
+      "attempts": 1,
+      "summary": {
+        "status": "passed",
+        "objectType": "EqpEquipment",
+        "checkedRows": 9,
+        "targetKeyNulls": 0,
+        "primaryKeyNulls": 0,
+        "targetKeyBlanks": 0,
+        "primaryKeyBlanks": 0,
+        "targetKeyDuplicateRows": 0,
+        "primaryKeyDuplicateRows": 0
+      }
+    },
+    {
+      "id": "relation",
+      "state": "completed",
+      "attempts": 1,
+      "summary": {
+        "status": "passed",
+        "orphans": 0,
+        "sourceRows": 59,
+        "targetRows": 9,
+        "checkedRows": 68,
+        "targetKeyNulls": 0,
+        "foreignKeyNulls": 0,
+        "targetKeyBlanks": 0,
+        "foreignKeyBlanks": 0,
+        "sourcePrimaryKeyNulls": 0,
+        "targetPrimaryKeyNulls": 0,
+        "sourcePrimaryKeyBlanks": 0,
+        "targetKeyDuplicateRows": 0,
+        "targetPrimaryKeyBlanks": 0,
+        "sourcePrimaryKeyDuplicateRows": 0,
+        "targetPrimaryKeyDuplicateRows": 0
+      }
+    }
+  ],
+  "sources": [
+    {
+      "objectType": "PltPlatform",
+      "sourceType": "PostgreSQL",
+      "readMode": "sql",
+      "readAt": "2026-11-11 10:42:10"
+    },
+    {
+      "objectType": "EqpEquipment",
+      "readAt": "2026-11-11 10:42:10",
+      "dataVersion": 12470,
+      "dataUpdatedAt": "2026-11-06 08:38:07",
+      "dataCheckedAt": "2026-11-06 08:38:07",
+      "mirrorCompleteness": "full",
+      "deletionsAligned": true,
+      "baselinePending": false,
+      "cdcPhase": "reconnecting"
+    }
+  ],
+  "warnings": [
+    {
+      "code": "REALTIME_FRESHNESS_UNKNOWN",
+      "message": "当前捕获数据可检查，但CDC尚未处于streaming，实时新鲜度未知",
+      "objectType": "EqpEquipment"
+    }
+  ],
+  "ownedTaskCount": 1,
+  "pauseFlagsUnchanged": true,
+  "businessRowsModified": false,
+  "workerScope": {
+    "ontologyId": 6,
+    "readOnly": true,
+    "actionTasksClaimed": false
+  }
+}

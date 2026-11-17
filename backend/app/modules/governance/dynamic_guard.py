@@ -3,12 +3,14 @@
 from sqlalchemy import String, and_, cast, false, or_, select, true
 
 from app.core.errors import Forbidden
+from app.common.auth import owns_current_workspace
 from app.modules.governance.policy import (
     decide,
-    effective_policies,
+    policy_states,
     load_definition,
     policy_graph,
     policy_roles,
+    operation_policy,
 )
 from app.modules.static.lineage import identity
 
@@ -16,6 +18,8 @@ REASON = "治理策略已过滤无法确认来源、版本或明文权限的历�
 
 
 async def context(session, user):
+    if owns_current_workspace(session, user):
+        return None
     definition = await load_definition(session)
     if not definition["resources"]:
         return None
@@ -27,12 +31,13 @@ async def context(session, user):
     cached = session.info.get("governance_runtime")
     if cached and cached[0] is definition and cached[1] is graph and cached[2] == key:
         return cached[3]
-    states = effective_policies(definition, graph)
+    states = await policy_states(session, definition)
+    selected = operation_policy(definition, roles, key[2], "read")
     allowed = {}
     for kind, versions in graph["originVersions"].items():
         allowed[kind] = {}
         for code, version in versions.items():
-            decision = decide(definition, states, roles, identity(kind, code), "read", key[2])
+            decision = decide(selected, states, roles, identity(kind, code), "read", key[2])
             if decision["allowed"] and decision["mask"] == "none":
                 allowed[kind][code] = version
     # Free-text records cannot be selectively masked without their original full provenance.

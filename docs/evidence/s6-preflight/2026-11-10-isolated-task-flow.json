@@ -1,0 +1,188 @@
+{
+  "checkedAt": "2026-11-10T15:26:43.733Z",
+  "environment": {
+    "isolatedDatabase": "rengu_test_s6_ui",
+    "databasePort": 55440,
+    "apiPort": 8001,
+    "frontend": "http://localhost:5282",
+    "actualServicesRestarted": false
+  },
+  "cases": {
+    "pageWaitingInputAndCompletion": {
+      "id": "QT-f3f69d5a2a7d4f9aa3b8814329266a45",
+      "state": "completed",
+      "logicalReads": 4,
+      "expectedNullForeignKeys": 1,
+      "expectedOrphans": 1,
+      "pageReloadKeptOriginalId": true,
+      "observedSummary": {
+        "status": "findings",
+        "orphans": 1,
+        "sourceRows": 3,
+        "targetRows": 2,
+        "checkedRows": 5,
+        "targetKeyNulls": 0,
+        "foreignKeyNulls": 1,
+        "targetKeyBlanks": 0,
+        "foreignKeyBlanks": 0,
+        "sourcePrimaryKeyNulls": 0,
+        "targetPrimaryKeyNulls": 0,
+        "sourcePrimaryKeyBlanks": 0,
+        "targetKeyDuplicateRows": 0,
+        "targetPrimaryKeyBlanks": 0,
+        "sourcePrimaryKeyDuplicateRows": 0,
+        "targetPrimaryKeyDuplicateRows": 0
+      },
+      "sources": [
+        {
+          "table": "qa_task_check_source",
+          "readAt": "2026-10-25 15:42:00",
+          "readMode": "sql",
+          "objectType": "QaTaskCheckSource",
+          "sourceType": "PostgreSQL"
+        },
+        {
+          "table": "qa_task_check_target",
+          "readAt": "2026-10-25 15:42:00",
+          "readMode": "sql",
+          "objectType": "QaTaskCheckTarget",
+          "sourceType": "PostgreSQL"
+        }
+      ]
+    },
+    "processCrashRecovery": {
+      "id": "QT-9a4990dd9e8246bfafb4f30ca9e6f763",
+      "state": "completed",
+      "budget": {
+        "limit": 8,
+        "used": 5,
+        "remaining": 3,
+        "expiresAt": "2026-11-10 23:17:01"
+      },
+      "attempts": [
+        {
+          "id": "source",
+          "attempts": 1,
+          "state": "completed"
+        },
+        {
+          "id": "target",
+          "attempts": 2,
+          "state": "completed"
+        },
+        {
+          "id": "relation",
+          "attempts": 1,
+          "state": "completed"
+        }
+      ],
+      "checkpointKept": true,
+      "leaseExpiredNaturally": true,
+      "abruptProcessExit": true,
+      "oldRequestMatches": 1,
+      "timing": {
+        "crashObservedUtc": "2026-11-10T15:03:07Z",
+        "processPrintedLeaseExpiry": "2026-11-10T15:06:06.553251Z",
+        "restartStartedUtc": "2026-11-10T15:06:48Z"
+      }
+    },
+    "budgetStop": {
+      "id": "QT-07a75115d7f8466e91ffa1088afd03a8",
+      "state": "budget_exhausted",
+      "budget": {
+        "limit": 8,
+        "used": 8,
+        "remaining": 0,
+        "expiresAt": "2026-11-10 23:34:28"
+      },
+      "steps": [
+        {
+          "id": "source",
+          "state": "budget_exhausted"
+        },
+        {
+          "id": "target",
+          "state": "pending"
+        },
+        {
+          "id": "relation",
+          "state": "pending"
+        }
+      ],
+      "conclusion": null,
+      "readReservationsAreAttempts": true
+    },
+    "cancel": {
+      "id": "QT-271743f991274772892011e2810ffcd7",
+      "state": "cancelled",
+      "budget": {
+        "limit": 8,
+        "used": 1,
+        "remaining": 7,
+        "expiresAt": "2026-11-10 23:34:29"
+      },
+      "steps": [
+        {
+          "id": "source",
+          "state": "cancelled"
+        },
+        {
+          "id": "target",
+          "state": "pending"
+        },
+        {
+          "id": "relation",
+          "state": "pending"
+        }
+      ]
+    },
+    "pause": {
+      "id": "QT-6c2c6aba5dd942e6a45739e62e4b94a0",
+      "state": "cancelled",
+      "used": 0,
+      "resumeHttpStatus": 409,
+      "workersDidNotAdvance": true,
+      "cancellationAllowed": true,
+      "finalTasks": [
+        {
+          "id": "QT-6c2c6aba5dd942e6a45739e62e4b94a0",
+          "state": "cancelled",
+          "used": 0
+        },
+        {
+          "id": "QT-271743f991274772892011e2810ffcd7",
+          "state": "cancelled",
+          "used": 1
+        },
+        {
+          "id": "QT-07a75115d7f8466e91ffa1088afd03a8",
+          "state": "budget_exhausted",
+          "used": 8
+        },
+        {
+          "id": "QT-f3f69d5a2a7d4f9aa3b8814329266a45",
+          "state": "completed",
+          "used": 4
+        },
+        {
+          "id": "QT-9a4990dd9e8246bfafb4f30ca9e6f763",
+          "state": "completed",
+          "used": 5
+        }
+      ]
+    }
+  },
+  "viewportWidths": [
+    1280,
+    1440,
+    1920
+  ],
+  "horizontalOverflow": false,
+  "directQuestionEntryPreserved": true,
+  "notes": [
+    "固定三检查，只核查当前捕获数据，不是通用AI规划器",
+    "隔离业务展示时钟沿用测试冻结配置；预算期限使用真实时钟",
+    "只在临时测试库构造源与任务，没有生产动作/事件/同步/部署"
+  ],
+  "credentialsIncluded": false
+}

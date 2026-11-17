@@ -34,6 +34,8 @@ def history(conversation, release, ontology_id, owner_id, *, runtime=None, budge
     if type(budget_chars) is not int or budget_chars < 2:
         return []
     budget_chars = min(budget_chars, 12000)
+    discovery_turn = next((turn.code for turn in history_turns(conversation,release,ontology_id,owner_id,runtime=runtime)
+        if ((turn.snapshot or {}).get("answer") or {}).get("discoveryReads")),None)
     latest_operations, recent_operations = {}, []
     for turn in history_turns(conversation, release, ontology_id, owner_id, runtime=runtime, stop_at_reset=False):
         if getattr(turn.kind, "value", turn.kind) not in ("answer", "empty"):
@@ -54,6 +56,9 @@ def history(conversation, release, ontology_id, owner_id, *, runtime=None, budge
         if not isinstance(turn.question, str) or not turn.question:
             continue
         reference = {"turnId": turn.code, "question": turn.question[:500], "reply": reply}
+        reads = answer.get("discoveryReads")
+        if turn.code == discovery_turn and isinstance(reads,list) and len(json.dumps(reads,ensure_ascii=False)) <= 6000:
+            reference["discoveryReads"] = reads
         item = turn.seq, reference
         if reply["kind"] not in latest_operations:
             latest_operations[reply["kind"]] = item

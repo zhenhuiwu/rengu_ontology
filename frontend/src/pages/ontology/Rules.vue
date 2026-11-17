@@ -12,7 +12,7 @@ import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
  * 回放试跑取后台，“保存到草稿”调 PUT /rules/{id}/draft；否则保持原 mock 逻辑。
  * 变更单（useDraftView / CHANGE_REQUESTS）、动作类型 / 事件类型 / 指标目录仍由各自模块提供。
  */
-import { computed, reactive, ref, watch, onMounted, onScopeDispose } from 'vue';
+import { computed, nextTick, reactive, ref, watch, onMounted, onScopeDispose } from 'vue';
 import { consumeAssistantPrefill, type AssistantTarget } from '@/api/assistant';
 import { fallBackIfDown } from '@/api/fallback';
 import { useRoute, useRouter } from 'vue-router';
@@ -21,6 +21,8 @@ import AppPagination from '@/components/AppPagination.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import HoverCard from '@/components/HoverCard.vue';
 import { usePagedQuery } from '@/composables/usePagedQuery';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { fitColumns } from '@/tableColumns';
 import { useReadonly } from '@/composables/useReadonly';
 import { paginate } from '@/mock/paginate';
 import { fmtInt } from '@/mock/format';
@@ -139,7 +141,10 @@ const pick = (id: string) => {
   return router.replace({ query: { ...route.query, ...RESET, tab: q('tab') === 'replay' ? undefined : route.query.tab, rule: id } });
 };
 
-const TABS = ['cond', 'trigger', 'action', 'runs'];
+const TABS = ['cond', 'info', 'trigger', 'action', 'runs'];
+const actionSection = ref('settings'), mappingPage = ref(1);
+const mappingViewport = ref<HTMLElement | null>(null);
+const { size: mappingSize, measure: measureMappings } = useAdaptivePageSize({ container: mappingViewport, rowHeight: 56, rowSelector: '.ant-table-row', min: 1, initialSize: 1 });
 const tab = computed({
   get: () => {
     const t = q('tab');
@@ -489,10 +494,22 @@ if (actionApi.isReal()) watch([actionContextKey, () => stageType.value?.id, () =
   catch (e) { if (mounted && sequence === parameterSequence && key === actionContextKey() && id === stageType.value?.id) fail(e); }
 }, { immediate: true, flush: 'sync' });
 const mappingRows = computed(() => params.value.map((p) => ({ param: p.name, type: p.type, required: p.required, ...stageEdit.value.mapping.find((m) => m.param === p.name), from: stageEdit.value.mapping.find((m) => m.param === p.name)?.from ?? '' })));
+const visibleMappings = computed(() => paginate(mappingRows.value, { page: mappingPage.value, size: mappingSize.value }).items);
+watch(() => base.value.id, () => { mappingPage.value = 1; actionSection.value = 'settings'; });
 /** 自动暂存开启时，必填参数（*）都要有取值来源才能保存 */
 const missingReq = computed(() => (isDraft.value && stageEdit.value.enabled ? mappingRows.value.filter((r) => r.required && !r.from).map((r) => r.param) : []));
 const invalidLiterals = computed(() => isDraft.value && stageEdit.value.enabled ? mappingRows.value.filter(r => !validLiteral(r, r.type)).map(r => r.param) : []);
 const invalidSources = computed(() => isDraft.value && stageEdit.value.enabled ? mappingRows.value.filter(r => !validMappingSource(r.from, mappingSources.value)).map(r => r.param) : []);
+async function showMappingIssue() {
+  const id = base.value.id;
+  actionSection.value = 'mapping';
+  await setQ({ tab: 'action' });
+  await nextTick();
+  if (!mounted || id !== base.value.id || tab.value !== 'action') return;
+  measureMappings();
+  const index = mappingRows.value.findIndex(row => missingReq.value.includes(row.param) || invalidLiterals.value.includes(row.param) || invalidSources.value.includes(row.param));
+  mappingPage.value = Math.floor(Math.max(0, index) / mappingSize.value) + 1;
+}
 const saveTip = computed(() => !stageParametersReady.value ? '动作参数加载中，完成后可保存' : missingReq.value.length ? `自动暂存动作缺少必填参数的取值来源：${missingReq.value.join('、')}` : invalidLiterals.value.length ? `固定值类型不正确：${invalidLiterals.value.join('、')}` : invalidSources.value.length ? `取值来源不属于当前触发：${invalidSources.value.join('、')}` : '');
 function setMapping(param: string, from: string) {
   const m = ensureEdits().autoStage.mapping, index = m.findIndex(x => x.param === param);
@@ -629,6 +646,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 
 <template>
   <Teleport defer to="#page-extra">
+    <a-button @click="$router.push({name:'business-conditions',query:{ontology:$route.query.ontology}})">业务条件</a-button>
     <a-segmented
       v-if="live"
       aria-label="规则编排视图"
@@ -653,7 +671,6 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
           <button type="button" class="side-list-item" :class="{ active: r.id === base.id }" @click="pick(r.id)">
             <span class="ru-row side-list-row" :title="`${r.id} · ${r.trigger.kind} · ${objectKindLabel(r.objKind)} · ${r.output}`">
               <span class="t-14 ru-name side-list-name">{{ r.name }}</span>
-              <span v-if="r.status !== '已发布'" class="t-12 ru-meta side-list-meta" :class="ruleStatus(r).badge === 'warning' ? 'tl-attention' : 'c-2'">{{ ruleStatus(r).text }}</span>
             </span>
           </button>
         </li>
@@ -666,13 +683,8 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
     <div v-if="!live || realId" class="panel ru-detail">
       <div v-if="isDraft && draftCR" class="ru-draft-banner"><span>正在编辑规则</span><button type="button" class="ui-text-btn" @click="onDraftDiscard">放弃编辑</button></div>
       <div class="ru-head">
-        <span class="t-16 fw-600 c-1">{{ rule.name }}</span>
-        <span class="t-14 c-3 num">{{ rule.id }}</span>
-        <span v-if="isDraft || base.version == null" class="t-14 c-3">{{ isDraft ? '草稿' : '未发布' }}</span>
-        <a-badge :status="ruleStatus(base).badge" :text="ruleStatus(base).text" />
-        <a-segmented v-if="draftCR && !readonly" size="small" :value="isDraft ? 'draft' : 'published'"
-          :options="[{ label: '已生效', value: 'published' }, { label: '正在编辑', value: 'draft' }]"
-          @change="(v: any) => setView(v)" />
+        <span class="t-20 fw-600 c-1">{{ rule.name }}</span>
+        
         <span class="ru-sp" />
         <span v-if="readonly" class="t-12 c-3">{{ reason }}</span>
         <a-button v-if="!live || realId" @click="openReplay()">回放试跑</a-button>
@@ -682,11 +694,12 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
           <a-button v-else-if="!isDraft" type="primary" @click="setView('draft')">继续编辑</a-button>
           <a-button v-else type="primary" :loading="savingDraft" :disabled="!stageParametersReady || missingReq.length > 0 || invalidLiterals.length > 0 || invalidSources.length > 0 || !draftDef || (live && !definitionEditable)" @click="saveDraft">保存并生效</a-button>
         </a-tooltip>
-        <span v-if="!readonly && missingReq.length" class="t-12 c-warning">缺少必填参数：{{ missingReq.join('、') }}</span>
+        <button v-if="!readonly && (missingReq.length || invalidLiterals.length || invalidSources.length)" type="button" class="ui-text-btn c-warning" :title="saveTip" @click="showMappingIssue">补全参数映射</button>
       </div>
       <a-alert v-if="deletion.error.value || saveError" type="error" :message="deletion.error.value || saveError" show-icon class="ru-save-error" />
       <a-tabs v-model:activeKey="tab" class="ru-tabs">
         <a-tab-pane key="cond" tab="条件" />
+        <a-tab-pane key="info" tab="规则信息" />
         <a-tab-pane key="trigger" tab="触发方式" />
         <a-tab-pane key="action" tab="动作" />
         <a-tab-pane v-if="live && rule.trigger.kind === '定时'" key="runs" tab="定时运行" />
@@ -698,7 +711,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
           <span class="c-warning">条件引用的{{ metricBumped.map((m) => m.name).join('、') }}口径已修改，请回放试跑</span>
           <button type="button" class="ui-text-btn" @click="openReplay('draft')">去回放试跑</button>
         </div>
-        <div class="ru-sec t-14 fw-600">{{ rule.desc }}</div>
+        <div class="ru-sec t-14 fw-600 ru-ellipsis" :title="rule.desc">{{ rule.desc }}</div>
         <a-alert v-if="assistantNotes[base.id]" type="info" show-icon message="助手建议条件：请在下方选择字段与比较方式" :description="assistantNotes[base.id]" />
         <RuleDefinitionEditor v-if="live" :rule="rule" :meta="remote.meta" :editable="definitionEditable" section="conditions" :condition-changed="!!edits[base.id]?.definition.conds && !edits[base.id]?.definition.expr" @update="updateDefinition" />
         <template v-else>
@@ -727,6 +740,8 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
         </template>
         <pre v-else class="ru-expr num t-12">{{ rule.expr }}</pre>
         </template>
+      </div>
+      <div v-else-if="tab === 'info'" class="ru-body">
         <a-descriptions :column="{ xs: 1, sm: 1, md: 2, lg: 2, xl: 3 }" bordered size="small" class="ru-desc">
           <a-descriptions-item label="去重键">{{ rule.dedupe }}</a-descriptions-item>
           <a-descriptions-item label="冷却">{{ rule.cooldown }}</a-descriptions-item>
@@ -745,7 +760,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
           <a-alert v-if="wiringMetaError || eventWiring" :type="wiringMetaError ? 'error' : eventWiring?.type" :message="wiringMetaError || eventWiring?.title" show-icon />
           <a-space><router-link v-if="eventWiringLink" :to="eventWiringLink"><a-button size="small">配置该事件订阅方</a-button></router-link><a-button v-if="!currentApiContext().ver" size="small" :loading="wiringMetaLoading" @click="refreshWiringMeta">刷新接线状态</a-button></a-space>
         </div>
-        <template v-else>
+        <template v-if="!live">
         <div class="ru-tool">
           <a-segmented :value="rule.trigger.kind" :options="['定时', '事件']" size="small" :disabled="!isDraft" />
           <span class="t-12 c-2">{{ rule.trigger.kind === '定时' ? '按计划时间批量计算' : '收到事件后逐条计算，延迟秒级' }}</span>
@@ -776,16 +791,17 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 
       <!-- 动作 -->
       <div v-else-if="tab === 'action'" class="ru-body ru-act">
-        <section class="ru-action-section" aria-label="动作信息">
+        <a-segmented v-model:value="actionSection" :options="[{value:'settings',label:'执行设置'},{value:'mapping',label:'参数映射'},{value:'info',label:'动作信息'}]" class="ru-section-switch" aria-label="动作配置分区" />
+        <section v-if="actionSection === 'info'" class="ru-action-section" aria-label="动作信息">
           <h3 class="ru-action-heading">动作信息</h3>
           <dl class="ru-action-summary">
-            <div><dt>可执行动作</dt><dd class="ru-action-name">{{ actType ? actType.name : rule.output === '告警' ? '仅生成告警' : '仅发送通知' }}</dd></div>
-            <div><dt>外部系统</dt><dd>{{ actSystem }}</dd></div>
-            <div><dt>幂等键</dt><dd class="num">{{ actIdemKey }}</dd></div>
+            <div><dt>可执行动作</dt><dd class="ru-action-name" :title="actType?.name">{{ actType ? actType.name : rule.output === '告警' ? '仅生成告警' : '仅发送通知' }}</dd></div>
+            <div><dt>外部系统</dt><dd :title="actSystem">{{ actSystem }}</dd></div>
+            <div><dt>幂等键</dt><dd class="num" :title="actIdemKey">{{ actIdemKey }}</dd></div>
           </dl>
           <a-alert v-if="actionSummaryError" type="warning" message="动作信息加载失败" :description="actionSummaryError" show-icon />
         </section>
-        <section class="ru-action-section" aria-label="执行设置">
+        <section v-else-if="actionSection === 'settings'" class="ru-action-section" aria-label="执行设置">
           <div class="ru-action-section-head">
             <h3 class="ru-action-heading">命中后生成动作</h3>
             <a-tag v-if="!isDraft" class="ru-action-state">{{ stageEdit.enabled ? '已启用' : '未启用' }}</a-tag>
@@ -809,12 +825,12 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
             <div><dt>有效期</dt><dd>{{ stageEdit.validitySeconds ? `${stageEdit.validitySeconds} 秒` : '未设置' }}</dd></div>
           </dl>
         </section>
-        <section class="ru-action-section" aria-label="参数映射">
+        <section v-else class="ru-action-section ru-mapping-section" aria-label="参数映射">
           <h3 class="ru-action-heading">参数映射</h3>
-          <a-table :columns="mapCols" :data-source="mappingRows" :pagination="false" size="small" row-key="param" class="ru-map"
+          <div ref="mappingViewport" class="ru-table-viewport"><a-table :columns="fitColumns(mapCols)" :data-source="visibleMappings" :pagination="false" size="small" table-layout="fixed" row-key="param" class="ru-map"
             :locale="{ emptyText: stageEdit.actionTypeId ? '暂无参数' : '请选择动作类型' }">
             <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'param'"><div class="ru-map-param">{{ record.param }}<span v-if="record.required" class="c-error"> *</span></div><span class="t-12 c-3">{{ record.type }}</span></template>
+              <template v-if="column.key === 'param'"><div class="ru-map-param" :title="`${record.param} · ${record.type}`">{{ record.param }}<span v-if="record.required" class="c-error"> *</span></div></template>
               <template v-else-if="column.key === 'from'">
                 <div v-if="isDraft && stageEdit.enabled" class="ru-mapping-inputs" :class="{ 'ru-mapping-literal': record.from === '固定值' }">
                   <a-select :value="record.from || undefined" :aria-label="`${record.param}取值来源`" placeholder="选择取值来源" allow-clear
@@ -825,10 +841,11 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
                     <a-input v-else :value="record.value" placeholder="填写固定值" :aria-label="`${record.param}固定值`" @update:value="(v: string) => setLiteral(record.param, v)" />
                   </template>
                 </div>
-                <span v-else class="ru-map-value" :class="record.from ? 'c-1' : 'c-3'">{{ mappingText(record) || '未映射' }}</span>
+                <span v-else class="ru-map-value" :title="mappingText(record)" :class="record.from ? 'c-1' : 'c-3'">{{ mappingText(record) || '未映射' }}</span>
               </template>
             </template>
-          </a-table>
+          </a-table></div>
+          <AppPagination v-model:page="mappingPage" :size="mappingSize" :total="mappingRows.length" variant="simple" :empty="false" />
         </section>
       </div>
 
@@ -916,13 +933,16 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ru-pager { flex: 1; min-height: 0; }
 .ru-detail { flex: 1; min-width: 0; }
-.ru-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px; flex: none; }
+.ru-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--detail-header-padding); flex: none; }
 .ru-sp { flex: 1; }
 .ru-draft-banner { display: flex; justify-content: space-between; padding: 8px 16px; background: var(--g3); }
 .ru-save-error { margin: 0 16px; }
-.ru-tabs { padding: 0 16px; flex: none; }
+.ru-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
 .ru-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.ru-body { flex: 1; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+.ru-body { flex: 1; min-height: 0; min-width: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
+.ru-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ru-section-switch { align-self: flex-start; flex: none; }
+.ru-table-viewport { flex: 1; min-width: 0; min-height: 0; }
 .ru-sec { margin-top: 4px; }
 .ru-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
 .ru-replay { display: flex; flex-direction: column; gap: 12px; }
@@ -933,9 +953,8 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-expr { margin: 0; padding: 8px 12px; background: var(--g2); border: var(--border); border-radius: var(--radius); white-space: pre-wrap; }
 .ru-th { width: 200px; }
 .ru-gap { margin-left: 8px; }
-.ru-act { display: block; }
-.ru-action-section { min-width: 0; }
-.ru-action-section + .ru-action-section { margin-top: 24px; padding-top: 24px; border-top: var(--border); }
+.ru-action-section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ru-mapping-section { flex: 1; }
 .ru-action-heading { margin: 0 0 16px; color: var(--text-1); font-size: var(--fs-14); font-weight: var(--fw-strong); line-height: 22px; }
 .ru-action-section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .ru-action-section-head .ru-action-heading { margin: 0; }
@@ -944,14 +963,14 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-action-summary { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; }
 .ru-action-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ru-action-summary dt, .ru-action-settings dt { margin-bottom: 8px; color: var(--text-3); font-size: var(--fs-12); }
-.ru-action-summary dd, .ru-action-settings dd { margin: 0; color: var(--text-1); font-size: var(--fs-14); line-height: 22px; overflow-wrap: anywhere; }
+.ru-action-summary dd, .ru-action-settings dd { margin: 0; min-width: 0; color: var(--text-1); font-size: var(--fs-14); line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ru-action-name { font-weight: var(--fw-strong); }
 .ru-action-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
 .ru-action-form :deep(.ant-form-item) { margin: 0; min-width: 0; }
 .ru-action-form :deep(.ant-input-number-group-wrapper), .ru-action-form :deep(.ant-input-number) { width: 100%; }
 .ru-map :deep(.ant-table-thead > tr > th) { font-size: var(--fs-12); font-weight: var(--fw-strong); color: var(--text-2); }
-.ru-map :deep(.ant-table-tbody > tr > td) { padding: 16px 12px; vertical-align: top; }
-.ru-map-param, .ru-map-value { white-space: normal; overflow-wrap: anywhere; line-height: 22px; }
+.ru-map :deep(.ant-table-tbody > tr > td) { padding: 8px 12px; vertical-align: top; }
+.ru-map-param, .ru-map-value { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 22px; }
 .ru-mapping-inputs { display: grid; gap: 12px; min-width: 0; align-items: center; }
 .ru-mapping-literal { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .ru-mapping-inputs :deep(.ant-input-number) { width: 100%; }
@@ -963,7 +982,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-dis { color: var(--g8); opacity: 0.65; cursor: not-allowed; }
 .ru-desc :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
 .ru-desc :deep(.ant-descriptions-item-label) { width: 96px; white-space: nowrap; }
-.ru-desc :deep(.ant-descriptions-item-content) { overflow-wrap: anywhere; }
+.ru-desc :deep(.ant-descriptions-item-content) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
 button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
 </style>

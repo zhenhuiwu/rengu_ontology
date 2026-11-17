@@ -55,6 +55,7 @@ class ActionTypeListOut(ApiModel):
 
 
 class ActionTypeDetailOut(ActionTypeOut):
+    simulation: dict[str, Any] | None = None
     policy: dict[str, Any]
     policy_stored: Any = None
     policy_status: Literal["unconfigured", "configured", "invalid"]
@@ -123,6 +124,7 @@ class FlowItemOut(ApiModel):
 
 
 class WritebackOut(ApiModel):
+    simulation: dict[str, Any] | None = None
     config: WritebackConfigOut
     edits: list[EditOut]
     effects: list[EffectOut]

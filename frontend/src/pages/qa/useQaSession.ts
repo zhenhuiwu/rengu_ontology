@@ -48,7 +48,8 @@ const creating = ref(false);
 let draftVersion = 0;
 let pendingSync: { question: string; seen: Set<string>; restoredVersion: number | null; error: string } | undefined;
 
-export const errText = (e: unknown) => (isApiError(e) ? `${e.message || e.code}（${e.code}）` : String(e));
+export const errText = (e: unknown) => (isApiError(e)
+  ? `${e.message || e.code}（${e.code}）${e.requestId ? `；请求编号：${e.requestId}` : ''}` : String(e));
 
 async function loadDetail(id = activeId.value) {
   if (!live.value || !id || id !== activeId.value) return;
@@ -138,7 +139,6 @@ export function useQaSession() {
       if (!valid()) return false;
       if (detail.value?.id === sid) {
         if (!detail.value.turns.some((t) => t.id === r.turn.id)) detail.value.turns.push(r.turn);
-        if (detail.value.title === '新会话') detail.value.title = q.slice(0, 20);
       }
       listTick.value++;
       pendingQuestion.value = ''; pendingSync = undefined;
@@ -183,8 +183,6 @@ export function useQaSession() {
     if (real) { void sendReal(q); return true; }
     const list = turns.value[activeId.value] ?? (turns.value[activeId.value] = []);
     list.push({ id: ++seq, q, time: now() });
-    const s = sessions.value.find((x) => x.id === activeId.value);
-    if (s && s.title === '新会话') s.title = q.slice(0, 20);
     draft.value = '';
     return true;
   }
@@ -225,7 +223,7 @@ export function useQaSession() {
   }
   function newSession() {
     const id = `NEW-${++newSeq}`;
-    sessions.value.unshift({ id, title: '新会话', date: QA_TODAY });
+    sessions.value.unshift({ id, title: '新对话', date: QA_TODAY });
     activeId.value = id;
     draft.value = '';
     return id;

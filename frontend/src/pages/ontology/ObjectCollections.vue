@@ -400,7 +400,6 @@ const rowColumns = computed(() => [
           <div class="oc-title-group">
             <span class="t-20 fw-600 c-1">{{ selected.name }}</span>
             <a-tag color="blue">{{ selected.definition.mode === 'fixed' ? '固定成员' : '动态筛选' }}</a-tag>
-            <span class="t-12 c-3 num">{{ selected.id }} · {{ objectName(selected.objectType) }}</span>
           </div>
           <div class="oc-actions">
             <a-button :loading="loading" :disabled="busy" @click="loadList">刷新</a-button>
@@ -557,13 +556,13 @@ const rowColumns = computed(() => [
 .oc-list-empty { padding: 24px 16px; text-align: center; }
 .oc-main { flex: 1; min-width: 0; }
 .oc-alert { flex: none; margin: 12px 16px 0; }
-.oc-head { flex-wrap: wrap; }
+.oc-head { flex-wrap: wrap; padding: var(--detail-header-padding); }
 .oc-title-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .oc-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.oc-tab-bar { flex: none; padding: 0 16px; border-bottom: var(--border); }
+.oc-tab-bar { flex: none; padding: 0 var(--space-5); border-bottom: var(--border); }
 .oc-tabs :deep(.ant-tabs-nav) { margin: 0; }
 .oc-tabs :deep(.ant-tabs-nav::before) { border-bottom: 0; }
-.oc-body { flex: 1; min-height: 0; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.oc-body { flex: 1; min-height: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-4); }
 .oc-form { max-width: 820px; }
 .oc-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .oc-member-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

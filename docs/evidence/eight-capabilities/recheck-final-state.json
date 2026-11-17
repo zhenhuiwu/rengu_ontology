@@ -1,0 +1,56 @@
+{
+  "checkedDate": "2026-11-09",
+  "backendTestsRun": false,
+  "pageErrors": [],
+  "failedRequests": [],
+  "workspaceStates": [
+    {
+      "ontologyId": 10,
+      "httpStatus": 200,
+      "workersPaused": true
+    },
+    {
+      "ontologyId": 16,
+      "httpStatus": 200,
+      "workersPaused": true
+    },
+    {
+      "ontologyId": 17,
+      "httpStatus": 200,
+      "workersPaused": true
+    },
+    {
+      "ontologyId": 18,
+      "httpStatus": 200,
+      "workersPaused": true
+    },
+    {
+      "ontologyId": 19,
+      "httpStatus": 200,
+      "workersPaused": true
+    },
+    {
+      "ontologyId": 20,
+      "httpStatus": 200,
+      "workersPaused": true
+    }
+  ],
+  "session": {
+    "httpStatus": 200,
+    "turnCount": 16,
+    "lastTurnId": "S0046-T016"
+  },
+  "catalog": {
+    "status": 200,
+    "releaseStatus": 200,
+    "current": "v2026.11.51"
+  },
+  "oldEvaluation": {
+    "status": 200,
+    "id": "ER-8f477c89ee654f4c8c11",
+    "evaluationEngineVersion": null,
+    "recordPreserved": true
+  },
+  "apiHealth": 200,
+  "passed": true
+}

@@ -1,0 +1,1046 @@
+{
+  "steps": [
+    {
+      "name": "all-members",
+      "elapsedMs": 4409,
+      "question": "开始新问题：查看“可读资产共享接口验收”所有实现的共享读数验收、共享状态验收，不限时间，保留具体对象类型和编号。",
+      "turn": {
+        "id": "S0031-T001",
+        "kind": "answer",
+        "time": "2026-11-07 13:30:56",
+        "question": "开始新问题：查看“可读资产共享接口验收”所有实现的共享读数验收、共享状态验收，不限时间，保留具体对象类型和编号。",
+        "answer": {
+          "card": "table",
+          "text": "符合条件的记录共 10 条，本次展示 10 条。",
+          "basis": {
+            "perm": "已按各具体对象的字段、行级范围和用途权限过滤",
+            "scope": "",
+            "sources": [
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "mirrorRunId": 36,
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDeviceView",
+                "mirrorRunId": 37,
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "interfaceId": "ReadableAssetVerify",
+            "sessionCaliber": null,
+            "interfaceVersion": 4
+          },
+          "table": {
+            "id": "interface-result",
+            "items": [
+              {
+                "c0": "MirrorDeviceObservation",
+                "c1": "M1-OLD",
+                "c2": 10,
+                "c3": "old"
+              },
+              {
+                "c0": "MirrorDeviceObservation",
+                "c1": "M1-NEW",
+                "c2": 20,
+                "c3": "warning"
+              },
+              {
+                "c0": "MirrorDeviceObservation",
+                "c1": "M2",
+                "c2": 20,
+                "c3": "ready"
+              },
+              {
+                "c0": "MirrorDeviceObservation",
+                "c1": "M999",
+                "c2": 99,
+                "c3": "orphan"
+              },
+              {
+                "c0": "ReliabilityDevice",
+                "c1": "1",
+                "c2": 10,
+                "c3": "ready"
+              },
+              {
+                "c0": "ReliabilityDevice",
+                "c1": "2",
+                "c2": 40,
+                "c3": "ready"
+              },
+              {
+                "c0": "ReliabilityDevice",
+                "c1": "3",
+                "c2": 45,
+                "c3": "standby"
+              },
+              {
+                "c0": "ReliabilityDeviceView",
+                "c1": "1",
+                "c2": 10,
+                "c3": "ready"
+              },
+              {
+                "c0": "ReliabilityDeviceView",
+                "c1": "2",
+                "c2": 40,
+                "c3": "ready"
+              },
+              {
+                "c0": "ReliabilityDeviceView",
+                "c1": "3",
+                "c2": 45,
+                "c3": "standby"
+              }
+            ],
+            "paged": false,
+            "title": "接口查询",
+            "total": 10,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "对象类型"
+              },
+              {
+                "key": "c1",
+                "title": "对象编号"
+              },
+              {
+                "key": "c2",
+                "type": "number",
+                "title": "共享读数验收",
+                "filterable": true
+              },
+              {
+                "key": "c3",
+                "type": "string",
+                "title": "共享状态验收",
+                "filterable": true
+              }
+            ],
+            "summary": "符合条件的记录共 10 条，本次展示 10 条。"
+          },
+          "canPin": false,
+          "truncated": false,
+          "resultTotal": 10
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "shared-threshold",
+      "elapsedMs": 4320,
+      "question": "只看共享读数验收不低于40，其余要求不变。",
+      "turn": {
+        "id": "S0031-T002",
+        "kind": "answer",
+        "time": "2026-11-07 13:31:00",
+        "question": "只看共享读数验收不低于40，其余要求不变。",
+        "answer": {
+          "card": "table",
+          "text": "符合条件的记录共 5 条，本次展示 5 条。",
+          "basis": {
+            "perm": "已按各具体对象的字段、行级范围和用途权限过滤",
+            "scope": "",
+            "context": {
+              "summary": "保留未声明变更的筛选，并重新读取全部授权实现",
+              "sourceTurnId": "S0031-T001"
+            },
+            "sources": [
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "mirrorRunId": 36,
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDeviceView",
+                "mirrorRunId": 37,
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "interfaceId": "ReadableAssetVerify",
+            "sessionCaliber": null,
+            "interfaceVersion": 4
+          },
+          "table": {
+            "id": "interface-result",
+            "items": [
+              {
+                "c0": "MirrorDeviceObservation",
+                "c1": "M999",
+                "c2": 99,
+                "c3": "orphan"
+              },
+              {
+                "c0": "ReliabilityDevice",
+                "c1": "2",
+                "c2": 40,
+                "c3": "ready"
+              },
+              {
+                "c0": "ReliabilityDevice",
+                "c1": "3",
+                "c2": 45,
+                "c3": "standby"
+              },
+              {
+                "c0": "ReliabilityDeviceView",
+                "c1": "2",
+                "c2": 40,
+                "c3": "ready"
+              },
+              {
+                "c0": "ReliabilityDeviceView",
+                "c1": "3",
+                "c2": 45,
+                "c3": "standby"
+              }
+            ],
+            "paged": false,
+            "title": "接口查询",
+            "total": 5,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "对象类型"
+              },
+              {
+                "key": "c1",
+                "title": "对象编号"
+              },
+              {
+                "key": "c2",
+                "type": "number",
+                "title": "共享读数验收",
+                "filterable": true
+              },
+              {
+                "key": "c3",
+                "type": "string",
+                "title": "共享状态验收",
+                "filterable": true
+              }
+            ],
+            "summary": "符合条件的记录共 5 条，本次展示 5 条。"
+          },
+          "canPin": false,
+          "truncated": false,
+          "resultTotal": 5
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "replace-lower",
+      "elapsedMs": 3348,
+      "question": "把下限改为45，其他不变。",
+      "turn": {
+        "id": "S0031-T003",
+        "kind": "answer",
+        "time": "2026-11-07 13:31:04",
+        "question": "把下限改为45，其他不变。",
+        "answer": {
+          "card": "table",
+          "text": "符合条件的记录共 3 条，本次展示 3 条。",
+          "basis": {
+            "perm": "已按各具体对象的字段、行级范围和用途权限过滤",
+            "scope": "",
+            "context": {
+              "summary": "保留未声明变更的筛选，并重新读取全部授权实现",
+              "sourceTurnId": "S0031-T002"
+            },
+            "sources": [
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "mirrorRunId": 36,
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDeviceView",
+                "mirrorRunId": 37,
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "interfaceId": "ReadableAssetVerify",
+            "sessionCaliber": null,
+            "interfaceVersion": 4
+          },
+          "table": {
+            "id": "interface-result",
+            "items": [
+              {
+                "c0": "MirrorDeviceObservation",
+                "c1": "M999",
+                "c2": 99,
+                "c3": "orphan"
+              },
+              {
+                "c0": "ReliabilityDevice",
+                "c1": "3",
+                "c2": 45,
+                "c3": "standby"
+              },
+              {
+                "c0": "ReliabilityDeviceView",
+                "c1": "3",
+                "c2": 45,
+                "c3": "standby"
+              }
+            ],
+            "paged": false,
+            "title": "接口查询",
+            "total": 3,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "对象类型"
+              },
+              {
+                "key": "c1",
+                "title": "对象编号"
+              },
+              {
+                "key": "c2",
+                "type": "number",
+                "title": "共享读数验收",
+                "filterable": true
+              },
+              {
+                "key": "c3",
+                "type": "string",
+                "title": "共享状态验收",
+                "filterable": true
+              }
+            ],
+            "summary": "符合条件的记录共 3 条，本次展示 3 条。"
+          },
+          "canPin": false,
+          "truncated": false,
+          "resultTotal": 3
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "count-this-batch",
+      "elapsedMs": 4617,
+      "question": "这批有多少条？",
+      "turn": {
+        "id": "S0031-T004",
+        "kind": "answer",
+        "time": "2026-11-07 13:31:08",
+        "question": "这批有多少条？",
+        "answer": {
+          "card": "table",
+          "text": "符合条件的记录共 3 条。",
+          "basis": {
+            "perm": "已按各具体对象的字段、行级范围和用途权限过滤",
+            "scope": "",
+            "context": {
+              "summary": "保留未声明变更的筛选，并重新读取全部授权实现",
+              "sourceTurnId": "S0031-T003"
+            },
+            "sources": [
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "mirrorRunId": 36,
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDeviceView",
+                "mirrorRunId": 37,
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "interfaceId": "ReadableAssetVerify",
+            "sessionCaliber": null,
+            "interfaceVersion": 4
+          },
+          "table": {
+            "id": "interface-result",
+            "items": [
+              {
+                "c0": 3
+              }
+            ],
+            "paged": false,
+            "title": "接口查询",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "符合条件的数量"
+              }
+            ],
+            "summary": "符合条件的记录共 3 条。"
+          },
+          "canPin": false,
+          "truncated": false,
+          "resultTotal": 3
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "remove-reading",
+      "elapsedMs": 4138,
+      "question": "取消共享读数验收的条件，再数一次。",
+      "turn": {
+        "id": "S0031-T005",
+        "kind": "answer",
+        "time": "2026-11-07 13:31:13",
+        "question": "取消共享读数验收的条件，再数一次。",
+        "answer": {
+          "card": "table",
+          "text": "符合条件的记录共 10 条。",
+          "basis": {
+            "perm": "已按各具体对象的字段、行级范围和用途权限过滤",
+            "scope": "",
+            "context": {
+              "summary": "保留未声明变更的筛选，并重新读取全部授权实现",
+              "sourceTurnId": "S0031-T004"
+            },
+            "sources": [
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "mirrorRunId": 36,
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDeviceView",
+                "mirrorRunId": 37,
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "interfaceId": "ReadableAssetVerify",
+            "sessionCaliber": null,
+            "interfaceVersion": 4
+          },
+          "table": {
+            "id": "interface-result",
+            "items": [
+              {
+                "c0": 10
+              }
+            ],
+            "paged": false,
+            "title": "接口查询",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "符合条件的数量"
+              }
+            ],
+            "summary": "符合条件的记录共 10 条。"
+          },
+          "canPin": false,
+          "truncated": false,
+          "resultTotal": 10
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "state-only",
+      "elapsedMs": 4418,
+      "question": "只数共享状态验收为ready的记录。",
+      "turn": {
+        "id": "S0031-T006",
+        "kind": "answer",
+        "time": "2026-11-07 13:31:17",
+        "question": "只数共享状态验收为ready的记录。",
+        "answer": {
+          "card": "table",
+          "text": "符合条件的记录共 5 条。",
+          "basis": {
+            "perm": "已按各具体对象的字段、行级范围和用途权限过滤",
+            "scope": "",
+            "context": {
+              "summary": "保留未声明变更的筛选，并重新读取全部授权实现",
+              "sourceTurnId": "S0031-T005"
+            },
+            "sources": [
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "mirrorRunId": 36,
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDeviceView",
+                "mirrorRunId": 37,
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "interfaceId": "ReadableAssetVerify",
+            "sessionCaliber": null,
+            "interfaceVersion": 4
+          },
+          "table": {
+            "id": "interface-result",
+            "items": [
+              {
+                "c0": 5
+              }
+            ],
+            "paged": false,
+            "title": "接口查询",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "符合条件的数量"
+              }
+            ],
+            "summary": "符合条件的记录共 5 条。"
+          },
+          "canPin": false,
+          "truncated": false,
+          "resultTotal": 5
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "add-upper",
+      "elapsedMs": 5790,
+      "question": "在刚才条件里，加上共享读数验收小于20。",
+      "turn": {
+        "id": "S0031-T007",
+        "kind": "answer",
+        "time": "2026-11-07 13:31:23",
+        "question": "在刚才条件里，加上共享读数验收小于20。",
+        "answer": {
+          "card": "table",
+          "text": "符合条件的记录共 2 条。",
+          "basis": {
+            "perm": "已按各具体对象的字段、行级范围和用途权限过滤",
+            "scope": "",
+            "context": {
+              "summary": "保留未声明变更的筛选，并重新读取全部授权实现",
+              "sourceTurnId": "S0031-T006"
+            },
+            "sources": [
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "mirrorRunId": 36,
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDeviceView",
+                "mirrorRunId": 37,
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "interfaceId": "ReadableAssetVerify",
+            "sessionCaliber": null,
+            "interfaceVersion": 4
+          },
+          "table": {
+            "id": "interface-result",
+            "items": [
+              {
+                "c0": 2
+              }
+            ],
+            "paged": false,
+            "title": "接口查询",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "符合条件的数量"
+              }
+            ],
+            "summary": "符合条件的记录共 2 条。"
+          },
+          "canPin": false,
+          "truncated": false,
+          "resultTotal": 2
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "after-refresh",
+      "elapsedMs": 7003,
+      "question": "只把读数上限改为不高于20，状态条件保持不变。",
+      "turn": {
+        "id": "S0031-T008",
+        "kind": "answer",
+        "time": "2026-11-07 13:31:31",
+        "question": "只把读数上限改为不高于20，状态条件保持不变。",
+        "answer": {
+          "card": "table",
+          "text": "符合条件的记录共 3 条。",
+          "basis": {
+            "perm": "已按各具体对象的字段、行级范围和用途权限过滤",
+            "scope": "",
+            "context": {
+              "summary": "保留未声明变更的筛选，并重新读取全部授权实现",
+              "sourceTurnId": "S0031-T007"
+            },
+            "sources": [
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "mirrorRunId": 36,
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "mirror",
+                "status": "succeeded",
+                "objectType": "ReliabilityDeviceView",
+                "mirrorRunId": 37,
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "interfaceId": "ReadableAssetVerify",
+            "sessionCaliber": null,
+            "interfaceVersion": 4
+          },
+          "table": {
+            "id": "interface-result",
+            "items": [
+              {
+                "c0": 3
+              }
+            ],
+            "paged": false,
+            "title": "接口查询",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "符合条件的数量"
+              }
+            ],
+            "summary": "符合条件的记录共 3 条。"
+          },
+          "canPin": false,
+          "truncated": false,
+          "resultTotal": 3
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "0a12a31311e68cdc"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    }
+  ],
+  "backendTestsRun": false,
+  "session": "S0031",
+  "passed": true
+}

@@ -22,7 +22,7 @@ const api = {
   registerDraft: (head) => registered.push(head.changes), crSave: async () => { if (conflict) throw Error('409 VERSION_CONFLICT'); },
   crStart: async (t, o) => o, crSubmit: async () => {}, crDiscard: async () => {},
 };
-const helper = execute(read('pages/ontology/parts/useStaticCr.ts'), { require: (name) => name === 'vue' ? vue : name === '@/api/http' ? { currentApiContext: () => ({ ...ctx }) } : name === 'ant-design-vue' ? { message: { error: (e) => errors.push(e), success() {} } } : api });
+const helper = execute(read('pages/ontology/parts/useStaticCr.ts'), { require: (name) => name === 'vue' ? vue : name === '@/api/http' ? { currentApiContext: () => ({ ...ctx }) } : name === 'ant-design-vue' ? { message: { error: (e) => errors.push(e), success() {}, info() {} } } : api });
 // Real Vue dependencies: rebuilding Body rows invalidates target(), but cannot emit a new empty CR collection.
 const hydrationScope = vue.effectScope(), hydratedRows = vue.reactive([{ id: 'T', name: 'published' }]);
 let emptyCr, rebuilds = 0;
@@ -47,7 +47,8 @@ assert.equal(cr.items.value[0].after, 'B'); assert.ok(!registered.includes(99));
 assert.equal(calls.filter(([kind, o]) => kind === 'items' && o.headers['X-Demo-As'] === 'A').length, 0);
 ctx.demoAs = 'C'; assert.equal(cr.head.value, undefined, 'old identity hidden before watcher flush');
 deny = true; await vue.nextTick(); await cr.reload(); assert.equal(cr.items.value.length, 0); assert.match(cr.error.value, /403/);
-assert.equal(await cr.save('def', []), false, 'failed hydration cannot save an unknown baseline');
+assert.equal(await cr.save('def', []), true, 'an empty change list does not write');
+assert.match(cr.error.value, /403/, 'failed hydration stays visible after an empty save');
 deny = false; await cr.reload(); conflict = true;
 const input = { name: 'unsaved input' }; assert.equal(await cr.save('def', [{ key: 'name', after: input.name }]), false); assert.equal(input.name, 'unsaved input');
 assert.equal(cr.items.value[0].after, 'C', '409 preserves loaded rows and caller input');
@@ -124,7 +125,7 @@ const oldCatalogLoad = catalog.loadCandidates(); catalogKey='new'; await catalog
 assert.equal(catalog.realCandidates.value[0].id,'VALID');
 const persisted = { kind:'object-type', id:'INACTIVE', name:'Stored reference' }, stored = { id:'T',name:'Stored',type:'术语',definition:'',calc:'',synonyms:[],applies:[persisted],period:'',owner:'DB user' };
 const form = vue.reactive({ ...stored, name:'Edited', applies:['object-type:INACTIVE','object-type:VALID'] }); const saved = [];
-const refs = execute(`${statements('GlossaryBody.vue', ['APPLY_ALL','unavailableApplies','APPLY_OPTIONS','FIELD_LABEL','save'])}; export { APPLY_OPTIONS,unavailableApplies,save };`, { computed:vue.computed, isStaticReal:()=>true, realCandidates:catalog.realCandidates, view:vue.ref(stored), cur:vue.ref(stored), form, candidateLoading:vue.ref(false),candidateError:vue.ref(''), draftOnly:vue.ref(false), editing:vue.ref(true), draft:vue.ref({id:'CR-1'}), cr:{save:async (_section,rows)=>{saved.push(rows);return true;}}, message:{error(e){throw Error(e);},success(){}} });
+const refs = execute(`${statements('GlossaryBody.vue', ['APPLY_ALL','unavailableApplies','APPLY_OPTIONS','FIELD_LABEL','save'])}; export { APPLY_OPTIONS,unavailableApplies,save };`, { computed:vue.computed, isStaticReal:()=>true, realCandidates:catalog.realCandidates, view:vue.ref(stored), cur:vue.ref(stored), form, newOpen:vue.ref(false), saving:vue.ref(false), baseVersion:vue.ref(3), baseline:vue.ref([stored]), staticContextKey:()=>'glossary', knowledgePage:{ reload: async () => {} }, fetchStaticDetail: async () => stored, applyModelChange: async (_target, sections) => { saved.push(sections[0].rows); return { targetId: stored.id }; }, candidateLoading:vue.ref(false),candidateError:vue.ref(''), draftOnly:vue.ref(false), editing:vue.ref(true), draft:vue.ref({id:'CR-1'}), cr:{save:async (_section,rows)=>{saved.push(rows);return true;}}, message:{error(e){throw Error(e);},success(){}} });
 assert.equal(refs.unavailableApplies.value[0].id,'INACTIVE'); assert.equal(refs.APPLY_OPTIONS.value.at(-1).options[0].disabled,true);
 await refs.save(); assert.deepEqual(Array.from(saved[0].find((r)=>r.key==='applies').after,(r)=>r.id),['INACTIVE','VALID']);
 form.applies=['object-type:VALID']; await refs.save(); assert.deepEqual(Array.from(saved[1].find((r)=>r.key==='applies').after,(r)=>r.id),['VALID']);
@@ -136,16 +137,8 @@ const workflow=helper.useRealCrRecords();ctx.demoAs='cr-current';await vue.nextT
 ctx.previewAs='other-user';assert.equal(workflow.rows.value.length,0,'workflow rows are hidden before context watcher flush');recordDenied=true;await vue.nextTick();await workflow.reload();assert.equal(workflow.rows.value.length,0);assert.match(workflow.error.value,/403/);ctx.ver='historical';await vue.nextTick();const reads=recordCalls;await workflow.reload();assert.equal(recordCalls,reads,'historical definitions never mix current workflow rows');
 console.log('static draft hydration: delayed identity, errors, conflicts, actual Body reset/overlays passed');
 
-// Existing metric rollback modal stays open on conflicts and only creates a definition CR.
-let metricKey='ctx', rollbackDenied=true, rollbackCalls=0, refreshed=0;
-const rollbackReadonly=vue.ref(false), rollbackErrors=[];
-const metric=execute(`${statements('MetricsBody.vue',['rollbackPending','rollbackBusy','changeOpen','changeTarget','openChange','start','rollback'])}; export {rollbackPending,rollbackBusy,changeOpen,start,rollback};`,{
- ref:vue.ref,isStaticReal:()=>true,readonly:rollbackReadonly,staticContextKey:()=>metricKey,cur:vue.ref({id:'gmv-db',name:'DB metric',api:'gmv-db',version:'v2'}),
- cr:{start(){throw Error('must not use ordinary edit CR for rollback');}},confirm:{ask:async()=>true},VERSIONS:vue.ref([{status:'生效中',ver:'v2'}]),
- rollbackMetric:async(id,version,opts)=>{rollbackCalls++;assert.equal(id,'gmv-db');assert.equal(version,'v1');assert.equal(opts.desc,'keep input');if(rollbackDenied)throw Error('409');return {crId:'CR-DB',lockVersion:3};},
- message:{error:e=>rollbackErrors.push(e),success(){}},definitionSaved:async()=>refreshed++
-});
-await metric.rollback({ver:'v1',release:'db-release',canRollback:true});assert.equal(metric.changeOpen.value,true);
-const rollbackInput={join:'CR-EXISTING',desc:'keep input'};await metric.start(rollbackInput);assert.equal(metric.changeOpen.value,true);assert.equal(metric.rollbackPending.value.ver,'v1');assert.equal(rollbackInput.join,'CR-EXISTING');assert.match(rollbackErrors[0],/409/);
-rollbackDenied=false;await metric.start(rollbackInput);assert.equal(metric.changeOpen.value,false);assert.equal(refreshed,1);
-rollbackReadonly.value=true;await metric.rollback({ver:'v1',release:'r',canRollback:true});assert.equal(rollbackCalls,2);
+const metricSource = read('pages/ontology/MetricsBody.vue');
+assert.equal(metricSource.includes('rollbackMetric'), false, 'the metric editor does not start a rollback through the ordinary change dialog');
+const rollbackApi = read('api/static.ts');
+assert.match(rollbackApi, /\/metrics\/\$\{encodeURIComponent\(id\)\}:rollback/);
+assert.match(rollbackApi, /reason: opts\.desc/);

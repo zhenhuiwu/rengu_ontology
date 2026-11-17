@@ -43,11 +43,26 @@ class Model:
         return reply if isinstance(reply, str) else json.dumps({"queryPlan": reply})
 
 
+@pytest.mark.asyncio
+async def test_discovery_keeps_repairs_in_the_callers_evidence_loop(executor):
+    model = Model()
+    initial = plan([command()], FINISH)
+    initial["context"]["delta"] = {"replace": ["filters.status"]}
+    with pytest.raises(AppError, match="新问题不提供续问delta"):
+        await agent.run_plan(SimpleNamespace(info={}), None, model, None, CATALOG,
+                             initial, "读取设备", repair=False)
+    assert not model.calls
+    assert not Executor.instances[-1].calls
+
+
 class Executor:
     instances = []
     error = None
     value_candidates = {}
     row_counts = {}
+
+    def close(self):
+        pass
 
     def __init__(self, session, conn, user, catalog, on_status=None):
         self.records = []

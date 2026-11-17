@@ -1,0 +1,770 @@
+[
+  {
+    "path": "/api/qa/v1/goals/QT-ab09924210eb4be496d85dde6c689d8c/world",
+    "status": 200,
+    "body": {
+      "status": "satisfied",
+      "facts": [
+        {
+          "path": "root.0",
+          "truth": "true",
+          "actual": true,
+          "expected": true,
+          "reason": null,
+          "observedAt": "2026-11-14T01:22:57.825836+00:00",
+          "complete": true,
+          "sources": [
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.asset",
+              "table": "office_asset",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:22:57.824836+00:00"
+            },
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.ticket",
+              "table": "office_ticket",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:22:57.824836+00:00"
+            }
+          ],
+          "nextCheckAt": null
+        },
+        {
+          "path": "root.1",
+          "truth": "true",
+          "actual": true,
+          "expected": true,
+          "reason": null,
+          "observedAt": "2026-11-14T01:22:57.830350+00:00",
+          "complete": true,
+          "sources": [
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.asset",
+              "table": "office_asset",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:22:57.830350+00:00"
+            },
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.ticket",
+              "table": "office_ticket",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:22:57.830350+00:00"
+            }
+          ],
+          "nextCheckAt": null
+        }
+      ],
+      "changes": [],
+      "gaps": [],
+      "nextCheckAt": null,
+      "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+      "goalRevision": 1,
+      "eventRevision": 7,
+      "observedAt": "2026-11-14T01:22:57.830350+00:00",
+      "verification": {
+        "kind": "all",
+        "status": "satisfied",
+        "children": [
+          {
+            "kind": "office_ticket",
+            "status": "satisfied",
+            "actual": true,
+            "expected": true,
+            "operator": "eq",
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "name": "链路验收-打印机-1114",
+                  "kind": "printer",
+                  "location": "软件验收区",
+                  "health": "normal",
+                  "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                  "archived": false,
+                  "version": 2
+                }
+              ],
+              "tickets": {
+                "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                  "id": "WO-50fb972bf3d141ad",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                  "priority": "normal",
+                  "status": "closed",
+                  "assignee": "U010001",
+                  "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                  "reportedBy": "U010001",
+                  "acceptedBy": "U010001",
+                  "acceptedAt": "2026-11-14 07:52:21",
+                  "version": 8,
+                  "assigneeEligible": true
+                }
+              },
+              "observedAt": "2026-11-14T01:22:57.825836+00:00",
+              "sources": [
+                {
+                  "sourceType": "PostgreSQL",
+                  "objectType": "office.asset",
+                  "table": "office_asset",
+                  "readMode": "sql",
+                  "readAt": "2026-11-14T01:22:57.824836+00:00"
+                },
+                {
+                  "sourceType": "PostgreSQL",
+                  "objectType": "office.ticket",
+                  "table": "office_ticket",
+                  "readMode": "sql",
+                  "readAt": "2026-11-14T01:22:57.824836+00:00"
+                }
+              ],
+              "complete": true,
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "criteria": [
+                {
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "ticketId": "WO-50fb972bf3d141ad",
+                  "status": "satisfied",
+                  "requirement": "人工维修反馈、人工验收及工单关闭",
+                  "actualStatus": "closed",
+                  "expectedPriority": "normal",
+                  "actualPriority": "normal",
+                  "expectedAssignee": null,
+                  "actualAssignee": "U010001",
+                  "assigneeEligible": true
+                }
+              ],
+              "satisfied": true
+            },
+            "waitFor": []
+          },
+          {
+            "kind": "office_ticket",
+            "status": "satisfied",
+            "actual": true,
+            "expected": true,
+            "operator": "eq",
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "name": "链路验收-打印机-1114",
+                  "kind": "printer",
+                  "location": "软件验收区",
+                  "health": "normal",
+                  "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                  "archived": false,
+                  "version": 2
+                }
+              ],
+              "tickets": {
+                "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                  "id": "WO-50fb972bf3d141ad",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                  "priority": "normal",
+                  "status": "closed",
+                  "assignee": "U010001",
+                  "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                  "reportedBy": "U010001",
+                  "acceptedBy": "U010001",
+                  "acceptedAt": "2026-11-14 07:52:21",
+                  "version": 8,
+                  "assigneeEligible": true
+                }
+              },
+              "observedAt": "2026-11-14T01:22:57.830350+00:00",
+              "sources": [
+                {
+                  "sourceType": "PostgreSQL",
+                  "objectType": "office.asset",
+                  "table": "office_asset",
+                  "readMode": "sql",
+                  "readAt": "2026-11-14T01:22:57.830350+00:00"
+                },
+                {
+                  "sourceType": "PostgreSQL",
+                  "objectType": "office.ticket",
+                  "table": "office_ticket",
+                  "readMode": "sql",
+                  "readAt": "2026-11-14T01:22:57.830350+00:00"
+                }
+              ],
+              "complete": true,
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "criteria": [
+                {
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "ticketId": "WO-50fb972bf3d141ad",
+                  "status": "satisfied",
+                  "requirement": "人工维修反馈、人工验收及工单关闭",
+                  "actualStatus": "closed",
+                  "expectedPriority": "low",
+                  "actualPriority": "normal",
+                  "expectedAssignee": "U010001",
+                  "actualAssignee": "U010001",
+                  "assigneeEligible": true
+                }
+              ],
+              "satisfied": true
+            },
+            "waitFor": []
+          }
+        ],
+        "nextCheckAt": null,
+        "waitFor": [],
+        "state": {},
+        "observedAt": "2026-11-14T01:22:57.796056+00:00"
+      },
+      "historicalConclusionUnchanged": true
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/QT-ab09924210eb4be496d85dde6c689d8c/plan-steps/close/inspection",
+    "status": 200,
+    "body": {
+      "applicable": true,
+      "alreadySatisfied": true,
+      "checks": {
+        "passed": true,
+        "failed": []
+      },
+      "expectedChanges": [],
+      "before": {
+        "assets": [
+          {
+            "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "name": "链路验收-打印机-1114",
+            "kind": "printer",
+            "location": "软件验收区",
+            "health": "normal",
+            "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+            "archived": false,
+            "version": 2
+          }
+        ],
+        "tickets": {
+          "OA-4d1fe3d2ae13dd0a2f61e85b": {
+            "id": "WO-50fb972bf3d141ad",
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+            "priority": "normal",
+            "status": "closed",
+            "assignee": "U010001",
+            "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+            "reportedBy": "U010001",
+            "acceptedBy": "U010001",
+            "acceptedAt": "2026-11-14 07:52:21",
+            "version": 8,
+            "assigneeEligible": true
+          }
+        },
+        "observedAt": "2026-11-14T01:24:15.110415+00:00",
+        "sources": [
+          {
+            "sourceType": "PostgreSQL",
+            "objectType": "office.asset",
+            "table": "office_asset",
+            "readMode": "sql",
+            "readAt": "2026-11-14T01:24:15.110415+00:00"
+          },
+          {
+            "sourceType": "PostgreSQL",
+            "objectType": "office.ticket",
+            "table": "office_ticket",
+            "readMode": "sql",
+            "readAt": "2026-11-14T01:24:15.110415+00:00"
+          }
+        ],
+        "complete": true,
+        "consistency": {
+          "mode": "shared_local_snapshot"
+        }
+      },
+      "verification": {
+        "kind": "office_ticket",
+        "assetIds": [
+          "OA-4d1fe3d2ae13dd0a2f61e85b"
+        ],
+        "outcome": "closed",
+        "priority": "normal",
+        "assignee": null
+      },
+      "coverage": "business_transition",
+      "observedAt": "2026-11-14T01:24:15.110415+00:00",
+      "hypothetical": true,
+      "waitForHuman": false
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/QT-6becf3dcf6c2491c8febb5a0115e71ed/world",
+    "status": 200,
+    "body": {
+      "status": "unverifiable",
+      "facts": [
+        {
+          "path": "root",
+          "truth": "unknown",
+          "actual": null,
+          "expected": null,
+          "reason": "目标尚无验收条件",
+          "observedAt": null,
+          "complete": null,
+          "sources": [],
+          "nextCheckAt": null
+        }
+      ],
+      "changes": [],
+      "gaps": [
+        {
+          "path": "root",
+          "need": "observe",
+          "reason": "目标尚无验收条件"
+        }
+      ],
+      "nextCheckAt": null,
+      "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+      "goalRevision": 1,
+      "eventRevision": 0,
+      "observedAt": "2026-11-14T01:30:30.124903+00:00",
+      "verification": {
+        "status": "unverifiable",
+        "reason": "目标尚无验收条件",
+        "state": {}
+      },
+      "historicalConclusionUnchanged": true
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/QT-ab09924210eb4be496d85dde6c689d8c/world",
+    "status": 200,
+    "body": {
+      "status": "satisfied",
+      "facts": [
+        {
+          "path": "root.0",
+          "kind": "office_ticket",
+          "truth": "true",
+          "actual": true,
+          "expected": true,
+          "reason": null,
+          "observedAt": "2026-11-14T01:33:40.185437+00:00",
+          "complete": true,
+          "sources": [
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.asset",
+              "table": "office_asset",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:33:40.183935+00:00"
+            },
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.ticket",
+              "table": "office_ticket",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:33:40.183935+00:00"
+            }
+          ],
+          "nextCheckAt": null
+        },
+        {
+          "path": "root.1",
+          "kind": "office_ticket",
+          "truth": "true",
+          "actual": true,
+          "expected": true,
+          "reason": null,
+          "observedAt": "2026-11-14T01:33:40.198121+00:00",
+          "complete": true,
+          "sources": [
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.asset",
+              "table": "office_asset",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:33:40.197116+00:00"
+            },
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.ticket",
+              "table": "office_ticket",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:33:40.197116+00:00"
+            }
+          ],
+          "nextCheckAt": null
+        }
+      ],
+      "changes": [],
+      "gaps": [],
+      "nextCheckAt": null,
+      "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+      "goalRevision": 1,
+      "eventRevision": 7,
+      "observedAt": "2026-11-14T01:33:40.198121+00:00",
+      "verification": {
+        "kind": "all",
+        "status": "satisfied",
+        "children": [
+          {
+            "kind": "office_ticket",
+            "status": "satisfied",
+            "actual": true,
+            "expected": true,
+            "operator": "eq",
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "name": "链路验收-打印机-1114",
+                  "kind": "printer",
+                  "location": "软件验收区",
+                  "health": "normal",
+                  "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                  "archived": false,
+                  "version": 2
+                }
+              ],
+              "tickets": {
+                "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                  "id": "WO-50fb972bf3d141ad",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                  "priority": "normal",
+                  "status": "closed",
+                  "assignee": "U010001",
+                  "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                  "reportedBy": "U010001",
+                  "acceptedBy": "U010001",
+                  "acceptedAt": "2026-11-14 07:52:21",
+                  "version": 8,
+                  "assigneeEligible": true
+                }
+              },
+              "observedAt": "2026-11-14T01:33:40.185437+00:00",
+              "sources": [
+                {
+                  "sourceType": "PostgreSQL",
+                  "objectType": "office.asset",
+                  "table": "office_asset",
+                  "readMode": "sql",
+                  "readAt": "2026-11-14T01:33:40.183935+00:00"
+                },
+                {
+                  "sourceType": "PostgreSQL",
+                  "objectType": "office.ticket",
+                  "table": "office_ticket",
+                  "readMode": "sql",
+                  "readAt": "2026-11-14T01:33:40.183935+00:00"
+                }
+              ],
+              "complete": true,
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "criteria": [
+                {
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "ticketId": "WO-50fb972bf3d141ad",
+                  "status": "satisfied",
+                  "requirement": "人工维修反馈、人工验收及工单关闭",
+                  "actualStatus": "closed",
+                  "expectedPriority": "normal",
+                  "actualPriority": "normal",
+                  "expectedAssignee": null,
+                  "actualAssignee": "U010001",
+                  "assigneeEligible": true
+                }
+              ],
+              "satisfied": true
+            },
+            "waitFor": []
+          },
+          {
+            "kind": "office_ticket",
+            "status": "satisfied",
+            "actual": true,
+            "expected": true,
+            "operator": "eq",
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "name": "链路验收-打印机-1114",
+                  "kind": "printer",
+                  "location": "软件验收区",
+                  "health": "normal",
+                  "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                  "archived": false,
+                  "version": 2
+                }
+              ],
+              "tickets": {
+                "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                  "id": "WO-50fb972bf3d141ad",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                  "priority": "normal",
+                  "status": "closed",
+                  "assignee": "U010001",
+                  "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                  "reportedBy": "U010001",
+                  "acceptedBy": "U010001",
+                  "acceptedAt": "2026-11-14 07:52:21",
+                  "version": 8,
+                  "assigneeEligible": true
+                }
+              },
+              "observedAt": "2026-11-14T01:33:40.198121+00:00",
+              "sources": [
+                {
+                  "sourceType": "PostgreSQL",
+                  "objectType": "office.asset",
+                  "table": "office_asset",
+                  "readMode": "sql",
+                  "readAt": "2026-11-14T01:33:40.197116+00:00"
+                },
+                {
+                  "sourceType": "PostgreSQL",
+                  "objectType": "office.ticket",
+                  "table": "office_ticket",
+                  "readMode": "sql",
+                  "readAt": "2026-11-14T01:33:40.197116+00:00"
+                }
+              ],
+              "complete": true,
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "criteria": [
+                {
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "ticketId": "WO-50fb972bf3d141ad",
+                  "status": "satisfied",
+                  "requirement": "人工维修反馈、人工验收及工单关闭",
+                  "actualStatus": "closed",
+                  "expectedPriority": "low",
+                  "actualPriority": "normal",
+                  "expectedAssignee": "U010001",
+                  "actualAssignee": "U010001",
+                  "assigneeEligible": true
+                }
+              ],
+              "satisfied": true
+            },
+            "waitFor": []
+          }
+        ],
+        "nextCheckAt": null,
+        "waitFor": [],
+        "state": {},
+        "observedAt": "2026-11-14T01:33:40.138621+00:00"
+      },
+      "historicalConclusionUnchanged": true
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/QT-6becf3dcf6c2491c8febb5a0115e71ed/world",
+    "status": 200,
+    "body": {
+      "status": "unverifiable",
+      "facts": [
+        {
+          "path": "root",
+          "kind": null,
+          "truth": "unknown",
+          "reason": "目标尚无验收条件",
+          "observedAt": null,
+          "complete": null,
+          "sources": [],
+          "nextCheckAt": null
+        }
+      ],
+      "changes": [],
+      "gaps": [
+        {
+          "path": "root",
+          "need": "observe",
+          "reason": "目标尚无验收条件"
+        }
+      ],
+      "nextCheckAt": null,
+      "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+      "goalRevision": 1,
+      "eventRevision": 0,
+      "observedAt": "2026-11-14T01:33:42.551025+00:00",
+      "verification": {
+        "status": "unverifiable",
+        "reason": "目标尚无验收条件",
+        "state": {}
+      },
+      "historicalConclusionUnchanged": true
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/QT-48330c062fb249a298cbfa4428ceb69f/world",
+    "status": 200,
+    "body": {
+      "status": "satisfied",
+      "facts": [
+        {
+          "path": "root",
+          "kind": "office_ticket",
+          "truth": "true",
+          "actual": true,
+          "expected": true,
+          "reason": null,
+          "observedAt": "2026-11-14T01:39:23.271111+00:00",
+          "complete": true,
+          "sources": [
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.asset",
+              "table": "office_asset",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:39:23.271111+00:00"
+            },
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.ticket",
+              "table": "office_ticket",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:39:23.271111+00:00"
+            }
+          ],
+          "nextCheckAt": null
+        }
+      ],
+      "changes": [],
+      "gaps": [],
+      "nextCheckAt": null,
+      "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+      "goalRevision": 1,
+      "eventRevision": 0,
+      "observedAt": "2026-11-14T01:39:23.271111+00:00",
+      "verification": {
+        "kind": "office_ticket",
+        "status": "satisfied",
+        "actual": true,
+        "expected": true,
+        "operator": "eq",
+        "evidence": {
+          "assets": [
+            {
+              "id": "OA-723422f600e092d65f029952",
+              "name": "验收打印机（合成设备）",
+              "kind": "printer",
+              "location": "流程验收区",
+              "health": "unknown",
+              "note": "合成验收设备，不对应真实硬件。用于验证建单、指派、维修反馈、人工验收与关单流程。",
+              "archived": false,
+              "version": 1
+            }
+          ],
+          "tickets": {
+            "OA-723422f600e092d65f029952": {
+              "id": "WO-76329597a89b4459",
+              "assetId": "OA-723422f600e092d65f029952",
+              "title": "创建普通优先级维修工单",
+              "priority": "high",
+              "status": "in_progress",
+              "assignee": "U010001",
+              "repairReport": "合成流程复查：模拟更换配件并提交维修结果，不代表实物维修。",
+              "reportedBy": "U010001",
+              "acceptedBy": null,
+              "acceptedAt": null,
+              "version": 5,
+              "assigneeEligible": true
+            }
+          },
+          "observedAt": "2026-11-14T01:39:23.271111+00:00",
+          "sources": [
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.asset",
+              "table": "office_asset",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:39:23.271111+00:00"
+            },
+            {
+              "sourceType": "PostgreSQL",
+              "objectType": "office.ticket",
+              "table": "office_ticket",
+              "readMode": "sql",
+              "readAt": "2026-11-14T01:39:23.271111+00:00"
+            }
+          ],
+          "complete": true,
+          "consistency": {
+            "mode": "shared_local_snapshot"
+          },
+          "criteria": [
+            {
+              "assetId": "OA-723422f600e092d65f029952",
+              "ticketId": "WO-76329597a89b4459",
+              "status": "satisfied",
+              "requirement": "工单已分派",
+              "actualStatus": "in_progress",
+              "expectedPriority": "normal",
+              "actualPriority": "high",
+              "expectedAssignee": null,
+              "actualAssignee": "U010001",
+              "assigneeEligible": true
+            }
+          ],
+          "satisfied": true
+        },
+        "waitFor": [],
+        "state": {},
+        "observedAt": "2026-11-14T01:39:23.254790+00:00"
+      },
+      "historicalConclusionUnchanged": true
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/QT-6becf3dcf6c2491c8febb5a0115e71ed/world",
+    "status": 200,
+    "body": {
+      "status": "unverifiable",
+      "facts": [
+        {
+          "path": "root",
+          "kind": null,
+          "truth": "unknown",
+          "reason": "目标尚无验收条件",
+          "observedAt": null,
+          "complete": null,
+          "sources": [],
+          "nextCheckAt": null
+        }
+      ],
+      "changes": [],
+      "gaps": [
+        {
+          "path": "root",
+          "need": "observe",
+          "reason": "目标尚无验收条件"
+        }
+      ],
+      "nextCheckAt": null,
+      "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+      "goalRevision": 1,
+      "eventRevision": 0,
+      "observedAt": "2026-11-14T01:39:23.808391+00:00",
+      "verification": {
+        "status": "unverifiable",
+        "reason": "目标尚无验收条件",
+        "state": {}
+      },
+      "historicalConclusionUnchanged": true
+    }
+  }
+]

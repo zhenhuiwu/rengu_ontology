@@ -101,11 +101,11 @@ def _field(prop, governed):
 
 def _direct_relation(relation, left, right, fields_by_api):
     """Verify definition-owned equality; model SQL and incidental source names are never authority."""
-    if relation.via or relation.from_code == relation.to_code or relation.cardinality.value not in {"1 : 1", "1 : N", "N : 1"}:
+    if relation.via or relation.cardinality.value not in {"1 : 1", "1 : N", "N : 1"}:
         return None
     a = fields_by_api.get(relation.from_code, {}).get(relation.from_prop)
     b = fields_by_api.get(relation.to_code, {}).get(relation.to_prop)
-    if not a or not b:
+    if not a or not b or (relation.from_code == relation.to_code and a == b):
         return None
     normalize = lambda value: "integer" if value == "int" else value
     key_type = normalize(left["fields"][a]["type"])
@@ -143,16 +143,16 @@ def stable_source(source):
 
 
 async def runtime_fingerprint(session, user):
-    from app.modules.governance.policy import load_definition, policy_roles
+    from app.modules.governance.policy import access_definition, policy_roles
     from app.modules.qa.page_execution import fingerprint as permission_fingerprint
-    definition = await load_definition(session)
+    definition = await access_definition(session, user)
     roles = await policy_roles(session, user) if definition.get("resources") else user.roles
     # Source SQL can contain a changing mirror scan ID; hash authorization and definitions instead.
     return _fingerprint({"permission": await permission_fingerprint(session, user), "governance": definition,
                          "roles": sorted(roles), "composition": session.info.get("object_compositions", {})})
 
 
-async def build_catalog(session, user, request=None):
+async def build_catalog(session, user, request=None, *, object_codes=None, metric_codes=None):
     oid = require_ontology_id(session)
     if user.ontology_id != oid:
         raise Forbidden("联查身份与当前本体不一致", code="ONTOLOGY_SCOPE_CONFLICT")
@@ -164,6 +164,8 @@ async def build_catalog(session, user, request=None):
     candidates = [g for g in bindings.values() if not g.inherit and g.ontology_id == oid]
     counts = Counter(g.object_type for g in candidates)
     candidates = {g.object_type: g for g in candidates if counts[g.object_type] == 1}
+    if object_codes is not None:
+        candidates = {code:g for code,g in candidates.items() if code in object_codes}
     objects = list(await session.scalars(select(ObjectType).where(
         ObjectType.ontology_id == oid, ObjectType.code.in_(candidates), ObjectType.status == ObjectStatus.published
     ).options(selectinload(ObjectType.properties)).execution_options(populate_existing=True)))
@@ -239,7 +241,8 @@ async def build_catalog(session, user, request=None):
         if native_specs is not None:
             native_mappings[obj.code] = {field: native_specs[field] for field in fields}
     from app.modules.qa.federated_semantics import SEMANTIC_VERSION, enrich_catalog
-    semantic_metrics = await enrich_catalog(session, user, output, fields_by_api, request)
+    semantic_metrics = await enrich_catalog(session, user, output, fields_by_api, request,
+        scoped=object_codes is not None,metric_codes=metric_codes)
     mirror_codes = [code for code, obj in output.items() if obj["kind"] == "mirror"]
     if mirror_codes:
         from app.modules.data.external_mirror import mirror_metadata
@@ -262,6 +265,38 @@ async def build_catalog(session, user, request=None):
     api_names = {obj.code: obj.api_name for obj in objects}
     for relation in relations:
         left, right = output[relation.from_code], output[relation.to_code]
+        if relation.via:
+            via_obj = output.get(relation.via)
+            if not via_obj or via_obj["kind"] == "elasticsearch":
+                continue
+            left_pk = fields_by_api.get(left["id"], {}).get(relation.from_prop) or next((f for f, meta in left["fields"].items() if meta.get("pk")), None)
+            right_pk = fields_by_api.get(right["id"], {}).get(relation.to_prop) or next((f for f, meta in right["fields"].items() if meta.get("pk")), None)
+            via_apis = fields_by_api.get(relation.via, {})
+            via_from = next((via_apis.get(c) or (c if c in via_obj["fields"] else None) for c in (relation.from_prop, left["fields"].get(left_pk, {}).get("api") if left_pk else None, f"{left['id']}_id") if c), None)
+            via_to = next((via_apis.get(c) or (c if c in via_obj["fields"] else None) for c in (relation.to_prop, right["fields"].get(right_pk, {}).get("api") if right_pk else None, f"{right['id']}_id") if c and (via_apis.get(c) or c) != via_from), None)
+            if (
+                not left_pk or not right_pk or not via_from or not via_to
+                or (left["id"], left_pk) not in filter_allowed
+                or (right["id"], right_pk) not in filter_allowed
+                or (relation.via, via_from) not in filter_allowed
+                or (relation.via, via_to) not in filter_allowed
+            ):
+                continue
+            relation_output[relation.code] = {
+                "id": relation.code,
+                "name": relation.display_name,
+                "from": left["id"],
+                "to": right["id"],
+                "fromField": left_pk,
+                "toField": right_pk,
+                "via": relation.via,
+                "viaFromField": via_from,
+                "viaToField": via_to,
+                "cardinality": relation.cardinality.value,
+                "nullable": relation.nullable,
+            }
+            relation_versions.append((relation.code, relation.lock_version, relation.join_sql))
+            continue
         pair = _direct_relation(relation, {**left, "api": api_names[left["id"]]}, {**right, "api": api_names[right["id"]]}, fields_by_api)
         if not pair or (left["id"], pair[0]) not in filter_allowed or (right["id"], pair[1]) not in filter_allowed:
             continue
@@ -290,4 +325,5 @@ async def build_catalog(session, user, request=None):
     if signature["principal"]["roles"] is not None:
         signature["principal"]["roles"] = sorted(signature["principal"]["roles"])
     return {"version": 1, "semanticVersion": SEMANTIC_VERSION, "fingerprint": _fingerprint(signature),
-            "objects": output, "relations": relation_output, "paths": [], "semanticMetrics": semantic_metrics}
+            "objects": output, "relations": relation_output, "paths": [], "semanticMetrics": semantic_metrics,
+            **({"objectScope":sorted(object_codes),"metricScope":sorted(metric_codes or [])} if object_codes is not None else {})}

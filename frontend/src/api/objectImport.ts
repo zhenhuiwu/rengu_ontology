@@ -48,3 +48,9 @@ export async function commitTableMapping(id: string, schema: string, table: stri
   const result = await api.post<{ targetId: string; ver: string }>(`/datasources/${encodeURIComponent(id)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}/mapping:apply`, { objectId, lockVersion }, ctx.options);
   check(ctx.key); invalidateStaticAfterWrite(result.ver); return result;
 }
+export async function provisionManagedStorage(objectId: string) {
+  const ctx = definitionContext();
+  if (!api.isReal()) throw new Error('初始化平台托管表需要启用真实数据接口');
+  const result = await api.post<{ bound: boolean; managed: boolean; objectId: string; datasourceId: string; table: string; readColumns: string[]; writeColumns: string[] }>(`/governed-bindings/${encodeURIComponent(objectId)}:provision`, {}, ctx.options);
+  check(ctx.key); return result;
+}

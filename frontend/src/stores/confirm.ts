@@ -27,6 +27,7 @@ export const useConfirmStore = defineStore('confirm', {
   state: () => ({ open: false, req: null as ConfirmRequest | null, pickValue: undefined as string | undefined, resolver: null as null | ((ok: boolean) => void) }),
   actions: {
     ask(req: ConfirmRequest) {
+      this.settle(false);
       // “以此用户预览”期间只读：所有写操作的确认卡自动带阻断原因
       const pv = usePreviewStore();
       if (pv.active && !req.blocked) req = { ...req, blocked: `正在以 ${pv.session!.user.name} 的权限预览，只读，不能执行。退出预览后再操作。` };
@@ -36,9 +37,10 @@ export const useConfirmStore = defineStore('confirm', {
       return new Promise<boolean>((resolve) => { this.resolver = resolve; });
     },
     settle(ok: boolean) {
-      this.open = false;
-      this.resolver?.(ok);
+      const resolve = this.resolver;
       this.resolver = null;
+      this.open = false;
+      resolve?.(ok);
     },
   },
 });

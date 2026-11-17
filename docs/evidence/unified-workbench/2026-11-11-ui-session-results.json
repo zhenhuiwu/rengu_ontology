@@ -1,0 +1,83 @@
+{
+  "syntheticOnly": true,
+  "sessions": {
+    "S0038": {
+      "taskId": "QT-d5fdec536f5e4f77a57829d8666da3c8",
+      "state": "completed",
+      "linkedTaskCount": 1,
+      "budget": {
+        "limit": 24,
+        "used": 3,
+        "remaining": 21,
+        "expiresAt": "2026-11-11 12:43:34",
+        "modelLimit": 12,
+        "modelUsed": 7,
+        "modelRemaining": 5,
+        "toolLimit": 12,
+        "toolUsed": 2,
+        "toolRemaining": 10
+      },
+      "readOnlyConstraint": true,
+      "actionRunId": null,
+      "verificationStatus": null,
+      "operationCounts": {
+        "inspect_relation": 1,
+        "read_objects": 1,
+        "execute_action": 0,
+        "verify_goal": 0
+      }
+    },
+    "S0053": {
+      "taskId": "QT-d2a81d37292d488a9d3dd65e4555d9d5",
+      "state": "budget_exhausted",
+      "linkedTaskCount": 2,
+      "budget": {
+        "limit": 24,
+        "used": 1,
+        "remaining": 23,
+        "expiresAt": "2026-11-11 13:17:56",
+        "modelLimit": 12,
+        "modelUsed": 4,
+        "modelRemaining": 8,
+        "toolLimit": 12,
+        "toolUsed": 2,
+        "toolRemaining": 10
+      },
+      "readOnlyConstraint": false,
+      "actionRunId": null,
+      "verificationStatus": null,
+      "operationCounts": {
+        "inspect_relation": 0,
+        "read_objects": 1,
+        "execute_action": 1,
+        "verify_goal": 0
+      }
+    },
+    "S0054": {
+      "taskId": "QT-a3a6678aa87141d79219fd3bee18b013",
+      "state": "completed",
+      "linkedTaskCount": 1,
+      "budget": {
+        "limit": 24,
+        "used": 20,
+        "remaining": 4,
+        "expiresAt": "2026-11-11 13:40:37",
+        "modelLimit": 12,
+        "modelUsed": 5,
+        "modelRemaining": 7,
+        "toolLimit": 12,
+        "toolUsed": 5,
+        "toolRemaining": 7
+      },
+      "readOnlyConstraint": false,
+      "actionRunId": "ACT-20261111-0006",
+      "verificationStatus": "verified",
+      "operationCounts": {
+        "inspect_relation": 0,
+        "read_objects": 1,
+        "execute_action": 1,
+        "verify_goal": 1
+      }
+    }
+  }
+}

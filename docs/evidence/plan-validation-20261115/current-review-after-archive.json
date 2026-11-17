@@ -1,0 +1,10 @@
+{
+  "path": "/api/qa/v1/goals/QT-611f610f338242789d3650bb1a8e429e/plan-validation",
+  "status": 403,
+  "body": {
+    "code": "OFFICE_ASSET_SCOPE",
+    "message": "设备不属于当前办公工作空间或已归档",
+    "details": null,
+    "requestId": "1261cf9d087b4ba9b3342ef06e4af664"
+  }
+}

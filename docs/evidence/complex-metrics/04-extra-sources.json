@@ -1,0 +1,211 @@
+{
+  "8": {
+    "objects": {
+      "status": 200,
+      "data": {
+        "items": [
+          {
+            "id": "OfficeDevice",
+            "name": "合成设备",
+            "api": "OfficeDevice",
+            "group": "未分组",
+            "table": "office_demo.office_device",
+            "props": 6,
+            "count": "--",
+            "status": "已发布"
+          },
+          {
+            "id": "OfficeDeviceView",
+            "name": "合成设备视图",
+            "api": "OfficeDeviceView",
+            "group": "未分组",
+            "table": "office_demo.office_device_view",
+            "props": 4,
+            "count": "--",
+            "status": "已发布"
+          }
+        ],
+        "total": 2,
+        "page": 1,
+        "size": 100
+      }
+    },
+    "links": {
+      "status": 200,
+      "data": {
+        "items": [],
+        "total": 0,
+        "page": 1,
+        "size": 100
+      }
+    }
+  },
+  "9": {
+    "objects": {
+      "status": 200,
+      "data": {
+        "items": [
+          {
+            "id": "UiOfficeDevice",
+            "name": "验收办公设备",
+            "api": "UiOfficeDevice",
+            "group": "",
+            "table": "",
+            "props": 3,
+            "count": "--",
+            "status": "已发布"
+          },
+          {
+            "id": "UiInspectionRecord",
+            "name": "验收巡检记录",
+            "api": "UiInspectionRecord",
+            "group": "",
+            "table": "",
+            "props": 3,
+            "count": "--",
+            "status": "已发布"
+          }
+        ],
+        "total": 2,
+        "page": 1,
+        "size": 100
+      }
+    },
+    "links": {
+      "status": 200,
+      "data": {
+        "items": [
+          {
+            "id": "L-0001",
+            "name": "巡检所属设备",
+            "api": "inspection_device",
+            "from": "UiInspectionRecord",
+            "to": "UiOfficeDevice",
+            "card": "N : 1",
+            "key": "device_id = UiOfficeDevice.id",
+            "fromProp": "device_id",
+            "toProp": "id",
+            "join": "UiInspectionRecord.device_id = UiOfficeDevice.id",
+            "reverse": "设备巡检记录",
+            "nullable": false,
+            "status": "已发布",
+            "owner": "admin",
+            "desc": "",
+            "history": [
+              {
+                "at": "2026-11-05 01:43",
+                "by": "admin",
+                "cr": "CR-0004",
+                "ver": "v2026.11.4",
+                "change": "name、api、from、to、card、fromProp、toProp、via、reverse、nullable、desc"
+              }
+            ],
+            "since": "v2026.11.4",
+            "cr": "CR-0004",
+            "usage": []
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "size": 100
+      }
+    }
+  },
+  "stores": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "id": "FZ0011",
+          "title": "福州鼓楼东街口店",
+          "values": {
+            "store_id": "FZ0011",
+            "store_name": "福州鼓楼东街口店",
+            "format": "商场店",
+            "region_code": "华东",
+            "city": "福州",
+            "area_sqm": 492.7,
+            "opened_at": "2017-07-22",
+            "status": "营业中"
+          }
+        },
+        {
+          "id": "FZ0028",
+          "title": "福州仓山万达店",
+          "values": {
+            "store_id": "FZ0028",
+            "store_name": "福州仓山万达店",
+            "format": "商场店",
+            "region_code": "华东",
+            "city": "福州",
+            "area_sqm": 511.7,
+            "opened_at": "2018-05-20",
+            "status": "营业中"
+          }
+        },
+        {
+          "id": "FZ0201",
+          "title": "福州台江万象城店",
+          "values": {
+            "store_id": "FZ0201",
+            "store_name": "福州台江万象城店",
+            "format": "商场店",
+            "region_code": "华东",
+            "city": "福州",
+            "area_sqm": 495.4,
+            "opened_at": "2018-11-05",
+            "status": "营业中"
+          }
+        },
+        {
+          "id": "FZ0208",
+          "title": "福州晋安宝龙店",
+          "values": {
+            "store_id": "FZ0208",
+            "store_name": "福州晋安宝龙店",
+            "format": "商场店",
+            "region_code": "华东",
+            "city": "福州",
+            "area_sqm": null,
+            "opened_at": "2020-05-13",
+            "status": "营业中"
+          }
+        },
+        {
+          "id": "FZ0215",
+          "title": "福州马尾快安店",
+          "values": {
+            "store_id": "FZ0215",
+            "store_name": "福州马尾快安店",
+            "format": "社区店",
+            "region_code": "华东",
+            "city": "福州",
+            "area_sqm": 467.2,
+            "opened_at": "2020-08-04",
+            "status": "营业中"
+          }
+        }
+      ],
+      "total": 95,
+      "page": 1,
+      "size": 5,
+      "titleProp": "store_name",
+      "bound": true,
+      "boundProps": [
+        "store_id",
+        "store_name",
+        "format",
+        "region_code",
+        "city",
+        "area_sqm",
+        "opened_at",
+        "status"
+      ],
+      "facets": [],
+      "canExport": false,
+      "dataVersion": "current",
+      "mirrorCompleteness": null,
+      "dataSource": null
+    }
+  }
+}

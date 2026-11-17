@@ -21,8 +21,8 @@ from app.modules.admin.models import AuditLog, AuditResult, SysRoleMember, SysUs
 
 
 def _new_code(at: datetime) -> str:
-    # mock 的 id 是 AL<毫秒>；新写入同毫秒可能多条，再加 4 位随机十六进制避免撞唯一键
-    return f"AL{int(at.timestamp() * 1000)}{secrets.token_hex(2)}"
+    # Frozen clocks and concurrent writers can generate many audit rows at the same timestamp.
+    return f"AL{int(at.timestamp() * 1000)}{secrets.token_hex(16)}"
 
 
 async def lock_code_seq(session: AsyncSession, key: str) -> None:

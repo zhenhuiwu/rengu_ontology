@@ -32,8 +32,10 @@ export function useAreaSwitch() {
   function switchArea(k: string | number) {
     const a = navList.find((x) => x.key === k);
     if (!a) return;
-    const first = a.modules.flatMap((m) => m.pages).find((p) => pv.canPage(p.key));
-    void router.push((!pv.active && app.lastRoute[a.key]) || first?.path || '/');
+    const first = a.modules.flatMap((m) => m.pages).find((p) => app.canPage(p.key) && pv.canPage(p.key));
+    const previous = !pv.active ? app.lastRoute[a.key] : undefined;
+    const previousPage = previous ? pageList.find(p => previous.split('?')[0] === p.path) : undefined;
+    void router.push((previous && (!previousPage || app.canPage(previousPage.key)) ? previous : undefined) || first?.path || '/');
   }
 
   return { currentPage, areaKey, areaOptions, switchArea };

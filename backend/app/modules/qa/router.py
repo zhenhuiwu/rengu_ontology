@@ -12,6 +12,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
+from uuid import uuid4
 
 from anyio import CancelScope
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -226,13 +227,10 @@ async def create_session(
     body: SessionCreateIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep
 ):
     pk, _, viewer = await svc.effective_viewer(session, user, ctx)
-    await get_adapter(session).xact_lock(session, "qa.session.code")
-    codes = (await session.scalars(select(QaSession.code).where(QaSession.code.startswith("S")))).all()
-    nums = [int(c[1:]) for c in codes if c[1:].isdigit()]
     s = QaSession(
-        code=f"S{(max(nums) if nums else 0) + 1:04d}",  # [推断] 会话号 = S + 最大序号 + 1（同 seed S0001…）
+        code="S" + uuid4().hex,
         owner_id=pk,
-        title="新会话",  # 同 useQaSession.newSession；第一问后改成问题前 20 字（W6）
+        title="新对话",
         scope=body.scope,
         caliber=await _caliber(session, body.caliber, ctx.ver),
         last_at=clock.now(),
@@ -280,8 +278,23 @@ async def patch_session(
 
 @router.delete("/sessions/{sid}", dependencies=_WB, status_code=204, summary="W5 删除会话")
 async def delete_session(sid: str, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
+    await get_adapter(session).xact_lock(session, f"qa.session.ask.{sid}")
+    await get_adapter(session).xact_lock(session, f"qa.session.turn.{sid}")
     pk, _ = await svc.effective_user(session, user, ctx)
-    await session.delete(await _own_session(session, pk, sid))  # 轮次级联删；页面卡片不受影响
+    conversation = await _own_session(session, pk, sid)
+    from sqlalchemy import text
+    from app.modules.qa.task_models import QaTask
+    from app.modules.qa.repo import task_conversation_link
+
+    if await session.scalar(text("SELECT to_regclass('public.qa_task') IS NOT NULL")):
+        tasks = await session.scalars(select(QaTask).where(
+            QaTask.owner_code == user.id,
+            QaTask.context["conversationId"].as_string() == sid,
+            task_conversation_link(conversation.id, QaTask.code),
+        ).with_for_update())
+        for task in tasks:
+            task.context = {**(task.context or {}), "historyHidden": True}
+    await session.delete(conversation)
     await session.flush()
     return Response(status_code=204)
 
@@ -335,17 +348,13 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
     previous_query = query_context.previous_query(s, release, user.ontology_id, pk, runtime=runtime)
     session.info["qa_previous_metric"] = query_context.previous_metric(
         s, release, user.ontology_id, pk, runtime=runtime)
-    from app.modules.qa.federated_catalog import build_catalog
-    session.info["qa_federated_catalog"] = await build_catalog(session, user)
-    pending = federated_context.pending_clarification(s, release, user.ontology_id, pk,
-        catalog_fingerprint=session.info["qa_federated_catalog"]["fingerprint"])
+    session.info.pop("qa_federated_catalog", None)
+    previous_plan, pending = (None, None) if query_context.explicit_reset(question) else await federated_context.restore(session, user, s, release, pk)
     if pending is None and legacy_pending and legacy_pending.get("sourceKind") != "federated":
         pending = legacy_pending
     session.info.pop("qa_query_execution", None)
     session.info.pop("qa_native_sql_semantics", None)
-    session.info["qa_previous_query_plan"] = federated_context.previous_plan(
-        s, release, user.ontology_id, pk, runtime=runtime,
-        catalog_fingerprint=session.info["qa_federated_catalog"]["fingerprint"])
+    session.info["qa_previous_query_plan"] = previous_plan
     session.info.pop("qa_interface_query", None)
     session.info["qa_previous_interface_query"] = interface_intent.previous_query(
         s, release, user.ontology_id, pk, runtime=runtime)
@@ -455,6 +464,9 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
         sem_plan["querySkills"] = query_skills
     if isinstance(session.info.get("qa_federated_catalog"), dict):
         sem_plan["queryCatalogFingerprint"] = session.info["qa_federated_catalog"]["fingerprint"]
+        if "objectScope" in session.info["qa_federated_catalog"]:
+            sem_plan["queryCatalogScope"] = {key: session.info["qa_federated_catalog"][key]
+                                            for key in ("objectScope", "metricScope")}
     query_execution = session.info.pop("qa_query_execution", None)
     session.info.pop("qa_previous_query_plan", None)
     if isinstance(query_execution, dict) and query_execution.get("kind") == "federated-query-v1":
@@ -511,8 +523,6 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
     )
     session.add(turn)
     s.last_at = now
-    if seq == 1:
-        s.title = question[:20]  # 第一问把会话标题设成问题前 20 字（§10）
     await session.flush()
     session.add(
         QaQueryLog(
@@ -757,7 +767,14 @@ async def stage_turn_action(
     if ctx.preview_as:  # 预览别人时不能替人发起动作
         raise AppError("预览模式下不能发起动作", code="FORBIDDEN", status_code=403)
     pk, _ = await svc.effective_user(session, user, ctx)
+    from app.modules.qa import workbench_actions
+    initial = await _own_turn(session, pk, tid)
+    s = await session.get(QaSession, initial.session_id)
+    if s is None:
+        raise NotFound("原会话已不存在")
+    wb_origin, conversation_read_only = await workbench_actions.session_state(session, s.code)
     await get_adapter(session).xact_lock(session, f"qa.turn.action.{tid}")
+    session.expire(initial)
     t = await _own_turn(session, pk, tid)
     await retained.authorize_turn(session, user, t)
     a = _answer(t)
@@ -787,6 +804,9 @@ async def stage_turn_action(
         response.status_code = 200
         return await actions.detail(prior)
 
+    if conversation_read_only:
+        raise AppError(workbench_actions.REASON, code="QA_WORKBENCH_READ_ONLY", status_code=403)
+
     if card.get("stageVersion") != 1:
         raise AppError(
             "历史动作卡未关联执行记录，请重新提问以安全发起",
@@ -794,7 +814,16 @@ async def stage_turn_action(
             status_code=409,
         )
 
-    def remember(run):
+    def remember(run, *, created=False):
+        if wb_origin and run.qa_session == s.code:
+            prior_origin = (run.review_snapshot or {}).get(workbench_actions.MARKER)
+            if prior_origin is not None and prior_origin != wb_origin:
+                raise AppError(
+                    "原会话来源已变化，不能重绑定动作",
+                    code="QA_WORKBENCH_SOURCE_UNAVAILABLE", status_code=409,
+                )
+            if created or prior_origin is not None:
+                run.review_snapshot = {**(run.review_snapshot or {}), workbench_actions.MARKER: wb_origin}
         t.snapshot = {**t.snapshot, "answer": {**a, "action": {**card, "runId": run.code}}}
 
     b = body or TurnActionStageIn()
@@ -879,7 +908,7 @@ async def stage_turn_action(
         target=run.code,
         detail={"turn": tid, "type": st["typeId"], "objId": obj_id, "policy": policy["mode"]},
     )
-    remember(run)
+    remember(run, created=True)
     return await actions.detail(run)
 
 
@@ -998,8 +1027,18 @@ async def rule_events(tid: str, session: SessionDep, user: CurrentUserDep, ctx: 
 async def run_turn_rule(tid: str, body: TurnRuleRunIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
     from app.modules.dynamic.event_rule_runtime import dispatch
     from app.modules.dynamic.rules_models import Rule
+    from app.modules.qa import workbench_actions
+    pk, _ = await svc.effective_user(session, user, ctx)
+    initial = await _own_turn(session, pk, tid)
+    conversation = await session.get(QaSession, initial.session_id)
+    if conversation is None:
+        raise NotFound("原会话已不存在")
+    _, conversation_read_only = await workbench_actions.session_state(session, conversation.code)
     await get_adapter(session).xact_lock(session, f"qa.turn.rule.{tid}")
+    session.expire(initial)
     turn, answer, card = await _rule_card(session, user, ctx, tid)
+    if conversation_read_only and not card.get("result"):
+        raise AppError(workbench_actions.REASON, code="QA_WORKBENCH_READ_ONLY", status_code=403)
     rule = await session.scalar(select(Rule).where(Rule.code == card["id"]))
     if not rule or rule.version != card["version"]:
         raise AppError("规则版本已变化，请重新提问", code="VERSION_CONFLICT", status_code=409)
@@ -1014,6 +1053,8 @@ async def run_turn_rule(tid: str, body: TurnRuleRunIn, session: SessionDep, user
         if card.get("eventId") != body.event_id:
             raise AppError("此轮规则已运行，请重新提问以选择其他事件", code="IDEMPOTENCY_CONFLICT", status_code=409)
         return card["result"]
+    if conversation_read_only:
+        raise AppError(workbench_actions.REASON, code="QA_WORKBENCH_READ_ONLY", status_code=403)
     if (rule.trigger or {}).get("kind") == "事件":
         from app.common.auth import check_func
         check_func(user, "event-types", "manage")
@@ -1121,8 +1162,7 @@ async def vote_turn(tid: str, body: VoteIn, session: SessionDep, user: CurrentUs
 
 @router.get("/turns/{tid}/query-execution", dependencies=_WB, summary="查看本人的多来源查询条件与执行过程")
 async def query_execution(tid: str, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
-    from app.modules.qa.federated_catalog import build_catalog
-    from app.modules.qa.federated_context import explain_plan
+    from app.modules.qa.federated_context import catalog_for_history, explain_plan
     from app.modules.versioning.repo import ReleaseRepo
 
     pk, _, viewer = await svc.effective_viewer(session, user, ctx)
@@ -1131,7 +1171,7 @@ async def query_execution(tid: str, session: SessionDep, user: CurrentUserDep, c
     proof = (turn.sem_plan or {}).get("queryExecution")
     if not isinstance(proof, dict) or proof.get("kind") != "federated-query-v1":
         raise TurnNotApplicable("这一轮没有多来源查询过程")
-    catalog = await build_catalog(session, user)
+    catalog = await catalog_for_history(session, viewer, proof.get("catalogScope"))
     release = await ReleaseRepo(session).latest()
     if (release is None or turn.release_id != release.id
             or proof.get("catalogFingerprint") != catalog["fingerprint"]):
@@ -1314,7 +1354,8 @@ async def list_templates(
         can_create, reason = await template_capability(session, template)
         if user.ontology_role not in ("owner", "editor"):
             can_create, reason = False, "当前本体工作空间为只读权限"
-        items.append({**svc.template_out(template), "can_create": can_create, "unavailable_reason": reason})
+        items.append({**svc.template_out(template), "can_create": can_create, "unavailable_reason": reason,
+                      "can_manage": svc.can_manage_template(user, template)})
     return Page.of(items, total, p)
 
 
@@ -1329,7 +1370,8 @@ async def get_template(tid: str, session: SessionDep, user: CurrentUserDep):
     can_create, reason = await template_capability(session, t)
     if user.ontology_role not in ("owner", "editor"):
         can_create, reason = False, "当前本体工作空间为只读权限"
-    return {**svc.template_out(t), "can_create": can_create, "unavailable_reason": reason}
+    return {**svc.template_out(t), "can_create": can_create, "unavailable_reason": reason,
+            "can_manage": svc.can_manage_template(user, t)}
 
 
 # ---------------------------------------------------------------- 对象类型
@@ -2022,3 +2064,13 @@ router.include_router(_metric_query_router)
 from app.modules.qa.mcp_tools import mcp as _mcp_router  # noqa: E402
 
 router.include_router(_mcp_router)
+
+from app.modules.qa.quality_goal_api import router as _quality_goal_router  # noqa: E402
+
+router.include_router(_quality_goal_router)
+
+from app.modules.office.api import router as _office_router  # noqa: E402
+
+router.include_router(_office_router)
+from app.modules.qa.goal_router import router as _goal_router  # noqa: E402
+router.include_router(_goal_router)

@@ -1,0 +1,129 @@
+{
+  "replies": [
+    {
+      "path": "/api/qa/v1/turns/S0001-T011/query-execution",
+      "status": 200,
+      "data": {
+        "turnId": "S0001-T011",
+        "steps": [
+          {
+            "id": "base2",
+            "object": "FederatedDeviceBase",
+            "name": "联查设备基本信息",
+            "condition": "\"Region\" = 'A区'",
+            "latest": null,
+            "navigation": null,
+            "rows": 2,
+            "readAt": "2026-11-06 22:46:29"
+          },
+          {
+            "id": "situation",
+            "object": "FederatedDeviceSituation",
+            "name": "联查设备实时状态",
+            "condition": null,
+            "latest": {
+              "key": "device_id",
+              "time": "observed_at"
+            },
+            "navigation": {
+              "fromStep": "base2",
+              "relationId": "L-FED-001"
+            },
+            "rows": 2,
+            "readAt": "2026-11-06 22:46:29"
+          }
+        ],
+        "filters": [],
+        "complete": true
+      }
+    },
+    {
+      "path": "/api/qa/v1/turns/S0001-T015/query-execution",
+      "status": 200,
+      "data": {
+        "turnId": "S0001-T015",
+        "steps": [
+          {
+            "id": "base",
+            "object": "FederatedDeviceBase",
+            "name": "联查设备基本信息",
+            "condition": "\"Region\" = 'B区'",
+            "latest": null,
+            "navigation": null,
+            "rows": 1,
+            "readAt": "2026-11-06 22:50:35"
+          },
+          {
+            "id": "situation",
+            "object": "FederatedDeviceSituation",
+            "name": "联查设备实时状态",
+            "condition": null,
+            "latest": {
+              "key": "device_id",
+              "time": "observed_at"
+            },
+            "navigation": {
+              "fromStep": "base",
+              "relationId": "L-FED-001"
+            },
+            "rows": 0,
+            "readAt": "2026-11-06 22:50:36"
+          }
+        ],
+        "filters": [],
+        "complete": true
+      }
+    },
+    {
+      "path": "/api/ontology/v1/releases/current",
+      "status": 200,
+      "data": {
+        "current": "v2026.11.3",
+        "next": "v2026.11.4",
+        "release": {
+          "ver": "v2026.11.3",
+          "scope": "working",
+          "publishedAt": "2026-11-06 17:21:45",
+          "by": "admin",
+          "byId": "U010001",
+          "note": "独立合成跨源验收",
+          "parentVer": "v2026.11.2",
+          "kind": "发布",
+          "rollbackOf": null,
+          "changeOrderIds": [
+            "CR-0003"
+          ]
+        },
+        "lockVersion": 405,
+        "formalCurrent": null,
+        "formalRelease": null
+      }
+    }
+  ],
+  "capabilities": {
+    "status": 200,
+    "objects": [
+      {
+        "id": "FederatedDeviceBase",
+        "name": "联查设备基本信息"
+      },
+      {
+        "id": "FederatedDeviceSituation",
+        "name": "联查设备实时状态"
+      }
+    ]
+  },
+  "layout": {
+    "viewport": [
+      2560,
+      1440
+    ],
+    "width": 2560,
+    "clientWidth": 2560
+  },
+  "panel": "数据来源与查询过程PostgreSQL · Elasticsearch\nPostgreSQL · 联查设备基本信息\n2026-11-06 22:50:35\nElasticsearch · 联查设备实时状态\n2026-11-06 22:50:36\n联查设备基本信息\n读取 1 条\n0.00 秒\n联查设备实时状态\n读取 0 条\n0.11 秒",
+  "panelColors": {
+    "text": "rgb(89, 89, 89)",
+    "time": "rgb(89, 89, 89)"
+  }
+}

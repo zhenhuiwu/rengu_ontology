@@ -1,0 +1,264 @@
+{
+  "checkedDate": "2026-11-09",
+  "backendTestSuitesRun": false,
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "metrics": {
+    "baseline": {
+      "httpStatus": 200,
+      "id": "metric_es_relation_20261109",
+      "version": "v1",
+      "rows": [
+        {
+          "date": "当前",
+          "value": "16.6666666666666667"
+        }
+      ],
+      "total": 1,
+      "page": 1,
+      "size": 20,
+      "dataMode": "current"
+    },
+    "capture": {
+      "httpStatus": 200,
+      "id": "metric_es_relation_20261109",
+      "version": "v1",
+      "rows": [
+        {
+          "date": "当前",
+          "value": "16.6666666666666667"
+        }
+      ],
+      "total": 1,
+      "page": 1,
+      "size": 20,
+      "executionId": "d302eb77-81b3-4d50-ad5b-dee06fee1cf0",
+      "inputDigest": "02dfaaba5cba2f6937729697236a8dc8bd8a891d0cac5835bc1f610011656c46",
+      "dataMode": "execution_snapshot"
+    },
+    "afterSourceChange": {
+      "current": {
+        "httpStatus": 200,
+        "id": "metric_es_relation_20261109",
+        "version": "v1",
+        "rows": [
+          {
+            "date": "当前",
+            "value": "25.0000000000000000"
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "size": 20,
+        "dataMode": "current"
+      },
+      "replay": {
+        "httpStatus": 200,
+        "id": "metric_es_relation_20261109",
+        "version": "v1",
+        "rows": [
+          {
+            "date": "当前",
+            "value": "16.6666666666666667"
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "size": 20,
+        "executionId": "d302eb77-81b3-4d50-ad5b-dee06fee1cf0",
+        "inputDigest": "02dfaaba5cba2f6937729697236a8dc8bd8a891d0cac5835bc1f610011656c46",
+        "dataMode": "execution_snapshot"
+      }
+    },
+    "afterConditionalFixtureDelete": {
+      "current": {
+        "httpStatus": 200,
+        "id": "metric_es_relation_20261109",
+        "version": "v1",
+        "rows": [
+          {
+            "date": "当前",
+            "value": "16.6666666666666667"
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "size": 20,
+        "dataMode": "current"
+      },
+      "replay": {
+        "httpStatus": 200,
+        "id": "metric_es_relation_20261109",
+        "version": "v1",
+        "rows": [
+          {
+            "date": "当前",
+            "value": "16.6666666666666667"
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "size": 20,
+        "executionId": "d302eb77-81b3-4d50-ad5b-dee06fee1cf0",
+        "inputDigest": "02dfaaba5cba2f6937729697236a8dc8bd8a891d0cac5835bc1f610011656c46",
+        "dataMode": "execution_snapshot"
+      }
+    }
+  },
+  "evaluation": {
+    "run": {
+      "id": "ER-8f477c89ee654f4c8c11",
+      "status": "已完成",
+      "total": 1,
+      "passed": 1
+    },
+    "gate": {
+      "enabled": true,
+      "passed": true,
+      "code": "QA_EVAL_GATE_PASSED",
+      "message": "固定题集评测门槛通过",
+      "runId": "ER-8f477c89ee654f4c8c11"
+    },
+    "turnsHttpStatus": 200
+  },
+  "formalGate": {
+    "baseline": {
+      "status": 201,
+      "data": {
+        "ver": "v2026.11.1",
+        "scope": "formal",
+        "publishedAt": "2026-11-09 01:48:11",
+        "by": "admin",
+        "byId": "U010001",
+        "note": "独立评测门槛验收基线",
+        "parentVer": null,
+        "kind": "发布",
+        "rollbackOf": null,
+        "changeOrderIds": []
+      }
+    },
+    "blocked": {
+      "status": 409,
+      "data": {
+        "code": "FORMAL_RELEASE_QUALITY_BLOCKED",
+        "message": "评测质量门槛未通过",
+        "details": {
+          "enabled": true,
+          "passed": false,
+          "code": "QA_EVAL_GATE_MISSING",
+          "message": "缺少固定题集的已完成评测"
+        },
+        "requestId": "79c4ea9957b44b2288165aff759dba91"
+      }
+    },
+    "finalFormal": {
+      "status": 201,
+      "data": {
+        "ver": "v2026.11.2",
+        "scope": "formal",
+        "publishedAt": "2026-11-09 01:48:11",
+        "by": "admin",
+        "byId": "U010001",
+        "note": "独立评测门槛关闭后发布验收",
+        "parentVer": "v2026.11.1",
+        "kind": "发布",
+        "rollbackOf": null,
+        "changeOrderIds": []
+      }
+    }
+  },
+  "previousFourRegression": {
+    "passed": true,
+    "modelRequests": 0,
+    "versions": [
+      {
+        "httpStatus": 200,
+        "ms": 98,
+        "current": "v2026.11.9"
+      },
+      {
+        "httpStatus": 200,
+        "ms": 27,
+        "current": "v2026.11.9"
+      },
+      {
+        "httpStatus": 200,
+        "ms": 18,
+        "current": "v2026.11.9"
+      }
+    ],
+    "replayHttpStatus": 200,
+    "deliveryHttpStatus": 200
+  },
+  "sdk": {
+    "ontology": 18,
+    "objects": {
+      "total": 0,
+      "bound": false
+    },
+    "functionId": "FN-004",
+    "version": "v1.0.0",
+    "output": 8
+  },
+  "finalWorkspaceState": [
+    {
+      "id": 17,
+      "status": 200,
+      "workersPaused": true
+    },
+    {
+      "id": 18,
+      "status": 200,
+      "workersPaused": true
+    },
+    {
+      "id": 10,
+      "status": 200,
+      "workersPaused": true
+    },
+    {
+      "id": 19,
+      "status": 200,
+      "workersPaused": true
+    },
+    {
+      "id": 20,
+      "status": 200,
+      "workersPaused": true
+    },
+    {
+      "id": 10,
+      "gateEnabled": false,
+      "status": 200
+    },
+    {
+      "id": 19,
+      "gateEnabled": false,
+      "status": 200
+    }
+  ],
+  "syntheticServicesStopped": [
+    18761,
+    18762
+  ],
+  "sdkTestKeyRevoked": true,
+  "evaluationHistory": {
+    "beforeVisibleCount": 49,
+    "afterVisibleCount": 45,
+    "ordinarySessionsPreserved": true,
+    "removedFromOrdinaryList": [
+      "E23142e4e011c41189c6d8031",
+      "Ebaffa6e0b90c4c018804b9c6",
+      "E546fe1fe3b6c4c4ab42ec6e9",
+      "E8cbe3e2e5a3442b8bb595482"
+    ],
+    "evaluationDetailHttpStatus": 200,
+    "retainedCaseCount": 1,
+    "retainedTurnCount": 3,
+    "currentAnswerProjectionCodes": [
+      "GOVERNANCE_DYNAMIC_DENIED"
+    ]
+  }
+}

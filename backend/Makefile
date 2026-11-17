@@ -2,7 +2,7 @@
 COMPOSE := docker compose -p rengu-backend
 RUN := uv run
 
-.PHONY: help up down db-shell migrate revision seed seed-dry dev test lint fmt check
+.PHONY: help up down db-shell migrate revision seed seed-dry dev task-worker office-worker test lint fmt check
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -30,6 +30,13 @@ seed-dry: ## 演示库尝试导入后回滚（非存量只读审计）
 
 dev: ## 本地启动（热重载），文档 http://127.0.0.1:8000/docs
 	$(RUN) uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+task-worker: ## 推进所有已启用本体的目标任务，执行仍需对应操作的有效确认
+	$(RUN) python -m app.modules.qa.task_worker
+
+office-worker: ## 仅推进指定办公空间：make office-worker ONTOLOGY=23
+	$(if $(ONTOLOGY),,$(error 请显式指定 ONTOLOGY，例如 ONTOLOGY=23))
+	$(RUN) python -m app.modules.qa.task_worker --ontology "$(ONTOLOGY)" --queue office
 
 test: ## 跑测试（使用独立库 rengu_test）
 	$(RUN) pytest -q

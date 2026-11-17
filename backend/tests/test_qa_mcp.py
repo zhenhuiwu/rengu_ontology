@@ -8,24 +8,27 @@ from sqlalchemy import func, select, text
 
 from app.db.session import get_session
 from app.main import app
+from app.modules.biz.models import Store
 from app.modules.qa import chain, mcp_tools
 from app.modules.qa.llm import FakeLLM
 from app.modules.qa.models import QaTurn
-from tests.qa_access_support import seed_qa_access
+from tests.qa_access_support import seed_qa_access, use_transaction_local_reader
 
 URL = "/api/qa/v1/mcp"
 SQL = "```sql\nselect count(*) as \"门店数\" from store s where s.big_region = '华东';\n```"
-ADMIN = {"X-Demo-As": "U010245"}
+ADMIN = {"X-Demo-As": "U010001", "X-Ontology-Id": "1"}
 QA_TOOLS = {"qa_ask", "object_query", "metric_query"}
 
 
 @pytest.fixture
-async def qa(users, client, session):
+async def qa(users, client, session, monkeypatch):
     await seed_qa_access(users)
     await users.execute(
         text("UPDATE ontology_member SET role='editor' WHERE ontology_id=1 AND role='viewer'")
     )
     await users.flush()
+    client.headers["X-Ontology-Id"] = "1"
+    use_transaction_local_reader(monkeypatch, session)
 
     @asynccontextmanager
     async def _open(_oid):
@@ -74,7 +77,7 @@ async def key(c, *scopes):
         "name": "k-mcp-" + "-".join(s.split(":")[0] for s in scopes),
         "env": "测试",
         "scopes": list(scopes),
-        "binding": {"kind": "用户", "userId": "U010245"},
+        "binding": {"kind": "用户", "userId": "U010001"},
     }
     r = await c.post("/api/admin/v1/api-keys", json=body, headers=ADMIN)
     assert r.status_code == 201, r.text
@@ -138,9 +141,11 @@ async def test_tools_list_uses_capability_catalog(qa, monkeypatch):
     assert "enum" not in tools["object_query"]["inputSchema"]["properties"]["objectType"]
 
 
-async def test_object_query_forwards_to_machine_endpoint(qa):
+async def test_object_query_forwards_to_machine_endpoint(qa, session):
+    expected = await session.scalar(select(func.count()).select_from(Store))
+    assert expected >= 5
     out, d = payload(await call(qa, "object_query", {"objectType": "store", "size": 5}))
-    assert out["isError"] is False and out["structuredContent"]["total"] == d["total"] == 95  # 华东行级范围
+    assert out["isError"] is False and out["structuredContent"]["total"] == d["total"] == expected
     assert len(d["items"]) == 5 and d["objectType"] == "store" and "facets" not in d
     assert (await call(qa, "object_query", {}))["error"]["code"] == mcp_tools.INVALID_PARAMS
     out, e = payload(await call(qa, "object_query", {"objectType": "store", "size": 0}))
@@ -247,10 +252,12 @@ async def test_metric_query_plumbs_to_evaluator(qa, monkeypatch):
 
 async def test_qa_ask_is_read_only(qa, session):
     before = await session.scalar(select(func.count()).select_from(QaTurn))
+    expected = await session.scalar(select(func.count()).select_from(Store).where(Store.big_region == "华东"))
+    assert expected > 0
     fake = use_llm(SQL)
     out, d = payload(await call(qa, "qa_ask", {"question": "华东大区有多少家门店？"}))
     assert out["isError"] is False and d["kind"] == "answer" and d["rowCount"] == 1
-    assert d["answer"]["table"]["items"] == [{"c0": 95}] and "select" not in json.dumps(d).lower()
+    assert d["answer"]["table"]["items"] == [{"c0": expected}] and "select" not in json.dumps(d).lower()
     assert fake.prompts and await session.scalar(select(func.count()).select_from(QaTurn)) == before
     assert (await call(qa, "qa_ask", {"question": " "}))["error"]["code"] == mcp_tools.INVALID_PARAMS
 

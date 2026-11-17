@@ -1,0 +1,233 @@
+{
+  "steps": [
+    {
+      "name": "query-clean-scope",
+      "groupBy": [],
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_grain_verify",
+          "version": "v3",
+          "formula": "stores + COALESCE(ordersA, 0) + COALESCE(ordersB, 0)",
+          "rows": [
+            {
+              "date": "当前",
+              "value": "2668"
+            }
+          ],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [],
+            "measures": [
+              "stores",
+              "ordersA",
+              "ordersB"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "crId": null,
+          "definitionVersion": "v3",
+          "dataMode": "current",
+          "executionContractDigest": "d8891f187c82aa3f00eaef42cecca72b61ab349d2c7db8611746ba72b0317053",
+          "total": 1,
+          "page": 1,
+          "size": 200
+        }
+      }
+    },
+    {
+      "name": "query-clean-scope",
+      "groupBy": [
+        "city"
+      ],
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_grain_verify",
+          "version": "v3",
+          "formula": "stores + COALESCE(ordersA, 0) + COALESCE(ordersB, 0)",
+          "rows": [
+            {
+              "date": "当前",
+              "value": "60",
+              "dimensions": {
+                "city": "福州"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "354",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "312",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "80",
+              "dimensions": {
+                "city": "济南"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "60",
+              "dimensions": {
+                "city": "南昌"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "534",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "272",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "614",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "332",
+              "dimensions": {
+                "city": "苏州"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "50",
+              "dimensions": {
+                "city": "无锡"
+              }
+            }
+          ],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [
+              "city"
+            ],
+            "measures": [
+              "stores",
+              "ordersA",
+              "ordersB"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "crId": null,
+          "definitionVersion": "v3",
+          "dataMode": "current",
+          "executionContractDigest": "d8891f187c82aa3f00eaef42cecca72b61ab349d2c7db8611746ba72b0317053",
+          "total": 10,
+          "page": 1,
+          "size": 200
+        }
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "scope": {
+    "excludedStores": [
+      "WX0011",
+      "HZ0058",
+      "SH0133",
+      "SH0031"
+    ],
+    "storeCount": 91,
+    "orderCount": 879,
+    "expected": 2668
+  },
+  "passed": true
+}

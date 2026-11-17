@@ -5,59 +5,45 @@
  * 颜色：灰=正常（含草稿、已发布、已通过待发布），橙=审核中 / 结果未知，红=失败；数量为 0 一律灰。
  * 写操作只有“发起变更”，预览 / 历史版本期间只读（useReadonly）。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import { useRouter } from 'vue-router';
 import { Empty, message } from 'ant-design-vue';
-import { RightOutlined } from '@ant-design/icons-vue';
 import type { Graph } from '@antv/x6';
 import GraphCanvas from '@/components/GraphCanvas.vue';
 import { fitGraphContent, relationshipRoutes } from '@/components/graphEdges';
 import { layoutGraph, relationshipColor } from '@/components/graphLayout';
 import AppPagination from '@/components/AppPagination.vue';
-import InfoTip from '@/components/InfoTip.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
 import BuildGuideDrawer from './parts/BuildGuideDrawer.vue';
 import { createCR, staticContextKey, isStaticReal } from '@/api/static';
 import { useReadonly } from '@/composables/useReadonly';
 import { GRAY, STATUS, chrome } from '@/theme';
-import { draftOf, useDraftView } from './parts/useDraftView';
+import { useDraftView } from './parts/useDraftView';
 import { useAppStore } from '@/stores/app';
 import { RELEASES } from '@/api/releases';
 import { backend, fallBackIfDown } from '@/api/fallback';
 import { currentApiContext } from '@/api/http';
 import {
-  DEMO_DATA_AS_OF, demoAddChange, demoCards, demoCrOfRelease, demoFailedTypes, demoTodos,
-  fetchGraph, fetchOverview, fetchOverviewTodos, fetchOverviewReleases, isOverviewReal, mockGraph,
-  type OverviewGraph, type OverviewSummary, type OverviewTodo,
+  demoAddChange, demoCrOfRelease, demoFailedTypes, demoTodos,
+  fetchGraph, fetchOverviewTodos, fetchOverviewReleases, isOverviewReal, mockGraph,
+  type OverviewGraph, type OverviewTodo,
 } from '@/api/overview';
 
 const router = useRouter();
 const { readonly, reason } = useReadonly();
 const app = useAppStore();
 // 当前 / 下一版本号取 app store（mock 模式是 mock 值，versioning 走真接口时是 /releases/current 的 current / next）
-const CURRENT_VERSION = computed(() => app.ontologyVersion);
 const NEXT_VERSION = computed(() => app.ontologyNextVersion);
 /** 查看历史版本（?ver=）：不显示当前待处理，最近发布只列到所选版本；预览模式不算 */
 const histVer = computed(() => (app.viewMode === 'history' ? app.viewVersion : null));
 const live = computed(() => isOverviewReal() && !backend.down);
-const summary = ref<OverviewSummary | null>(null);
 const loadError = ref('');
 const recent = ref<(typeof RELEASES)[number][]>([]);
 const contextKey = () => { const { ontologyId, demoAs, previewAs, ver } = currentApiContext(); return JSON.stringify([ontologyId, demoAs, previewAs, ver]); };
 
-/* ── 资源卡片 ── */
-// 演示模式的卡片；真接口模式由 /ontology/overview 统一返回。
 type Tone = 'normal' | 'attention' | 'failed';
-interface Health { n: number; text: string; tone: Tone }
-interface Card { key: string; title: string; count: number; unit: string; path: string; health: Health[] }
-
 const failedByType = demoFailedTypes();
-const paths: Record<string, string> = { obj: 'object-types', link: 'link-types', action: 'action-types', event: 'event-types', metric: 'metrics', dim: 'dimensions' };
-// 演示卡片：维度与字典与“维度与字典”页同一份数据，历史版本只算当时已有的
-const mockCards = computed<Card[]>(() => demoCards(histVer.value, (id) => draftOf('dimension', id)).map((c) => ({ ...c, path: `/build/ontology/${paths[c.key]}` })));
-const cards = computed<Card[]>(() => live.value ? (summary.value?.cards ?? []).map((c) => ({ ...c, path: `/build/ontology/${paths[c.key]}` })) : mockCards.value);
-const healthTip = (hs: Health[]) => hs.map((h) => `${h.n} ${h.text}`).join(' · ');
-const alerts = (hs: Health[]) => hs.filter((h) => h.n > 0 && h.tone !== 'normal');
 
 /* ── 待处理：未发布的变更单 + 失败的数据质量检查 ── */
 interface Todo { id: string; kind: '变更' | '数据质量'; title: string; who: string; status: string; tone: Tone; time: string; go: () => void }
@@ -65,17 +51,11 @@ const goTodo = (t: OverviewTodo) => () => router.push(t.kind === '数据质量' 
 const mockTodos = computed<Todo[]>(() => demoTodos().map((t) => ({ ...t, go: goTodo(t) })));
 const filterKind = ref<'全部' | '变更' | '数据质量'>('全部');
 const sideView = ref<'todos' | 'releases'>('todos');
+const overviewDetailsOpen = ref(false);
 const shown = computed(() => mockTodos.value.filter((t) => filterKind.value === '全部' || t.kind === filterKind.value));
 const page = ref(1);
-const ROW_H = 64;
 const listEl = ref<HTMLElement>();
-const size = ref(8);
-let ro: ResizeObserver | null = null;
-onMounted(() => {
-  ro = new ResizeObserver(([e]) => { if (e.contentRect.height > 0) size.value = Math.max(3, Math.floor(e.contentRect.height / ROW_H)); });
-  if (listEl.value) ro.observe(listEl.value);
-});
-onBeforeUnmount(() => ro?.disconnect());
+const { size } = useAdaptivePageSize({ container: listEl, rowHeight: 64, rowSelector: '.oo-row', min: 1, max: 50 });
 const realTodos = ref<{ items: OverviewTodo[]; total: number }>({ items: [], total: 0 });
 watch([contextKey, filterKind], () => {
   page.value = 1;
@@ -89,7 +69,7 @@ async function loadTodos() {
   const my = ++todoSeq;
   todoError.value = '';
   // Keep current rows during a size refresh so ResizeObserver cannot alternate the available height.
-  if (!live.value || histVer.value) return;
+  if (!overviewDetailsOpen.value || sideView.value !== 'todos' || !live.value || histVer.value) return;
   try {
     const r = await fetchOverviewTodos(filterKind.value, page.value, size.value);
     if (my !== todoSeq) return;
@@ -100,7 +80,7 @@ async function loadTodos() {
     if (my === todoSeq && !fallBackIfDown(e)) { todoError.value = `待处理加载失败：${String(e)}`; realTodos.value = { items: [], total: 0 }; }
   }
 }
-watch([contextKey, live, filterKind, page, size], loadTodos, { immediate: true });
+watch([contextKey, live, filterKind, page, size, overviewDetailsOpen, sideView], loadTodos, { immediate: true });
 const stCls = (t: Tone) => (t === 'failed' ? 'tl-failed' : t === 'attention' ? 'tl-attention' : 'c-3');
 
 /* ── 对象关系缩略图（只读；点对象进入对象类型） ── */
@@ -116,16 +96,12 @@ const selectedDefinition = computed(() => !selection.value ? null : selection.va
   : { path: '/build/ontology/link-types', query: { link: selection.value.id } });
 const graphLoaded = ref(false);
 const nodeCount = computed(() => graphData.value.nodes.length);
-const edgeCount = computed(() => {
-  const ids = new Set(graphData.value.nodes.map((n) => n.id));
-  return graphData.value.edges.filter((l) => ids.has(l.from) && ids.has(l.to)).length;
-});
 let graphRef: Graph | null = null;
 let overviewSeq = 0;
 async function loadGraph() {
   const my = ++overviewSeq;
   const key = contextKey();
-  summary.value = null; recent.value = []; loadError.value = ''; graphLoaded.value = false;
+  recent.value = []; loadError.value = ''; graphLoaded.value = false;
   graphData.value = live.value ? { nodes: [], edges: [] } : mockGraph();
   selection.value = null;
   if (graphRef) graphRef.clearCells();
@@ -140,13 +116,20 @@ async function loadGraph() {
       graphData.value = g; graphLoaded.value = true;
       if (graphRef) addCells(graphRef);
     }).catch(failed),
-    fetchOverview().then((s) => { if (valid()) summary.value = s; }).catch(failed),
-    fetchOverviewReleases().then((r) => { if (valid()) recent.value = r.items; }).catch(failed),
   ]);
 }
 watch([contextKey, live], loadGraph, { immediate: true });
+let releaseRead = 0;
+watch([overviewDetailsOpen, sideView, contextKey], async () => {
+  const revision = ++releaseRead;
+  const key = contextKey();
+  if (!overviewDetailsOpen.value || sideView.value !== 'releases' || !live.value) return;
+  recent.value = [];
+  try { const response = await fetchOverviewReleases(); if (revision === releaseRead && key === contextKey() && overviewDetailsOpen.value) recent.value = response.items; }
+  catch (error) { if (revision === releaseRead && key === contextKey() && overviewDetailsOpen.value) message.error(error instanceof Error ? error.message : '发布记录加载失败'); }
+});
 watch(chrome, () => { if (graphRef) addCells(graphRef); });
-onBeforeUnmount(() => { ++overviewSeq; graphRef = null; });
+onBeforeUnmount(() => { ++overviewSeq; ++releaseRead; graphRef = null; });
 function draw(g: Graph) {
   graphRef = g;
   g.options.interacting = { nodeMovable: true, edgeMovable: false, edgeLabelMovable: false, magnetConnectable: false };
@@ -271,7 +254,8 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
 <template>
   <Teleport defer to="#page-extra">
     <a-space>
-      <span class="t-12 c-3">当前版本 <span class="num">{{ CURRENT_VERSION }}</span> · {{ live ? '统计时间' : '数据截至' }} <span class="num">{{ live ? summary?.dataAsOf ?? '—' : DEMO_DATA_AS_OF }}</span></span>
+      <a-button @click="sideView = 'todos'; overviewDetailsOpen = true">待处理</a-button>
+      <a-button @click="sideView = 'releases'; overviewDetailsOpen = true">发布记录</a-button>
       <a-button @click="guideOpen = true">构建引导</a-button>
       <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly" @click="changeOpen = true">发起变更</a-button></a-tooltip>
     </a-space>
@@ -281,30 +265,13 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
     <a-alert v-if="loadError || todoError" type="error" :message="loadError || todoError" show-icon>
       <template #action><a-button size="small" @click="loadGraph(); loadTodos()">重试</a-button></template>
     </a-alert>
-    <div class="oo-cards">
-      <div v-for="c in cards" :key="c.key" class="panel oo-card">
-        <div class="oo-card-top"><span class="t-14 c-2 oo-card-head"><router-link :to="c.path" class="oo-card-link">{{ c.title }}</router-link><span class="oo-card-tip"><InfoTip :text="healthTip(c.health)" /></span></span><RightOutlined class="t-12 c-3 oo-card-arrow" aria-hidden="true" /></div>
-        <div class="oo-count">
-          <span class="t-kpi fw-600 num" :class="c.count ? 'c-1' : 'c-3'">{{ c.count }}</span><span class="t-14 c-2"> {{ c.unit }}</span>
-          <span v-if="alerts(c.health).length" class="t-12 oo-alert" :class="alerts(c.health).some(h => h.tone === 'failed') ? 'tl-failed' : 'tl-attention'">需关注</span>
-        </div>
-      </div>
-    </div>
-
     <div class="oo-main">
       <div class="panel oo-graph">
         <div class="panel-head">
           <span class="t-16 fw-600 c-1">对象关系</span><span class="oo-grow" />
-          <span class="oo-legend t-12 c-3">
-            <span>{{ nodeCount }} 个对象 · {{ edgeCount }} 条关系</span>
-            <span><i class="lg lg-solid" aria-hidden="true" />已发布</span>
-            <span><i class="lg lg-dash" aria-hidden="true" />草稿</span>
-            <span v-if="!live"><i class="lg lg-fail" aria-hidden="true" />数据质量失败</span>
-          </span>
-          <InfoTip text="拖动对象调整位置；点击对象聚焦关联，点击空白恢复全部。选中后可查看定义；虚线为草稿。" />
         </div>
         <div class="oo-canvas"><GraphCanvas relationship @ready="draw" /><div v-if="live && graphLoaded && !nodeCount" class="oo-empty"><a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" description="尚未定义对象类型" /></div></div>
-        <div class="oo-graph-footer">
+        <div v-if="selection" class="oo-graph-footer">
           <template v-if="selection">
             <span class="t-14 fw-600 c-1 oo-ell">{{ selectedName || selection.id }}</span>
             <span class="t-12 c-3">{{ selection.kind === 'node' ? '关联对象' : '关系' }}</span>
@@ -312,13 +279,15 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
             <a-button size="small" @click="clearGraphSelection">全部</a-button>
             <a-button v-if="selectedDefinition" size="small" type="primary" @click="router.push(selectedDefinition)">查看定义</a-button>
           </template>
-          <template v-else>
-            <span v-for="group in graphGroups" :key="group" class="oo-group t-12 c-2"><i aria-hidden="true" :style="{ background: relationshipColor(group, chrome === 'navy', graphGroups) }" />{{ group }}</span>
-          </template>
         </div>
       </div>
 
-      <div class="panel oo-side">
+
+    </div>
+  </div>
+
+  <a-drawer :open="overviewDetailsOpen" title="本体维护记录" :width="'min(760px, 94vw)'" :body-style="{display:'flex',flexDirection:'column',minHeight:0,padding:0}" @close="overviewDetailsOpen = false">
+      <div class="oo-side secondary-overview">
         <div class="panel-head oo-side-head">
           <a-segmented v-model:value="sideView" aria-label="总览事项" :options="[{label:'待处理',value:'todos'},{label:'发布记录',value:'releases'}]" />
         </div>
@@ -350,28 +319,26 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
           </div>
         </div>
       </div>
-    </div>
-  </div>
-
+  </a-drawer>
   <BuildGuideDrawer v-model:open="guideOpen" />
   <StartChangeModal v-model:open="changeOpen" target-name="本体（可在草稿中添加任意对象、关系、指标）" title-placeholder="例如：门店新增“业态”枚举值" @ok="start" />
 </template>
 
 <style scoped>
 .oo { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
-.oo-cards { flex: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--gap); }
-.oo-card { position: relative; padding: 12px 16px; gap: 2px; min-width: 0; }
-.oo-card-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
+
+
+
 .oo-card-link::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: var(--radius); }
 .oo-card-link:focus-visible { outline: none; }
 .oo-card-link:focus-visible::after, .oo-row:focus-visible, .oo-rrow:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .oo-card:hover { border-color: var(--g7); }
-.oo-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+
 .oo-card-top > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.oo-card-head { display: inline-flex; align-items: center; }
-.oo-card-tip { position: relative; z-index: 2; flex: none; }
-.oo-count { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; min-width: 0; }
-.oo-alert { margin-left: auto; white-space: nowrap; }
+
+
+
+
 .oo-grow { flex: 1; min-width: 8px; }
 .oo-main { flex: 1; min-height: 0; min-width: 0; display: flex; gap: var(--gap); }
 .oo-graph { flex: 1.4 1 0; min-width: 0; overflow: hidden; }
@@ -389,6 +356,7 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
 .lg-dash { border: 1px dashed var(--g8); }
 .lg-fail { border: 1px solid var(--error); }
 .oo-side { flex: 0 1 480px; min-width: 360px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.oo-side.secondary-overview { flex: 1; min-width: 0; width: 100%; }
 .oo-side-content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .oo-side .panel-head { min-width: 0; gap: 8px; height: auto; min-height: 44px; }
 .oo-side-toolbar { flex: none; min-height: 44px; padding: 8px 12px; display: flex; align-items: center; justify-content: flex-end; border-bottom: var(--border); }
@@ -410,6 +378,6 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
 .oo-rrow .oo-row-meta { grid-template-columns: minmax(0, 1fr) auto; }
 .oo-rrow:last-child { border-bottom: none; }
 @media (max-width: 1400px) {
-  .oo-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
 }
 </style>

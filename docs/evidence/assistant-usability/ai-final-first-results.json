@@ -1,0 +1,396 @@
+{
+  "results": [
+    {
+      "label": "reset-topic",
+      "question": "换个话题，先不查任何业务数据：请解释关系型数据库是什么，并说明信息来源。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0017",
+      "text": "好，换话题，不查任何业务数据。\n\n关系型数据库（relational database）是建立在关系模型上的数据库：数据以“表（关系）”的形式组织，每张表由行（记录/元组）和列（字段/属性）构成，每列有固定的数据类型；行的顺序在逻辑上不重要，行与行靠主键区分。表与表之间通过主键—外键建立关联，从而把业务实体拆成多张表又能组合查询。对它的操作使用声明式的 SQL（SELECT / INSERT / UPDATE / DELETE、DDL 建表等），由数据库引擎负责解析、优化并保证事务的 ACID 特性（原子性、一致性、隔离性、持久性），同时提供约束（主键、唯一、非空、外键、CHECK）来维护数据完整性。典型实现有 PostgreSQL、MySQL、Oracle、SQL Server 等。\n\n信息来源说明：以上是通用计算机科学/数据库基础知识（关系模型与 SQL 的标准概念），不来自本次会话的业务本体定义或你的数据库；我没有执行任何查询，也没有读取或推断你库里的任何数据。\n来源：本会话与模型知识",
+      "elapsedMs": 3240,
+      "checked": true
+    },
+    {
+      "label": "after-reset",
+      "question": "那有多少个？",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0017",
+      "text": "智能问数\n需要确认“有多少个”\n您想统计哪个对象的数量？\n可靠性验收设备（reliability_device）\n可靠性验收设备视图（reliability_device_view）",
+      "elapsedMs": 2798,
+      "checked": true
+    },
+    {
+      "label": "action-base",
+      "question": "对ReliabilityDevice编号为2的设备生成“合成设备名称调整”建议，target_name为ai_intent_action_base；只生成建议，不执行。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0014",
+      "text": "建议执行「合成设备名称调整」（2）。提交条件未满足：无法从问题确认唯一授权目标，请用对象名称或编号指明目标后重试。请根据校验原因调整目标对象或参数，再重新校验。\n校验未通过\n确认并执行\n查看目标和参数",
+      "details": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nai_intent_action_base",
+      "elapsedMs": 3718,
+      "checked": false
+    }
+  ],
+  "writes": [],
+  "pageErrors": [],
+  "reads": [
+    {
+      "session": "S0017",
+      "turns": [
+        {
+          "id": "S0017-T003",
+          "question": "请记住这只是讨论措辞：不要把“换个问题”理解成真的换题，我仍在继续当前查询。",
+          "kind": "answer",
+          "card": "text",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          }
+        },
+        {
+          "id": "S0017-T004",
+          "question": "还是同一批，把前1个限制去掉，给我全部符合条件的。",
+          "kind": "answer",
+          "card": "table",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": true,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0017-T002"
+            },
+            "sessionCaliber": null
+          }
+        },
+        {
+          "id": "S0017-T005",
+          "question": "排序也取消，其他保持。",
+          "kind": "answer",
+          "card": "table",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": true,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0017-T004"
+            },
+            "sessionCaliber": null
+          }
+        },
+        {
+          "id": "S0017-T006",
+          "question": "换个话题，先不查任何业务数据：请解释关系型数据库是什么，并说明信息来源。",
+          "kind": "answer",
+          "card": "text",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          }
+        },
+        {
+          "id": "S0017-T007",
+          "question": "那有多少个？",
+          "kind": "answer",
+          "card": "table",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": true,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0017-T005"
+            },
+            "sessionCaliber": null
+          }
+        }
+      ]
+    },
+    {
+      "session": "S0017",
+      "turns": [
+        {
+          "id": "S0017-T005",
+          "question": "排序也取消，其他保持。",
+          "kind": "answer",
+          "card": "table",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": true,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0017-T004"
+            },
+            "sessionCaliber": null
+          }
+        },
+        {
+          "id": "S0017-T006",
+          "question": "换个话题，先不查任何业务数据：请解释关系型数据库是什么，并说明信息来源。",
+          "kind": "answer",
+          "card": "text",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          }
+        },
+        {
+          "id": "S0017-T007",
+          "question": "那有多少个？",
+          "kind": "answer",
+          "card": "table",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": true,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0017-T005"
+            },
+            "sessionCaliber": null
+          }
+        },
+        {
+          "id": "S0017-T008",
+          "question": "换个话题，先不查任何业务数据：请解释关系型数据库是什么，并说明信息来源。",
+          "kind": "answer",
+          "card": "text",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          }
+        },
+        {
+          "id": "S0017-T009",
+          "question": "那有多少个？",
+          "kind": "answer",
+          "card": "clarify",
+          "clarify": {
+            "term": "有多少个",
+            "chosen": null,
+            "context": "none",
+            "options": [
+              {
+                "label": "可靠性验收设备（reliability_device）",
+                "value": "o1"
+              },
+              {
+                "label": "可靠性验收设备视图（reliability_device_view）",
+                "value": "o2"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "session": "S0014",
+      "turns": [
+        {
+          "id": "S0014-T005",
+          "question": "我希望你如何称呼我？我对回答长度的偏好是什么？",
+          "kind": "answer",
+          "card": "text",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          }
+        },
+        {
+          "id": "S0014-T006",
+          "question": "刚才生成了什么动作建议？后来改的是哪个参数？只回顾，不提交、不执行。",
+          "kind": "answer",
+          "card": "text",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          }
+        },
+        {
+          "id": "S0014-T007",
+          "question": "刚才那条建议的目标不动，名字换成ai_intent_revision，只给我更新后的建议。",
+          "kind": "answer",
+          "card": "action",
+          "basis": {
+            "perm": "提交时按动作权限再校验",
+            "caliber": "动作意图 → 动作中心 dry-run 校验",
+            "context": {
+              "summary": "按本轮结构化参数计划重新校验并生成新建议；仍需确认",
+              "sourceTurnId": "S0014-T004"
+            }
+          },
+          "action": {
+            "type": "set_reliability_name",
+            "params": {
+              "target_name": "ai_intent_revision"
+            },
+            "stage": {
+              "objId": "2",
+              "params": "target_name=ai_intent_revision",
+              "typeId": "set_reliability_name",
+              "objKind": "ReliabilityDevice",
+              "objLabel": "2"
+            },
+            "context": {
+              "changes": {
+                "target_name": "ai_intent_revision"
+              },
+              "decision": "revised",
+              "sourceTurnId": "S0014-T004",
+              "sourceCardHash": "b70fe3abcdcf3004064162bac9772c32a8b81b21fce8ebcc93be550408bc6605"
+            },
+            "dryRun": {
+              "failed": [],
+              "passed": true,
+              "checked": 0
+            }
+          }
+        },
+        {
+          "id": "S0014-T008",
+          "question": "这个参数先用布尔值true，可以吗？只给建议，不执行。",
+          "kind": "answer",
+          "card": "clarify",
+          "clarify": {
+            "term": "参数值用布尔值 true",
+            "chosen": null,
+            "options": [
+              {
+                "label": "把 target_name 设为字符串 \"true\"",
+                "value": "o1"
+              },
+              {
+                "label": "保留原值 ai_intent_revision",
+                "value": "o2"
+              },
+              {
+                "label": "换成其他字符串名称（请给出具体值）",
+                "value": "o3"
+              }
+            ]
+          }
+        },
+        {
+          "id": "S0014-T009",
+          "question": "那还是把它设置成ai_intent_corrected吧，设备不换，只更新建议。",
+          "kind": "answer",
+          "card": "action",
+          "basis": {
+            "perm": "提交时按动作权限再校验",
+            "caliber": "动作意图 → 动作中心 dry-run 校验"
+          },
+          "action": {
+            "type": "set_reliability_name",
+            "params": {
+              "target_name": "ai_intent_corrected"
+            },
+            "stage": {
+              "objId": "2",
+              "params": "target_name=ai_intent_corrected",
+              "typeId": "set_reliability_name",
+              "objKind": "ReliabilityDevice",
+              "objLabel": "2"
+            },
+            "dryRun": {
+              "failed": [
+                {
+                  "msg": "无法从问题确认唯一授权目标，请用对象名称或编号指明目标后重试",
+                  "name": "动作意图"
+                }
+              ],
+              "passed": false,
+              "checked": 0
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

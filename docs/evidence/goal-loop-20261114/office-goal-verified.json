@@ -1,0 +1,2290 @@
+{
+  "savedAt": "2026-11-14T00:04:52.339Z",
+  "workspace": 23,
+  "goal": {
+    "id": "QT-ab09924210eb4be496d85dde6c689d8c",
+    "version": 236,
+    "goal": "为发生故障的这台办公设备持续推进维修：先计算已发布的办公设备故障数量和位置缺失数量指标，调用办公台账异常评估函数，再启动办公异常核查流程；根据实际结果建立工单并指派可办理人员，等待真实维修反馈和人工验收，返修后继续原目标，验收通过后关单。",
+    "relationId": null,
+    "readMode": "current",
+    "inspectionType": "goal-agent-v1",
+    "taskType": "goal-agent-v1",
+    "goalRevision": 1,
+    "qualityGoal": null,
+    "officeGoal": null,
+    "goalRuntime": {
+      "done": {
+        "check": "r1s061",
+        "close": "r1s062"
+      },
+      "goal": "为发生故障的这台办公设备持续推进维修：先计算已发布的办公设备故障数量和位置缺失数量指标，调用办公台账异常评估函数，再启动办公异常核查流程；根据实际结果建立工单并指派可办理人员，等待真实维修反馈和人工验收，返修后继续原目标，验收通过后关单。",
+      "mode": "auto",
+      "plan": {
+        "steps": [
+          {
+            "id": "check",
+            "name": "确认设备与工单当前状态（仍为已验证、待关闭）",
+            "tool": "read_office",
+            "arguments": {},
+            "dependsOn": []
+          },
+          {
+            "id": "close",
+            "name": "关闭已通过人工验收的维修工单",
+            "tool": "office_operation",
+            "arguments": {
+              "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+              "operation": "close_ticket"
+            },
+            "dependsOn": [
+              "check"
+            ]
+          }
+        ],
+        "summary": "目标设备 OA-4d1fe3d2ae13dd0a2f61e85b 的维修工单 WO-50fb972bf3d141ad 已由人工完成真实维修反馈并通过验收（当前工单状态 verified，受理人 U010001，设备 health=normal）。原目标要求“验收通过后关单”，当前唯一未满足的验收子项是工单未关闭，因此下一步仅需在再次确认设备/工单状态后关闭该工单，形成闭环。维修反馈与验收均已由人提交，不由本方案编造。",
+        "acceptance": {
+          "op": "eq",
+          "kind": "office_ticket",
+          "field": null,
+          "match": {},
+          "query": {},
+          "metric": null,
+          "measure": "count",
+          "outcome": "closed",
+          "version": null,
+          "assetIds": [
+            "OA-4d1fe3d2ae13dd0a2f61e85b"
+          ],
+          "assignee": null,
+          "children": [],
+          "expected": null,
+          "objectId": null,
+          "priority": "normal",
+          "objectType": null,
+          "maxGapSeconds": 120,
+          "durationSeconds": 60,
+          "intervalSeconds": 60,
+          "freshnessSeconds": 300
+        }
+      },
+      "phase": "achieved",
+      "scope": [
+        {
+          "objectIds": [
+            "OA-4d1fe3d2ae13dd0a2f61e85b"
+          ],
+          "collection": null,
+          "objectType": "office.asset"
+        }
+      ],
+      "domain": "office-maintenance",
+      "events": [
+        {
+          "at": "2026-11-13T23:04:26.681782+00:00",
+          "id": "outbox:660",
+          "type": "office.asset.changed",
+          "objectId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+          "objectType": "office.asset"
+        },
+        {
+          "at": "2026-11-13T23:50:42.932631+00:00",
+          "id": "outbox:663",
+          "type": "office.ticket.changed",
+          "objectId": "WO-50fb972bf3d141ad",
+          "objectType": "office.ticket"
+        },
+        {
+          "at": "2026-11-13T23:50:59.148525+00:00",
+          "id": "outbox:664",
+          "type": "office.ticket.changed",
+          "objectId": "WO-50fb972bf3d141ad",
+          "objectType": "office.ticket"
+        },
+        {
+          "at": "2026-11-13T23:51:30.276273+00:00",
+          "id": "outbox:665",
+          "type": "office.ticket.changed",
+          "objectId": "WO-50fb972bf3d141ad",
+          "objectType": "office.ticket"
+        },
+        {
+          "at": "2026-11-13T23:51:55.314123+00:00",
+          "id": "outbox:666",
+          "type": "office.ticket.changed",
+          "objectId": "WO-50fb972bf3d141ad",
+          "objectType": "office.ticket"
+        },
+        {
+          "at": "2026-11-13T23:52:21.803779+00:00",
+          "id": "outbox:667",
+          "type": "office.ticket.changed",
+          "objectId": "WO-50fb972bf3d141ad",
+          "objectType": "office.ticket"
+        },
+        {
+          "at": "2026-11-13T23:52:21.806330+00:00",
+          "id": "outbox:668",
+          "type": "office.asset.changed",
+          "objectId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+          "objectType": "office.asset"
+        }
+      ],
+      "answers": [],
+      "replans": 1,
+      "version": 2,
+      "deadline": "2026-11-20T23:04:27.157958+00:00",
+      "planHash": "5d2b60e05ca85180d351d239c469a069400b9bb001ea7e970557a9fb542c02c0",
+      "lastIssue": {
+        "code": "QA_TASK_READ_FAILED",
+        "message": "本次处理未完成，请查看任务进展后继续"
+      },
+      "acceptance": {
+        "op": "eq",
+        "kind": "office_ticket",
+        "field": null,
+        "match": {},
+        "query": {},
+        "metric": null,
+        "measure": "count",
+        "outcome": "closed",
+        "version": null,
+        "assetIds": [
+          "OA-4d1fe3d2ae13dd0a2f61e85b"
+        ],
+        "assignee": null,
+        "children": [],
+        "expected": null,
+        "objectId": null,
+        "priority": "normal",
+        "objectType": null,
+        "maxGapSeconds": 120,
+        "durationSeconds": 60,
+        "intervalSeconds": 60,
+        "freshnessSeconds": 300
+      },
+      "eventCount": 7,
+      "waitChecks": 18,
+      "corrections": 0,
+      "deliverable": "business",
+      "dependencies": {
+        "functions:FN-001": {
+          "id": "FN-001",
+          "kind": "functions",
+          "version": "239f326506c1375b0412ed754f3f52a39fcd837727fdb2ce417f830dddaccc00"
+        },
+        "metrics:M-795827e4-faults": {
+          "id": "M-795827e4-faults",
+          "kind": "metrics",
+          "version": "9d0bc37b6b624c018705eead24f8488047a46154b8cf98fee55426ecb1013af5"
+        },
+        "automations:AF-OFFICE-795827e4": {
+          "id": "AF-OFFICE-795827e4",
+          "kind": "automations",
+          "version": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd"
+        },
+        "metrics:M-795827e4-missing_locations": {
+          "id": "M-795827e4-missing_locations",
+          "kind": "metrics",
+          "version": "fc71f1fe2f75f013b31c63c1b38225a2ec3d4161e299bc617927d89a638bf3a1"
+        }
+      },
+      "eventRevision": 7,
+      "officeTargets": {
+        "OA-4d1fe3d2ae13dd0a2f61e85b": "WO-50fb972bf3d141ad"
+      },
+      "lastAcceptance": {
+        "kind": "all",
+        "state": {},
+        "status": "satisfied",
+        "waitFor": [],
+        "children": [
+          {
+            "kind": "office_ticket",
+            "actual": true,
+            "status": "satisfied",
+            "waitFor": [],
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "kind": "printer",
+                  "name": "链路验收-打印机-1114",
+                  "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                  "health": "normal",
+                  "version": 2,
+                  "archived": false,
+                  "location": "软件验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-13T23:53:04.549276+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-13T23:53:04.549276+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                  "id": "WO-50fb972bf3d141ad",
+                  "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                  "status": "closed",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "version": 8,
+                  "assignee": "U010001",
+                  "priority": "normal",
+                  "acceptedAt": "2026-11-14 07:52:21",
+                  "acceptedBy": "U010001",
+                  "reportedBy": "U010001",
+                  "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                  "assigneeEligible": true
+                }
+              },
+              "complete": true,
+              "criteria": [
+                {
+                  "status": "satisfied",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "ticketId": "WO-50fb972bf3d141ad",
+                  "requirement": "人工维修反馈、人工验收及工单关闭",
+                  "actualStatus": "closed",
+                  "actualAssignee": "U010001",
+                  "actualPriority": "normal",
+                  "assigneeEligible": true,
+                  "expectedAssignee": null,
+                  "expectedPriority": "normal"
+                }
+              ],
+              "satisfied": true,
+              "observedAt": "2026-11-13T23:53:04.549276+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              }
+            },
+            "expected": true,
+            "operator": "eq"
+          },
+          {
+            "kind": "office_ticket",
+            "actual": true,
+            "status": "satisfied",
+            "waitFor": [],
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "kind": "printer",
+                  "name": "链路验收-打印机-1114",
+                  "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                  "health": "normal",
+                  "version": 2,
+                  "archived": false,
+                  "location": "软件验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-13T23:53:04.590615+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-13T23:53:04.590615+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                  "id": "WO-50fb972bf3d141ad",
+                  "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                  "status": "closed",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "version": 8,
+                  "assignee": "U010001",
+                  "priority": "normal",
+                  "acceptedAt": "2026-11-14 07:52:21",
+                  "acceptedBy": "U010001",
+                  "reportedBy": "U010001",
+                  "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                  "assigneeEligible": true
+                }
+              },
+              "complete": true,
+              "criteria": [
+                {
+                  "status": "satisfied",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "ticketId": "WO-50fb972bf3d141ad",
+                  "requirement": "人工维修反馈、人工验收及工单关闭",
+                  "actualStatus": "closed",
+                  "actualAssignee": "U010001",
+                  "actualPriority": "normal",
+                  "assigneeEligible": true,
+                  "expectedAssignee": "U010001",
+                  "expectedPriority": "low"
+                }
+              ],
+              "satisfied": true,
+              "observedAt": "2026-11-13T23:53:04.590615+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              }
+            },
+            "expected": true,
+            "operator": "eq"
+          }
+        ],
+        "observedAt": "2026-11-13T23:53:04.510864+00:00",
+        "nextCheckAt": null
+      },
+      "planGeneration": 2,
+      "resourceStatus": {
+        "status": "succeeded",
+        "resources": [
+          {
+            "phase": "waiting_feedback",
+            "status": "succeeded",
+            "resource": {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            },
+            "ticketStatus": "verified"
+          }
+        ]
+      },
+      "acceptanceState": {},
+      "acceptanceLabels": {},
+      "approvalSnapshot": "8e5017b5dca5a40040960a001f5d9a717cefd0b7392d36267816b4051d00f3bb",
+      "planVerification": [
+        {
+          "kind": "office_ticket",
+          "outcome": "closed",
+          "assetIds": [
+            "OA-4d1fe3d2ae13dd0a2f61e85b"
+          ],
+          "assignee": "U010001",
+          "priority": "low"
+        }
+      ],
+      "remainingSeconds": 1087.498952,
+      "officeRequirement": null,
+      "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e"
+    },
+    "olderStepsCursor": 97,
+    "nextWakeAt": null,
+    "acceptance": null,
+    "origin": {
+      "kind": "event",
+      "eventId": "outbox:660",
+      "triggerId": "GT-533d61e5a9be591f1f08cd4f",
+      "businessKey": "OA-4d1fe3d2ae13dd0a2f61e85b",
+      "triggerChain": [
+        "GT-533d61e5a9be591f1f08cd4f"
+      ],
+      "triggerVersion": 2
+    },
+    "conversationId": null,
+    "allowActions": false,
+    "actionSuggestions": false,
+    "readOnlyConstraint": false,
+    "messages": [],
+    "revisions": [
+      {
+        "at": "2026-11-14 07:04:27",
+        "goal": "为发生故障的这台办公设备持续推进维修：先计算已发布的办公设备故障数量和位置缺失数量指标，调用办公台账异常评估函数，再启动办公异常核查流程；根据实际结果建立工单并指派可办理人员，等待真实维修反馈和人工验收，返修后继续原目标，验收通过后关单。",
+        "revision": 1
+      }
+    ],
+    "acceptedMessageIds": [],
+    "pendingAction": null,
+    "suggestedAction": null,
+    "actionRun": null,
+    "verificationOutcome": null,
+    "state": "completed",
+    "question": null,
+    "steps": [
+      {
+        "id": "r1s034",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 2,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "search_resources",
+            "arguments": {
+              "kind": "actions",
+              "query": "办公维修 工单"
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s035",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "search_resources",
+          "arguments": {
+            "kind": "actions",
+            "query": "办公维修 工单"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "kind": "actions",
+            "query": "办公维修 工单"
+          },
+          "operationKey": "6a13fc352851d50164fcfa12c31e8019c04e858ea99bcff858fd622927ba0959"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "items": [],
+          "query": "办公维修 工单",
+          "omitted": [],
+          "complete": true,
+          "nextCursor": null,
+          "visibility": "authorized"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s036",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "plan",
+            "plan": {
+              "steps": [
+                {
+                  "id": "open_ticket",
+                  "name": "为目标故障设备建立维修工单",
+                  "tool": "office_operation",
+                  "arguments": {
+                    "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "priority": "normal",
+                    "operation": "open_ticket"
+                  },
+                  "dependsOn": []
+                },
+                {
+                  "id": "assign_ticket",
+                  "name": "指派可办理人员 U010001 处理工单",
+                  "tool": "office_operation",
+                  "arguments": {
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "assignee": "U010001",
+                    "operation": "assign_ticket"
+                  },
+                  "dependsOn": [
+                    "open_ticket"
+                  ]
+                }
+              ],
+              "summary": "已完成全部前置查询与计算：已发布指标显示当前故障设备 1 台、位置缺失 0 台；办公台账异常评估函数（FN-001 v1.0.0）返回 pendingCount=1、repairRequired=true、inventoryRequired=false；办公异常核查流程 v1 已运行并成功。目标设备 OA-4d1fe3d2ae13dd0a2f61e85b（打印机，health=fault，location=软件验收区）当前无工单。可办理人员搜索结果仅有 U010001（admin），据此建立工单并指派。维修反馈与验收须由人提交，故本计划只覆盖建单与指派；待真实维修反馈与人工验收通过后，再另行关单，不以建单或指派代替目标达成。",
+              "acceptance": {
+                "op": "eq",
+                "kind": "office_ticket",
+                "field": null,
+                "match": {},
+                "query": {},
+                "metric": null,
+                "measure": "count",
+                "outcome": "closed",
+                "version": null,
+                "assetIds": [
+                  "OA-4d1fe3d2ae13dd0a2f61e85b"
+                ],
+                "assignee": null,
+                "children": [],
+                "expected": null,
+                "objectId": null,
+                "priority": "normal",
+                "objectType": null,
+                "maxGapSeconds": 120,
+                "durationSeconds": 60,
+                "intervalSeconds": 60,
+                "freshnessSeconds": 300
+              }
+            }
+          },
+          "eventRevision": 1,
+          "approvalSnapshot": "48d13a46b1ed98ba9559c3266a2f3a26132d7a3451d0c322092d3cc7f9505797"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s037",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "office_operation",
+          "arguments": {
+            "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "priority": "normal",
+            "operation": "open_ticket"
+          },
+          "planStepId": "open_ticket",
+          "argumentRefs": {
+            "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "priority": "normal",
+            "operation": "open_ticket"
+          },
+          "operationKey": "7ce9e12d3138520de2140ef301b2feeb7b6e3701f1790439e475c90cc10951fd"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "runId": "OR-11b4e80fec3b415ea16946e25b67de2d",
+          "status": "succeeded",
+          "ticket": {
+            "id": "WO-50fb972bf3d141ad",
+            "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+            "status": "open",
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "version": 1,
+            "assignee": null,
+            "priority": "normal",
+            "acceptedAt": null,
+            "acceptedBy": null,
+            "reportedBy": null,
+            "repairReport": ""
+          },
+          "replayed": false,
+          "observedAt": "2026-11-14 07:28:24"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s038",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "office_operation",
+          "arguments": {
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "assignee": "U010001",
+            "operation": "assign_ticket"
+          },
+          "planStepId": "assign_ticket",
+          "argumentRefs": {
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "assignee": "U010001",
+            "operation": "assign_ticket"
+          },
+          "operationKey": "61ed3fcd7cdc817ba9ecfdeb3c50efd7c7b6cc85ce04caff126acdcc3d03bf2d"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "runId": "OR-7950c2e3efed45eba5e76d0a705a1af8",
+          "status": "succeeded",
+          "ticket": {
+            "id": "WO-50fb972bf3d141ad",
+            "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+            "status": "assigned",
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "version": 2,
+            "assignee": "U010001",
+            "priority": "normal",
+            "acceptedAt": null,
+            "acceptedBy": null,
+            "reportedBy": null,
+            "repairReport": ""
+          },
+          "replayed": false,
+          "observedAt": "2026-11-14 07:28:26"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s039",
+        "name": "goal_verify",
+        "operation": "goal_verify",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 2,
+        "result": {
+          "kind": "all",
+          "state": {},
+          "status": "pending",
+          "waitFor": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "children": [
+            {
+              "kind": "office_ticket",
+              "actual": false,
+              "status": "pending",
+              "waitFor": [
+                {
+                  "id": "WO-50fb972bf3d141ad",
+                  "kind": "office_feedback"
+                }
+              ],
+              "evidence": {
+                "assets": [
+                  {
+                    "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "kind": "printer",
+                    "name": "链路验收-打印机-1114",
+                    "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                    "health": "fault",
+                    "version": 1,
+                    "archived": false,
+                    "location": "软件验收区"
+                  }
+                ],
+                "sources": [
+                  {
+                    "table": "office_asset",
+                    "readAt": "2026-11-13T23:44:49.351294+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.asset",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "office_ticket",
+                    "readAt": "2026-11-13T23:44:49.351294+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.ticket",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "tickets": {
+                  "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                    "id": "WO-50fb972bf3d141ad",
+                    "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                    "status": "assigned",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "version": 2,
+                    "assignee": "U010001",
+                    "priority": "normal",
+                    "acceptedAt": null,
+                    "acceptedBy": null,
+                    "reportedBy": null,
+                    "repairReport": "",
+                    "assigneeEligible": true
+                  }
+                },
+                "complete": true,
+                "criteria": [
+                  {
+                    "status": "pending",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "ticketId": "WO-50fb972bf3d141ad",
+                    "requirement": "人工维修反馈、人工验收及工单关闭",
+                    "actualStatus": "assigned",
+                    "actualAssignee": "U010001",
+                    "actualPriority": "normal",
+                    "assigneeEligible": true,
+                    "expectedAssignee": null,
+                    "expectedPriority": "normal"
+                  }
+                ],
+                "satisfied": false,
+                "observedAt": "2026-11-13T23:44:49.351294+00:00",
+                "consistency": {
+                  "mode": "shared_local_snapshot"
+                }
+              },
+              "expected": true,
+              "operator": "eq"
+            },
+            {
+              "kind": "office_ticket",
+              "actual": true,
+              "status": "satisfied",
+              "waitFor": [],
+              "evidence": {
+                "assets": [
+                  {
+                    "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "kind": "printer",
+                    "name": "链路验收-打印机-1114",
+                    "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                    "health": "fault",
+                    "version": 1,
+                    "archived": false,
+                    "location": "软件验收区"
+                  }
+                ],
+                "sources": [
+                  {
+                    "table": "office_asset",
+                    "readAt": "2026-11-13T23:44:49.386821+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.asset",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "office_ticket",
+                    "readAt": "2026-11-13T23:44:49.386821+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.ticket",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "tickets": {
+                  "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                    "id": "WO-50fb972bf3d141ad",
+                    "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                    "status": "assigned",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "version": 2,
+                    "assignee": "U010001",
+                    "priority": "normal",
+                    "acceptedAt": null,
+                    "acceptedBy": null,
+                    "reportedBy": null,
+                    "repairReport": "",
+                    "assigneeEligible": true
+                  }
+                },
+                "complete": true,
+                "criteria": [
+                  {
+                    "status": "satisfied",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "ticketId": "WO-50fb972bf3d141ad",
+                    "requirement": "工单已分派",
+                    "actualStatus": "assigned",
+                    "actualAssignee": "U010001",
+                    "actualPriority": "normal",
+                    "assigneeEligible": true,
+                    "expectedAssignee": "U010001",
+                    "expectedPriority": "normal"
+                  }
+                ],
+                "satisfied": true,
+                "observedAt": "2026-11-13T23:44:49.387820+00:00",
+                "consistency": {
+                  "mode": "shared_local_snapshot"
+                }
+              },
+              "expected": true,
+              "operator": "eq"
+            }
+          ],
+          "observedAt": "2026-11-13T23:44:49.170495+00:00",
+          "nextCheckAt": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s040",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s041",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s042",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s043",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s044",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s045",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s046",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s047",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s048",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s049",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s050",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "assigned"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s051",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "in_progress"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s052",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "awaiting_acceptance"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s053",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "awaiting_acceptance"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s054",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "in_progress"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s055",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "phase": "waiting_feedback",
+          "status": "pending",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "pending",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "awaiting_acceptance"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s056",
+        "name": "goal_wait",
+        "operation": "goal_wait",
+        "params": {
+          "resources": [
+            {
+              "id": "WO-50fb972bf3d141ad",
+              "kind": "office_feedback"
+            }
+          ],
+          "sourceStep": "r1s039",
+          "afterVerification": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "status": "succeeded",
+          "resources": [
+            {
+              "phase": "waiting_feedback",
+              "status": "succeeded",
+              "resource": {
+                "id": "WO-50fb972bf3d141ad",
+                "kind": "office_feedback"
+              },
+              "ticketStatus": "verified"
+            }
+          ]
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s057",
+        "name": "goal_verify",
+        "operation": "goal_verify",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "kind": "all",
+          "state": {},
+          "status": "pending",
+          "waitFor": [],
+          "children": [
+            {
+              "kind": "office_ticket",
+              "actual": false,
+              "status": "pending",
+              "waitFor": [],
+              "evidence": {
+                "assets": [
+                  {
+                    "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "kind": "printer",
+                    "name": "链路验收-打印机-1114",
+                    "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                    "health": "normal",
+                    "version": 2,
+                    "archived": false,
+                    "location": "软件验收区"
+                  }
+                ],
+                "sources": [
+                  {
+                    "table": "office_asset",
+                    "readAt": "2026-11-13T23:52:24.681464+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.asset",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "office_ticket",
+                    "readAt": "2026-11-13T23:52:24.681464+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.ticket",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "tickets": {
+                  "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                    "id": "WO-50fb972bf3d141ad",
+                    "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                    "status": "verified",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "version": 7,
+                    "assignee": "U010001",
+                    "priority": "normal",
+                    "acceptedAt": "2026-11-14 07:52:21",
+                    "acceptedBy": "U010001",
+                    "reportedBy": "U010001",
+                    "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                    "assigneeEligible": true
+                  }
+                },
+                "complete": true,
+                "criteria": [
+                  {
+                    "status": "pending",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "ticketId": "WO-50fb972bf3d141ad",
+                    "requirement": "人工维修反馈、人工验收及工单关闭",
+                    "actualStatus": "verified",
+                    "actualAssignee": "U010001",
+                    "actualPriority": "normal",
+                    "assigneeEligible": true,
+                    "expectedAssignee": null,
+                    "expectedPriority": "normal"
+                  }
+                ],
+                "satisfied": false,
+                "observedAt": "2026-11-13T23:52:24.681464+00:00",
+                "consistency": {
+                  "mode": "shared_local_snapshot"
+                }
+              },
+              "expected": true,
+              "operator": "eq"
+            },
+            {
+              "kind": "office_ticket",
+              "actual": true,
+              "status": "satisfied",
+              "waitFor": [],
+              "evidence": {
+                "assets": [
+                  {
+                    "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "kind": "printer",
+                    "name": "链路验收-打印机-1114",
+                    "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                    "health": "normal",
+                    "version": 2,
+                    "archived": false,
+                    "location": "软件验收区"
+                  }
+                ],
+                "sources": [
+                  {
+                    "table": "office_asset",
+                    "readAt": "2026-11-13T23:52:24.721850+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.asset",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "office_ticket",
+                    "readAt": "2026-11-13T23:52:24.721850+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.ticket",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "tickets": {
+                  "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                    "id": "WO-50fb972bf3d141ad",
+                    "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                    "status": "verified",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "version": 7,
+                    "assignee": "U010001",
+                    "priority": "normal",
+                    "acceptedAt": "2026-11-14 07:52:21",
+                    "acceptedBy": "U010001",
+                    "reportedBy": "U010001",
+                    "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                    "assigneeEligible": true
+                  }
+                },
+                "complete": true,
+                "criteria": [
+                  {
+                    "status": "satisfied",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "ticketId": "WO-50fb972bf3d141ad",
+                    "requirement": "工单已分派",
+                    "actualStatus": "verified",
+                    "actualAssignee": "U010001",
+                    "actualPriority": "normal",
+                    "assigneeEligible": true,
+                    "expectedAssignee": "U010001",
+                    "expectedPriority": "normal"
+                  }
+                ],
+                "satisfied": true,
+                "observedAt": "2026-11-13T23:52:24.721850+00:00",
+                "consistency": {
+                  "mode": "shared_local_snapshot"
+                }
+              },
+              "expected": true,
+              "operator": "eq"
+            }
+          ],
+          "observedAt": "2026-11-13T23:52:24.629856+00:00",
+          "nextCheckAt": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s058",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_office",
+            "arguments": {}
+          },
+          "eventRevision": 7,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s059",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_office",
+          "arguments": {},
+          "planStepId": null,
+          "argumentRefs": {},
+          "operationKey": "5ad4cff8ae9184bb86eaed398548bb26567bdbfec5971754a5e7e74279de7184"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "assets": [
+            {
+              "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+              "kind": "printer",
+              "name": "链路验收-打印机-1114",
+              "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+              "health": "normal",
+              "version": 2,
+              "archived": false,
+              "location": "软件验收区"
+            }
+          ],
+          "sources": [
+            {
+              "table": "office_asset",
+              "readAt": "2026-11-13T23:52:31.929799+00:00",
+              "readMode": "sql",
+              "objectType": "office.asset",
+              "sourceType": "PostgreSQL"
+            },
+            {
+              "table": "office_ticket",
+              "readAt": "2026-11-13T23:52:31.929799+00:00",
+              "readMode": "sql",
+              "objectType": "office.ticket",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "tickets": {
+            "OA-4d1fe3d2ae13dd0a2f61e85b": {
+              "id": "WO-50fb972bf3d141ad",
+              "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+              "status": "verified",
+              "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+              "version": 7,
+              "assignee": "U010001",
+              "priority": "normal",
+              "acceptedAt": "2026-11-14 07:52:21",
+              "acceptedBy": "U010001",
+              "reportedBy": "U010001",
+              "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+              "assigneeEligible": true
+            }
+          },
+          "complete": true,
+          "observedAt": "2026-11-13T23:52:31.929799+00:00",
+          "consistency": {
+            "mode": "shared_local_snapshot"
+          }
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s060",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "plan",
+            "plan": {
+              "steps": [
+                {
+                  "id": "check",
+                  "name": "确认设备与工单当前状态（仍为已验证、待关闭）",
+                  "tool": "read_office",
+                  "arguments": {},
+                  "dependsOn": []
+                },
+                {
+                  "id": "close",
+                  "name": "关闭已通过人工验收的维修工单",
+                  "tool": "office_operation",
+                  "arguments": {
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "operation": "close_ticket"
+                  },
+                  "dependsOn": [
+                    "check"
+                  ]
+                }
+              ],
+              "summary": "目标设备 OA-4d1fe3d2ae13dd0a2f61e85b 的维修工单 WO-50fb972bf3d141ad 已由人工完成真实维修反馈并通过验收（当前工单状态 verified，受理人 U010001，设备 health=normal）。原目标要求“验收通过后关单”，当前唯一未满足的验收子项是工单未关闭，因此下一步仅需在再次确认设备/工单状态后关闭该工单，形成闭环。维修反馈与验收均已由人提交，不由本方案编造。",
+              "acceptance": {
+                "op": "eq",
+                "kind": "office_ticket",
+                "field": null,
+                "match": {},
+                "query": {},
+                "metric": null,
+                "measure": "count",
+                "outcome": "closed",
+                "version": null,
+                "assetIds": [
+                  "OA-4d1fe3d2ae13dd0a2f61e85b"
+                ],
+                "assignee": null,
+                "children": [],
+                "expected": null,
+                "objectId": null,
+                "priority": "normal",
+                "objectType": null,
+                "maxGapSeconds": 120,
+                "durationSeconds": 60,
+                "intervalSeconds": 60,
+                "freshnessSeconds": 300
+              }
+            }
+          },
+          "eventRevision": 7,
+          "approvalSnapshot": "8e5017b5dca5a40040960a001f5d9a717cefd0b7392d36267816b4051d00f3bb"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s061",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_office",
+          "arguments": {},
+          "planStepId": "check",
+          "argumentRefs": {},
+          "operationKey": "5ad4cff8ae9184bb86eaed398548bb26567bdbfec5971754a5e7e74279de7184"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "assets": [
+            {
+              "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+              "kind": "printer",
+              "name": "链路验收-打印机-1114",
+              "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+              "health": "normal",
+              "version": 2,
+              "archived": false,
+              "location": "软件验收区"
+            }
+          ],
+          "sources": [
+            {
+              "table": "office_asset",
+              "readAt": "2026-11-13T23:53:00.245174+00:00",
+              "readMode": "sql",
+              "objectType": "office.asset",
+              "sourceType": "PostgreSQL"
+            },
+            {
+              "table": "office_ticket",
+              "readAt": "2026-11-13T23:53:00.245174+00:00",
+              "readMode": "sql",
+              "objectType": "office.ticket",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "tickets": {
+            "OA-4d1fe3d2ae13dd0a2f61e85b": {
+              "id": "WO-50fb972bf3d141ad",
+              "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+              "status": "verified",
+              "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+              "version": 7,
+              "assignee": "U010001",
+              "priority": "normal",
+              "acceptedAt": "2026-11-14 07:52:21",
+              "acceptedBy": "U010001",
+              "reportedBy": "U010001",
+              "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+              "assigneeEligible": true
+            }
+          },
+          "complete": true,
+          "observedAt": "2026-11-13T23:53:00.245174+00:00",
+          "consistency": {
+            "mode": "shared_local_snapshot"
+          }
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s062",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "office_operation",
+          "arguments": {
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "operation": "close_ticket"
+          },
+          "planStepId": "close",
+          "argumentRefs": {
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "operation": "close_ticket"
+          },
+          "operationKey": "7dc2424604e8d5e0573b8ad595c421a43c7d4a9f135cb519f379c9c14a95738c"
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "runId": "OR-e31e2c030ccf466795e20cd9ae4eb97d",
+          "status": "succeeded",
+          "ticket": {
+            "id": "WO-50fb972bf3d141ad",
+            "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+            "status": "closed",
+            "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "version": 8,
+            "assignee": "U010001",
+            "priority": "normal",
+            "acceptedAt": "2026-11-14 07:52:21",
+            "acceptedBy": "U010001",
+            "reportedBy": "U010001",
+            "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。"
+          },
+          "replayed": false,
+          "observedAt": "2026-11-14 07:53:02"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s063",
+        "name": "goal_verify",
+        "operation": "goal_verify",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "kind": "all",
+          "state": {},
+          "status": "satisfied",
+          "waitFor": [],
+          "children": [
+            {
+              "kind": "office_ticket",
+              "actual": true,
+              "status": "satisfied",
+              "waitFor": [],
+              "evidence": {
+                "assets": [
+                  {
+                    "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "kind": "printer",
+                    "name": "链路验收-打印机-1114",
+                    "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                    "health": "normal",
+                    "version": 2,
+                    "archived": false,
+                    "location": "软件验收区"
+                  }
+                ],
+                "sources": [
+                  {
+                    "table": "office_asset",
+                    "readAt": "2026-11-13T23:53:04.549276+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.asset",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "office_ticket",
+                    "readAt": "2026-11-13T23:53:04.549276+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.ticket",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "tickets": {
+                  "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                    "id": "WO-50fb972bf3d141ad",
+                    "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                    "status": "closed",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "version": 8,
+                    "assignee": "U010001",
+                    "priority": "normal",
+                    "acceptedAt": "2026-11-14 07:52:21",
+                    "acceptedBy": "U010001",
+                    "reportedBy": "U010001",
+                    "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                    "assigneeEligible": true
+                  }
+                },
+                "complete": true,
+                "criteria": [
+                  {
+                    "status": "satisfied",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "ticketId": "WO-50fb972bf3d141ad",
+                    "requirement": "人工维修反馈、人工验收及工单关闭",
+                    "actualStatus": "closed",
+                    "actualAssignee": "U010001",
+                    "actualPriority": "normal",
+                    "assigneeEligible": true,
+                    "expectedAssignee": null,
+                    "expectedPriority": "normal"
+                  }
+                ],
+                "satisfied": true,
+                "observedAt": "2026-11-13T23:53:04.549276+00:00",
+                "consistency": {
+                  "mode": "shared_local_snapshot"
+                }
+              },
+              "expected": true,
+              "operator": "eq"
+            },
+            {
+              "kind": "office_ticket",
+              "actual": true,
+              "status": "satisfied",
+              "waitFor": [],
+              "evidence": {
+                "assets": [
+                  {
+                    "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "kind": "printer",
+                    "name": "链路验收-打印机-1114",
+                    "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                    "health": "normal",
+                    "version": 2,
+                    "archived": false,
+                    "location": "软件验收区"
+                  }
+                ],
+                "sources": [
+                  {
+                    "table": "office_asset",
+                    "readAt": "2026-11-13T23:53:04.590615+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.asset",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "office_ticket",
+                    "readAt": "2026-11-13T23:53:04.590615+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.ticket",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "tickets": {
+                  "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                    "id": "WO-50fb972bf3d141ad",
+                    "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                    "status": "closed",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "version": 8,
+                    "assignee": "U010001",
+                    "priority": "normal",
+                    "acceptedAt": "2026-11-14 07:52:21",
+                    "acceptedBy": "U010001",
+                    "reportedBy": "U010001",
+                    "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                    "assigneeEligible": true
+                  }
+                },
+                "complete": true,
+                "criteria": [
+                  {
+                    "status": "satisfied",
+                    "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "ticketId": "WO-50fb972bf3d141ad",
+                    "requirement": "人工维修反馈、人工验收及工单关闭",
+                    "actualStatus": "closed",
+                    "actualAssignee": "U010001",
+                    "actualPriority": "normal",
+                    "assigneeEligible": true,
+                    "expectedAssignee": "U010001",
+                    "expectedPriority": "low"
+                  }
+                ],
+                "satisfied": true,
+                "observedAt": "2026-11-13T23:53:04.590615+00:00",
+                "consistency": {
+                  "mode": "shared_local_snapshot"
+                }
+              },
+              "expected": true,
+              "operator": "eq"
+            }
+          ],
+          "observedAt": "2026-11-13T23:53:04.510864+00:00",
+          "nextCheckAt": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      }
+    ],
+    "conclusion": {
+      "status": "goal_verified",
+      "acceptance": {
+        "kind": "all",
+        "state": {},
+        "status": "satisfied",
+        "waitFor": [],
+        "children": [
+          {
+            "kind": "office_ticket",
+            "actual": true,
+            "status": "satisfied",
+            "waitFor": [],
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "kind": "printer",
+                  "name": "链路验收-打印机-1114",
+                  "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                  "health": "normal",
+                  "version": 2,
+                  "archived": false,
+                  "location": "软件验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-13T23:53:04.549276+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-13T23:53:04.549276+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                  "id": "WO-50fb972bf3d141ad",
+                  "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                  "status": "closed",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "version": 8,
+                  "assignee": "U010001",
+                  "priority": "normal",
+                  "acceptedAt": "2026-11-14 07:52:21",
+                  "acceptedBy": "U010001",
+                  "reportedBy": "U010001",
+                  "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                  "assigneeEligible": true
+                }
+              },
+              "complete": true,
+              "criteria": [
+                {
+                  "status": "satisfied",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "ticketId": "WO-50fb972bf3d141ad",
+                  "requirement": "人工维修反馈、人工验收及工单关闭",
+                  "actualStatus": "closed",
+                  "actualAssignee": "U010001",
+                  "actualPriority": "normal",
+                  "assigneeEligible": true,
+                  "expectedAssignee": null,
+                  "expectedPriority": "normal"
+                }
+              ],
+              "satisfied": true,
+              "observedAt": "2026-11-13T23:53:04.549276+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              }
+            },
+            "expected": true,
+            "operator": "eq"
+          },
+          {
+            "kind": "office_ticket",
+            "actual": true,
+            "status": "satisfied",
+            "waitFor": [],
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "kind": "printer",
+                  "name": "链路验收-打印机-1114",
+                  "note": "本轮软件链路验收设备；维修反馈用于验证软件闭环，不代表实际硬件维修。",
+                  "health": "normal",
+                  "version": 2,
+                  "archived": false,
+                  "location": "软件验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-13T23:53:04.590615+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-13T23:53:04.590615+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-4d1fe3d2ae13dd0a2f61e85b": {
+                  "id": "WO-50fb972bf3d141ad",
+                  "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+                  "status": "closed",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "version": 8,
+                  "assignee": "U010001",
+                  "priority": "normal",
+                  "acceptedAt": "2026-11-14 07:52:21",
+                  "acceptedBy": "U010001",
+                  "reportedBy": "U010001",
+                  "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+                  "assigneeEligible": true
+                }
+              },
+              "complete": true,
+              "criteria": [
+                {
+                  "status": "satisfied",
+                  "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "ticketId": "WO-50fb972bf3d141ad",
+                  "requirement": "人工维修反馈、人工验收及工单关闭",
+                  "actualStatus": "closed",
+                  "actualAssignee": "U010001",
+                  "actualPriority": "normal",
+                  "assigneeEligible": true,
+                  "expectedAssignee": "U010001",
+                  "expectedPriority": "low"
+                }
+              ],
+              "satisfied": true,
+              "observedAt": "2026-11-13T23:53:04.590615+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              }
+            },
+            "expected": true,
+            "operator": "eq"
+          }
+        ],
+        "observedAt": "2026-11-13T23:53:04.510864+00:00",
+        "nextCheckAt": null
+      },
+      "goalRevision": 1,
+      "reportStatus": "delivered",
+      "aiExplanation": "已重新读取实际业务状态，全部固定验收条件满足。"
+    },
+    "budget": {
+      "limit": 512,
+      "used": 19,
+      "remaining": 493,
+      "expiresAt": null,
+      "durationMinutes": 30,
+      "modelLimit": 64,
+      "modelUsed": 23,
+      "modelRemaining": 41,
+      "toolLimit": 256,
+      "toolUsed": 24,
+      "toolRemaining": 232
+    },
+    "error": null,
+    "evidenceUnavailable": null,
+    "createdAt": "2026-11-14 07:04:27",
+    "updatedAt": "2026-11-14 07:53:04"
+  },
+  "feedback": [
+    {
+      "status": "succeeded",
+      "runId": "OR-30b66494970744c5b3fa64ad1b6d8d80",
+      "replayed": false,
+      "ticket": {
+        "id": "WO-50fb972bf3d141ad",
+        "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+        "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+        "priority": "normal",
+        "status": "in_progress",
+        "assignee": "U010001",
+        "repairReport": "",
+        "reportedBy": null,
+        "acceptedBy": null,
+        "acceptedAt": null,
+        "version": 3
+      },
+      "observedAt": "2026-11-14 07:50:42"
+    },
+    {
+      "status": "succeeded",
+      "runId": "OR-b55feae5cdb8479a9ba94db2bde6db98",
+      "replayed": false,
+      "ticket": {
+        "id": "WO-50fb972bf3d141ad",
+        "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+        "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+        "priority": "normal",
+        "status": "awaiting_acceptance",
+        "assignee": "U010001",
+        "repairReport": "软件链路验收第1轮：模拟完成送纸机构检查，申请验收；此反馈仅用于验证软件流程，不代表实物维修。",
+        "reportedBy": "U010001",
+        "acceptedBy": null,
+        "acceptedAt": null,
+        "version": 4
+      },
+      "observedAt": "2026-11-14 07:50:59"
+    },
+    {
+      "status": "succeeded",
+      "runId": "OR-4c8402f15e54462ba104c8681a69614c",
+      "replayed": false,
+      "ticket": {
+        "id": "WO-50fb972bf3d141ad",
+        "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+        "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+        "priority": "normal",
+        "status": "in_progress",
+        "assignee": "U010001",
+        "repairReport": "软件链路验收第1轮：模拟完成送纸机构检查，申请验收；此反馈仅用于验证软件流程，不代表实物维修。",
+        "reportedBy": "U010001",
+        "acceptedBy": null,
+        "acceptedAt": null,
+        "version": 5
+      },
+      "observedAt": "2026-11-14 07:51:30"
+    },
+    {
+      "status": "succeeded",
+      "runId": "OR-8ed8246c26954f35aa6fbf32c034181e",
+      "replayed": false,
+      "ticket": {
+        "id": "WO-50fb972bf3d141ad",
+        "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+        "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+        "priority": "normal",
+        "status": "awaiting_acceptance",
+        "assignee": "U010001",
+        "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+        "reportedBy": "U010001",
+        "acceptedBy": null,
+        "acceptedAt": null,
+        "version": 6
+      },
+      "observedAt": "2026-11-14 07:51:55"
+    },
+    {
+      "status": "succeeded",
+      "runId": "OR-09e9a7fd4cbe415cb25dc6a82383df3a",
+      "replayed": false,
+      "ticket": {
+        "id": "WO-50fb972bf3d141ad",
+        "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+        "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+        "priority": "normal",
+        "status": "verified",
+        "assignee": "U010001",
+        "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+        "reportedBy": "U010001",
+        "acceptedBy": "U010001",
+        "acceptedAt": "2026-11-14 07:52:21",
+        "version": 7
+      },
+      "observedAt": "2026-11-14 07:52:21"
+    }
+  ]
+}

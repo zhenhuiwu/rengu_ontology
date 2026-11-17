@@ -28,6 +28,11 @@ def unavailable(message="远程计算目标未获部署授权或配置不可用"
     return AppError(message, code="FUNCTION_REMOTE_UNAVAILABLE", status_code=503)
 
 
+def transport_verify(target):
+    # An approved HTTP loopback target has no TLS handshake; HTTPS retains the configured CA.
+    return tls_verify() if urlsplit(target.url).scheme=="https" else True
+
+
 class Target(ApiModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     ontology_id: int = Field(gt=0, strict=True)
@@ -159,7 +164,7 @@ async def invoke(ontology_id, code, version, remote, inputs, timeout_s):
                 headers["Authorization"] = f"Bearer {target.token.get_secret_value()}"
             payload = {"functionId": code, "version": version, "revision": target.revision, "input": inputs}
             async with httpx.AsyncClient(timeout=limit, follow_redirects=False, trust_env=False,  # noqa: SIM117
-                                         verify=tls_verify()) as client:
+                                         verify=transport_verify(target)) as client:
                 async with client.stream("POST", url, json=payload, headers=headers,
                                          extensions={"sni_hostname": server_name}) as response:
                     if response.status_code < 200 or response.status_code >= 300:
@@ -252,7 +257,7 @@ async def job_request(target, *, ontology_id, request_id, revision, timeout_s, o
             if target.token:
                 headers["Authorization"] = f"Bearer {target.token.get_secret_value()}"
             async with httpx.AsyncClient(timeout=limit, follow_redirects=False, trust_env=False,
-                                         verify=tls_verify()) as client:
+                                         verify=transport_verify(target)) as client:
                 async with client.stream(method, url, params=params, json=payload, headers=headers,
                                          extensions={"sni_hostname": server_name}) as response:
                     if not 200 <= response.status_code < 300:

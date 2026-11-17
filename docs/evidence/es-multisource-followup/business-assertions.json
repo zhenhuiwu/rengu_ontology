@@ -1,0 +1,31 @@
+{
+  "kind": "actual-frontend-and-http-business-results",
+  "count": 24,
+  "passed": [
+    "mysql-es-latest-left",
+    "numeric-distinct-and-is-not-null",
+    "history-counts-exclude-orphans",
+    "base-sum-not-fanout",
+    "latest-filter-sort-top1",
+    "continued-filters",
+    "three-step-two-hop",
+    "native-null-counts-and-empty-string",
+    "native-numeric-aggregates",
+    "native-is-not-null-identities",
+    "false-is-not-empty",
+    "empty-aggregate-null-semantics",
+    "descending-ties-null-last",
+    "aggregate-primary-and-null-secondary-sort",
+    "utc-midnight-boundary",
+    "shanghai-midnight-boundary",
+    "equivalent-date-label",
+    "field-and-ontology-boundaries",
+    "mysql-database-scope",
+    "native-real-deep-pagination",
+    "cleanup-and-paused-state-preserved",
+    "governed-read-vs-alias-sort",
+    "text-cast-like-preserved",
+    "lossy-cast-not-silently-executed"
+  ],
+  "backendTestsRun": false
+}

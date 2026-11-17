@@ -1,0 +1,759 @@
+{
+  "backendTestsRun": false,
+  "04-fresh-definition": {
+    "ontology": 15,
+    "session": "S0004",
+    "question": "请简短说明当前本体里已创建的函数",
+    "detail": {
+      "status": 200,
+      "data": {
+        "id": "S0004",
+        "title": "请简短说明当前本体里已创建的函数",
+        "date": "2026-11-07",
+        "scope": null,
+        "caliber": null,
+        "ownerId": "U010001",
+        "turns": [
+          {
+            "id": "S0004-T001",
+            "kind": "answer",
+            "time": "2026-11-07 19:30:55",
+            "question": "请简短说明当前本体里已创建的函数",
+            "answer": {
+              "card": "table",
+              "text": "函数「治理历史输出验收」（FN-001）：仅合成纯计算。版本：v1.0.0；运行模式：local；输入：value（int）；输出：result（dict）。\n依据：当前本体中已发布的定义。",
+              "basis": {
+                "scope": null,
+                "sessionCaliber": null
+              },
+              "table": {
+                "id": "definitions",
+                "items": [
+                  {
+                    "c0": "函数「治理历史输出验收」（FN-001）：仅合成纯计算。版本：v1.0.0；运行模式：local；输入：value（int）；输出：result（dict）。\n依据：当前本体中已发布的定义。"
+                  }
+                ],
+                "paged": false,
+                "title": "本体定义",
+                "total": 1,
+                "columns": [
+                  {
+                    "key": "c0",
+                    "title": "定义"
+                  }
+                ],
+                "summary": "共1行"
+              },
+              "canPin": false,
+              "definition": {
+                "ids": [
+                  "functions:FN-001"
+                ]
+              }
+            },
+            "pinnable": false
+          }
+        ]
+      }
+    }
+  },
+  "definition": {
+    "ontology": 15,
+    "session": "S0004",
+    "detail": {
+      "status": 200,
+      "data": {
+        "id": "S0004",
+        "title": "请简短说明当前本体里已创建的函数",
+        "date": "2026-11-07",
+        "scope": null,
+        "caliber": null,
+        "ownerId": "U010001",
+        "turns": [
+          {
+            "id": "S0004-T001",
+            "kind": "answer",
+            "time": "2026-11-07 19:30:55",
+            "question": "请简短说明当前本体里已创建的函数",
+            "answer": {
+              "card": "table",
+              "text": "函数「治理历史输出验收」（FN-001）：仅合成纯计算。版本：v1.0.0；运行模式：local；输入：value（int）；输出：result（dict）。\n依据：当前本体中已发布的定义。",
+              "basis": {
+                "scope": null,
+                "sessionCaliber": null
+              },
+              "table": {
+                "id": "definitions",
+                "items": [
+                  {
+                    "c0": "函数「治理历史输出验收」（FN-001）：仅合成纯计算。版本：v1.0.0；运行模式：local；输入：value（int）；输出：result（dict）。\n依据：当前本体中已发布的定义。"
+                  }
+                ],
+                "paged": false,
+                "title": "本体定义",
+                "total": 1,
+                "columns": [
+                  {
+                    "key": "c0",
+                    "title": "定义"
+                  }
+                ],
+                "summary": "共1行"
+              },
+              "canPin": false,
+              "definition": {
+                "ids": [
+                  "functions:FN-001"
+                ]
+              }
+            },
+            "pinnable": false
+          }
+        ]
+      }
+    },
+    "refreshed": {
+      "status": 200,
+      "data": {
+        "id": "S0004",
+        "title": "请简短说明当前本体里已创建的函数",
+        "date": "2026-11-07",
+        "scope": null,
+        "caliber": null,
+        "ownerId": "U010001",
+        "turns": [
+          {
+            "id": "S0004-T001",
+            "kind": "answer",
+            "time": "2026-11-07 19:30:55",
+            "question": "请简短说明当前本体里已创建的函数",
+            "answer": {
+              "card": "table",
+              "text": "函数「治理历史输出验收」（FN-001）：仅合成纯计算。版本：v1.0.0；运行模式：local；输入：value（int）；输出：result（dict）。\n依据：当前本体中已发布的定义。",
+              "basis": {
+                "scope": null,
+                "sessionCaliber": null
+              },
+              "table": {
+                "id": "definitions",
+                "items": [
+                  {
+                    "c0": "函数「治理历史输出验收」（FN-001）：仅合成纯计算。版本：v1.0.0；运行模式：local；输入：value（int）；输出：result（dict）。\n依据：当前本体中已发布的定义。"
+                  }
+                ],
+                "paged": false,
+                "title": "本体定义",
+                "total": 1,
+                "columns": [
+                  {
+                    "key": "c0",
+                    "title": "定义"
+                  }
+                ],
+                "summary": "共1行"
+              },
+              "canPin": false,
+              "definition": {
+                "ids": [
+                  "functions:FN-001"
+                ]
+              }
+            },
+            "pinnable": false
+          }
+        ]
+      }
+    },
+    "finalRead": {
+      "status": 200,
+      "data": {
+        "id": "S0004",
+        "title": "请简短说明当前本体里已创建的函数",
+        "date": "2026-11-07",
+        "scope": null,
+        "caliber": null,
+        "ownerId": "U010001",
+        "turns": [
+          {
+            "id": "S0004-T001",
+            "kind": "answer",
+            "time": "2026-11-07 19:30:55",
+            "question": "请简短说明当前本体里已创建的函数",
+            "answer": {
+              "card": "table",
+              "text": "函数「治理历史输出验收」（FN-001）：仅合成纯计算。版本：v1.0.0；运行模式：local；输入：value（int）；输出：result（dict）。\n依据：当前本体中已发布的定义。",
+              "basis": {
+                "scope": null,
+                "sessionCaliber": null
+              },
+              "table": {
+                "id": "definitions",
+                "items": [
+                  {
+                    "c0": "函数「治理历史输出验收」（FN-001）：仅合成纯计算。版本：v1.0.0；运行模式：local；输入：value（int）；输出：result（dict）。\n依据：当前本体中已发布的定义。"
+                  }
+                ],
+                "paged": false,
+                "title": "本体定义",
+                "total": 1,
+                "columns": [
+                  {
+                    "key": "c0",
+                    "title": "定义"
+                  }
+                ],
+                "summary": "共1行"
+              },
+              "canPin": false,
+              "definition": {
+                "ids": [
+                  "functions:FN-001"
+                ]
+              }
+            },
+            "pinnable": false
+          }
+        ]
+      }
+    }
+  },
+  "05-fresh-action-card": {
+    "ontology": 10,
+    "session": "S0035",
+    "question": "建议将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行",
+    "detail": {
+      "status": 200,
+      "data": {
+        "id": "S0035",
+        "title": "建议将编号为1的可靠性验收设备名称改为“",
+        "date": "2026-11-07",
+        "scope": null,
+        "caliber": null,
+        "ownerId": "U010001",
+        "turns": [
+          {
+            "id": "S0035-T001",
+            "kind": "answer",
+            "time": "2026-11-07 19:30:59",
+            "question": "建议将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行",
+            "answer": {
+              "card": "action",
+              "text": "建议执行「合成设备名称调整」（fixture-device-1）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+              "basis": {
+                "perm": "提交时按动作权限再校验",
+                "caliber": "动作意图 → 动作中心 dry-run 校验"
+              },
+              "action": {
+                "mode": "suggest",
+                "name": "合成设备名称调整",
+                "type": "set_reliability_name",
+                "stage": {
+                  "objId": "1",
+                  "params": "target_name=治理建议验收",
+                  "typeId": "set_reliability_name",
+                  "objKind": "ReliabilityDevice",
+                  "objLabel": "fixture-device-1"
+                },
+                "dryRun": {
+                  "failed": [],
+                  "passed": true,
+                  "checked": 0
+                },
+                "params": {
+                  "target_name": "治理建议验收"
+                },
+                "policy": "confirm",
+                "reason": "用户要求将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行。",
+                "canStage": true,
+                "intentTrace": {
+                  "actual": {
+                    "name": "合成设备名称调整",
+                    "type": "set_reliability_name",
+                    "objId": "1",
+                    "params": {
+                      "target_name": "治理建议验收"
+                    },
+                    "reason": "用户要求将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行。",
+                    "target": {
+                      "by": "id",
+                      "quote": "编号为1的可靠性验收设备",
+                      "value": "1"
+                    },
+                    "objKind": "ReliabilityDevice",
+                    "objLabel": "fixture-device-1",
+                    "typeVersion": "v3"
+                  },
+                  "planner": "ai-action-v1",
+                  "decisionStatus": "validated",
+                  "targetEvidence": {
+                    "by": "id",
+                    "quote": "编号为1的可靠性验收设备",
+                    "value": "1"
+                  }
+                },
+                "typeVersion": "v3",
+                "stageVersion": 1
+              }
+            },
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "mode": "mirror",
+                  "readAt": "2026-11-07 19:30:59",
+                  "scanId": 40,
+                  "status": "succeeded",
+                  "objectType": "ReliabilityDevice",
+                  "dataVersion": 30,
+                  "mirrorRunId": 40,
+                  "dataCheckedAt": "2026-11-07 17:02:36",
+                  "dataUpdatedAt": "2026-11-07 17:02:36",
+                  "bindingVersion": 1,
+                  "baselinePending": false,
+                  "dataPublishedAt": "2026-11-07 17:02:36",
+                  "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                  "deletionsAligned": true,
+                  "mirrorCompleteness": "full"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "querySkills": [
+              {
+                "id": "ontology-semantics",
+                "revision": "e1df2e4d39e9cfd4"
+              },
+              {
+                "id": "query-continuation",
+                "revision": "43da5f08371a2af7"
+              },
+              {
+                "id": "sql-sources",
+                "revision": "dd6bb15cef831b84"
+              },
+              {
+                "id": "elasticsearch-native",
+                "revision": "cfe1652096f5b6f3"
+              },
+              {
+                "id": "federated-navigation",
+                "revision": "112971403713d6c5"
+              },
+              {
+                "id": "empty-result-grounding",
+                "revision": "a6cc6866ff7227d5"
+              }
+            ],
+            "pinnable": false
+          }
+        ]
+      }
+    }
+  },
+  "action": {
+    "ontology": 10,
+    "session": "S0035",
+    "detail": {
+      "status": 200,
+      "data": {
+        "id": "S0035",
+        "title": "建议将编号为1的可靠性验收设备名称改为“",
+        "date": "2026-11-07",
+        "scope": null,
+        "caliber": null,
+        "ownerId": "U010001",
+        "turns": [
+          {
+            "id": "S0035-T001",
+            "kind": "answer",
+            "time": "2026-11-07 19:30:59",
+            "question": "建议将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行",
+            "answer": {
+              "card": "action",
+              "text": "建议执行「合成设备名称调整」（fixture-device-1）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+              "basis": {
+                "perm": "提交时按动作权限再校验",
+                "caliber": "动作意图 → 动作中心 dry-run 校验"
+              },
+              "action": {
+                "mode": "suggest",
+                "name": "合成设备名称调整",
+                "type": "set_reliability_name",
+                "stage": {
+                  "objId": "1",
+                  "params": "target_name=治理建议验收",
+                  "typeId": "set_reliability_name",
+                  "objKind": "ReliabilityDevice",
+                  "objLabel": "fixture-device-1"
+                },
+                "dryRun": {
+                  "failed": [],
+                  "passed": true,
+                  "checked": 0
+                },
+                "params": {
+                  "target_name": "治理建议验收"
+                },
+                "policy": "confirm",
+                "reason": "用户要求将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行。",
+                "canStage": true,
+                "intentTrace": {
+                  "actual": {
+                    "name": "合成设备名称调整",
+                    "type": "set_reliability_name",
+                    "objId": "1",
+                    "params": {
+                      "target_name": "治理建议验收"
+                    },
+                    "reason": "用户要求将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行。",
+                    "target": {
+                      "by": "id",
+                      "quote": "编号为1的可靠性验收设备",
+                      "value": "1"
+                    },
+                    "objKind": "ReliabilityDevice",
+                    "objLabel": "fixture-device-1",
+                    "typeVersion": "v3"
+                  },
+                  "planner": "ai-action-v1",
+                  "decisionStatus": "validated",
+                  "targetEvidence": {
+                    "by": "id",
+                    "quote": "编号为1的可靠性验收设备",
+                    "value": "1"
+                  }
+                },
+                "typeVersion": "v3",
+                "stageVersion": 1
+              }
+            },
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "mode": "mirror",
+                  "readAt": "2026-11-07 19:30:59",
+                  "scanId": 40,
+                  "status": "succeeded",
+                  "objectType": "ReliabilityDevice",
+                  "dataVersion": 30,
+                  "mirrorRunId": 40,
+                  "dataCheckedAt": "2026-11-07 17:02:36",
+                  "dataUpdatedAt": "2026-11-07 17:02:36",
+                  "bindingVersion": 1,
+                  "baselinePending": false,
+                  "dataPublishedAt": "2026-11-07 17:02:36",
+                  "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                  "deletionsAligned": true,
+                  "mirrorCompleteness": "full"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "querySkills": [
+              {
+                "id": "ontology-semantics",
+                "revision": "e1df2e4d39e9cfd4"
+              },
+              {
+                "id": "query-continuation",
+                "revision": "43da5f08371a2af7"
+              },
+              {
+                "id": "sql-sources",
+                "revision": "dd6bb15cef831b84"
+              },
+              {
+                "id": "elasticsearch-native",
+                "revision": "cfe1652096f5b6f3"
+              },
+              {
+                "id": "federated-navigation",
+                "revision": "112971403713d6c5"
+              },
+              {
+                "id": "empty-result-grounding",
+                "revision": "a6cc6866ff7227d5"
+              }
+            ],
+            "pinnable": false
+          }
+        ]
+      }
+    },
+    "refreshed": {
+      "status": 200,
+      "data": {
+        "id": "S0035",
+        "title": "建议将编号为1的可靠性验收设备名称改为“",
+        "date": "2026-11-07",
+        "scope": null,
+        "caliber": null,
+        "ownerId": "U010001",
+        "turns": [
+          {
+            "id": "S0035-T001",
+            "kind": "answer",
+            "time": "2026-11-07 19:30:59",
+            "question": "建议将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行",
+            "answer": {
+              "card": "action",
+              "text": "建议执行「合成设备名称调整」（fixture-device-1）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+              "basis": {
+                "perm": "提交时按动作权限再校验",
+                "caliber": "动作意图 → 动作中心 dry-run 校验"
+              },
+              "action": {
+                "mode": "suggest",
+                "name": "合成设备名称调整",
+                "type": "set_reliability_name",
+                "stage": {
+                  "objId": "1",
+                  "params": "target_name=治理建议验收",
+                  "typeId": "set_reliability_name",
+                  "objKind": "ReliabilityDevice",
+                  "objLabel": "fixture-device-1"
+                },
+                "dryRun": {
+                  "failed": [],
+                  "passed": true,
+                  "checked": 0
+                },
+                "params": {
+                  "target_name": "治理建议验收"
+                },
+                "policy": "confirm",
+                "reason": "用户要求将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行。",
+                "canStage": true,
+                "intentTrace": {
+                  "actual": {
+                    "name": "合成设备名称调整",
+                    "type": "set_reliability_name",
+                    "objId": "1",
+                    "params": {
+                      "target_name": "治理建议验收"
+                    },
+                    "reason": "用户要求将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行。",
+                    "target": {
+                      "by": "id",
+                      "quote": "编号为1的可靠性验收设备",
+                      "value": "1"
+                    },
+                    "objKind": "ReliabilityDevice",
+                    "objLabel": "fixture-device-1",
+                    "typeVersion": "v3"
+                  },
+                  "planner": "ai-action-v1",
+                  "decisionStatus": "validated",
+                  "targetEvidence": {
+                    "by": "id",
+                    "quote": "编号为1的可靠性验收设备",
+                    "value": "1"
+                  }
+                },
+                "typeVersion": "v3",
+                "stageVersion": 1
+              }
+            },
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "mode": "mirror",
+                  "readAt": "2026-11-07 19:30:59",
+                  "scanId": 40,
+                  "status": "succeeded",
+                  "objectType": "ReliabilityDevice",
+                  "dataVersion": 30,
+                  "mirrorRunId": 40,
+                  "dataCheckedAt": "2026-11-07 17:02:36",
+                  "dataUpdatedAt": "2026-11-07 17:02:36",
+                  "bindingVersion": 1,
+                  "baselinePending": false,
+                  "dataPublishedAt": "2026-11-07 17:02:36",
+                  "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                  "deletionsAligned": true,
+                  "mirrorCompleteness": "full"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "querySkills": [
+              {
+                "id": "ontology-semantics",
+                "revision": "e1df2e4d39e9cfd4"
+              },
+              {
+                "id": "query-continuation",
+                "revision": "43da5f08371a2af7"
+              },
+              {
+                "id": "sql-sources",
+                "revision": "dd6bb15cef831b84"
+              },
+              {
+                "id": "elasticsearch-native",
+                "revision": "cfe1652096f5b6f3"
+              },
+              {
+                "id": "federated-navigation",
+                "revision": "112971403713d6c5"
+              },
+              {
+                "id": "empty-result-grounding",
+                "revision": "a6cc6866ff7227d5"
+              }
+            ],
+            "pinnable": false
+          }
+        ]
+      }
+    },
+    "finalRead": {
+      "status": 200,
+      "data": {
+        "id": "S0035",
+        "title": "建议将编号为1的可靠性验收设备名称改为“",
+        "date": "2026-11-07",
+        "scope": null,
+        "caliber": null,
+        "ownerId": "U010001",
+        "turns": [
+          {
+            "id": "S0035-T001",
+            "kind": "answer",
+            "time": "2026-11-07 19:30:59",
+            "question": "建议将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行",
+            "answer": {
+              "card": "action",
+              "text": "建议执行「合成设备名称调整」（fixture-device-1）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+              "basis": {
+                "perm": "提交时按动作权限再校验",
+                "caliber": "动作意图 → 动作中心 dry-run 校验"
+              },
+              "action": {
+                "mode": "suggest",
+                "name": "合成设备名称调整",
+                "type": "set_reliability_name",
+                "stage": {
+                  "objId": "1",
+                  "params": "target_name=治理建议验收",
+                  "typeId": "set_reliability_name",
+                  "objKind": "ReliabilityDevice",
+                  "objLabel": "fixture-device-1"
+                },
+                "dryRun": {
+                  "failed": [],
+                  "passed": true,
+                  "checked": 0
+                },
+                "params": {
+                  "target_name": "治理建议验收"
+                },
+                "policy": "confirm",
+                "reason": "用户要求将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行。",
+                "canStage": true,
+                "intentTrace": {
+                  "actual": {
+                    "name": "合成设备名称调整",
+                    "type": "set_reliability_name",
+                    "objId": "1",
+                    "params": {
+                      "target_name": "治理建议验收"
+                    },
+                    "reason": "用户要求将编号为1的可靠性验收设备名称改为“治理建议验收”，仅生成动作建议，不执行。",
+                    "target": {
+                      "by": "id",
+                      "quote": "编号为1的可靠性验收设备",
+                      "value": "1"
+                    },
+                    "objKind": "ReliabilityDevice",
+                    "objLabel": "fixture-device-1",
+                    "typeVersion": "v3"
+                  },
+                  "planner": "ai-action-v1",
+                  "decisionStatus": "validated",
+                  "targetEvidence": {
+                    "by": "id",
+                    "quote": "编号为1的可靠性验收设备",
+                    "value": "1"
+                  }
+                },
+                "typeVersion": "v3",
+                "stageVersion": 1
+              }
+            },
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "mode": "mirror",
+                  "readAt": "2026-11-07 19:30:59",
+                  "scanId": 40,
+                  "status": "succeeded",
+                  "objectType": "ReliabilityDevice",
+                  "dataVersion": 30,
+                  "mirrorRunId": 40,
+                  "dataCheckedAt": "2026-11-07 17:02:36",
+                  "dataUpdatedAt": "2026-11-07 17:02:36",
+                  "bindingVersion": 1,
+                  "baselinePending": false,
+                  "dataPublishedAt": "2026-11-07 17:02:36",
+                  "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                  "deletionsAligned": true,
+                  "mirrorCompleteness": "full"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "querySkills": [
+              {
+                "id": "ontology-semantics",
+                "revision": "e1df2e4d39e9cfd4"
+              },
+              {
+                "id": "query-continuation",
+                "revision": "43da5f08371a2af7"
+              },
+              {
+                "id": "sql-sources",
+                "revision": "dd6bb15cef831b84"
+              },
+              {
+                "id": "elasticsearch-native",
+                "revision": "cfe1652096f5b6f3"
+              },
+              {
+                "id": "federated-navigation",
+                "revision": "112971403713d6c5"
+              },
+              {
+                "id": "empty-result-grounding",
+                "revision": "a6cc6866ff7227d5"
+              }
+            ],
+            "pinnable": false
+          }
+        ]
+      }
+    }
+  },
+  "harnessCorrection": "动作目标按正式stage.objId字段核对，沿用已保存结果复核，没有重新提问或执行",
+  "passed": true
+}

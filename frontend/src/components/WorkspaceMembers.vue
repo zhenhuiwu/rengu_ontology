@@ -117,7 +117,7 @@ const columns = [{ title: '成员', dataIndex: 'name' }, { title: '用户编号'
     <a-alert v-if="reason" :message="reason" type="info" show-icon class="wm-notice" />
     <a-tabs v-model:active-key="tab" class="wm-tabs"><a-tab-pane key="members" tab="成员" /><a-tab-pane key="objects" tab="对象权限" /></a-tabs>
     <template v-if="tab === 'members'">
-      <a-form layout="vertical" class="wm-add" @finish="addMember">
+      <a-form :model="{ userId, role }" layout="vertical" class="wm-add" @finish="addMember">
         <a-form-item label="用户" class="wm-user"><a-select v-model:value="userId" show-search allow-clear :filter-option="false" :options="userOptions" :loading="optionsLoading" :disabled="readonly || saving" placeholder="搜索用户姓名或编号" @search="loadUserOptions" /></a-form-item>
         <a-form-item label="本体权限"><a-select v-model:value="role" :options="roleOptions" :disabled="readonly || saving" class="wm-role" /></a-form-item>
         <a-form-item><a-button type="primary" html-type="submit" :disabled="readonly || !userId || saving" :loading="saving">添加成员</a-button></a-form-item>

@@ -1,0 +1,280 @@
+{
+  "id": "QT-dbfa01f719c149c9b92c20e538e5c5e4",
+  "version": 7,
+  "goal": "先核对这台设备当前工单是否已经完成维修、人工验收并关闭；只形成Plan，不执行业务修改。若条件尚未满足，请保留真实未完成状态，不把已指派当成已关闭。",
+  "relationId": null,
+  "readMode": "current",
+  "inspectionType": "goal-agent-v1",
+  "taskType": "goal-agent-v1",
+  "goalRevision": 1,
+  "qualityGoal": null,
+  "officeGoal": null,
+  "goalRuntime": {
+    "done": {},
+    "goal": "先核对这台设备当前工单是否已经完成维修、人工验收并关闭；只形成Plan，不执行业务修改。若条件尚未满足，请保留真实未完成状态，不把已指派当成已关闭。",
+    "mode": "plan",
+    "phase": "planning",
+    "scope": [
+      {
+        "objectIds": [
+          "OA-723422f600e092d65f029952"
+        ],
+        "collection": null,
+        "objectType": "office.asset"
+      }
+    ],
+    "world": {
+      "gaps": [
+        {
+          "need": "change_state",
+          "path": "root",
+          "reason": null
+        }
+      ],
+      "facts": [
+        {
+          "kind": "office_ticket",
+          "path": "root",
+          "truth": "false",
+          "actual": false,
+          "reason": null,
+          "sources": [
+            {
+              "table": "office_asset",
+              "readAt": "2026-11-14T01:35:04.282755+00:00",
+              "readMode": "sql",
+              "objectType": "office.asset",
+              "sourceType": "PostgreSQL"
+            },
+            {
+              "table": "office_ticket",
+              "readAt": "2026-11-14T01:35:04.282755+00:00",
+              "readMode": "sql",
+              "objectType": "office.ticket",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "complete": true,
+          "expected": true,
+          "observedAt": "2026-11-14T01:35:04.283756+00:00",
+          "nextCheckAt": null
+        }
+      ],
+      "status": "pending",
+      "stepId": "r1s001",
+      "changes": [],
+      "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+      "version": 1,
+      "observedAt": "2026-11-14T01:35:04.300440+00:00",
+      "invalidated": false,
+      "nextCheckAt": null,
+      "goalRevision": 1,
+      "eventRevision": 0
+    },
+    "domain": "office-maintenance",
+    "events": [],
+    "answers": [],
+    "version": 2,
+    "deadline": "2026-11-21T01:35:02.285751+00:00",
+    "lastIssue": {
+      "code": "QA_LLM_PAYMENT_REQUIRED",
+      "message": "模型服务拒绝计费请求，请管理员核对服务额度后继续原目标（HTTP 402）"
+    },
+    "acceptance": {
+      "op": "eq",
+      "kind": "office_ticket",
+      "field": null,
+      "match": {},
+      "query": {},
+      "metric": null,
+      "measure": "count",
+      "outcome": "closed",
+      "version": null,
+      "assetIds": [
+        "OA-723422f600e092d65f029952"
+      ],
+      "assignee": null,
+      "children": [],
+      "expected": null,
+      "objectId": null,
+      "priority": "normal",
+      "objectType": null,
+      "maxGapSeconds": 120,
+      "durationSeconds": 60,
+      "intervalSeconds": 60,
+      "freshnessSeconds": 300
+    },
+    "waitChecks": 0,
+    "deliverable": "business",
+    "dependencies": {},
+    "worldVersion": 1,
+    "officeTargets": {
+      "OA-723422f600e092d65f029952": "WO-76329597a89b4459"
+    },
+    "planGeneration": 0,
+    "acceptanceState": {},
+    "acceptanceLabels": {},
+    "remainingSeconds": 1796.470918,
+    "officeRequirement": {
+      "outcome": "closed",
+      "assignee": null
+    },
+    "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e"
+  },
+  "olderStepsCursor": null,
+  "nextWakeAt": null,
+  "acceptance": null,
+  "origin": null,
+  "conversationId": null,
+  "allowActions": false,
+  "actionSuggestions": false,
+  "readOnlyConstraint": false,
+  "messages": [],
+  "revisions": [
+    {
+      "at": "2026-11-14 09:35:02",
+      "goal": "先核对这台设备当前工单是否已经完成维修、人工验收并关闭；只形成Plan，不执行业务修改。若条件尚未满足，请保留真实未完成状态，不把已指派当成已关闭。",
+      "revision": 1
+    }
+  ],
+  "acceptedMessageIds": [],
+  "pendingAction": null,
+  "suggestedAction": null,
+  "actionRun": null,
+  "verificationOutcome": null,
+  "state": "failed",
+  "question": null,
+  "steps": [
+    {
+      "id": "r1s001",
+      "name": "goal_observe",
+      "operation": "goal_observe",
+      "params": {
+        "bootstrap": true
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "goal": {
+          "kind": "office_ticket",
+          "state": {},
+          "actual": false,
+          "status": "pending",
+          "waitFor": [
+            {
+              "id": "WO-76329597a89b4459",
+              "kind": "office_feedback"
+            }
+          ],
+          "evidence": {
+            "assets": [
+              {
+                "id": "OA-723422f600e092d65f029952",
+                "kind": "printer",
+                "name": "验收打印机（合成设备）",
+                "note": "合成验收设备，不对应真实硬件。用于验证建单、指派、维修反馈、人工验收与关单流程。",
+                "health": "unknown",
+                "version": 1,
+                "archived": false,
+                "location": "流程验收区"
+              }
+            ],
+            "sources": [
+              {
+                "table": "office_asset",
+                "readAt": "2026-11-14T01:35:04.282755+00:00",
+                "readMode": "sql",
+                "objectType": "office.asset",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "office_ticket",
+                "readAt": "2026-11-14T01:35:04.282755+00:00",
+                "readMode": "sql",
+                "objectType": "office.ticket",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "tickets": {
+              "OA-723422f600e092d65f029952": {
+                "id": "WO-76329597a89b4459",
+                "title": "创建普通优先级维修工单",
+                "status": "in_progress",
+                "assetId": "OA-723422f600e092d65f029952",
+                "version": 5,
+                "assignee": "U010001",
+                "priority": "high",
+                "acceptedAt": null,
+                "acceptedBy": null,
+                "reportedBy": "U010001",
+                "repairReport": "合成流程复查：模拟更换配件并提交维修结果，不代表实物维修。",
+                "assigneeEligible": true
+              }
+            },
+            "complete": true,
+            "criteria": [
+              {
+                "status": "pending",
+                "assetId": "OA-723422f600e092d65f029952",
+                "ticketId": "WO-76329597a89b4459",
+                "requirement": "人工维修反馈、人工验收及工单关闭",
+                "actualStatus": "in_progress",
+                "actualAssignee": "U010001",
+                "actualPriority": "high",
+                "assigneeEligible": true,
+                "expectedAssignee": null,
+                "expectedPriority": "normal"
+              }
+            ],
+            "satisfied": false,
+            "observedAt": "2026-11-14T01:35:04.283756+00:00",
+            "consistency": {
+              "mode": "shared_local_snapshot"
+            }
+          },
+          "expected": true,
+          "operator": "eq",
+          "observedAt": "2026-11-14T01:35:04.139455+00:00"
+        },
+        "effects": null,
+        "eventRevision": 0
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s002",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "failed",
+      "attempts": 1,
+      "result": null,
+      "errorCode": "QA_LLM_PAYMENT_REQUIRED",
+      "errorMessage": "模型服务拒绝计费请求，请管理员核对服务额度后继续原目标（HTTP 402）"
+    }
+  ],
+  "conclusion": null,
+  "budget": {
+    "limit": 512,
+    "used": 1,
+    "remaining": 511,
+    "expiresAt": null,
+    "durationMinutes": 30,
+    "modelLimit": 64,
+    "modelUsed": 1,
+    "modelRemaining": 63,
+    "toolLimit": 256,
+    "toolUsed": 0,
+    "toolRemaining": 256
+  },
+  "error": {
+    "code": "QA_LLM_PAYMENT_REQUIRED",
+    "message": "模型服务拒绝计费请求，请管理员核对服务额度后继续原目标（HTTP 402）"
+  },
+  "evidenceUnavailable": null,
+  "createdAt": "2026-11-14 09:35:02",
+  "updatedAt": "2026-11-14 09:35:07"
+}

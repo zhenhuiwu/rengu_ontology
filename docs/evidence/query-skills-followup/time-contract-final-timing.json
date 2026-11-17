@@ -1,0 +1,9 @@
+{
+  "kind": "filtered-non-content-model-timing",
+  "lines": [
+    "2026-11-07 02:23:58,326 INFO [a0c9969255e7451fa879865ee2905a86] app.qa.timing: qa_model ontologyId=13 attempt=1 durationMs=3281.0 promptChars=20700 responseChars=589 outcome=ok",
+    "2026-11-07 02:24:01,359 INFO [a75f3b78491942129c59333605057ddb] app.qa.timing: qa_model ontologyId=13 attempt=1 durationMs=2625.0 promptChars=22582 responseChars=622 outcome=ok"
+  ],
+  "requests": 2,
+  "attemptsPerRequest": 1
+}

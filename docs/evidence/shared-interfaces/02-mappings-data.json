@@ -1,0 +1,319 @@
+{
+  "steps": [
+    {
+      "name": "save-mappings",
+      "status": 200,
+      "body": {
+        "id": "ReadableAssetVerify",
+        "name": "可读资产共享接口验收",
+        "description": "统一读取设备分数与ES温度，保留具体类型和身份，复用同一读数规则",
+        "properties": [
+          {
+            "required": true,
+            "propertyId": "shared_reading_verify"
+          },
+          {
+            "required": false,
+            "propertyId": "shared_state_verify"
+          }
+        ],
+        "resolvedProperties": [
+          {
+            "id": "shared_reading_verify",
+            "name": "共享读数验收",
+            "type": "number",
+            "unit": "",
+            "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+            "required": true
+          },
+          {
+            "id": "shared_state_verify",
+            "name": "共享状态验收",
+            "type": "string",
+            "unit": "",
+            "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+            "required": false
+          }
+        ],
+        "implementations": [
+          {
+            "objectType": "ReliabilityDevice",
+            "mapping": {
+              "shared_reading_verify": "score",
+              "shared_state_verify": "status"
+            },
+            "name": "可靠性验收设备",
+            "properties": [
+              {
+                "api": "id",
+                "name": "Id",
+                "type": "number",
+                "unit": ""
+              },
+              {
+                "api": "name",
+                "name": "Name",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "status",
+                "name": "Status",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "score",
+                "name": "Score",
+                "type": "number",
+                "unit": ""
+              }
+            ]
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "mapping": {
+              "shared_reading_verify": "score",
+              "shared_state_verify": "status"
+            },
+            "name": "可靠性验收设备视图",
+            "properties": [
+              {
+                "api": "id",
+                "name": "Id",
+                "type": "number",
+                "unit": ""
+              },
+              {
+                "api": "name",
+                "name": "Name",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "status",
+                "name": "Status",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "score",
+                "name": "Score",
+                "type": "number",
+                "unit": ""
+              }
+            ]
+          },
+          {
+            "objectType": "MirrorDeviceObservation",
+            "mapping": {
+              "shared_reading_verify": "temperature",
+              "shared_state_verify": "state"
+            },
+            "name": "镜像设备 ES 状态",
+            "properties": [
+              {
+                "api": "_id",
+                "name": "文档编号",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "active",
+                "name": "active",
+                "type": "boolean",
+                "unit": ""
+              },
+              {
+                "api": "device_id",
+                "name": "device_id",
+                "type": "number",
+                "unit": ""
+              },
+              {
+                "api": "group_kind",
+                "name": "group_kind",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "nullable_text",
+                "name": "nullable_text",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "observed_at",
+                "name": "observed_at",
+                "type": "datetime",
+                "unit": ""
+              },
+              {
+                "api": "record_id",
+                "name": "record_id",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "state",
+                "name": "state",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "temperature",
+                "name": "temperature",
+                "type": "number",
+                "unit": ""
+              }
+            ]
+          }
+        ],
+        "rules": [],
+        "lockVersion": 2,
+        "ver": "v2026.11.20"
+      }
+    },
+    {
+      "name": "read-all-implementations",
+      "status": 200,
+      "data": {
+        "interfaceId": "ReadableAssetVerify",
+        "interfaceVersion": 2,
+        "items": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M1-OLD",
+            "values": {
+              "shared_reading_verify": 10,
+              "shared_state_verify": "old"
+            }
+          },
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M1-NEW",
+            "values": {
+              "shared_reading_verify": 20,
+              "shared_state_verify": "warning"
+            }
+          },
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M2",
+            "values": {
+              "shared_reading_verify": 20,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "MirrorDeviceObservation",
+            "id": "M999",
+            "values": {
+              "shared_reading_verify": 99,
+              "shared_state_verify": "orphan"
+            }
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "1",
+            "values": {
+              "shared_reading_verify": 10,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "2",
+            "values": {
+              "shared_reading_verify": 40,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "id": "3",
+            "values": {
+              "shared_reading_verify": 45,
+              "shared_state_verify": "standby"
+            }
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "1",
+            "values": {
+              "shared_reading_verify": 10,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "2",
+            "values": {
+              "shared_reading_verify": 40,
+              "shared_state_verify": "ready"
+            }
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "id": "3",
+            "values": {
+              "shared_reading_verify": 45,
+              "shared_state_verify": "standby"
+            }
+          }
+        ],
+        "total": 10,
+        "page": 1,
+        "size": 200,
+        "columns": [
+          {
+            "key": "shared_reading_verify",
+            "title": "共享读数验收",
+            "type": "number",
+            "filterable": false
+          },
+          {
+            "key": "shared_state_verify",
+            "title": "共享状态验收",
+            "type": "string",
+            "filterable": false
+          }
+        ],
+        "sources": [
+          {
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-002",
+            "index": "rengu-es-multisource-mw5485sf"
+          },
+          {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 36,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+            "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+          },
+          {
+            "objectType": "ReliabilityDeviceView",
+            "mode": "mirror",
+            "status": "succeeded",
+            "mirrorRunId": 37,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+            "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+          }
+        ]
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "passed": true
+}

@@ -1,0 +1,34 @@
+{
+  "api": 200,
+  "frontend": 200,
+  "workspaceWorkersPaused": true,
+  "governanceRestored": true,
+  "esRows": 4,
+  "lastTurn": "S0026-T005",
+  "skills": [
+    {
+      "id": "ontology-semantics",
+      "revision": "d2fb89439b73fa84"
+    },
+    {
+      "id": "query-continuation",
+      "revision": "07d66ea27bedb5a6"
+    },
+    {
+      "id": "sql-sources",
+      "revision": "dd6bb15cef831b84"
+    },
+    {
+      "id": "elasticsearch-native",
+      "revision": "cfe1652096f5b6f3"
+    },
+    {
+      "id": "federated-navigation",
+      "revision": "112971403713d6c5"
+    },
+    {
+      "id": "empty-result-grounding",
+      "revision": "a6cc6866ff7227d5"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "scope": "synthetic, actual prompt/validator functions, no DB/model/business execution",
+  "sizes": [
+    {
+      "objects": 10,
+      "fieldsPerObject": 20,
+      "promptCharacters": 19723,
+      "utf8Bytes": 26227,
+      "objectsSent": 10
+    },
+    {
+      "objects": 100,
+      "fieldsPerObject": 20,
+      "promptCharacters": 166333,
+      "utf8Bytes": 202357,
+      "objectsSent": 100
+    },
+    {
+      "objects": 1000,
+      "fieldsPerObject": 20,
+      "promptCharacters": 1634233,
+      "utf8Bytes": 1965457,
+      "objectsSent": 1000
+    },
+    {
+      "objects": 5000,
+      "fieldsPerObject": 20,
+      "promptCharacters": 8166233,
+      "utf8Bytes": 9809457,
+      "objectsSent": 5000
+    }
+  ],
+  "repairGoalAcceptsReportReadyWithoutAction": true,
+  "note": "Does not prove every model will choose finish; demonstrates missing structured goal acceptance."
+}

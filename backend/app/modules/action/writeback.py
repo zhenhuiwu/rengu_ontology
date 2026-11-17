@@ -90,6 +90,17 @@ async def finish_versions(
         changes = [v for code, v in pending.get(obj.code, {}).items() if code in cr_ids]
         if not changes:
             continue
+        if kind == "action":
+            from app.modules.semantics.contracts import expression, reference, resolve
+            from app.modules.semantics.simulation_contract import validate_for_publish
+            try:
+                await validate_for_publish(session, obj)
+            except ValueError as error:
+                raise writeback_error(str(error), field="simulation") from error
+            for condition in obj.conds:
+                ref = reference(condition.expr_text)
+                if ref:
+                    expression(await resolve(session, *ref, obj.target_kind), "上下文对象API")
         versions = list(await session.scalars(select(history.ver).where(getattr(history, fk) == obj.id)))
         numbers = [int(v[1:]) for v in [obj.version, *versions] if v.startswith("v") and v[1:].isdigit()]
         obj.version = f"v{max(numbers, default=0) + 1}"
@@ -286,44 +297,61 @@ def writeback_mapping(value: Any) -> dict:
 
 async def validate_edit(session, op, obj_name, field):
     from app.modules.integration.action_edits import (
-        WRITABLE,
         column_value,
+        is_user_editable_mirror,
         object_binding,
-        relation_binding,
+        relation_binding_plan,
         validate_source_definition,
+        writable_columns,
     )
 
     spec = writeback_mapping(field)
-    if op == "关联":
-        await relation_binding(session, obj_name)
+    if op == "函数":
+        if set(spec) != {"function", "version", "inputs"}:
+            raise writeback_error("函数编辑须指定已发布函数编号、固定版本与输入映射")
+        await validate_source_definition(session, spec)
+        if obj_name and obj_name != "*":
+            await object_binding(session, obj_name)
+        return
+    if op in ("关联", "解绑"):
+        info = await relation_binding_plan(session, obj_name)
         if set(spec) != {"from", "to"}:
-            raise writeback_error("关联须指定两端对象引用")
-    else:
-        obj, governed = await object_binding(session, obj_name)
-        if governed.write_columns is not None and op != "修改":
-            raise writeback_error("配置绑定仅允许修改已授权字段")
-        writable = governed.write_columns if governed.write_columns is not None else WRITABLE.get(obj.code, set())
-        values = spec.get("values", spec)
-        if not isinstance(values, dict) or not 1 <= len(values) <= 20:
-            raise writeback_error("属性赋值须为明确字段映射")
-        if "values" in spec and set(spec) - {"target", "values", "lockVersion"}:
-            raise writeback_error("编辑映射含未知字段")
-        for api, source in values.items():
-            props = [p for p in obj.properties if p.api_name == api]
-            column = (props[0].backing_column or props[0].source_column) if len(props) == 1 else None
-            if (
-                len(props) != 1
-                or column not in writable
-                or props[0].is_pk
-                or props[0].api_name == obj.pk_property
-                or props[0].is_sensitive
-                or props[0].visibility == "hidden"
-                or props[0].transform
-            ):
-                raise writeback_error("属性不在当前已发布可写映射中", field=api)
-            await validate_source_definition(session, source)
-            if set(source) == {"value"}:
-                column_value(governed.table.c[column], source["value"])
+            raise writeback_error(f"{op}须指定两端对象引用")
+        if op == "解绑" and info.get("via") is None and not info["fk_col"].nullable:
+            raise writeback_error("该关系外键列不允许为空，无法执行解绑")
+        return
+    obj, governed = await object_binding(session, obj_name)
+    user_mirror = is_user_editable_mirror(obj, governed)
+    if op == "删除":
+        if set(spec) - {"target", "lockVersion"} or "target" not in spec:
+            raise writeback_error("删除操作须指定目标对象引用")
+        if "lockVersion" in spec:
+            await validate_source_definition(session, spec["lockVersion"])
+        return
+    writable = writable_columns(obj, governed, allow_user_edit_mirror=True)
+    values = spec.get("values", spec)
+    if not isinstance(values, dict) or not 1 <= len(values) <= 20:
+        raise writeback_error("属性赋值须为明确字段映射")
+    if "values" in spec and set(spec) - {"target", "values", "lockVersion"}:
+        raise writeback_error("编辑映射含未知字段")
+    for api, source in values.items():
+        props = [p for p in obj.properties if p.api_name == api]
+        if len(props) != 1:
+            raise writeback_error("属性不在当前已发布可写映射中", field=api)
+        prop = props[0]
+        column = prop.source_column if user_mirror else (prop.backing_column or prop.source_column)
+        is_pk = bool(prop.is_pk or prop.api_name == obj.pk_property)
+        if (
+            prop.is_sensitive
+            or prop.visibility == "hidden"
+            or prop.transform
+            or (is_pk and op != "新建")
+            or (not is_pk and column not in writable)
+        ):
+            raise writeback_error("属性不在当前已发布可写映射中", field=api)
+        await validate_source_definition(session, source)
+        if set(source) == {"value"} and not user_mirror and column in governed.table.c:
+            column_value(governed.table.c[column], source["value"])
 
 
 def declaration(value):
@@ -368,6 +396,35 @@ def final_edits(ctx, at, ids=None):
 
 
 async def edits(ctx: Ctx, tid: str, rows: list[Any]) -> set[str]:
+    if any(
+        item.op != "delete" and isinstance(item.after, dict) and item.after.get("op") in ("删除", "解绑", "函数")
+        for item in rows
+    ):
+        from sqlalchemy import text as sql_text
+
+        try:
+            async with ctx.session.begin_nested():
+                needs_upgrade = await ctx.session.scalar(
+                    sql_text(
+                        """
+                        SELECT c.conname
+                        FROM pg_constraint c
+                        JOIN pg_class t ON t.oid = c.conrelid
+                        JOIN pg_namespace n ON n.oid = t.relnamespace
+                        WHERE n.nspname = 'public' AND t.relname = 'ontology_edit_rule'
+                          AND c.contype = 'c' AND pg_get_constraintdef(c.oid) LIKE '%modify%'
+                          AND pg_get_constraintdef(c.oid) NOT LIKE '%function%'
+                        LIMIT 1
+                        """
+                    )
+                )
+                if needs_upgrade:
+                    await ctx.session.execute(sql_text(f'ALTER TABLE public.ontology_edit_rule DROP CONSTRAINT "{needs_upgrade}"'))
+                    await ctx.session.execute(
+                        sql_text("ALTER TABLE public.ontology_edit_rule ADD CONSTRAINT editop CHECK (op IN ('modify', 'create', 'delete', 'link', 'unlink', 'function'))")
+                    )
+        except Exception:
+            pass
     for item in rows:
         if item.op == "delete" or not isinstance(item.after, dict) or "field" not in item.after:
             continue
@@ -499,6 +556,7 @@ async def config(ctx: Ctx, tid: str, rows: list[Any]) -> set[str]:
 
 
 async def definition(ctx: Ctx, tid: str, rows: list[Any]) -> set[str]:
+    from app.modules.semantics.simulation_contract import parse as simulation
     at = await _action(ctx, tid)
     fields = {
         "name": ("name", string(64, required=True)),
@@ -509,12 +567,16 @@ async def definition(ctx: Ctx, tid: str, rows: list[Any]) -> set[str]:
         "desc": ("desc_tpl", string()),
         "runners": ("runners", string()),
         "approval": ("approval", string()),
+        "simulation": ("simulation", simulation),
     }
     for item in rows:
         if item.item_key not in fields or item.op not in {"add", "update"}:
             raise writeback_error("动作基本信息字段或操作不合法", field=item.item_key)
         column, validate = fields[item.item_key]
-        value = validate(item.after, item.item_key)
+        try:
+            value = validate(item.after, item.item_key)
+        except ValueError as error:
+            raise writeback_error("动作字段配置无效", field=item.item_key) from error
         if item.item_key == "owner":
             value = await owner_name(ctx, value)
         if item.item_key == "api" and await ctx.session.scalar(

@@ -11,7 +11,7 @@ function load(path, deps, props = {}, names = '', globals = {}) {
   const source = file.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
   const { outputText } = ts.transpileModule(`${source}\nexport { ${names} };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const exports = {};
-  runInNewContext(outputText, { exports, defineProps: () => props, defineEmits: () => globals.emit ?? (() => {}), ...globals, require: (name) => name === 'vue' ? { ...vue, watch() {}, onMounted() {}, onBeforeUnmount() {} } : name in deps ? deps[name] : name.endsWith('.vue') ? {} : (() => { throw Error(name); })() });
+  runInNewContext(outputText, { exports, defineProps: () => props, defineEmits: () => globals.emit ?? (() => {}), ...globals, require: (name) => name === 'vue' ? { ...vue, watch() {}, onMounted() {}, onBeforeUnmount() {} } : name === '@/composables/useAdaptivePageSize' ? { useAdaptivePageSize: () => ({ size: vue.ref(10) }) } : name in deps ? deps[name] : name.endsWith('.vue') ? {} : (() => { throw Error(name); })() });
   return { ...exports, template: file.slice(file.indexOf('<template>') + '<template>'.length, file.lastIndexOf('</template>')) };
 }
 const context = vue.reactive({ demoAs: 'old', ver: '' });
@@ -62,7 +62,14 @@ function session(realMode) {
     '../useQaSession': { useQaSession: () => ({ sessions: vue.ref([]), activeId: vue.ref(''), real: realMode, live: vue.ref(realMode), detail: vue.ref(null), listTick: vue.ref(0), favTick: vue.ref(0) }) },
     '@/api/http': { currentApiContext: () => ({}) }, '../qaFallback': {}, '@/api/qa': { listPagesBrief: async () => ({ items: [] }) }, '../useQueryParam': { useQueryParam: () => vue.ref('all'), useQueryPage: () => vue.ref(1) },
     '@/composables/useReadonly': { useReadonly: () => ({}) }, '@/composables/usePreview': { usePreview: () => ({}) }, '../qaScope': { useScopeCaliber: () => ({}) },
-  }, {}, 'when', { Date: FixedDate });
+  }, {}, 'daysAgo, range, list', { Date: FixedDate });
 }
-assert.equal(session(true).when('2030-02-03'), '今天'); assert.equal(session(true).when('2026-10-25'), '10-25'); assert.equal(session(false).when('2026-10-25'), '今天');
+const liveSessions = session(true);
+assert.equal(liveSessions.daysAgo('2026-10-25'), 0, 'the local day distance stays anchored to the published mock date');
+assert.equal(liveSessions.list.value.length, 0, 'a live session list comes from the server and does not invent local rows');
+const mockSessions = session(false);
+mockSessions.list.value = [{ id: 'TODAY', title: '今天的会话', date: '2026-10-25' }, { id: 'OLD', title: '更早的会话', date: '2026-10-18' }];
+mockSessions.range.value = 'today';
+assert.equal(mockSessions.list.value.filter(item => mockSessions.daysAgo(item.date) <= 0).map(item => item.id).join(','), 'TODAY');
+assert.equal(mockSessions.daysAgo('2026-10-24'), 1);
 console.log('QA cleanup checks passed (Pin full pages/context/real IDs/errors, template guard, actual preview rendering, local today and unchanged mock date).');

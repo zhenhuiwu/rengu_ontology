@@ -405,6 +405,7 @@ class ActionTypeService:
         wb = a.get("writeback") or {}
         return {
             "config": {"sysId": a.get("sysId"), "endpoint": a.get("endpoint"), "idemKey": a.get("idemKey"), "httpMapping": a.get("httpMapping"), "httpEndpointId": a.get("httpEndpointId")},
+            "simulation": a.get("simulation"),
             "edits": wb.get("edits", []),
             "effects": wb.get("effects", []),
             "flow": flow_of(a, systems.get(a.get("sysId") or ""), await self.repo.rule_action()),

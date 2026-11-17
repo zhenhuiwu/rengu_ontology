@@ -326,7 +326,7 @@ class VersioningService:
             now=now,
             latest=latest,
             rollback=rollback_of is not None,
-            scope="working",
+            scope="formal",
         )
         if rollback_of is not None:
             # 先写新版本行，再让各模块把定义表恢复成被恢复的那一版：钩子拿到这次回滚版本的 id
@@ -347,7 +347,7 @@ class VersioningService:
         now: datetime | None,
         latest: OntologyRelease | None,
         rollback: bool = False,
-        scope: str = "working",
+        scope: str = "formal",
     ) -> OntologyRelease:
         now = now or clock.now()
         ver = next_ver(base_ver, now)

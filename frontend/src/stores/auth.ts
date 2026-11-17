@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { PAGES } from '@/nav';
 import { getSession, login, logout, changePassword, clearSessionStorage, type AuthUser } from '@/api/auth';
 import { invalidateWorkspaceRequests, isApiError } from '@/api/http';
 import { useAppStore } from './app';
@@ -6,13 +7,16 @@ import { useAppStore } from './app';
 let restoring: Promise<boolean> | null = null;
 export const useAuthStore = defineStore('auth', {
   state: () => ({ user: null as AuthUser | null, checked: false, restoreError: '', leaving: false }),
-  getters: { authenticated: (s) => !!s.user && !s.leaving },
+  getters: {
+    authenticated: (s) => !!s.user && !s.leaving,
+    canBuildOntology: (s) => !!s.user && !s.leaving && (useAppStore().workspace?.role === 'owner' || s.user.functionPermissions?.releases === 'manage'),
+  },
   actions: {
     applyUser(user: AuthUser) {
       this.user = user; this.checked = true; this.restoreError = '';
       const app = useAppStore();
-      app.user = { name: user.name || user.account, role: '管理员' };
-      app.permissions = ['use', 'build', 'admin'];
+      app.user = { name: user.name || user.account, role: user.role || '成员' };
+      app.permissions = [...new Set(PAGES.filter(p => ['view', 'manage'].includes(user.functionPermissions?.[p.key] || '')).map(p => p.area.key))];
     },
     async restore(): Promise<boolean> {
       if (this.checked) return this.authenticated;

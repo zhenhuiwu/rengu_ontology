@@ -53,11 +53,14 @@ export interface QaDynamicSummary {
   lifecycle: { available: boolean; defined?: boolean; state?: string | null; changeTotal?: number; illegalTotal?: number };
   actionRuns: { available: boolean; total?: number; statusCounts?: Record<string, number> };
 }
-export interface QaDynamicAnswer { dynamicSummary?: QaDynamicSummary; dynamicSummaries?: QaDynamicSummary[] }
+export interface QaConditionCheck { condition:string; name:string; version:number; objectId:string; truth:string; observedAt:string; observationId:string }
+export interface QaEngineeringNeed { objectType: string; name: string; fields: string[] }
+export interface QaDynamicAnswer { engineeringNeeds?: QaEngineeringNeed[]; conditionChecks?:QaConditionCheck[]; dynamicSummary?: QaDynamicSummary; dynamicSummaries?: QaDynamicSummary[] }
 export interface QaQuerySource {
   sourceType?: string; objectType?: string; objectName?: string; datasourceId?: string;
   readMode?: string; mode?: string; index?: string; readAt?: string; queriedAt?: string;
   dataCheckedAt?: string; dataUpdatedAt?: string;
+  cdc?: { phase?: string | null } | null;
   dataVersion?: number; mirrorRunId?: number; scanId?: number; dataSources?: QaQuerySource[];
 }
 export interface ReadConsistency {
@@ -71,7 +74,7 @@ export interface QaQueryExecution {
   steps?: { id: string; object?: string; name?: string; rows?: number; elapsedMs?: number; reused?: boolean; source?: QaQuerySource }[];
   relations?: { id: string; name?: string }[];
 }
-export interface QaChainAnswer extends QaDynamicAnswer { card: 'table'; text: string; dataAsOf?: string; basis?: Record<string, string>; table: QaChainTable; dataSources?: QaQuerySource[]; queryExecution?: QaQueryExecution; canPin?: false }
+export interface QaChainAnswer extends QaDynamicAnswer { card: 'table'; definition?: { ids: string[] }; text: string; dataAsOf?: string; basis?: Record<string, string>; table: QaChainTable; dataSources?: QaQuerySource[]; queryExecution?: QaQueryExecution; canPin?: false }
 /** applied：越权轮次已提交待审批的申请（W16 之后 W3 返回）；vote：这一轮的赞踩（W12）；主卡 answer.caliber：W9 切过的口径 */
 /** 链路反问（qa-reuse a35d3b6）：kind=answer、card='clarify'，不执行 SQL；选项点了以后前端再问一轮 */
 export interface QaClarifyAnswer { card: 'clarify'; text: string; dataAsOf?: string; clarify: { term: string; chosen: string | null; options: QaOption[] }; suggest?: { followUps: string[] } }
@@ -94,16 +97,17 @@ export interface QaActionSuggest {
 }
 export interface QaActionAnswer extends QaDynamicAnswer { card: 'action'; text: string; basis?: Record<string, string>; action: QaActionSuggest; alerts?: QaAlertRef[] }
 export interface QaRuleAnswer { card: 'rule'; text: string; rule: { id: string; version: number; cardVersion: number; triggerKind?: string; eventId?: string; result?: Record<string, unknown> } }
-export interface QaTextAnswer { card: 'text'; text: string; sourceLabel?: string; canPin?: false }
+export interface QaTextAnswer extends QaDynamicAnswer { card: 'text'; text: string; sourceLabel?: string; canPin?: false }
 export type QaRefuseCode = 'NOT_SELECT' | 'OUT_OF_SCOPE' | 'NO_PERMISSION' | 'NO_DATA';
-export type QaRealTurn =
+export type QaRealTurn = (
   | (QaDemoTurn & { applied?: boolean; vote?: '' | 'up' | 'down'; code?: QaRefuseCode; dataSources?: QaQuerySource[]; queryExecution?: QaQueryExecution })
   | { id: string; kind: 'answer'; time?: string; question: string; answer: QaChainAnswer }
   | { id: string; kind: 'answer'; time?: string; question: string; answer: QaClarifyAnswer }
   | { id: string; kind: 'answer'; time?: string; question: string; answer: QaActionAnswer }
   | { id: string; kind: 'answer'; time?: string; question: string; answer: QaRuleAnswer }
   | { id: string; kind: 'answer'; time?: string; question: string; answer: QaTextAnswer }
-  | { id: string; kind: 'empty'; time?: string; question: string; lead: string; bold: string; tail: string; tag: string; retry?: undefined; dataSources?: QaQuerySource[]; queryExecution?: QaQueryExecution };
+  | { id: string; kind: 'empty'; time?: string; question: string; lead: string; bold: string; tail: string; tag: string; retry?: undefined; dataSources?: QaQuerySource[]; queryExecution?: QaQueryExecution }
+) & { taskReference?: string | null };
 export interface QaSessionDetail extends QaSession { scope: string | null; caliber: string | null; ownerId: string; turns: QaRealTurn[] }
 export interface QaOption { value: string; label: string }
 export interface QaSessionOptions { scopes: QaOption[]; calibers: QaOption[] }
@@ -171,7 +175,8 @@ export async function askTurnStream(sid: string, question: string, onEvent: (e: 
     const ev = parseSseBlock(block.replace(/\r\n/g, '\n'));
     if (!ev) return;
     onEvent(ev);
-    if (ev.event === 'error') throw new ApiError(500, { code: String(ev.data?.code ?? 'INTERNAL_ERROR'), message: String(ev.data?.message ?? '回答失败') });
+    if (ev.event === 'error') throw new ApiError(500, { code: String(ev.data?.code ?? 'INTERNAL_ERROR'),
+      message: String(ev.data?.message ?? '回答失败'), requestId: ev.data?.requestId ?? res.headers.get('X-Request-ID') });
     if (ev.event === 'done') {
       if (!ev.data?.turn) throw new ApiError(502, { code: 'QA_STREAM_INVALID', message: '回答结果不完整，请刷新会话核对结果' });
       return { turnId: ev.data.turnId, streamUrl: `/api/qa/v1/turns/${ev.data.turnId}/stream`, turn: ev.data.turn as QaRealTurn };

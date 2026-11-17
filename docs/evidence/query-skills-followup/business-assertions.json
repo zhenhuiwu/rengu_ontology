@@ -1,0 +1,118 @@
+{
+  "kind": "actual-frontend-http-business-evidence",
+  "businessSteps": [
+    {
+      "name": "range-exclusion",
+      "turnId": "S0027-T001"
+    },
+    {
+      "name": "lower-only",
+      "turnId": "S0027-T002"
+    },
+    {
+      "name": "remove-only-exclusion",
+      "turnId": "S0027-T003"
+    },
+    {
+      "name": "upper-only",
+      "turnId": "S0027-T004"
+    },
+    {
+      "name": "remove-range",
+      "turnId": "S0027-T005"
+    },
+    {
+      "name": "top-two",
+      "turnId": "S0027-T006"
+    },
+    {
+      "name": "descending",
+      "turnId": "S0027-T007"
+    },
+    {
+      "name": "remove-top",
+      "turnId": "S0027-T008"
+    },
+    {
+      "name": "projection-after-refresh",
+      "turnId": "S0027-T009"
+    },
+    {
+      "name": "plain-dictionary-and-knowledge",
+      "turnId": "S0029-T001"
+    },
+    {
+      "name": "plain-negation",
+      "turnId": "S0029-T002"
+    },
+    {
+      "name": "count-this-batch",
+      "turnId": "S0029-T003"
+    },
+    {
+      "name": "plain-new-metric",
+      "turnId": "S0029-T004"
+    },
+    {
+      "name": "multi-initial",
+      "turnId": "S0030-T001"
+    },
+    {
+      "name": "replace-only-exclusion",
+      "turnId": "S0030-T002"
+    },
+    {
+      "name": "raise-only-lower",
+      "turnId": "S0030-T003"
+    },
+    {
+      "name": "es-initial",
+      "turnId": "S0007-T001"
+    },
+    {
+      "name": "es-empty-after-lower",
+      "turnId": "S0007-T002"
+    },
+    {
+      "name": "es-remove-exclusion",
+      "turnId": "S0007-T003"
+    },
+    {
+      "name": "exact-local-window",
+      "turnId": "S0007-T007"
+    },
+    {
+      "name": "extend-only-end",
+      "turnId": "S0007-T008"
+    },
+    {
+      "name": "simple-or",
+      "turnId": "S0027-T014"
+    },
+    {
+      "name": "in-with-exclusion",
+      "turnId": "S0027-T015"
+    },
+    {
+      "name": "remove-exclusion-preserve-in",
+      "turnId": "S0027-T016"
+    },
+    {
+      "name": "empty-intersection",
+      "turnId": "S0027-T017"
+    },
+    {
+      "name": "not-contradiction",
+      "turnId": "S0027-T018"
+    },
+    {
+      "name": "metric-with-next-draft-preserved",
+      "turnId": "S0027-T019"
+    }
+  ],
+  "businessStepCount": 27,
+  "uiCheckCount": 8,
+  "passed": true,
+  "backendTestsRun": false,
+  "note": "Counts use one successful outcome per scenario; earlier failures and repeated affected rechecks remain in separate evidence, not counted again."
+}

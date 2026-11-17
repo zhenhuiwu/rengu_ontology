@@ -24,19 +24,28 @@ from app.modules.static.repo import pending_definition_drafts, reserved_target_c
 from app.modules.static.schemas import CRCreateIn, ItemIn, ItemsPutIn, TargetIn
 
 FIELDS = ("name", "title", "desc", "timeoutS", "code", "inputs", "output", "sampleIn", "sampleOut")
-EXEC_FIELDS = ("runtimeMode", "remote")
-RUNTIMES = {"local": "受限纯计算表达式", "remote_http": "受控远程纯计算", "remote_job": "持久化远程计算任务"}
+EXEC_FIELDS = ("runtimeMode", "remote", "llm")
+RUNTIMES = {
+    "local": "本地本体函数",
+    "llm": "AI 语义函数",
+    "remote_http": "受控远程纯计算",
+    "remote_job": "持久化远程计算任务",
+}
 
 
 def execution_fields(body, ontology_id):
     if body.runtime_mode == "local":
-        return {"runtimeMode": "local", "remote": None}
+        return {"runtimeMode": "local", "remote": None, "llm": None}
+    if body.runtime_mode == "llm":
+        from app.modules.functions.llm_runtime import validate_llm_spec
+
+        return {"runtimeMode": "llm", "remote": None, "llm": validate_llm_spec(body.llm, body.code)}
     target = resolve(ontology_id, body.remote)
     if target.mode != body.runtime_mode:
         raise AppError("函数执行模式与目标部署模式不一致", code="VALIDATION_FAILED", status_code=422)
     if body.timeout_s > target.timeout_s:
         raise AppError("函数超时不能超过目标部署上限", code="VALIDATION_FAILED", status_code=422)
-    execution = {"runtimeMode": body.runtime_mode, "remote": {
+    execution = {"runtimeMode": body.runtime_mode, "llm": None, "remote": {
         "targetKey": target.key, "revision": target.revision,
         "inputSchema": target.input_schema, "outputSchema": target.output_schema,
         "bindingDigest": target.binding_digest(),
@@ -111,6 +120,7 @@ def draft_row(code: str, draft: dict) -> dict | None:
         "runtime": RUNTIMES[parsed.runtime_mode],
         "runtimeMode": parsed.runtime_mode,
         "remote": parsed.remote,
+        "llm": parsed.llm,
         "jobTimeoutS": (parsed.remote or {}).get("jobTimeoutS"),
         "version": "草稿",
         "status": "草稿",
@@ -160,6 +170,7 @@ async def current_rows(session: AsyncSession, records, pending: dict) -> list[di
             "runtime": fn.runtime,
             "runtimeMode": execution.get("runtimeMode", "local"),
             "remote": execution.get("remote"),
+            "llm": execution.get("llm"),
             "jobTimeoutS": (execution.get("remote") or {}).get("jobTimeoutS"),
             "version": version or "",
             "status": {"published": "已发布", "draft": "草稿", "disabled": "已停用"}.get(
@@ -367,7 +378,7 @@ async def save(
         "sampleOut": body.sample_out if "sample_out" in body.model_fields_set else base.get("sampleOut"),
         **execution,
     }
-    value = {"runtimeMode": "local", "remote": None, **value}
+    value = {"runtimeMode": "local", "remote": None, "llm": None, **value}
     is_new = current is None or bool(current.get("pending", {}).get("isNew"))
     target = TargetIn(kind="function", id=code, is_new=is_new, name=value["title"])
     writer = CrWriteService(session)
@@ -433,6 +444,7 @@ async def rollback(session: AsyncSession, user: CurrentUser, code: str, body: Ro
         reason=body.reason,
         runtime_mode=snapshot.get("runtimeMode", "local"),
         remote=snapshot.get("remote"),
+        llm=snapshot.get("llm"),
         job_timeout_s=(snapshot.get("remote") or {}).get("jobTimeoutS"),
     )
     return await save(session, user, parsed, code, rollback=body.to_version, snapshot=snapshot)

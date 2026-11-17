@@ -341,3 +341,120 @@ async def test_http_callback_requires_verified_success_and_preserves_local_condi
     result = await checker.run(definition, context, completed_http_run=run)
     assert not result["passed"] and result["failed"][0]["fail"] == "本地条件失败"
     prepare.assert_not_awaited()
+
+
+def business_condition_fixture(monkeypatch, *, score=42):
+    from app.modules.integration import action_edits
+    from app.modules.semantics import contracts
+
+    run, definition, plan = preflight_fixture(monkeypatch, score=score)
+    plan["transitions"][0]["guard"] = '{"v":2,"condition":{"id":"BC-approval","version":7}}'
+    condition = {"kind": "all", "children": [
+        {"kind": "field", "field": "score", "op": "gte", "value": 40},
+        {"kind": "field", "field": "checked", "value": False},
+    ]}
+    resolver = AsyncMock(return_value=condition)
+    monkeypatch.setattr(contracts, "resolve", resolver)
+    action_edits.existing_row.return_value["checked"] = False
+    run.review_snapshot = {"approvedBy": "original-review"}
+    return run, definition, plan, resolver
+
+
+async def test_v2_business_condition_uses_v1_atomic_before_tuple_certificate(monkeypatch):
+    run, definition, _plan, resolve = business_condition_fixture(monkeypatch)
+    user = NS(id="U-original")
+    value = await lifecycle.prepare(NS(), user, run, definition)
+    assert set(value) == lifecycle.ENVELOPE_KEYS | {"contractDigest"}
+    assert value["guard"] == [{"field": "checked", "op": "eq", "value": False},
+                              {"field": "score", "op": "eq", "value": 42}]
+    assert run.review_snapshot["approvedBy"] == "original-review"
+    origin = run.review_snapshot["httpLifecycleCondition"]
+    assert origin["v"] == 2 and origin["reference"] == {"id": "BC-approval", "version": 7}
+    assert origin["contractDigest"] == value["contractDigest"]
+    assert origin["observedBefore"] == {"checked": False, "score": 42}
+    assert resolve.await_args.args[1:] == ("BC-approval", 7, "Device")
+    assert resolve.await_args.kwargs["user"] is user
+    body = receipt(value)
+    body[lifecycle.RECEIPT_FIELD]["before"]["checked"] = False
+    assert lifecycle.validate_receipt(value, body, "SUCCESS")["after"]["checked"] is True
+
+
+@pytest.mark.parametrize("changed", [
+    {"phase": "draft", "score": 43, "checked": False},
+    {"phase": "draft", "score": 42, "checked": True},
+    {"phase": "draft", "score": True, "checked": False},
+    {"phase": "draft", "score": 42},
+])
+async def test_v2_receipt_rejects_changed_or_missing_before_tuple(monkeypatch, changed):
+    run, definition, _plan, _resolve = business_condition_fixture(monkeypatch)
+    saved = await lifecycle.prepare(NS(), NS(), run, definition)
+    body = receipt(saved)
+    body[lifecycle.RECEIPT_FIELD]["before"] = changed
+    with pytest.raises(ValueError):
+        lifecycle.validate_receipt(saved, body, "SUCCESS")
+
+
+async def test_v2_http_guard_still_requires_original_condition_to_be_true(monkeypatch):
+    run, definition, _plan, _resolve = business_condition_fixture(monkeypatch, score=39)
+    with pytest.raises(AppError) as error:
+        await lifecycle.prepare(NS(), NS(), run, definition)
+    assert error.value.code == "LIFECYCLE_GUARD_FAILED"
+    assert "httpLifecycleCondition" not in run.review_snapshot
+
+
+async def test_v2_http_guard_cannot_read_missing_or_protected_facts(monkeypatch):
+    from app.modules.integration import action_edits
+
+    run, definition, _plan, _resolve = business_condition_fixture(monkeypatch)
+    action_edits.existing_row.return_value.pop("checked")
+    with pytest.raises(AppError) as error:
+        await lifecycle.prepare(NS(), NS(), run, definition)
+    assert error.value.code == "LIFECYCLE_HTTP_FACT_UNAVAILABLE"
+    action_edits.existing_row.return_value["checked"] = False
+    obj, _ = action_edits.object_binding.return_value
+    next(prop for prop in obj.properties if prop.api_name == "checked").is_sensitive = True
+    with pytest.raises(AppError) as error:
+        await lifecycle.prepare(NS(), NS(), run, definition)
+    assert error.value.code == "LIFECYCLE_HTTP_CONTRACT_INVALID"
+
+
+async def test_v2_http_guard_rejects_external_resource_predicates(monkeypatch):
+    run, definition, _plan, resolve = business_condition_fixture(monkeypatch)
+    resolve.return_value = {"kind": "metric", "metric": "M-one", "metricVersion": "v1", "value": 0}
+    with pytest.raises(AppError) as error:
+        await lifecycle.prepare(NS(), NS(), run, definition)
+    assert error.value.code == "LIFECYCLE_HTTP_CONTRACT_UNSUPPORTED"
+
+
+async def test_v2_exact_null_fact_is_represented_without_coercion(monkeypatch):
+    run, definition, _plan, resolve = business_condition_fixture(monkeypatch, score=None)
+    resolve.return_value = {"kind": "field", "field": "score", "op": "isNull"}
+    saved = await lifecycle.prepare(NS(), NS(), run, definition)
+    assert saved["guard"] == [{"field": "score", "op": "eq", "value": None}]
+    body = receipt(saved)
+    body[lifecycle.RECEIPT_FIELD]["before"]["score"] = None
+    lifecycle.validate_receipt(saved, body, "SUCCESS")
+
+
+async def test_v2_decimal_fact_is_not_rounded_into_receiver_json(monkeypatch):
+    from decimal import Decimal
+
+    run, definition, _plan, resolve = business_condition_fixture(monkeypatch, score=Decimal("0.10000000000000001"))
+    resolve.return_value = {"kind": "field", "field": "score", "op": "gte", "value": 0}
+    with pytest.raises(AppError) as error:
+        await lifecycle.prepare(NS(), NS(), run, definition)
+    assert error.value.code == "LIFECYCLE_HTTP_FACT_UNAVAILABLE"
+
+
+async def test_v2_callback_uses_saved_certificate_after_condition_changes(monkeypatch):
+    prepared, definition, _plan, resolve = business_condition_fixture(monkeypatch)
+    saved = await lifecycle.prepare(NS(), NS(), prepared, definition)
+    body = receipt(saved)
+    body[lifecycle.RECEIPT_FIELD]["before"]["checked"] = False
+    saved.update(receipt=body[lifecycle.RECEIPT_FIELD], receiptId="REC-original")
+    run, definition, context = completion_fixture()
+    run.review_snapshot = {**prepared.review_snapshot, "httpLifecycle": saved}
+    resolve.side_effect = AssertionError("success callback cannot consult current condition definitions")
+    value = lifecycle.verified_completion(run, definition, context, run.params)
+    assert value["guard"] == saved["guard"]
+    assert resolve.await_count == 1

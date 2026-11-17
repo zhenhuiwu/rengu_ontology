@@ -52,6 +52,7 @@ async def require_object_read(user: CurrentUserDep):
 
 async def can_export_object(session, user, code):
     """Current workspace grants, keyed by stable API identity, never a display label."""
+    from app.common.auth import owns_current_workspace
     from app.modules.admin.models import SysRole, SysRoleMember, SysUser, UserStatus
     from app.modules.ontology.models import OntologyRoleBinding
 
@@ -64,6 +65,8 @@ async def can_export_object(session, user, code):
     )
     if api is None:
         return False
+    if owns_current_workspace(session, user):
+        return True
     permissions = await session.scalars(
         select(SysRole.objs)
         .join(SysRoleMember, SysRoleMember.role_id == SysRole.id)

@@ -12,7 +12,13 @@ from app.db.session import SessionDep
 from app.modules.data.governed_binding import inspect_table, invalid, validate_binding, validate_supplementary
 from app.modules.data.models import Datasource, DsType, ExternalReadBinding, GovernedBinding
 from app.modules.static.models import ObjectType
-from app.modules.data.object_composition import composition, source_specs, validate_composition, mirror_candidates
+from app.modules.data.object_composition import (
+    composition,
+    mirror_candidates,
+    source_specs,
+    validate_composition,
+    withdraw_composition_facts,
+)
 
 router = APIRouter(tags=["governed-bindings"])
 
@@ -36,8 +42,8 @@ async def binding_version(session, oid, code):
 def authorize(user):
     check_func(user, "connections", "manage")
     check_func(user, "object-types", "manage")
-    if user.ontology_role != "owner":
-        raise Forbidden("只有工作空间所有者可配置受控绑定")
+    if user.ontology_role not in ("owner", "editor"):
+        raise Forbidden("只有工作空间所有者或编辑者可配置受控绑定")
 
 
 class ExternalBindingIn(BaseModel):
@@ -66,9 +72,10 @@ async def external_binding_context(session, user, code):
     if not obj or obj.status != ObjectStatus.published or not obj.source_table or "." not in obj.source_table:
         raise invalid("对象须已发布并配置明确的外部 schema 和表")
     schema, table = obj.source_table.split(".", 1)
+    from app.modules.data.managed_storage import is_external_datasource
     sources = list(await session.scalars(select(Datasource).where((Datasource.code == obj.datasource_name) | (Datasource.name == obj.datasource_name))))
-    if len(sources) != 1 or sources[0].type.value not in ('达梦 DM8', 'MySQL', 'Elasticsearch'):
-        raise invalid("对象必须绑定唯一的达梦、MySQL 或 Elasticsearch 数据源")
+    if len(sources) != 1 or not is_external_datasource(sources[0]):
+        raise invalid("对象必须绑定唯一的外部 PostgreSQL、达梦、MySQL 或 Elasticsearch 数据源")
     source = sources[0]
     if source.type.value == 'Elasticsearch':
         from app.modules.data.elasticsearch_source import SCHEMA, valid_index
@@ -142,7 +149,7 @@ async def external_save(code: str, body: ExternalBindingIn, session: SessionDep,
         cdc_sub.restart_required, cdc_sub.phase = True, 'failed'
         cdc_sub.error_code, cdc_sub.error = 'CDC_BINDING_CHANGED', '读取绑定版本已变化，请重新计划并建立CDC基线'
         await publish_metadata(session, cdc_sub)
-    await insert_audit(session, actor=f"{user.name}（{user.id}）", action="修改外部对象只读绑定", target=code, ip=request.client.host if request.client else "", created_by=user.id)
+    await insert_audit(session, actor=f"{user.name}（{user.id}）", action="修改外部对象只读绑定", target=code, ip=request.client.host if request and request.client else "", created_by=user.id)
     await session.flush()
     return {"version": row.lock_version, "datasourceId": source.code, "schema": schema, "table": table,
             "readColumns": row.read_columns, "changed": True}
@@ -254,7 +261,8 @@ async def save(code: str, body: BindingIn, session: SessionDep, user: CurrentUse
     row = await session.scalar(query.options(undefer(GovernedBinding.supplementary)) if available else query)
     if ("supplementary" in body.model_fields_set or (row and available and row.supplementary)) and body.binding_version != await binding_version(session, user.ontology_id, code):
         raise invalid("绑定已变化，请刷新后重试")
-    supplementary = body.supplementary if "supplementary" in body.model_fields_set else row.supplementary if row and available else None
+    previous = row.supplementary if row and available else None
+    supplementary = body.supplementary if "supplementary" in body.model_fields_set else previous
     if composition(supplementary):
         loaded = await validate_composition(session, obj, main, body.read_columns, body.write_columns, supplementary)
         for source, extra in zip(supplementary["sources"], loaded):
@@ -277,17 +285,48 @@ async def save(code: str, body: BindingIn, session: SessionDep, user: CurrentUse
     if available and "supplementary" in body.model_fields_set:
         row.supplementary = supplementary
     await session.flush()
+    if available and "supplementary" in body.model_fields_set and (previous or supplementary) and previous != supplementary:
+        await withdraw_composition_facts(session, code)
     _invalidate_bound(session, user.ontology_id)
     await load_governed_tables(session)
     return {"bound": True, "bindingVersion": await binding_version(session, user.ontology_id, code)}
+
+
+@router.post("/governed-bindings/{code}:provision")
+async def provision_managed(code: str, session: SessionDep, user: CurrentUserDep, request: Request):
+    from app.modules.admin.repo import insert_audit
+    from app.modules.data.managed_storage import provision_managed_object
+
+    authorize(user)
+    result = await provision_managed_object(session, user, code)
+    await insert_audit(
+        session,
+        actor=f"{user.name}（{user.id}）",
+        action="初始化平台托管对象存储",
+        target=f"{code} -> {result['table']}",
+        ip=request.client.host if request and request.client else "",
+        created_by=user.id,
+    )
+    return {**result, "bindingVersion": await binding_version(session, user.ontology_id, code)}
 
 
 @router.delete("/governed-bindings/{code}")
 async def remove(code: str, session: SessionDep, user: CurrentUserDep):
     authorize(user)
     await get_adapter(session).xact_lock(session, f"governed.binding.{user.ontology_id}")
+    available = await supplementary_available(session)
+    previous = None
+    if available:
+        previous = await session.scalar(
+            select(GovernedBinding.supplementary).where(
+                GovernedBinding.ontology_id == user.ontology_id,
+                GovernedBinding.object_code == code,
+            )
+        )
     await session.execute(delete(GovernedBinding).where(GovernedBinding.ontology_id == user.ontology_id, GovernedBinding.object_code == code))
     await session.flush()
+    if previous:
+        await withdraw_composition_facts(session, code)
     _invalidate_bound(session, user.ontology_id)
     await load_governed_tables(session)
     return {"bound": False}
@@ -332,7 +371,7 @@ async def external_composition_save(code: str, body: CompositionIn, session: Ses
     from app.core.errors import VersionConflict
     from app.modules.admin.repo import insert_audit
     from app.modules.data.object_composition import (
-        compose_binding, external_composition_available, source_write_columns,
+        compose_binding, external_composition_available, source_write_columns, withdraw_composition_facts,
     )
     if not await external_composition_available(session):
         raise invalid("镜像主对象组合需要先应用0056增量迁移")
@@ -365,6 +404,7 @@ async def external_composition_save(code: str, body: CompositionIn, session: Ses
     session.expire(row, ["supplementary", "composition_version"])
     await insert_audit(session, actor=f"{user.name}（{user.id}）", action="配置外部对象补充来源", target=code,
                        ip=request.client.host if request.client else "", created_by=user.id)
+    await withdraw_composition_facts(session, code)
     _invalidate_bound(session, user.ontology_id)
     await load_governed_tables(session)
     return {"bound": True, "compositionVersion": body.composition_version + 1}

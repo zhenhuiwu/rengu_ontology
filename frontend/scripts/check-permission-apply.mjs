@@ -54,6 +54,7 @@ assert.equal(requests[0].scope, '新业务范围'); assert.equal(requests[0].obj
 await page.runAction(); assert.equal(staged, 0, 'a generic suggestion cannot stage the fixed demo customer segment');
 ro.value = true; await page.onApplied({ scope: 'x', object: 'y', reason: 'z', duration: '30 天' }); assert.equal(requests.length, 1);
 const conversation = load('pages/qa/components/QaConversation.vue', {
+  '@/stores/auth': { useAuthStore: () => ({ canBuildOntology: true }) }, '@/api/autoOntologyPlans': {},
   ...imports, '../useQaSession': { useQaSession: () => session }, '@/stores/app': { useAppStore: () => ({ user: { name: 'User' } }) }, '@/api/qaPages': {},
 }, 'canApply', { defineProps: () => ({ tips: [], applied: false }), defineEmits: () => () => {} });
 assert.equal(conversation.canApply({ code: 'OUT_OF_SCOPE' }), false);

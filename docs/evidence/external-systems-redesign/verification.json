@@ -1,0 +1,197 @@
+{
+  "checks": [
+    "初次进入仅系统列表，无详情/接口/调用加载",
+    "系统搜索调用后台kw并恢复列表",
+    "进入基本信息只加载详情",
+    "编辑系统打开取消，不写入配置",
+    "调用页2请求后台page=2",
+    "调用结果筛选重置page=1，调用详情读取成功",
+    "接口服务端分页返回items，显式编辑全量读取返回endpoints，可取消",
+    "探测配置可打开取消，没有发起真实探测",
+    "CRM缺少适配器时授权入口显示真实503错误，不伪造已配置",
+    "返回列表与新建系统抽屉可正常打开取消",
+    "详情返回保留系统列表搜索；清除后重新请求后台",
+    "调用详情深链刷新后仍进入对应系统与调用记录",
+    "白色/海军蓝布局正常，1920及2560无整页横向溢出，分页在可见范围",
+    "受控网络失败显示错误且不回演示数据；重试恢复真实列表",
+    "修正构建助手悬浮按钮遮挡分页：1920/2560实测分页条数选择器均与按钮不重叠"
+  ],
+  "layouts": [
+    {
+      "viewport": [
+        1920,
+        1080
+      ],
+      "document": [
+        1920,
+        1080
+      ],
+      "paneBottom": 1068,
+      "pagerBottom": 1067
+    },
+    {
+      "viewport": [
+        2560,
+        1440
+      ],
+      "document": [
+        2560,
+        1440
+      ],
+      "paneBottom": 1428,
+      "pagerBottom": 1427
+    }
+  ],
+  "pageErrors": [],
+  "requests": [
+    {
+      "path": "/api/data/v1/ext-systems/EXT-CRM/action-authorizations",
+      "search": "",
+      "status": 503,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems",
+      "search": "?page=1&size=15",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems",
+      "search": "?page=1&size=15&kw=CRM",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems/EXT-CRM",
+      "search": "",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems",
+      "search": "?page=1&size=15&kw=CRM",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems",
+      "search": "?page=1&size=15",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems/EXT-CRM",
+      "search": "",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems/EXT-CRM/calls",
+      "search": "?page=1&size=19",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems/EXT-CRM",
+      "search": "",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems/EXT-CRM/calls",
+      "search": "?page=1&size=10",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems/EXT-CRM/calls",
+      "search": "?page=1&size=19",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems/EXT-CRM/calls",
+      "search": "?page=1&size=11",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems/EXT-CRM/calls",
+      "search": "?page=1&size=19",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems",
+      "search": "?page=1&size=10",
+      "status": 503,
+      "ontology": "1",
+      "method": "GET"
+    },
+    {
+      "path": "/api/data/v1/ext-systems",
+      "search": "?page=1&size=10",
+      "status": 200,
+      "ontology": "1",
+      "method": "GET"
+    }
+  ],
+  "limitations": [
+    "未请求外部系统真实业务接口",
+    "示例CRM授权缺少适配器配置，503已真实呈现",
+    "真实接口分页列表为空；23项目录的编辑保全量/版本冲突由定向内存检查覆盖",
+    "未运行后台测试、全量回归或打包"
+  ],
+  "pagerGeometry": [
+    {
+      "viewport": [
+        1920,
+        1080
+      ],
+      "pager": {
+        "left": 1597,
+        "right": 1747,
+        "top": 1028.75,
+        "bottom": 1052.75
+      },
+      "assistant": {
+        "left": 1778,
+        "right": 1896,
+        "top": 1008,
+        "bottom": 1056
+      }
+    },
+    {
+      "viewport": [
+        2560,
+        1440
+      ],
+      "pager": {
+        "left": 2237,
+        "right": 2387,
+        "top": 1388.75,
+        "bottom": 1412.75
+      },
+      "assistant": {
+        "left": 2418,
+        "right": 2536,
+        "top": 1368,
+        "bottom": 1416
+      }
+    }
+  ]
+}

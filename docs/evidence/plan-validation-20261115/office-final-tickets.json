@@ -1,0 +1,87 @@
+{
+  "path": "/api/qa/v1/office/tickets",
+  "status": 200,
+  "at": "2026-11-15T08:38:23.366Z",
+  "body": {
+    "items": [
+      {
+        "id": "WO-a5c7aeb623de46fb",
+        "assetId": "OA-e41f154f221723abe6951df6",
+        "title": "办公设备高优先级维修",
+        "priority": "high",
+        "status": "assigned",
+        "assignee": "U010001",
+        "repairReport": "",
+        "reportedBy": null,
+        "acceptedBy": null,
+        "acceptedAt": null,
+        "version": 3,
+        "assetName": "方案验证验收打印机-1115",
+        "rejectionReason": null
+      },
+      {
+        "id": "WO-0fd6a7c63b214d4a",
+        "assetId": "OA-6f943e8f402ed962b8c217e3",
+        "title": "软件维修验收工单-双账号打印机-1115",
+        "priority": "normal",
+        "status": "closed",
+        "assignee": "U011065",
+        "repairReport": "第2轮软件协作验收：已按返修原因模拟完成送纸机构复检，提交另一账号再次验收。不代表真实硬件维修。",
+        "reportedBy": "U011065",
+        "acceptedBy": "U010001",
+        "acceptedAt": "2026-11-15 00:28:11",
+        "version": 8,
+        "assetName": "双账号维修验收打印机-1115",
+        "rejectionReason": null
+      },
+      {
+        "id": "WO-50fb972bf3d141ad",
+        "assetId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+        "title": "办公设备维修-故障打印机(OA-4d1fe3d2ae13dd0a2f61e85b)",
+        "priority": "normal",
+        "status": "closed",
+        "assignee": "U010001",
+        "repairReport": "软件链路验收第2轮：模拟完成送纸轮调整并复检，通过软件流程验证，申请再次验收；不代表真实硬件维修。",
+        "reportedBy": "U010001",
+        "acceptedBy": "U010001",
+        "acceptedAt": "2026-11-14 07:52:21",
+        "version": 8,
+        "assetName": "链路验收-打印机-1114",
+        "rejectionReason": null
+      },
+      {
+        "id": "WO-76329597a89b4459",
+        "assetId": "OA-723422f600e092d65f029952",
+        "title": "创建普通优先级维修工单",
+        "priority": "high",
+        "status": "in_progress",
+        "assignee": "U010001",
+        "repairReport": "合成流程复查：模拟更换配件并提交维修结果，不代表实物维修。",
+        "reportedBy": "U010001",
+        "acceptedBy": null,
+        "acceptedAt": null,
+        "version": 5,
+        "assetName": "验收打印机（合成设备）",
+        "rejectionReason": "合成流程复查：模拟仍然卡纸，请重新检查送纸机构；此记录仅验证软件反馈闭环。"
+      },
+      {
+        "id": "WO-6f7d86eb92a64f74",
+        "assetId": "OA-723422f600e092d65f029952",
+        "title": "为验收打印机建立维修工单",
+        "priority": "high",
+        "status": "closed",
+        "assignee": "U010001",
+        "repairReport": "合成验收记录：模拟完成维修，仅用于验证工单反馈、人工验收与自动关单流程，不代表任何实物已修复。",
+        "reportedBy": "U010001",
+        "acceptedBy": "U010001",
+        "acceptedAt": "2026-11-12 22:43:12",
+        "version": 5,
+        "assetName": "验收打印机（合成设备）",
+        "rejectionReason": null
+      }
+    ],
+    "total": 5,
+    "page": 1,
+    "size": 20
+  }
+}

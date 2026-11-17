@@ -33,7 +33,8 @@ async def functions(session):
         await session.flush()
         session.add(
             FnVersion(
-                function_id=fn.id, ver="v1.0.0", at=clock.now(), author_id=owner, note="测试发布", snapshot={}
+                function_id=fn.id, ver="v1.0.0", at=clock.now(), author_id=owner, note="测试发布",
+                snapshot={"name": fn.name, "code": fn.code_text, "timeoutS": fn.timeout_s},
             )
         )
     await session.flush()

@@ -56,6 +56,8 @@ function harness() {
     vue, 'vue-router': { useRoute: () => route, useRouter: () => ({ replace: async ({ query }) => { route.query = Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined)); } }) },
     'ant-design-vue': { message: { error: m => errors.push(m), warning: m => errors.push(m), success: m => successes.push(m) } },
     '@ant-design/icons-vue': {}, '@/tableColumns': { fitColumns: columns => columns },
+    '@/utils/definitionCode': { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}0123456789abcdef` },
+    '@/components/DefinitionCodeInput.vue': {},
     '@/components/AppPagination.vue': {}, '@/pages/ontology/ActionHttpMappingEditor.vue': {}, './SourceDatabaseBindingModal.vue': {},
     '@/stores/auth': { useAuthStore: () => ({ user: { name: 'Tester' } }) },
     '@/stores/confirm': { useConfirmStore: () => ({ ask: () => server.confirm() }) },

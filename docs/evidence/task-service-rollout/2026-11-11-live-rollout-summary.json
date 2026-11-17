@@ -1,0 +1,85 @@
+{
+  "date": "2026-11-11",
+  "handoffRevision": 8,
+  "authorization": "用户明确回复：允许迁移并验证只读任务",
+  "migrations": {
+    "from": "data_0067_mirror_history",
+    "applied": [
+      "qa_0068_read_tasks",
+      "qa_0069_goal_agent",
+      "qa_0070_goal_read_budget"
+    ],
+    "to": "qa_0070_goal_read_budget",
+    "reviewedSqlSha256": "51baf6f65b7845427db7f179281d977b20654050acc6e307a2db8e143eff484d",
+    "businessTablesAltered": false,
+    "businessRowsModified": false
+  },
+  "readiness": {
+    "before": 503,
+    "code": "QA_TASK_SCHEMA_NOT_READY",
+    "after": 200,
+    "uiGoalPreservedAcrossGetRecheck": true,
+    "automaticCreateOrRetryPost": false
+  },
+  "worker": {
+    "ontologyId": 6,
+    "readOnly": true,
+    "launcherPid": 64564,
+    "workerPid": 37456,
+    "defaultActionWorkerStarted": false,
+    "systemAutostartInstalled": false
+  },
+  "apiPid": 41440,
+  "frontendPid": 11800,
+  "validation": {
+    "id": "QT-683bc6877be349e8b4825914bb620955",
+    "taskType": "relationship-integrity-v1",
+    "state": "completed",
+    "budgetUsed": 4,
+    "budgetLimit": 8,
+    "sourceRows": 59,
+    "targetRows": 9,
+    "anomalyCounts": {
+      "missingKey": 0,
+      "duplicateTargetRows": 0,
+      "orphan": 0
+    },
+    "actionRun": null,
+    "ownedTasks": 1,
+    "sameTaskAfterRefresh": true,
+    "pauseFlagsUnchanged": true,
+    "liveFreshnessVerified": false
+  },
+  "schemaSecurity": {
+    "taskTablesForceRls": true,
+    "runtimeRoleBypassRls": false
+  },
+  "checks": {
+    "backendUniqueCases": 107,
+    "taskUiController": "passed",
+    "typecheck": "passed",
+    "build": "passed",
+    "ruffAndFormatFiveFiles": "passed",
+    "diffCheck": "passed"
+  },
+  "cleanup": {
+    "temporaryTestContainerRemoved": true,
+    "temporaryTestListener55440Removed": true,
+    "liveApiAndScopedReadonlyWorkerKept": true
+  },
+  "limits": [
+    "仅本体6只读worker运行",
+    "真实仅固定关系核查验收，未据此宣称所有自由目标/动作/历史/仿真通过",
+    "装备CDC重连，仅代表已捕获数据",
+    "worker不是系统自启动服务"
+  ],
+  "sourceSha256": {
+    "backend/app/modules/qa/task_router.py": "2fbd075f209cc0493dfc5f2ec9634b34a66c09fe5476f5ecaae718ab02d8fcfd",
+    "backend/app/modules/qa/task_service.py": "c97cc763ba4d8b5df60800d6ec9a853b2f466f428eb11d94ff46a777e4569046",
+    "backend/app/modules/qa/task_worker.py": "fe05d3833e8eb080a6fb3a208eddf54c13e5c5fc2ee65810238070180c76e5bc",
+    "backend/tests/test_qa_task_readiness.py": "64acc9eaeded1a82d0b1439f06b150ed76d09f692582bd7a49aa7f675453b7e5",
+    "backend/tests/test_qa_task_worker_scope.py": "bb9c3a2398bf0593d23d8b56e452c602131962fecdd4c7178fa33560b84269aa",
+    "frontend/src/pages/qa/components/QaReadTaskPanel.vue": "11c2e1da09276e43236630cce9d95d13653b0b7c99db9f948739788d7973d6ef",
+    "frontend/scripts/check-qa-read-tasks.mjs": "467360b02e2a61e4ce27efd99231c4770f11f29a85c9e026224cd5ea2ee9b465"
+  }
+}

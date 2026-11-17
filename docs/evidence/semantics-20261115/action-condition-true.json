@@ -1,0 +1,12 @@
+[
+  {
+    "path": "/api/ontology/v1/action-types/action_5bae14a8965c618a:dry-run",
+    "status": 200,
+    "at": "2026-11-15T06:18:39.840Z",
+    "body": {
+      "passed": true,
+      "checked": 1,
+      "failed": []
+    }
+  }
+]

@@ -12,7 +12,18 @@ for (const name of ['ModelSettings', 'Settings']) {
   compileScript(descriptor, { id: name });
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: name, id: name, compilerOptions: { expressionPlugins: ['typescript'] } }).errors, []);
 }
-const source = parse(readFileSync(new URL('../src/pages/admin/ModelSettings.vue', import.meta.url), 'utf8')).descriptor.scriptSetup.content;
+const modelPage = parse(readFileSync(new URL('../src/pages/admin/ModelSettings.vue', import.meta.url), 'utf8')).descriptor;
+const source = modelPage.scriptSetup.content;
+assert.match(modelPage.template.content, /class="models-scroll admin-scroll"/);
+assert.match(modelPage.template.content, /<footer v-if="active" class="model-actions admin-actions">/);
+assert.match(modelPage.template.content, /active\.changeKey = true/);
+assert.doesNotMatch(modelPage.template.content, /class="model-panel"/);
+const settingsTemplate = parse(readFileSync(new URL('../src/pages/admin/Settings.vue', import.meta.url), 'utf8')).descriptor.template.content;
+assert.match(settingsTemplate, /v-model:value="draft\.tenant\.defaultOrg"/);
+assert.doesNotMatch(settingsTemplate, /<a-descriptions-item label="管理员">admin/);
+const settingsScript = parse(readFileSync(new URL('../src/pages/admin/Settings.vue', import.meta.url), 'utf8')).descriptor.scriptSetup.content;
+assert.match(settingsScript, /watch\(tenantContext/);
+assert.match(settingsScript, /request !== tenantRequest \|\| context !== tenantContext\(\)/);
 const deferred = () => { let resolve; return { promise: new Promise(done => { resolve = done; }), resolve }; };
 const original = { usage: 'qa', label: '问数解析', provider: 'openai', model: 'current-model', baseUrl: 'https://example.test/v1', timeoutSec: 30, enabled: true, authMode: 'key', hasKey: true, source: 'database', keySource: 'database', lockVersion: 7, updatedAt: null };
 let confirmation, directory, failSave = false;
@@ -30,7 +41,7 @@ const dependencies = {
   '@/stores/confirm': { useConfirmStore: () => ({ ask: () => confirmation.promise }) },
 };
 const page = {}, effect = vue.effectScope();
-effect.run(() => runInNewContext(ts.transpileModule(`${source}\nObject.assign(exports, { items, saved, error, connections, fields, payload, validation, reusableKey, changeProvider, testConnection, save, discard });`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, {
+effect.run(() => runInNewContext(ts.transpileModule(`${source}\nObject.assign(exports, { items, saved, selected, error, connections, fields, payload, validation, reusableKey, changeProvider, resetKey, selectUsage, testConnection, save, discard });`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, {
   exports: page, URL, defineProps: () => ({ readonly: false, reason: '' }), defineEmits: () => () => {},
   require: name => { assert.ok(name in dependencies, name); return dependencies[name]; },
 }));
@@ -40,6 +51,14 @@ assert.equal(page.error.value, '');
 const row = page.items.value[0];
 assert.equal(page.fields({ ...original, provider: undefined }).provider, 'openai');
 assert.equal(page.reusableKey(row), true);
+row.changeKey = true;
+row.apiKey = 'discarded-key';
+page.resetKey(row);
+assert.equal(row.changeKey, false);
+assert.equal(row.apiKey, '');
+assert.equal('apiKey' in page.payload(row), false);
+page.selectUsage('unknown');
+assert.equal(page.selected.value, 'qa');
 row.baseUrl = 'https://other.test/v1';
 assert.equal(page.reusableKey(row), false);
 assert.match(page.validation(row), /密钥/);

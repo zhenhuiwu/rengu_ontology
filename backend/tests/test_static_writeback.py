@@ -2,7 +2,7 @@
 没登记写回的段（规则 / 动作 / 事件…）跳过并记进发布事件。另：:submit / :approve 的 lockVersion 恰好 +1。"""
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core import clock
 from app.modules.static.models import (
@@ -32,6 +32,9 @@ async def seeded(session):
 
     with isolated_sections(*BUILDERS):
         await run_seeds(session, ["admin", "versioning", "static"])
+        from app.modules.admin.models import SysUser, UserStatus
+
+        await session.execute(update(SysUser).where(SysUser.code == "U010004").values(status=UserStatus.active))
         await grant_fixture_roles(session)
         await bind_workspace_members(session)
         await session.commit()

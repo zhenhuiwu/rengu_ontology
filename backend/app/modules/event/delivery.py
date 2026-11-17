@@ -10,7 +10,7 @@ import httpx
 from sqlalchemy import exists, func, or_, select, tuple_
 
 from app.common.auth import check_func, resolve_user, row_filter
-from app.common.ontology import require_ontology_id
+from app.common.ontology import require_ontology_id, uses_unscoped_identity
 from app.common.row_filter import is_deny_all, to_sql
 from app.common.sql_guard import governed_tables
 from app.core.config import get_settings
@@ -74,7 +74,7 @@ def routes() -> dict:
 
 def delivery_key(event: Event, name: str) -> str:
     identity = f"{event.code}\0{name}"
-    if event.ontology_id != 1:  # Existing retail delivery keys remain valid for reconciliation.
+    if not uses_unscoped_identity(event.ontology_id):  # Retained delivery keys use their configured legacy format.
         identity = f"{event.ontology_id}\0{identity}"
     digest = hashlib.sha256(identity.encode()).hexdigest()
     return f"event-{digest}"
@@ -162,8 +162,6 @@ def route_for(event: Event, delivery: EventDelivery) -> dict:
     key = f"{definition.get('id', '')}/{delivery.subscriber_name}"
     configured = routes()
     route = configured.get(f"{event.ontology_id}/{key}")
-    if route is None and event.ontology_id == 1:
-        route = configured.get(key)
     return route or {}
 
 

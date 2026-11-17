@@ -42,14 +42,15 @@ def access(node):
 
 
 def options(snapshot):
-    if snapshot.get("runtimeMode") == "remote_job":
+    mode = snapshot.get("runtimeMode", "local")
+    if mode == "remote_job":
         return []
-    if snapshot.get("runtimeMode", "local") != "remote_http":
+    if mode not in ("remote_http", "llm"):
         _, output = definition_signature(snapshot)
         kind = {"str": "string", "int": "integer", "float": "number", "bool": "boolean",
                 "None": "null"}.get(output["type"], "unknown")
         return [{"path": [], "type": kind, "label": "返回值"}]
-    schema = snapshot["remote"]["outputSchema"]
+    schema = (snapshot["llm"] if mode == "llm" else snapshot["remote"])["outputSchema"]
     validate_schema(schema)
     result = []
 
@@ -65,13 +66,14 @@ def options(snapshot):
 
 
 def selected_schema(snapshot, path):
-    if snapshot.get("runtimeMode") == "remote_job":
+    mode = snapshot.get("runtimeMode", "local")
+    if mode == "remote_job":
         raise invalid("异步函数结果须通过持久流程步骤使用，不能作为逐行规则条件")
-    if snapshot.get("runtimeMode", "local") != "remote_http":
+    if mode not in ("remote_http", "llm"):
         if path:
             raise invalid("该旧函数版本没有字段级输出合同，不能猜测返回路径")
         return None
-    schema = snapshot["remote"]["outputSchema"]
+    schema = (snapshot["llm"] if mode == "llm" else snapshot["remote"])["outputSchema"]
     validate_schema(schema)
     for key in path:
         if schema["type"] != "object" or key not in schema["properties"]:

@@ -18,7 +18,9 @@ const imports = {
   '@/components/graphEdges': graphEdges,
   vue: { ...vue, watch() {}, onMounted() {}, onBeforeUnmount() {} },
   'vue-router': { useRouter: () => ({ push(to) { navigations.push(to); } }) }, 'ant-design-vue': {}, '@ant-design/icons-vue': {},
-  '@/composables/useReadonly': { useReadonly: () => ({}) }, '@/theme': { GRAY: {}, STATUS: {} },
+  '@/composables/useReadonly': { useReadonly: () => ({}) }, '@/theme': { GRAY: {}, STATUS: {}, chrome: vue.ref('light') },
+  '@/components/graphLayout': { layoutGraph: nodes => new Map((nodes || []).map((node, index) => [node.id, { x: index * 40, y: 20, width: 80, height: 32 }])), relationshipColor: () => '#888' },
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(8) }) },
   './parts/useDraftView': { useDraftView: () => ({}), draftOf: () => undefined }, '@/stores/app': { useAppStore: () => ({}) },
   '@/api/releases': { RELEASES: [{ ver: 'demo' }] }, '@/api/http': { currentApiContext: () => context },
   '@/api/static': {},
@@ -29,7 +31,7 @@ const imports = {
     demoCards: () => ['obj', 'link', 'action', 'event', 'metric', 'dim'].map((key) => ({ key, title: key, count: 0, unit: '个', health: [] })),
     demoTodos: () => [{ id: 'DEMO', kind: '变更' }],
     fetchOverview: () => { if (failure) return Promise.reject(failure); const p = defer(); pending.push(p); return p.promise; },
-    fetchGraph: async () => ({ nodes: [{ id: context.ver }], edges: [] }),
+    fetchGraph: () => { if (failure) return Promise.reject(failure); const request = defer(); pending.push(request); return request.promise; },
     fetchOverviewReleases: async () => ({ items: [{ ver: context.ver }] }),
     fetchOverviewTodos: async () => { if (failure) throw failure; return { items: [{ id: 'REAL', kind: '变更' }], total: 1, page: 1 }; },
   },
@@ -37,33 +39,33 @@ const imports = {
 const sfc = readFileSync(new URL('../src/pages/ontology/OntologyOverview.vue', import.meta.url), 'utf8');
 assert.doesNotMatch(sfc, /from '@\/mock\//, 'overview page must reach demo data only through api/overview.ts');
 const source = readFileSync(new URL('../src/pages/ontology/OntologyOverview.vue', import.meta.url), 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
-const { outputText } = ts.transpileModule(`${source}\nexport { loadGraph, loadTodos, cards, pageRows, releases, graphData, loadError, todoError, draw, edgeCount };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
+const { outputText } = ts.transpileModule(`${source}\nexport { loadGraph, loadTodos, pageRows, releases, graphData, loadError, todoError, draw, overviewDetailsOpen, selection };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
 const page = {};
-runInNewContext(outputText, { exports: page, requestAnimationFrame: (fn) => fn(), require: (name) => {
+runInNewContext(outputText, { exports: page, requestAnimationFrame() {}, require: (name) => {
   if (name in imports) return imports[name];
   if (name.endsWith('.vue')) return {};
   throw new Error(`Missing dependency ${name}`);
 } });
-const summary = (n) => ({ cards: [{ key: 'obj', title: '对象类型', count: n, health: [], unit: '个' }], qualityConfigured: false, dataAsOf: 'now' });
 const old = page.loadGraph();
 await Promise.resolve(); await vue.nextTick();
-assert.equal(page.graphData.value.nodes[0].id, 'v1', 'graph nodes must render while the slower summary is still pending');
+assert.equal(page.graphData.value.nodes.length, 0);
 context.ver = 'v2';
 const current = page.loadGraph();
-pending[1].resolve(summary(2)); await current;
-pending[0].resolve(summary(1)); await old;
-assert.equal(page.cards.value[0].count, 2, 'late overview data must not overwrite the current version');
+pending[1].resolve({ nodes: [{ id: 'v2' }], edges: [] }); await current;
+pending[0].resolve({ nodes: [{ id: 'v1' }], edges: [] }); await old;
 assert.equal(page.graphData.value.nodes[0].id, 'v2');
-assert.equal(page.releases.value[0].ver, 'v2');
+assert.equal(page.releases.value.length, 0, 'maintenance records are loaded on demand');
+page.overviewDetailsOpen.value = true;
 await page.loadTodos();
 assert.equal(page.pageRows.value[0].id, 'REAL');
 failure = new Error('FORBIDDEN');
 await page.loadGraph(); await page.loadTodos();
-assert.equal(page.cards.value.length, 0, 'business errors must not reveal demo or previous real cards');
+assert.equal(page.graphData.value.nodes.length, 0, 'business errors must not reveal previous real nodes');
 assert.equal(page.pageRows.value.length, 0);
 assert.match(page.loadError.value, /FORBIDDEN/);
 assert.match(page.todoError.value, /FORBIDDEN/);
-const nodes = [], edges = [], handlers = {};
+const handlers = {};
+let drawn = { nodes: [], edges: [] };
 page.graphData.value = {
   nodes: [{ id: 'store', name: '门店' }, { id: 'order', name: '订单' }, { id: 'future-object', name: '新对象' }, { id: 'warehouse', name: '仓库' }, { id: 'shipment', name: '出库单' }],
   edges: [
@@ -74,25 +76,26 @@ page.graphData.value = {
     { id: 'overlap', name: '补货仓', from: 'store', to: 'warehouse', status: '已发布' },
   ],
 };
-page.draw({ options: {}, batchUpdate(_name, fn) { fn(); },
-  addNode(node) { nodes.push(node); }, addEdge(edge) { edges.push(edge); }, getNodes: () => nodes,
-  zoomToFit() {}, centerContent() {}, on(name, callback) { handlers[name] = callback; },
+const cell = (id) => ({ id, attr() {}, getBBox: () => ({ x: 0, y: 0, width: 80, height: 32 }) });
+page.draw({ options: {},
+  fromJSON(data) { drawn = data; },
+  getNodes: () => drawn.nodes.map(node => cell(node.id)),
+  getEdges: () => drawn.edges.map(edge => ({ id: edge.id, attr() {}, getLabelAt: () => edge.labels?.[0], setLabelAt() {}, getVertices: () => edge.vertices ?? [] })),
+  batchUpdate(_name, fn) { fn(); },
+  on(name, callback) { handlers[name] = callback; },
 });
-assert.equal(edges.length, 5, 'parallel, self and newly published object relations must all remain visible');
-assert.equal(page.edgeCount.value, 5);
-assert.equal(edges[0].labels[0].attrs.label.text, '下单门店');
-assert.equal(edges[0].attrs.line.targetMarker.name, 'block');
-// graphEdges 2b13369 起平行关系靠不同锚点分开（不再靠折点）
-assert.notEqual(JSON.stringify(edges[0].source), JSON.stringify(edges[1].source));
-assert.notEqual(edges[0].labels[0].position, edges[1].labels[0].position);
-assert.equal(edges[2].source.cell, 'store');
-assert.notEqual(edges[4].labels[0].position, 0.5, 'a relation label must avoid an intermediate node');
+assert.equal(drawn.edges.length, 5, 'parallel, self and newly published object relations must all remain visible');
+assert.equal(drawn.edges[0].labels[0].attrs.label.text, '下单门店');
+assert.equal(drawn.edges[0].attrs.line.targetMarker.name, 'classic');
+assert.notEqual(JSON.stringify(drawn.edges[0].vertices), JSON.stringify(drawn.edges[1].vertices), 'parallel relations use separate lanes');
+assert.equal(drawn.edges[2].source.cell, 'store');
+assert.equal(drawn.edges[4].vertices.length, 0, 'a single direct relation stays on a straight link');
 handlers['edge:click']({ edge: { id: 'parallel-b' } });
-assert.equal(navigations.at(-1).query.link, 'parallel-b');
+assert.equal(page.selection.value.kind, 'edge');
+assert.equal(page.selection.value.id, 'parallel-b');
 real.value = false;
-assert.equal(page.cards.value.length, 6, 'mock mode must retain all six original resource cards');
+assert.doesNotMatch(sfc, /class="oo-cards"/);
 assert.equal(page.pageRows.value[0].id, 'DEMO');
-assert.equal(page.cards.value[5].path, '/build/ontology/dimensions');
 page.pageRows.value[0].go();
 assert.equal(navigations.at(-1).query.cr, 'DEMO');
 console.log('Overview integration checks passed (real summary/todos/releases, late versions, forbidden errors, mock mode).');

@@ -346,7 +346,16 @@ def template_out(t: QaTemplate) -> dict[str, Any]:
         "updated_at": fmt_date(t.updated_at) or "",
         "official": t.official,
         "desc": t.description,
+        "lock_version": t.lock_version,
     }
+
+
+def can_manage_template(user, template: QaTemplate) -> bool:
+    if user.ontology_role not in ("owner", "editor"):
+        return False
+    return (not template.official and template.created_by == user.id) or (
+        user.ontology_role == "owner" and user.func.get("qa-pages") == "manage"
+    )
 
 
 async def page_view_out(session, page, user, ctx, *, temporary=False, metadata_only=False):
@@ -534,11 +543,11 @@ async def feedback_details(
 
     if not rows:
         return []
-    from app.modules.governance.policy import load_definition
+    from app.modules.governance.policy import access_definition
     from app.modules.qa.retained import REASON, authorize_turn
 
     user = user or session.info.get("governance_user")
-    protected = bool((await load_definition(session))["resources"])
+    protected = bool((await access_definition(session, user))["resources"])
     source_ids = {f.turn_id for f in rows if f.turn_id is not None}
     sources = {
         turn.id: turn

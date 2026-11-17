@@ -1,0 +1,40 @@
+{
+  "isolatedOnly": true,
+  "oldFieldsUnchanged": true,
+  "before": {
+    "code": "QT-migration-preserve",
+    "goal": "migration-only synthetic sentinel",
+    "state": "waiting_input",
+    "question_id": "migration-question",
+    "reads_used": 2,
+    "lock_version": 1,
+    "created_at": "2026-11-10 17:32:29.469143+00:00",
+    "updated_at": "2026-11-10 17:32:29.469143+00:00"
+  },
+  "after": {
+    "code": "QT-migration-preserve",
+    "goal": "migration-only synthetic sentinel",
+    "state": "waiting_input",
+    "question_id": "migration-question",
+    "reads_used": 2,
+    "lock_version": 1,
+    "created_at": "2026-11-10 17:32:29.469143+00:00",
+    "updated_at": "2026-11-10 17:32:29.469143+00:00",
+    "task_type": "relationship-integrity-v1",
+    "goal_revision": 1,
+    "context": {},
+    "model_calls_used": 0,
+    "tool_calls_used": 0
+  },
+  "step": {
+    "kind": "source",
+    "state": "completed",
+    "attempts": 1,
+    "result": {
+      "migrationSentinel": "keep"
+    },
+    "operation": null,
+    "goal_revision": 1
+  },
+  "head": "qa_0070_goal_read_budget"
+}

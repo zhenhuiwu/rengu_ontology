@@ -66,6 +66,7 @@ const shared = {
   '@ant-design/icons-vue': {}, '@/api/http': { currentApiContext: () => context, isApiError: (e) => typeof e?.status === 'number' },
   '@/api/static': { OBJECT_TYPE_LIST: objects, isStaticReal: () => true },
   '@/composables/usePagedQuery': { usePagedQuery: pageQuery },
+  '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
   '@/mock/paginate': { paginate: (items) => ({ items, total: items.length }) },
   '../useDraftView': { useDraftView: () => draftView },
 };
@@ -120,7 +121,7 @@ assert.equal(actions.drives(actions.types.value[0]).length, 0, 'missing lifecycl
 actionsScope.stop();
 
 const emptyDraft = () => ({ addStates: [], addTransitions: [], removeTransitions: [], editTransitions: {} });
-const lifecycle = { objectId: 'db-order', objectName: '数据库订单', states: [{ key: 'DB', name: '数据库状态', count: 1 }], transitions: [], versions: [], draft: null };
+const lifecycle = { objectId: 'db-order', objectName: '数据库订单', ruleId: 'R-DB', states: [{ key: 'DB', name: '数据库状态', count: 1 }], transitions: [], versions: [], draft: null };
 let lcRead = async () => lifecycle;
 let illegalRead = async () => [{ from: 'DB', to: 'BAD', count: 2 }];
 let changeRead = async () => ({ items: [{ objId: 'DB' }], total: 1 });

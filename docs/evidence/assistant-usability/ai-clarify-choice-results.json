@@ -1,0 +1,8 @@
+{
+  "interaction": "click displayed clarification option",
+  "choice": "先为编号1生成",
+  "posts": 1,
+  "text": "建议执行「合成设备名称调整」（fixture-device-1）。提交条件未满足：缺少必填参数。请根据校验原因调整目标对象或参数，再重新校验。\n校验未通过\n仅建议\n查看目标和参数",
+  "details": "查看目标和参数\n目标：ReliabilityDevice · 1",
+  "checked": true
+}

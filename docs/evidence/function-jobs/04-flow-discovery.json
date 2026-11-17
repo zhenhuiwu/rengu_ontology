@@ -1,0 +1,157 @@
+{
+  "actions": [
+    {
+      "id": "atomic_lifecycle_verify",
+      "api": "atomic_lifecycle_verify",
+      "name": "生命周期条件执行验收",
+      "group": "平台验收",
+      "version": "v4",
+      "status": "已发布",
+      "object": "ReliabilityDeviceView",
+      "objectApi": "ReliabilityDeviceView",
+      "rowAccess": "all",
+      "params": [],
+      "external": "本机生命周期条件执行验收",
+      "httpLifecycle": {
+        "v": 1,
+        "to": {
+          "value": "standby"
+        },
+        "objectType": "ReliabilityDeviceView",
+        "concurrency": {
+          "mode": "state"
+        },
+        "lifecycleVersion": 2
+      },
+      "policy": {
+        "mode": "confirm",
+        "overflow": "stage"
+      },
+      "machine": {
+        "execute": {
+          "method": "POST",
+          "path": "/api/ontology/v1/machine/actions/atomic_lifecycle_verify:execute",
+          "scope": "actions:execute",
+          "idempotencyHeader": "Idempotency-Key"
+        },
+        "run": {
+          "method": "GET",
+          "path": "/api/ontology/v1/machine/action-runs/{runId}",
+          "scope": "actions:execute"
+        }
+      }
+    },
+    {
+      "id": "set_reliability_name",
+      "api": "set_reliability_name",
+      "name": "合成设备名称调整",
+      "group": "",
+      "version": "v3",
+      "status": "已发布",
+      "object": "ReliabilityDevice",
+      "objectApi": "ReliabilityDevice",
+      "rowAccess": "all",
+      "params": [
+        {
+          "api": "target_name",
+          "name": "目标名称",
+          "type": "字符串",
+          "required": true
+        }
+      ],
+      "external": "合成设备恢复写回",
+      "policy": {
+        "mode": "confirm",
+        "overflow": "stage"
+      },
+      "machine": {
+        "execute": {
+          "method": "POST",
+          "path": "/api/ontology/v1/machine/actions/set_reliability_name:execute",
+          "scope": "actions:execute",
+          "idempotencyHeader": "Idempotency-Key"
+        },
+        "run": {
+          "method": "GET",
+          "path": "/api/ontology/v1/machine/action-runs/{runId}",
+          "scope": "actions:execute"
+        }
+      }
+    },
+    {
+      "id": "submit_recovery_ticket",
+      "api": "submit_recovery_ticket",
+      "name": "合成超时回执验收",
+      "group": "",
+      "version": "v2",
+      "status": "已发布",
+      "object": "ReliabilityDevice",
+      "objectApi": "ReliabilityDevice",
+      "rowAccess": "all",
+      "params": [
+        {
+          "api": "score",
+          "name": "验收数值",
+          "type": "整数",
+          "required": true
+        },
+        {
+          "api": "code",
+          "name": "验收标识",
+          "type": "字符串",
+          "required": true
+        }
+      ],
+      "external": "合成超时回执服务",
+      "policy": {
+        "mode": "confirm",
+        "overflow": "stage"
+      },
+      "machine": {
+        "execute": {
+          "method": "POST",
+          "path": "/api/ontology/v1/machine/actions/submit_recovery_ticket:execute",
+          "scope": "actions:execute",
+          "idempotencyHeader": "Idempotency-Key"
+        },
+        "run": {
+          "method": "GET",
+          "path": "/api/ontology/v1/machine/action-runs/{runId}",
+          "scope": "actions:execute"
+        }
+      }
+    },
+    {
+      "id": "verify_pending_expiry",
+      "api": "verify_pending_expiry",
+      "name": "合成待确认处置",
+      "group": "",
+      "version": "v3",
+      "status": "已发布",
+      "object": "ReliabilityDevice",
+      "objectApi": "ReliabilityDevice",
+      "rowAccess": "all",
+      "params": [],
+      "external": null,
+      "policy": {
+        "mode": "confirm",
+        "overflow": "stage"
+      },
+      "machine": {
+        "execute": {
+          "method": "POST",
+          "path": "/api/ontology/v1/machine/actions/verify_pending_expiry:execute",
+          "scope": "actions:execute",
+          "idempotencyHeader": "Idempotency-Key"
+        },
+        "run": {
+          "method": "GET",
+          "path": "/api/ontology/v1/machine/action-runs/{runId}",
+          "scope": "actions:execute"
+        }
+      }
+    }
+  ],
+  "functions": [],
+  "backendTestsRun": false
+}

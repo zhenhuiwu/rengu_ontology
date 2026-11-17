@@ -22,6 +22,7 @@ from functools import lru_cache
 
 from app.common.ontology import DEFAULT_ONTOLOGY_ID
 from app.core.config import get_settings
+from app.core.enums import from_api
 from app.core.schema import parse_display_dt
 from app.modules.admin.models import (
     AuditLog,
@@ -40,13 +41,14 @@ JSON_MODULE = "system"
 
 
 def _user(r: Row, _ctx: SeedContext) -> Row:
+    raw_status = r.get("status")
+    status = UserStatus.active.name if raw_status is None else from_api(UserStatus, raw_status).name
     return {
         "code": r["id"],
-        "name": "admin" if r["id"] == "U010001" else r["name"],
-        "account": "admin" if r["id"] == "U010001" else r.get("account"),
-        "dept": "仁谷科技" if r["id"] == "U010001" else r.get("dept"),
-        # Historical identities are retained for release/audit/owner references.
-        "status": UserStatus.active.name if r["id"] == "U010001" else UserStatus.disabled.name,
+        "name": r["name"],
+        "account": r.get("account"),
+        "dept": r.get("dept"),
+        "status": status,
         "last_login_at": parse_display_dt(r["lastLogin"]) if r.get("lastLogin") else None,
         "role": r.get("role"),
         "joined_on": date.fromisoformat(r["createdAt"]) if r.get("createdAt") else None,

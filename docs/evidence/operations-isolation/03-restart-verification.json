@@ -1,0 +1,53 @@
+{
+  "backendTestsRun": false,
+  "routeProbe": {
+    "status": 404,
+    "code": "NOT_FOUND"
+  },
+  "processes": [
+    {
+      "id": "d929a5e7-cfcb-4a39-995e-a7b46d9fbae6",
+      "live": true,
+      "startedAt": "2026-11-07 21:39:07",
+      "heartbeatAt": "2026-11-07 21:42:27",
+      "stoppedAt": null
+    },
+    {
+      "id": "719b163d-cb7d-4983-a6f2-badf4f3919af",
+      "live": false,
+      "startedAt": "2026-11-07 21:14:33",
+      "heartbeatAt": "2026-11-07 21:38:54",
+      "stoppedAt": null
+    },
+    {
+      "id": "a1393034-ebb9-4a56-a12c-19fdc0c9b647",
+      "live": false,
+      "startedAt": "2026-11-07 20:56:25",
+      "heartbeatAt": "2026-11-07 21:14:25",
+      "stoppedAt": null
+    },
+    {
+      "id": "307feeca-8fff-4a29-a6b1-83f81508434e",
+      "live": false,
+      "startedAt": "2026-11-07 20:49:29",
+      "heartbeatAt": "2026-11-07 20:56:09",
+      "stoppedAt": null
+    }
+  ],
+  "previousProcessHistory": {
+    "total": 25,
+    "returned": 5
+  },
+  "routeMetric": {
+    "dbMs": 13.76,
+    "name": "GET /api/ontology/v1/metrics/{id}",
+    "count": 1,
+    "maxMs": 1014.09,
+    "errors": 0,
+    "meanMs": 1014.09,
+    "dbQueries": 10,
+    "p95UpperMs": 2500,
+    "meanFirstByteMs": 1013.57
+  },
+  "passed": true
+}

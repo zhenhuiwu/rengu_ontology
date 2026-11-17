@@ -1,0 +1,289 @@
+{
+  "kind": "fixture-metadata-only-via-normal-http",
+  "changes": [
+    {
+      "code": "ReliabilityDevice",
+      "rows": [
+        {
+          "section": "properties",
+          "key": "status",
+          "type": "属性",
+          "field": "Status",
+          "op": "update",
+          "before": {
+            "api": "status",
+            "name": "Status",
+            "type": "string",
+            "group": "基本",
+            "source": "status",
+            "desc": "",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": false,
+            "sortable": false,
+            "listed": false,
+            "listWidth": null,
+            "format": null,
+            "unit": null,
+            "order": 3
+          },
+          "after": {
+            "api": "status",
+            "name": "Status",
+            "type": "string",
+            "group": "基本",
+            "source": "status",
+            "desc": "",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": true,
+            "sortable": false,
+            "listed": false,
+            "listWidth": null,
+            "format": null,
+            "unit": null,
+            "order": 3
+          }
+        },
+        {
+          "section": "properties",
+          "key": "score",
+          "type": "属性",
+          "field": "Score",
+          "op": "update",
+          "before": {
+            "api": "score",
+            "name": "Score",
+            "type": "integer",
+            "group": "基本",
+            "source": "score",
+            "desc": "",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": false,
+            "sortable": true,
+            "listed": false,
+            "listWidth": null,
+            "format": "int",
+            "unit": null,
+            "order": 4
+          },
+          "after": {
+            "api": "score",
+            "name": "Score",
+            "type": "integer",
+            "group": "基本",
+            "source": "score",
+            "desc": "",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": false,
+            "listWidth": null,
+            "format": "int",
+            "unit": null,
+            "order": 4
+          }
+        }
+      ],
+      "status": 201,
+      "data": {
+        "targetId": "ReliabilityDevice",
+        "ver": "v2026.11.22",
+        "crId": "CR-0017",
+        "created": true
+      }
+    },
+    {
+      "code": "ReliabilityDeviceView",
+      "rows": [
+        {
+          "section": "properties",
+          "key": "status",
+          "type": "属性",
+          "field": "Status",
+          "op": "update",
+          "before": {
+            "api": "status",
+            "name": "Status",
+            "type": "string",
+            "group": "基本",
+            "source": "status",
+            "desc": "",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": false,
+            "sortable": false,
+            "listed": false,
+            "listWidth": null,
+            "format": null,
+            "unit": null,
+            "order": 3
+          },
+          "after": {
+            "api": "status",
+            "name": "Status",
+            "type": "string",
+            "group": "基本",
+            "source": "status",
+            "desc": "",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": true,
+            "sortable": false,
+            "listed": false,
+            "listWidth": null,
+            "format": null,
+            "unit": null,
+            "order": 3
+          }
+        },
+        {
+          "section": "properties",
+          "key": "score",
+          "type": "属性",
+          "field": "Score",
+          "op": "update",
+          "before": {
+            "api": "score",
+            "name": "Score",
+            "type": "integer",
+            "group": "基本",
+            "source": "score",
+            "desc": "",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": false,
+            "sortable": true,
+            "listed": false,
+            "listWidth": null,
+            "format": "int",
+            "unit": null,
+            "order": 4
+          },
+          "after": {
+            "api": "score",
+            "name": "Score",
+            "type": "integer",
+            "group": "基本",
+            "source": "score",
+            "desc": "",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": false,
+            "listWidth": null,
+            "format": "int",
+            "unit": null,
+            "order": 4
+          }
+        }
+      ],
+      "status": 201,
+      "data": {
+        "targetId": "ReliabilityDeviceView",
+        "ver": "v2026.11.23",
+        "crId": "CR-0018",
+        "created": true
+      }
+    },
+    {
+      "code": "MirrorDeviceObservation",
+      "rows": [
+        {
+          "section": "properties",
+          "key": "state",
+          "type": "属性",
+          "field": "state",
+          "op": "update",
+          "before": {
+            "api": "state",
+            "name": "state",
+            "type": "string",
+            "group": "基本",
+            "source": "state",
+            "desc": "state；Elasticsearch 原字段；多值数组保留为完整 JSON 文本",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": false,
+            "sortable": false,
+            "listed": false,
+            "listWidth": null,
+            "format": null,
+            "unit": null,
+            "order": 8
+          },
+          "after": {
+            "api": "state",
+            "name": "state",
+            "type": "string",
+            "group": "基本",
+            "source": "state",
+            "desc": "state；Elasticsearch 原字段；多值数组保留为完整 JSON 文本",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": true,
+            "sortable": false,
+            "listed": false,
+            "listWidth": null,
+            "format": null,
+            "unit": null,
+            "order": 8
+          }
+        },
+        {
+          "section": "properties",
+          "key": "temperature",
+          "type": "属性",
+          "field": "temperature",
+          "op": "update",
+          "before": {
+            "api": "temperature",
+            "name": "temperature",
+            "type": "decimal",
+            "group": "基本",
+            "source": "temperature",
+            "desc": "temperature；Elasticsearch 原字段；仅支持标量，多值数组须单独配置 JSON 字段后读取",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": false,
+            "sortable": true,
+            "listed": false,
+            "listWidth": null,
+            "format": null,
+            "unit": null,
+            "order": 9
+          },
+          "after": {
+            "api": "temperature",
+            "name": "temperature",
+            "type": "decimal",
+            "group": "基本",
+            "source": "temperature",
+            "desc": "temperature；Elasticsearch 原字段；仅支持标量，多值数组须单独配置 JSON 字段后读取",
+            "visibility": "normal",
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": false,
+            "listWidth": null,
+            "format": null,
+            "unit": null,
+            "order": 9
+          }
+        }
+      ],
+      "status": 201,
+      "data": {
+        "targetId": "MirrorDeviceObservation",
+        "ver": "v2026.11.24",
+        "crId": "CR-0019",
+        "created": true
+      }
+    }
+  ],
+  "sourceRowsWritten": false,
+  "passed": true
+}

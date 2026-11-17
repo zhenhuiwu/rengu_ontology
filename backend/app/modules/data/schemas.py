@@ -120,17 +120,17 @@ class _DsWriteBase(ApiModel):
     @model_validator(mode="after")
     def require_database_for_other_types(self):
         if self.type == DsType.elasticsearch:
+            # Default normalization must not become an explicit field update on legacy PUTs.
             if "ssl" not in self.model_fields_set:
-                self.ssl = False
+                object.__setattr__(self, "ssl", False)
             if not getattr(self, "database", ""):
-                self.database = "*"
+                object.__setattr__(self, "database", "*")
             if "mode" not in self.model_fields_set:
-                self.mode = DsSyncMode.manual
-            if self.mode != DsSyncMode.manual:
-                raise ValueError("Elasticsearch 使用原生实时读取，不支持镜像同步计划或 CDC")
-            self.cron = "-"
+                object.__setattr__(self, "mode", DsSyncMode.manual)
+            if self.mode == DsSyncMode.manual:
+                object.__setattr__(self, "cron", "-")
         if self.type == DsType.dm8 and "ssl" not in self.model_fields_set:
-            self.ssl = False
+            object.__setattr__(self, "ssl", False)
         if self.type != DsType.dm8 and not getattr(self, "database", ""):
             raise ValueError("该数据源类型需要填写数据库")
         return self
@@ -142,6 +142,7 @@ class _DsWriteBase(ApiModel):
 
 
 class DatasourceCreate(_DsWriteBase):
+    mode: DsSyncMode = DsSyncMode.manual
     name: Required
     host: Required
     database: Str = ""
@@ -150,9 +151,10 @@ class DatasourceCreate(_DsWriteBase):
 
     @model_validator(mode="after")
     def default_manual_for_mirror_sources(self):
-        # POST 未显式指定时，不默认启动达梦/MySQL 的定时或 CDC；PUT 保持整表单合同。
-        if self.type in (DsType.dm8, DsType.mysql) and "mode" not in self.model_fields_set:
-            self.mode = DsSyncMode.manual
+        if self.type in (DsType.postgresql, DsType.elasticsearch):
+            if self.mode != DsSyncMode.manual:
+                raise ValueError("该数据源不支持同步计划或 CDC")
+            self.cron = "-"
         return self
 
 

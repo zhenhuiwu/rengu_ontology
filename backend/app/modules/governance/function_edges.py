@@ -63,7 +63,9 @@ def add_function_edges(graph, objects, rules, actions, versions):
         for edit in action.edits:
             try:
                 value = json.loads(edit.field)
-                if isinstance(value, dict):
+                if isinstance(value, dict) and set(value) == {"function", "version", "inputs"}:
+                    binding(value, target)
+                elif isinstance(value, dict):
                     for source in (value.get("values") or value).values():
                         if isinstance(source, dict) and "function" in source:
                             binding(source, target)

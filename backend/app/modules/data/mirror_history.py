@@ -47,6 +47,9 @@ async def capture(session, state, *, keys=None):
                                     {"oid": oid, "code": state.object_code})).mappings().first()
     if latest and latest["source_digest"] == signature:
         return latest["id"]
+    if keys is None:
+        from app.modules.semantics.service import invalidate
+        await invalidate(session, obj.code, None)
     if latest is None or latest["binding_signature"] != state.binding_signature:
         keys = None
     params = {"oid": oid, "code": state.object_code, "binding": state.binding_signature,

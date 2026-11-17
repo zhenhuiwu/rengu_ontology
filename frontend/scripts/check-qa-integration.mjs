@@ -13,6 +13,10 @@ function load(path, imports, expose = '') {
   runInNewContext(outputText, { exports, require: (name) => {
     if (name in imports) return imports[name];
     if (name.endsWith('.vue')) return {};
+    if (name === '@/utils/dateTime') return load('utils/dateTime.ts', {});
+    if (name === '@/tableColumns') return load('tableColumns.ts', {});
+    if (name === '@/composables/useAdaptivePageSize') return { useAdaptivePageSize: () => ({ size: { value: 10 } }) };
+    if (name === '@/composables/useDebouncedRef') return { useDebouncedRef: value => ({ value }) };
     throw new Error(`Missing test dependency: ${name}`);
   } });
   return exports;
@@ -64,11 +68,13 @@ const route = vue.reactive({ query: {} });
 const qaWriteReal = vue.ref(true);
 const pagesQuery = { page: vue.ref(3), size: vue.ref(15) };
 const requests = [];
-const api = { listPages: (query) => { const pending = defer(); requests.push({ query, ...pending }); return pending.promise; }, deletePage: async () => {} };
+const api = { listPages: (query) => { const pending = defer(); requests.push({ query, ...pending }); return pending.promise; }, deletePage: async () => {}, access: item => ({ ...item, canShare: true }) };
 const myPages = load('pages/qa/MyPages.vue', {
-  vue: { ...vue, watch() {} }, 'vue-router': { useRoute: () => route, useRouter: () => ({ replace: ({ query }) => { route.query = query; } }) },
+  vue: { ...vue, watch() {}, onBeforeUnmount() {} }, 'vue-router': { useRoute: () => route, useRouter: () => ({ replace: ({ query }) => { route.query = query; } }) },
   'ant-design-vue': { message: { error() {}, success() {} } },
-  '@/composables/usePagedQuery': { usePagedQuery: () => pagesQuery }, '@/composables/useReadonly': { useReadonly: () => ({}) },
+  '@/composables/usePagedQuery': { usePagedQuery: () => pagesQuery }, '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false) }) },
+  '@/composables/useUnsavedGuard': { useUnsavedGuard() {}, confirmDiscard: async () => true },
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
   '@/composables/usePreview': { usePreview: () => ({ active: vue.ref(false), userName: vue.ref('User') }) },
   '@/stores/confirm': { useConfirmStore: () => ({ ask: async () => true }) }, '@/mock': {},
   '@/mock/qa-pages': { MY_PAGES: [], OTHER_PAGES: [], PAGE_TEMPLATES: [{ id: 'DEMO', scene: 'DEMO' }], PAGE_SCOPES: ['DEMO'] }, '@/api/qaPages': api,
@@ -130,8 +136,10 @@ let roleWrites = 0;
 const roleErrors = [];
 const role = { id: 'R-1', func: { test: 'view' }, objs: [], scopes: [] };
 const roleApi = { rolesApiOn: () => true, loadRolesState: () => state.promise, loadRolesMeta: () => metadata.promise, saveRolePermissions: async () => { roleWrites++; } };
+route.query = { role: 'R-1', tab: 'row' };
 const roles = load('pages/admin/Roles.vue', {
-  vue: { ...vue, onMounted: (fn) => { mounted = fn; }, watch: (_src, fn, opts) => { if (opts?.immediate) fn(); if (opts?.flush === 'sync') identityChanged = fn; } },
+  '@/api/governance': { relationPaths: async () => ({ items: [] }), relationValues: async () => [] },
+  vue: { ...vue, onBeforeUnmount() {}, onMounted: (fn) => { mounted = fn; }, watch: (_src, fn, opts) => { if (opts?.immediate) fn(); if (opts?.flush === 'sync') identityChanged = fn; } },
   'vue-router': { useRoute: () => route, useRouter: () => ({}) },
   'ant-design-vue': { message: { error: (e) => roleErrors.push(e) } },
   '@/stores/confirm': { useConfirmStore: () => ({ ask: async () => true }) }, '@/stores/preview': { usePreviewStore: () => ({}) },

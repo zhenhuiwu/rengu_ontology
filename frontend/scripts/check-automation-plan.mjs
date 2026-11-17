@@ -56,6 +56,7 @@ drawerScope.run(() => vm.runInNewContext(drawerJs, {
     if (name === '@/stores/app') return { useAppStore: () => flowApp };
     if (name === '@/composables/useReadonly') return { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) };
     if (name === '@/composables/useUnsavedGuard') return { confirmDiscard: async () => true, useUnsavedGuard() {} };
+    if (name === '@/utils/definitionCode') return { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`, isGeneratedCode: () => false, functionCodeName: () => undefined };
     if (name === '@/pages/ops/actionReview') return { reviewFields: () => [] };
     if (name === './automationPlan') return sandbox.exports;
     if (name === '@/api/automations') return {

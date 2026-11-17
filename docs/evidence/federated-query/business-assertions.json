@@ -1,0 +1,19 @@
+{
+  "kind": "frontend-business-results",
+  "passed": [
+    "cross-source-left-latest",
+    "latest-before-status-filter",
+    "distinct-base-aggregation",
+    "live-source-update",
+    "reload-continue",
+    "latest-tie-refused",
+    "explicit-tie-order",
+    "zero-row-targeted-model-followup",
+    "ambiguous-candidates-clarify",
+    "new-pending-refresh-resume",
+    "continued-pending-refresh-resume",
+    "real-empty",
+    "explicit-new-single-source"
+  ],
+  "backendTestsRun": false
+}

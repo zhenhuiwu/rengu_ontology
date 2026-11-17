@@ -1,0 +1,150 @@
+{
+  "steps": [
+    {
+      "name": "create-disposable-property",
+      "status": 200,
+      "data": {
+        "id": "disposable_shared_verify",
+        "name": "临时删除属性验收",
+        "type": "string",
+        "unit": "",
+        "description": "",
+        "lockVersion": 1,
+        "ver": "v2026.11.26"
+      }
+    },
+    {
+      "name": "edit-existing-property",
+      "status": 200,
+      "data": {
+        "id": "disposable_shared_verify",
+        "name": "临时删除属性验收",
+        "type": "boolean",
+        "unit": "",
+        "description": "",
+        "lockVersion": 2,
+        "ver": "v2026.11.27"
+      }
+    },
+    {
+      "name": "create-disposable-interface",
+      "status": 200,
+      "data": {
+        "id": "DisposableInterfaceVerify",
+        "name": "临时删除接口验收",
+        "description": "",
+        "properties": [
+          {
+            "propertyId": "disposable_shared_verify",
+            "required": false
+          }
+        ],
+        "resolvedProperties": [
+          {
+            "id": "disposable_shared_verify",
+            "name": "临时删除属性验收",
+            "type": "boolean",
+            "unit": "",
+            "description": "",
+            "required": false
+          }
+        ],
+        "implementations": [],
+        "rules": [],
+        "lockVersion": 1,
+        "ver": "v2026.11.28"
+      }
+    },
+    {
+      "name": "hard-delete-interface",
+      "status": 200,
+      "data": {
+        "ver": "v2026.11.29"
+      }
+    },
+    {
+      "name": "hard-delete-property",
+      "status": 200,
+      "data": {
+        "ver": "v2026.11.30"
+      }
+    },
+    {
+      "name": "prepare-disposable-rule-via-http",
+      "status": 201,
+      "generated": [
+        {
+          "objectType": "ReliabilityDevice",
+          "ruleId": "IR-b41320f570a19325aca575f5403a3",
+          "name": "临时删除规则验收 · 可靠性验收设备"
+        },
+        {
+          "objectType": "ReliabilityDeviceView",
+          "ruleId": "IR-a0422aadfca81c106fd429b656540",
+          "name": "临时删除规则验收 · 可靠性验收设备视图"
+        },
+        {
+          "objectType": "MirrorDeviceObservation",
+          "ruleId": "IR-cc21a1ee592dda2e5d82bc7588ef7",
+          "name": "临时删除规则验收 · 镜像设备 ES 状态"
+        }
+      ]
+    },
+    {
+      "name": "delete-common-rule",
+      "status": 200,
+      "data": {
+        "interfaceLockVersion": 9,
+        "rule": {
+          "id": "disposable_rule_verify",
+          "name": "临时删除规则验收",
+          "level": "中",
+          "logic": "且",
+          "dedupe": null,
+          "output": "告警",
+          "enabled": false,
+          "trigger": {
+            "cron": null,
+            "kind": "手动",
+            "events": {},
+            "timezone": "Asia/Shanghai",
+            "catchupMinutes": 0
+          },
+          "bindings": {},
+          "cooldown": "不重复",
+          "conditions": [
+            {
+              "op": ">=",
+              "value": 999,
+              "propertyId": "shared_reading_verify"
+            }
+          ],
+          "description": "",
+          "compiledRules": [
+            {
+              "name": "临时删除规则验收 · 可靠性验收设备",
+              "ruleId": "IR-b41320f570a19325aca575f5403a3",
+              "objectType": "ReliabilityDevice"
+            },
+            {
+              "name": "临时删除规则验收 · 可靠性验收设备视图",
+              "ruleId": "IR-a0422aadfca81c106fd429b656540",
+              "objectType": "ReliabilityDeviceView"
+            },
+            {
+              "name": "临时删除规则验收 · 镜像设备 ES 状态",
+              "ruleId": "IR-cc21a1ee592dda2e5d82bc7588ef7",
+              "objectType": "MirrorDeviceObservation"
+            }
+          ]
+        },
+        "ver": "v2026.11.32"
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "deletedDefinitionsReturn404": true,
+  "generatedRulesRemainDisabled": true,
+  "unrelatedRuleVersionUnchanged": true,
+  "passed": true
+}

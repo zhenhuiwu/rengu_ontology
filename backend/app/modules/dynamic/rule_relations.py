@@ -69,9 +69,8 @@ def resolve_relation_binding(identity, links, objects, bindings, ontology_id):
             raise unavailable("关联键不可读取或未映射授权列")
         columns.append(governed.columns[column])
     left, right = columns
-    target = f"{dg.table.name}.{right.name}"
-    if not any(f.target_fullname.removeprefix("public.") == target for f in left.foreign_keys):
-        raise unavailable("已发布关系与真实数据库外键不一致")
+    if left.type._type_affinity is not right.type._type_affinity:
+        raise unavailable("已发布关系两端列类型不兼容")
     return link, src, sg, dst, dg, left, right
 
 async def bind_rule_relations(session, user, tree, obj, gov, *, source_row=None):

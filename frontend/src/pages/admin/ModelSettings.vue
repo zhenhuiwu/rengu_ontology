@@ -12,6 +12,7 @@ type ModelDraft = ModelSettingsData & { changeKey: boolean; apiKey: string };
 const items = ref<ModelDraft[]>([]);
 const saved = ref<ModelSettingsData[]>([]);
 const selected = ref<ModelSettingsData['usage']>('qa');
+const section = ref('connection');
 const active = computed(() => items.value.find(row => row.usage === selected.value) ?? items.value[0]);
 const loading = ref(false), saving = ref(''), testing = ref(''), error = ref(''), canManage = ref(false);
 const connections = ref<Partial<Record<ModelSettingsData['usage'], ModelConnectionResult>>>({});
@@ -49,6 +50,14 @@ function changeProvider(row: ModelDraft, provider: unknown) {
   row.baseUrl = provider === 'ollama' ? 'http://localhost:11434' : 'https://api.openai.com/v1';
   row.authMode = provider === 'ollama' ? 'none' : 'key';
   row.apiKey = ''; row.changeKey = false;
+}
+function resetKey(row: ModelDraft) {
+  row.apiKey = '';
+  row.changeKey = false;
+}
+function selectUsage(value: string | number) {
+  const row = items.value.find(item => item.usage === value);
+  if (row) selected.value = row.usage;
 }
 async function load() {
   const seq = ++sequence, user = identity();
@@ -104,7 +113,7 @@ async function testConnection(row: ModelDraft) {
 async function save(row: ModelDraft) {
   if (!editable.value || !dirtyRow(row)) return;
   const invalid = validation(row);
-  if (invalid) { message.error(invalid); return; }
+  if (invalid) { section.value = invalid.startsWith('请输入有效模型名') || invalid.startsWith('超时') ? 'runtime' : 'connection'; message.error(invalid); return; }
   const seq = sequence, scope = context(), snapshot = signature(row), body = payload(row);
   const ok = await confirm.ask({ title: '保存模型配置', target: row.label, okText: '保存',
     fields: [{ label: '服务', value: row.provider === 'ollama' ? 'Ollama' : 'OpenAI 兼容服务' }, { label: '地址', value: row.baseUrl }, { label: '模型', value: row.model }, { label: '状态', value: row.enabled ? '启用' : '停用' }, { label: '认证', value: row.authMode === 'none' ? '无鉴权' : row.changeKey ? '更换密钥，保存后不可查看' : '保留当前密钥' }],
@@ -138,69 +147,86 @@ async function discard(row: ModelDraft) {
 <template>
   <div class="models">
     <div class="models-tools">
-      <a-segmented v-if="active" :value="active.usage" :options="items.map(row => ({ value: row.usage, payload: row }))" aria-label="模型用途" @change="(value: any) => selected = value">
-        <template #label="{ payload: row }"><span class="model-usage-title">{{ row.usage === 'qa' ? '问数解析' : '本体构建助手' }}<span v-if="dirtyRow(row)" class="model-dirty" aria-label="有未保存修改" /></span></template>
-      </a-segmented>
-      <a-button :disabled="loading || !!saving" @click="reload">刷新</a-button>
+      <a-tabs v-if="active" :active-key="active.usage" class="model-purpose-tabs" @change="selectUsage">
+        <a-tab-pane v-for="row in items" :key="row.usage">
+          <template #tab><span class="model-usage-title">{{ row.usage === 'qa' ? '智能问答' : '本体构建' }}<span v-if="dirtyRow(row)" class="model-dirty" aria-label="有未保存修改" /></span></template>
+        </a-tab-pane>
+      </a-tabs>
+      <a-segmented v-model:value="section" :options="[{ value: 'connection', label: '连接与认证' }, { value: 'runtime', label: '模型与运行' }]" aria-label="模型配置区域" />
+      <a-button type="text" size="small" :disabled="loading || !!saving" @click="reload">刷新</a-button>
     </div>
-    <a-alert v-if="error" type="error" show-icon :message="error" />
-    <a-spin :spinning="loading" class="models-loading">
-      <div v-if="active" class="models-shell">
-        <section class="model-panel" :aria-label="active.label">
-          <a-form layout="vertical" :disabled="!editable" class="model-body">
-            <div class="model-service">
-              <h3 class="t-14 fw-600 c-1 model-section-title">服务与模型</h3>
+    <div class="models-scroll admin-scroll">
+      <a-alert v-if="error" type="error" show-icon :message="error" class="model-error" />
+      <a-spin :spinning="loading" class="models-loading">
+        <a-form v-if="active" layout="vertical" :disabled="!editable" class="model-form" :aria-label="active.label">
+          <section v-show="section === 'connection'" class="model-section">
+            <h3>服务连接</h3>
+            <div class="model-fields">
               <a-form-item label="服务类型"><a-select :value="active.provider" :options="providerOptions" @change="(value: unknown) => changeProvider(active!, value)" /></a-form-item>
               <a-form-item label="服务地址" required><a-input v-model:value="active.baseUrl" :maxlength="1000" class="num" autocomplete="off" :placeholder="active.provider === 'ollama' ? 'http://localhost:11434' : 'https://api.openai.com/v1'" /></a-form-item>
-              <a-form-item label="模型名称" required extra="可手动输入或检测连接后选择">
-                <a-auto-complete v-model:value="active.model" :options="connections[active.usage]?.modelOptions ?? []" :filter-option="filterModel" :show-action="['focus']" class="model-full"><a-input :maxlength="128" autocomplete="off" placeholder="输入模型名称" class="num" /></a-auto-complete>
+              <a-form-item label="认证方式"><a-select v-model:value="active.authMode" :options="[{ value: 'key', label: 'API 密钥' }, { value: 'none', label: '无鉴权' }]" @change="resetKey(active)" /></a-form-item>
+              <a-form-item v-if="active.authMode === 'key'" label="API 密钥" :required="!reusableKey(active)">
+                <div v-if="reusableKey(active) && !active.changeKey" class="model-key-state"><span>已保存密钥</span><a-button type="link" size="small" :disabled="!editable" @click="active.changeKey = true">更换密钥</a-button></div>
+                <template v-else>
+                  <a-input-password v-model:value="active.apiKey" :visibility-toggle="false" autocomplete="new-password" placeholder="输入 API 密钥" :maxlength="4096" @update:value="active.changeKey = true" />
+                  <a-button v-if="reusableKey(active)" type="link" size="small" :disabled="!editable" class="model-cancel-key" @click="resetKey(active)">保留原密钥</a-button>
+                </template>
               </a-form-item>
-              <a-button :loading="testing === active.usage" :disabled="!editable || !!testing" @click="testConnection(active)">检测连接并读取模型</a-button>
-              <div v-if="connections[active.usage]" class="model-connection t-12" :class="{ failed: !connections[active.usage]!.ok }" :role="connections[active.usage]!.ok ? 'status' : 'alert'">
-                <template v-if="connections[active.usage]!.ok">连接成功 · 读取到 {{ connections[active.usage]!.modelOptions.length }} 个模型<span v-if="active.model && !connections[active.usage]!.modelOptions.some(option => option.value === active!.model)" class="model-connection-note">目录中未找到当前模型，请核对名称；仍可手动配置。</span></template>
+              <div class="model-test-actions"><a-button :loading="testing === active.usage" :disabled="!editable || !!testing" @click="testConnection(active)">检测连接</a-button></div>
+              <div v-if="connections[active.usage]" class="model-connection" :class="{ failed: !connections[active.usage]!.ok }" :role="connections[active.usage]!.ok ? 'status' : 'alert'">
+                <template v-if="connections[active.usage]!.ok">连接成功，发现 {{ connections[active.usage]!.modelOptions.length }} 个模型<span v-if="active.model && !connections[active.usage]!.modelOptions.some(option => option.value === active!.model)" class="model-connection-note">请核对当前模型名称是否受该服务支持。</span></template>
                 <template v-else>{{ connections[active.usage]!.error || '连接失败，请检查服务地址与认证配置' }}</template>
               </div>
             </div>
-            <div class="model-access">
-              <h3 class="t-14 fw-600 c-1 model-section-title">访问与运行</h3>
-              <a-form-item label="认证方式"><a-select v-model:value="active.authMode" :options="[{ value: 'key', label: 'API 密钥' }, { value: 'none', label: '无鉴权' }]" @change="active.apiKey = ''; active.changeKey = false" /></a-form-item>
-              <a-form-item v-if="active.authMode === 'key'" label="密钥">
-                <div class="model-key"><span class="t-12 c-2">{{ reusableKey(active) ? '已配置 · 不可查看' : '当前服务尚未配置密钥' }}<span v-if="reusableKey(active)"> · {{ active.keySource === 'database' ? '平台加密保存' : '部署配置' }}</span></span><a-checkbox v-model:checked="active.changeKey" @change="!active.changeKey && (active.apiKey = '')">{{ reusableKey(active) ? '更换密钥' : '填写密钥' }}</a-checkbox></div>
-                <a-input-password v-if="active.changeKey" v-model:value="active.apiKey" :visibility-toggle="false" autocomplete="new-password" placeholder="输入新密钥" :maxlength="4096" class="model-secret" />
+          </section>
+          <section v-show="section === 'runtime'" class="model-section">
+            <h3>模型与运行</h3>
+            <div class="model-fields">
+              <a-form-item label="模型名称" required>
+                <a-auto-complete v-model:value="active.model" :options="connections[active.usage]?.modelOptions ?? []" :filter-option="filterModel" :show-action="['focus']" class="model-full"><a-input :maxlength="128" autocomplete="off" placeholder="输入模型名称，或检测连接后选择" class="num" /></a-auto-complete>
               </a-form-item>
-              <div class="model-runtime"><a-form-item label="请求超时"><a-input-number v-model:value="active.timeoutSec" :min="5" :max="300" addon-after="秒" /></a-form-item><a-form-item label="状态"><span class="switch-field"><a-switch v-model:checked="active.enabled" /><span class="t-14">{{ active.enabled ? '启用' : '停用' }}</span></span></a-form-item></div>
+              <a-form-item label="请求超时"><a-input-number v-model:value="active.timeoutSec" :min="5" :max="300" addon-after="秒" /></a-form-item>
+              <a-form-item label="启用此用途"><span class="switch-field"><a-switch v-model:checked="active.enabled" /><span>{{ active.enabled ? '已启用' : '已停用' }}</span></span></a-form-item>
             </div>
-          </a-form>
-          <footer class="model-actions"><div class="model-save-status"><span class="t-12 c-2">{{ dirtyRow(active) ? '有未保存修改' : '配置已同步' }}</span><span v-if="active.updatedAt" class="t-12 c-3">最近修改 {{ active.updatedAt }}</span></div><a-button :disabled="!editable || !dirtyRow(active)" @click="discard(active)">放弃修改</a-button><a-tooltip :title="disabledReason"><a-button type="primary" :disabled="!editable || !dirtyRow(active)" :loading="saving === active.usage" @click="save(active)">保存配置</a-button></a-tooltip></footer>
-        </section>
-      </div>
-      <a-empty v-else-if="!loading && !error" description="暂无模型配置" />
-    </a-spin>
+          </section>
+        </a-form>
+        <a-empty v-else-if="!loading && !error" description="暂无模型配置" />
+      </a-spin>
+    </div>
+    <footer v-if="active" class="model-actions admin-actions">
+      <div class="model-save-status"><span v-if="dirtyRow(active)">有未保存修改</span><span v-else-if="active.updatedAt">最近修改 {{ active.updatedAt }}</span></div>
+      <a-button :disabled="!editable || !dirtyRow(active)" @click="discard(active)">放弃修改</a-button>
+      <a-tooltip :title="disabledReason"><a-button type="primary" :disabled="!editable || !dirtyRow(active)" :loading="saving === active.usage" @click="save(active)">保存{{ active.usage === 'qa' ? '问答' : '构建' }}配置</a-button></a-tooltip>
+    </footer>
   </div>
 </template>
 
 <style scoped>
-.models { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 24px 32px 32px; display: flex; flex-direction: column; gap: 32px; }
-.model-key, .model-runtime, .model-actions { display: flex; align-items: center; gap: 12px; }
-.models-tools { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; width: 100%; max-width: 1280px; }
-.models-shell { min-width: 0; max-width: 1280px; }
+.models { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.models-tools { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 0 var(--detail-inline-padding); border-bottom: var(--border); }
+.model-purpose-tabs { min-width: 0; }
+.model-purpose-tabs :deep(.ant-tabs-nav) { margin: 0; }
+.model-purpose-tabs :deep(.ant-tabs-nav::before) { border-bottom: 0; }
+.model-purpose-tabs :deep(.ant-tabs-content-holder) { display: none; }
+.models-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--detail-body-padding); }
+.model-form { width: 100%; max-width: 920px; }
+.model-section { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--space-6); padding-block: var(--space-2) var(--space-5); }
+.model-section + .model-section { padding-top: var(--space-2); }
+.model-section h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 500; }
+.model-fields { min-width: 0; max-width: 600px; }
+.model-fields :deep(.ant-form-item:last-child) { margin-bottom: 0; }
 .model-usage-title { display: flex; align-items: center; gap: 8px; }
 .model-dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
-.model-panel { min-width: 0; }
-.model-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 48px; padding: 0 0 32px; }
-.model-service, .model-access { min-width: 0; }
-.model-access { border-left: var(--border); padding-left: 40px; }
-.model-section-title { margin: 0 0 24px; font-size: 16px; }
 .model-full { width: 100%; }
-.model-runtime { gap: 24px; align-items: flex-start; flex-wrap: wrap; }
-.model-key { align-items: flex-start; flex-direction: column; }
-.model-secret { margin-top: 12px; }
-.model-connection { margin-top: 12px; color: var(--success); overflow-wrap: anywhere; }
+.model-key-state { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-height); gap: var(--space-3); color: var(--text-3); }
+.model-key-state :deep(.ant-btn), .model-cancel-key { padding-inline: 0; }
+.model-cancel-key { margin-top: var(--space-1); }
+.model-connection { margin-top: var(--space-3); color: var(--success); font-size: var(--font-caption); overflow-wrap: anywhere; }
 .model-connection.failed { color: var(--error); }
 .model-connection-note { display: block; color: var(--warning); margin-top: 4px; }
-.model-actions { justify-content: flex-end; padding: 16px 0 0; border-top: var(--border); }
-.model-save-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-right: auto; }
-@media (max-width: 1600px) { .model-body { gap: 24px; } .model-access { padding-left: 24px; } }
-@media (max-width: 1100px) { .model-body { grid-template-columns: minmax(0, 1fr); } .model-access { padding: 24px 0 0; border-left: 0; border-top: var(--border); } }
-@media (max-width: 760px) { .models { padding: 12px 16px 16px; } .model-actions { flex-wrap: wrap; } .model-save-status { flex-basis: 100%; } }
+.model-actions { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--detail-inline-padding); border-top: var(--border); }
+.model-save-status { margin-right: auto; color: var(--text-3); font-size: var(--font-caption); }
+.model-error { max-width: 920px; margin-bottom: var(--space-4); }
+@media (max-width: 1000px) { .model-section { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); } }
+@media (max-width: 640px) { .models-tools, .model-actions { flex-wrap: wrap; } .model-save-status { flex-basis: 100%; } }
 </style>

@@ -41,7 +41,10 @@ export const saveShare = (id: string, s: ShareSetting, lockVersion?: number) =>
 export interface ShareCandidate { userId: string; name: string; dept: string | null; canEdit: boolean }
 export const shareOptions = (id: string, page: number, kw: string) => api.get<PageResult<ShareCandidate>>(`/pages/${id}/share-options`, { query: { page, size: 10, kw } });
 export const saveAsTemplate = (id: string, name: string) => api.post<{ id: string; name: string }>(`/pages/${id}:template`, { name });
-export const templateAccess = (template: QaTemplate) => template as QaTemplate & { canCreate?: boolean; unavailableReason?: string };
+export const templateAccess = (template: QaTemplate) => template as QaTemplate & { canCreate?: boolean; unavailableReason?: string; canManage?: boolean; lockVersion?: number };
+export interface TemplateEdit { name: string; scene: string; desc: string; lockVersion: number; cards?: { key: string; title: string }[] }
+export const updateTemplate = (id: string, body: TemplateEdit) => api.put<QaTemplate>(`/templates/${encodeURIComponent(id)}`, body);
+export const deleteTemplate = (id: string, lockVersion: number) => api.delete<void>(`/templates/${encodeURIComponent(id)}`, { query: { lockVersion } });
 export async function exportPage(id: string) {
   const ctx = currentApiContext();
   const response = await workspaceFetch(`/api/qa/v1/pages/${encodeURIComponent(id)}/export`, { headers: { 'X-Demo-As': ctx.demoAs ?? '', 'X-Ontology-Id': ctx.ontologyId ?? '' } });

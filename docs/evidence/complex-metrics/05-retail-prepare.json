@@ -1,0 +1,45 @@
+{
+  "steps": [],
+  "backendTestsRun": false,
+  "link": {
+    "id": "L-0001",
+    "name": "平台指标验收门店订单",
+    "api": "MetricFixtureStoreOrders",
+    "from": "store",
+    "to": "order",
+    "card": "1 : N",
+    "key": "store_id = order.store_id",
+    "fromProp": "store_id",
+    "toProp": "store_id",
+    "join": "store.store_id = order.store_id",
+    "reverse": "平台指标验收所属门店",
+    "nullable": true,
+    "status": "已发布",
+    "owner": "admin",
+    "desc": "",
+    "history": [
+      {
+        "at": "2026-11-07 14:30",
+        "by": "admin",
+        "cr": "CR-0019",
+        "ver": "v2026.11.1",
+        "change": "name、api、from、to、fromProp、toProp、card、nullable、reverse、owner"
+      }
+    ],
+    "since": "v2026.11.1",
+    "cr": "CR-0019",
+    "usage": []
+  },
+  "query": {
+    "status": 422,
+    "data": {
+      "code": "METRIC_RELATION_INVALID",
+      "message": "关系数据违反身份唯一性、声明基数或贡献粒度，请修正来源或显式分配方式",
+      "details": {
+        "reason": "RELATION_IDENTITY_INVALID"
+      },
+      "requestId": "54249d53c0c947759a17943d04a5b940"
+    }
+  },
+  "passed": false
+}

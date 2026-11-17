@@ -15,7 +15,23 @@ import { useAdaptivePageSize, type AdaptivePageSizeOptions, type PageSizeMode } 
  *   const res = computed(() => paginate(rows.value, { page: pq.page.value, size: pq.size.value }));
  *   <AppPagination variant="full" v-model:page="pq.page.value" v-model:size="pq.size.value" :total="res.total" :default-size="pq.defaultSize" />
  */
-export function usePagedQuery(opts: { defaultSize: number; filters?: WatchSource | WatchSource[]; prefix?: string; adaptive?: AdaptivePageSizeOptions }) {
+/**
+ * 自适应条数会 router.replace 当前页的 query。
+ * 本体列表正在 router.push 到概览时，这次 replace 会取消导航（失败类型 8）。
+ * 暂停放在模块上：组件里的 allowQuerySync 闭包在离开前仍可能放行一次 replace。
+ * 恢复要晚于已排队的微任务，调用方用 setTimeout(resumeQuerySync, 0)。
+ */
+let querySyncPaused = false;
+
+export function pauseQuerySync() {
+  querySyncPaused = true;
+}
+
+export function resumeQuerySync() {
+  querySyncPaused = false;
+}
+
+export function usePagedQuery(opts: { defaultSize: number; filters?: WatchSource | WatchSource[]; prefix?: string; adaptive?: AdaptivePageSizeOptions; allowQuerySync?: () => boolean }) {
   const route = useRoute();
   const router = useRouter();
   const pk = `${opts.prefix ?? ''}page`;
@@ -25,8 +41,13 @@ export function usePagedQuery(opts: { defaultSize: number; filters?: WatchSource
     return Number.isFinite(n) && n > 0 ? n : d;
   };
   const setQuery = (patch: Record<string, number | null>) => {
+    if (querySyncPaused || (opts.allowQuerySync && !opts.allowQuerySync())) return;
     const q: LocationQueryRaw = { ...route.query };
-    Object.entries(patch).forEach(([k, v]) => { if (v == null) delete q[k]; else q[k] = String(v); });
+    for (const [key, value] of Object.entries(patch)) {
+      if (value == null) delete q[key];
+      else q[key] = String(value);
+    }
+    // 只替换 query。若此时已有跨路由的 push，这次 replace 会把那次导航取消。
     router.replace({ query: q });
   };
 
@@ -39,13 +60,22 @@ export function usePagedQuery(opts: { defaultSize: number; filters?: WatchSource
   const size = computed<number>({
     get: () => num(route.query[sk], 10),
     // 改条数时一并回到第 1 页（同一次 replace，避免两次导航互相覆盖）
-    set: (v) => { if (adaptive) adaptive.mode.value = v; else replaceSize(v); },
+    set: (v) => {
+      if (adaptive) adaptive.mode.value = v;
+      else replaceSize(v);
+    },
   });
   if (opts.adaptive) adaptive = useAdaptivePageSize({ ...opts.adaptive, currentSize: () => size.value, onSizeChange: replaceSize });
   const mode = adaptive?.mode ?? ref<PageSizeMode | undefined>();
-  if (adaptive) watch(size, (value) => { if (mode.value !== 'auto') mode.value = value; });
+  if (adaptive) {
+    watch(size, (value) => {
+      if (mode.value !== 'auto') mode.value = value;
+    });
+  }
   const overflow = computed(() => size.value > opts.defaultSize);
-  const reset = () => { if (page.value !== 1) page.value = 1; };
+  const reset = () => {
+    if (page.value !== 1) page.value = 1;
+  };
   if (opts.filters) watch(opts.filters as WatchSource[], reset, { deep: true });
 
   return { page, size, overflow, reset, defaultSize: opts.defaultSize, mode };
@@ -67,12 +97,21 @@ export function useCursorQuery(opts: { size: number; filters?: WatchSource | Wat
     router.push({ query: { ...route.query, cursor: c } });
   };
   const prev = () => {
-    if (stack.value.length) { stack.value.pop(); router.back(); return; }
-    const q = { ...route.query }; delete q.cursor; router.replace({ query: q });
+    if (stack.value.length) {
+      stack.value.pop();
+      router.back();
+      return;
+    }
+    const q = { ...route.query };
+    delete q.cursor;
+    router.replace({ query: q });
   };
   const reset = () => {
     stack.value = [];
-    if (cursor.value) { const q = { ...route.query }; delete q.cursor; router.replace({ query: q }); }
+    if (!cursor.value) return;
+    const q = { ...route.query };
+    delete q.cursor;
+    router.replace({ query: q });
   };
   if (opts.filters) watch(opts.filters as WatchSource[], reset, { deep: true });
   return { cursor, size: opts.size, hasPrev, next, prev, reset };

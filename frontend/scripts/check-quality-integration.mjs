@@ -27,6 +27,7 @@ const imports = {
   '@/composables/useDrawer': { useDrawer: () => ({}) },
   '@/composables/useReadonly': { useReadonly: () => ({ readonly }) },
   '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(15) }) },
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
   '@/api/static': { fetchCurrentAfterWrite: async()=>({lockVersion:4}) },
   '@/tableColumns': tableColumns,
   '@/api/http': { currentApiContext: () => context },
@@ -54,9 +55,10 @@ for (const value of ['totalCount', 'passedCount', 'failedCount']) assert.match(s
 assert.equal([...summary.matchAll(/class="t-kpi\b/g)].length, 3);
 assert.doesNotMatch(summary, /dataCutoff|lastRun|t-24/);
 const header = template.match(/<Teleport defer to="#page-extra">([\s\S]*?)<\/Teleport>/)?.[1];
-assert.match(header, /<a-space wrap>/);
-assert.match(header, /class="t-12 c-3">检测数据快照 <span class="num">\{\{ dataCutoff \}\}/);
-assert.match(header, /class="t-12 c-3">最近运行 <span class="num">\{\{ lastRun \|\| '—' \}\}/);
+assert.match(header, /检查概况/);
+const snapshot = template.match(/<a-drawer :open="summaryOpen"[\s\S]*?<\/a-drawer>/)?.[0];
+assert.match(snapshot, /检测数据快照 \{\{ dataCutoff \}\}/);
+assert.match(snapshot, /最近运行 \{\{ lastRun \|\| '—' \}\}/);
 const source = descriptor.scriptSetup.content;
 const { outputText } = ts.transpileModule(`${source}\nexport { loadList, loadHistory, state, checks, totalCount, selected, hist, runNow, openNew, nc, ncOpen, saveNew, openEdit, editingCheck, deleteCheck };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
 const page = {};

@@ -57,14 +57,8 @@ onBeforeUnmount(() => { chat.dispose(); window.removeEventListener('keydown', es
         <div v-else-if="!selected" class="agent-welcome">
           <MessageOutlined class="agent-welcome-icon c-brand" />
           <h2 class="t-20 fw-600">选择本体，开始问数</h2>
-          <p class="c-3">围绕当前本体提问，查看回答与数据。</p>
           <a-select v-if="choices.length" aria-label="选择本体" placeholder="请选择本体" :options="choices" class="agent-welcome-selector" @change="choose" />
           <p v-else-if="config && !error" class="c-3">暂无可用本体</p>
-        </div>
-        <div v-else-if="!turns.length && !pendingQuestion" class="agent-welcome">
-          <MessageOutlined class="agent-welcome-icon c-brand" />
-          <h2 class="t-20 fw-600">有什么想了解的？</h2>
-          <p class="c-3">输入问题，查询「{{ selected.label }}」中的数据。</p>
         </div>
         <article v-for="turn in turns" :key="turn.id" class="agent-turn">
           <div class="agent-question"><span class="agent-question-bubble">{{ turn.question }}</span></div>

@@ -1,0 +1,399 @@
+{
+  "backendTestsRun": false,
+  "ontology": 16,
+  "ruleId": "R-003",
+  "sessionId": "S0002",
+  "turn": {
+    "id": "S0002-T001",
+    "kind": "answer",
+    "time": "2026-11-08 23:21:15",
+    "question": "运行自动化规则 R-003",
+    "answer": {
+      "card": "rule",
+      "rule": {
+        "id": "R-003",
+        "version": 1,
+        "cardVersion": 1,
+        "triggerKind": "定时"
+      },
+      "text": "确认后按当前对象状态运行定时规则 R-003。"
+    },
+    "sourceRead": {
+      "consistency": {
+        "mode": "shared_local_snapshot",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      },
+      "dataSources": [
+        {
+          "table": "priority4_device_20261108",
+          "readAt": "2026-11-08 23:21:12",
+          "readMode": "sql",
+          "objectType": "priority4_device_20261108",
+          "sourceType": "PostgreSQL"
+        },
+        {
+          "table": "priority4_observation_20261108",
+          "readAt": "2026-11-08 23:21:12",
+          "readMode": "sql",
+          "objectType": "priority4_observation_20261108",
+          "sourceType": "PostgreSQL"
+        }
+      ],
+      "schemaVersion": 1
+    },
+    "querySkills": [
+      {
+        "id": "ontology-semantics",
+        "revision": "cfa0605d8db90432"
+      },
+      {
+        "id": "query-continuation",
+        "revision": "43da5f08371a2af7"
+      },
+      {
+        "id": "sql-sources",
+        "revision": "dd6bb15cef831b84"
+      },
+      {
+        "id": "federated-navigation",
+        "revision": "112971403713d6c5"
+      },
+      {
+        "id": "empty-result-grounding",
+        "revision": "a6cc6866ff7227d5"
+      }
+    ],
+    "pinnable": false
+  },
+  "pause": {
+    "status": 200,
+    "data": {
+      "id": 16,
+      "code": "priority-four-20261108",
+      "name": "四项优先修复验收",
+      "deleted": false,
+      "workersPaused": true
+    }
+  },
+  "run": {
+    "status": 200,
+    "data": {
+      "status": "done",
+      "runId": 2,
+      "alerts": 0,
+      "notifications": 3,
+      "deduped": 0,
+      "actions": 0,
+      "ranAt": "2026-11-08 23:22:25",
+      "candidates": 3,
+      "evaluated": 3,
+      "unknown": 0,
+      "would": 3
+    }
+  },
+  "inbox": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "id": "7",
+          "kind": "rule",
+          "objId": "R-003",
+          "hitId": "RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43",
+          "title": "规则通知：通知来源证明复验",
+          "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+          "time": "2026-11-08 23:22:25",
+          "read": false
+        },
+        {
+          "id": "6",
+          "kind": "rule",
+          "objId": "R-003",
+          "hitId": "RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072",
+          "title": "规则通知：通知来源证明复验",
+          "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+          "time": "2026-11-08 23:22:25",
+          "read": false
+        },
+        {
+          "id": "5",
+          "kind": "rule",
+          "objId": "R-003",
+          "hitId": "RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5",
+          "title": "规则通知：通知来源证明复验",
+          "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+          "time": "2026-11-08 23:22:25",
+          "read": false
+        },
+        {
+          "id": "1",
+          "kind": "rule",
+          "objId": "R-001",
+          "hitId": "RH-892ee1e439abf09f1ef7ac152a320947306ff2f651f733e63a5e169cf1fe",
+          "title": "规则通知：观测指标通知验收",
+          "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+          "time": "2026-11-08 22:36:37",
+          "read": true
+        }
+      ],
+      "total": 4,
+      "page": 1,
+      "size": 10,
+      "unread": 3
+    }
+  },
+  "hits": [
+    {
+      "detail": {
+        "id": "RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43",
+        "ruleId": "R-003",
+        "at": "2026-11-08 23:22:25",
+        "objKind": "priority4_device_20261108",
+        "objId": "3",
+        "objLabel": "缺少上周基线设备",
+        "dims": [],
+        "value": "Id：3",
+        "threshold": "(PriorityDevice.id >= 1.0)",
+        "alertId": null,
+        "result": "已通知",
+        "alert": null,
+        "linkedAction": null,
+        "timeline": [
+          {
+            "time": "2026-11-08 23:22:25",
+            "text": "规则 R-003 v1 命中",
+            "desc": "系统",
+            "status": "done"
+          },
+          {
+            "time": "2026-11-08 23:22:25",
+            "text": "站内通知已送达 U010001 · 7",
+            "desc": "系统",
+            "status": "done"
+          }
+        ],
+        "notification": {
+          "notificationId": "7",
+          "recipientUserId": "U010001",
+          "notificationStatus": "delivered",
+          "deliveredAt": "2026-11-08 23:22:25",
+          "readAt": null
+        }
+      },
+      "lineage": {
+        "root": "[\"runtime\",\"rule\",\"RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43\"]",
+        "nodes": [
+          {
+            "id": "[\"runtime\",\"rule\",\"RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43\"]",
+            "kind": "rule",
+            "code": "RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43",
+            "name": "R-003 · 命中",
+            "status": "已通知",
+            "version": "1",
+            "at": "2026-11-08 23:22:25",
+            "detail": {}
+          },
+          {
+            "id": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"rule\\\",\\\"RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43\\\"]:0:dc2e4ebde6c1c14c\"]",
+            "kind": "source_observation",
+            "code": "[\"runtime\",\"rule\",\"RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43\"]:0:dc2e4ebde6c1c14c",
+            "name": "priority4_device_20261108 · 读取水位",
+            "status": "observed",
+            "version": null,
+            "at": null,
+            "detail": {
+              "objectType": "priority4_device_20261108",
+              "mode": "current-object",
+              "sourceType": "local",
+              "readAt": "2026-11-08 23:22:25"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"rule\\\\\\\",\\\\\\\"RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43\\\\\\\"]:0:dc2e4ebde6c1c14c\\\"]\",\"[\\\"runtime\\\",\\\"rule\\\",\\\"RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43\\\"]\",\"persisted dataSources watermark\"]",
+            "source": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"rule\\\",\\\"RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43\\\"]:0:dc2e4ebde6c1c14c\"]",
+            "target": "[\"runtime\",\"rule\",\"RH-c2bd86a2857d5f74efee23080d2e2ef8772f1e2a09a736629817294eaf43\"]",
+            "kind": "reads",
+            "evidence": "persisted dataSources watermark"
+          }
+        ],
+        "unresolved": [],
+        "scope": "runtime",
+        "notes": [
+          "状态来自真实运行记录，关联只说明已记录的发生关系。执行中、失败、结果未知均不代表业务成功。",
+          "来源水位取运行保存的快照；未保存的历史运行或指标试算不会推测补齐。最多显示100个节点。"
+        ]
+      }
+    },
+    {
+      "detail": {
+        "id": "RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072",
+        "ruleId": "R-003",
+        "at": "2026-11-08 23:22:25",
+        "objKind": "priority4_device_20261108",
+        "objId": "2",
+        "objLabel": "优先验收设备二",
+        "dims": [],
+        "value": "Id：2",
+        "threshold": "(PriorityDevice.id >= 1.0)",
+        "alertId": null,
+        "result": "已通知",
+        "alert": null,
+        "linkedAction": null,
+        "timeline": [
+          {
+            "time": "2026-11-08 23:22:25",
+            "text": "规则 R-003 v1 命中",
+            "desc": "系统",
+            "status": "done"
+          },
+          {
+            "time": "2026-11-08 23:22:25",
+            "text": "站内通知已送达 U010001 · 6",
+            "desc": "系统",
+            "status": "done"
+          }
+        ],
+        "notification": {
+          "notificationId": "6",
+          "recipientUserId": "U010001",
+          "notificationStatus": "delivered",
+          "deliveredAt": "2026-11-08 23:22:25",
+          "readAt": null
+        }
+      },
+      "lineage": {
+        "root": "[\"runtime\",\"rule\",\"RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072\"]",
+        "nodes": [
+          {
+            "id": "[\"runtime\",\"rule\",\"RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072\"]",
+            "kind": "rule",
+            "code": "RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072",
+            "name": "R-003 · 命中",
+            "status": "已通知",
+            "version": "1",
+            "at": "2026-11-08 23:22:25",
+            "detail": {}
+          },
+          {
+            "id": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"rule\\\",\\\"RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072\\\"]:0:dc2e4ebde6c1c14c\"]",
+            "kind": "source_observation",
+            "code": "[\"runtime\",\"rule\",\"RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072\"]:0:dc2e4ebde6c1c14c",
+            "name": "priority4_device_20261108 · 读取水位",
+            "status": "observed",
+            "version": null,
+            "at": null,
+            "detail": {
+              "objectType": "priority4_device_20261108",
+              "mode": "current-object",
+              "sourceType": "local",
+              "readAt": "2026-11-08 23:22:25"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"rule\\\\\\\",\\\\\\\"RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072\\\\\\\"]:0:dc2e4ebde6c1c14c\\\"]\",\"[\\\"runtime\\\",\\\"rule\\\",\\\"RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072\\\"]\",\"persisted dataSources watermark\"]",
+            "source": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"rule\\\",\\\"RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072\\\"]:0:dc2e4ebde6c1c14c\"]",
+            "target": "[\"runtime\",\"rule\",\"RH-e8667a3f113e768780663d408f741130c5d502b404229982310e5b8b6072\"]",
+            "kind": "reads",
+            "evidence": "persisted dataSources watermark"
+          }
+        ],
+        "unresolved": [],
+        "scope": "runtime",
+        "notes": [
+          "状态来自真实运行记录，关联只说明已记录的发生关系。执行中、失败、结果未知均不代表业务成功。",
+          "来源水位取运行保存的快照；未保存的历史运行或指标试算不会推测补齐。最多显示100个节点。"
+        ]
+      }
+    },
+    {
+      "detail": {
+        "id": "RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5",
+        "ruleId": "R-003",
+        "at": "2026-11-08 23:22:25",
+        "objKind": "priority4_device_20261108",
+        "objId": "1",
+        "objLabel": "优先验收设备一",
+        "dims": [],
+        "value": "Id：1",
+        "threshold": "(PriorityDevice.id >= 1.0)",
+        "alertId": null,
+        "result": "已通知",
+        "alert": null,
+        "linkedAction": null,
+        "timeline": [
+          {
+            "time": "2026-11-08 23:22:25",
+            "text": "规则 R-003 v1 命中",
+            "desc": "系统",
+            "status": "done"
+          },
+          {
+            "time": "2026-11-08 23:22:25",
+            "text": "站内通知已送达 U010001 · 5",
+            "desc": "系统",
+            "status": "done"
+          }
+        ],
+        "notification": {
+          "notificationId": "5",
+          "recipientUserId": "U010001",
+          "notificationStatus": "delivered",
+          "deliveredAt": "2026-11-08 23:22:25",
+          "readAt": null
+        }
+      },
+      "lineage": {
+        "root": "[\"runtime\",\"rule\",\"RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5\"]",
+        "nodes": [
+          {
+            "id": "[\"runtime\",\"rule\",\"RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5\"]",
+            "kind": "rule",
+            "code": "RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5",
+            "name": "R-003 · 命中",
+            "status": "已通知",
+            "version": "1",
+            "at": "2026-11-08 23:22:25",
+            "detail": {}
+          },
+          {
+            "id": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"rule\\\",\\\"RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5\\\"]:0:dc2e4ebde6c1c14c\"]",
+            "kind": "source_observation",
+            "code": "[\"runtime\",\"rule\",\"RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5\"]:0:dc2e4ebde6c1c14c",
+            "name": "priority4_device_20261108 · 读取水位",
+            "status": "observed",
+            "version": null,
+            "at": null,
+            "detail": {
+              "objectType": "priority4_device_20261108",
+              "mode": "current-object",
+              "sourceType": "local",
+              "readAt": "2026-11-08 23:22:25"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"rule\\\\\\\",\\\\\\\"RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5\\\\\\\"]:0:dc2e4ebde6c1c14c\\\"]\",\"[\\\"runtime\\\",\\\"rule\\\",\\\"RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5\\\"]\",\"persisted dataSources watermark\"]",
+            "source": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"rule\\\",\\\"RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5\\\"]:0:dc2e4ebde6c1c14c\"]",
+            "target": "[\"runtime\",\"rule\",\"RH-cb4329171e157e8193a8a55376144c8448ba6f0a6a585bbaeb889609a4f5\"]",
+            "kind": "reads",
+            "evidence": "persisted dataSources watermark"
+          }
+        ],
+        "unresolved": [],
+        "scope": "runtime",
+        "notes": [
+          "状态来自真实运行记录，关联只说明已记录的发生关系。执行中、失败、结果未知均不代表业务成功。",
+          "来源水位取运行保存的快照；未保存的历史运行或指标试算不会推测补齐。最多显示100个节点。"
+        ]
+      }
+    }
+  ],
+  "passed": true,
+  "verifiedAfterRunWithoutReexecution": true
+}

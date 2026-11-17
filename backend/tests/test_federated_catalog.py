@@ -162,6 +162,7 @@ def mirror_fixture(monkeypatch, state):
 def test_mirror_source_reloads_metadata_and_health_does_not_change_contract(monkeypatch):
     from app.modules.data.models import ExternalMirrorState
     state = SimpleNamespace(object_code="State", complete=True, status="succeeded", active_run_id=1,
+        lock_version=1, binding_signature="synthetic-binding",
         cursor_value={"deletionsAligned": True, "dataCheckedAt": "fresh-full", "cdc": {"phase": "streaming"}})
     session, viewer = mirror_fixture(monkeypatch, state)
     full = asyncio.run(catalog.build_catalog(session, viewer))
@@ -171,6 +172,7 @@ def test_mirror_source_reloads_metadata_and_health_does_not_change_contract(monk
     assert statement.column_descriptions[0]["entity"] is ExternalMirrorState
     assert statement.get_execution_options()["populate_existing"] is True
     state = SimpleNamespace(object_code="State", complete=False, status="running", active_run_id=2,
+        lock_version=2, binding_signature="synthetic-binding",
         cursor_value={"dataCheckedAt": "fresh-running"})
     session, viewer = mirror_fixture(monkeypatch, state)
     running = asyncio.run(catalog.build_catalog(session, viewer))

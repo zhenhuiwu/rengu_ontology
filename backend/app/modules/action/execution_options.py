@@ -7,7 +7,7 @@ from app.core.errors import AppError
 from app.modules.action.models import TypeStatus
 from app.modules.event.models import EventType
 from app.modules.functions.models import FnVersion, Function
-from app.modules.integration.action_edits import WRITABLE, object_binding, relation_binding
+from app.modules.integration.action_edits import object_binding, relation_binding, writable_columns
 from app.modules.integration.adapters import get_adapter
 from app.modules.integration.models import ExtSystem
 from app.modules.static.models import LinkType, ObjectStatus, ObjectType
@@ -42,12 +42,12 @@ async def action_operation_objects(session, definition, *, cache=None):
     found = {}
     identities = [definition.get("targetKind")]
     for edit in definition.get("writeback", {}).get("edits", []):
-        if edit.get("op") == "关联":
+        if edit.get("op") in ("关联", "解绑"):
             relation = await resolve("relation", edit.get("obj"))
             if relation is not None:
                 _, src, _, dst, _, _ = relation
                 found[src.code], found[dst.code] = src, dst
-        else:
+        elif edit.get("obj") and edit.get("obj") != "*":
             identities.append(edit.get("obj"))
     for effect in definition.get("writeback", {}).get("effects", []):
         if effect.get("kind") == "事件":
@@ -78,22 +78,30 @@ async def execution_options(session):
             obj, governed = await object_binding(session, identity)
         except AppError:
             continue
-        writable = governed.write_columns if governed.write_columns is not None else WRITABLE.get(obj.code, set())
+        from app.modules.integration.action_edits import is_user_editable_mirror
+        user_mirror = is_user_editable_mirror(obj, governed)
+        writable = writable_columns(obj, governed, allow_user_edit_mirror=True)
         if not writable:
             continue
+        declared_cols = {getattr(c, "name", None) for c in governed.columns.values()}
         objects.append(
             {
                 "id": obj.code,
                 "name": obj.display_name,
                 "api": obj.api_name,
                 "properties": [
-                    {"api": p.api_name, "name": p.display_name, "type": p.data_type}
+                    {"api": p.api_name, "name": p.display_name, "type": p.data_type, "pk": bool(p.is_pk or p.api_name == obj.pk_property)}
                     for p in obj.properties
-                    if (p.backing_column or p.source_column) in writable
-                    and not p.is_pk
-                    and not p.is_sensitive
+                    if not p.is_sensitive
                     and p.visibility != "hidden"
-                    and (p.backing_column or p.source_column) in {getattr(c, "name", None) for c in governed.columns.values()}
+                    and not p.transform
+                    and (
+                        bool(p.is_pk or p.api_name == obj.pk_property)
+                        or (
+                            (p.source_column if user_mirror else (p.backing_column or p.source_column)) in writable
+                            and (user_mirror or (p.backing_column or p.source_column) in declared_cols)
+                        )
+                    )
                 ],
             }
         )

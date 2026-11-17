@@ -1,0 +1,157 @@
+{
+  "steps": [
+    {
+      "name": "trial:ReliabilityDevice",
+      "status": 200,
+      "data": {
+        "mode": "snapshot",
+        "anchor": "1794029816.bca8dfeac74b4ed0732de8e463866014bd48e75dfeab4dbacaf3ee8e29061562.7538e0d22618ee2722b8621fb2ad19e21f79df6a1d4b3403c55747c8d6f22a48",
+        "ranAt": "2026-11-07 13:36:56",
+        "ruleVersion": 2,
+        "candidates": 3,
+        "evaluated": 3,
+        "unknown": 0,
+        "filtered": 0,
+        "would": 1,
+        "actual": null,
+        "added": null,
+        "removed": null,
+        "deduped": null,
+        "dedupeReason": "缺少可靠历史基线，未模拟去重",
+        "notice": "按当前可见对象数据计算条件；不重建历史状态、不模拟调度，不计算新增/减少命中或冷却去重。",
+        "samples": [
+          {
+            "key": "snapshot:19061",
+            "at": "2026-11-07 13:36:56",
+            "objKind": "ReliabilityDevice",
+            "objId": "3",
+            "objLabel": "fixture-device-3",
+            "dims": [],
+            "value": "Score：45",
+            "diff": "条件满足（未执行动作）"
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "size": 10
+      }
+    },
+    {
+      "name": "trial:ReliabilityDeviceView",
+      "status": 200,
+      "data": {
+        "mode": "snapshot",
+        "anchor": "1794029817.bc2a2ebe5810f1866c49601edda417469ffe763ffc603e80a21f97c70642e3e0.2c4dae39e3a63f4d1fff2e65f705f195ea3ff6c4c35c3e65311343a7c857050f",
+        "ranAt": "2026-11-07 13:36:57",
+        "ruleVersion": 2,
+        "candidates": 3,
+        "evaluated": 3,
+        "unknown": 0,
+        "filtered": 0,
+        "would": 1,
+        "actual": null,
+        "added": null,
+        "removed": null,
+        "deduped": null,
+        "dedupeReason": "缺少可靠历史基线，未模拟去重",
+        "notice": "按当前可见对象数据计算条件；不重建历史状态、不模拟调度，不计算新增/减少命中或冷却去重。",
+        "samples": [
+          {
+            "key": "snapshot:19064",
+            "at": "2026-11-07 13:36:57",
+            "objKind": "ReliabilityDeviceView",
+            "objId": "3",
+            "objLabel": "fixture-device-3",
+            "dims": [],
+            "value": "Score：45",
+            "diff": "条件满足（未执行动作）"
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "size": 10
+      }
+    },
+    {
+      "name": "trial:MirrorDeviceObservation",
+      "status": 200,
+      "data": {
+        "mode": "snapshot",
+        "anchor": "1794029817.8ccb33918b94f7225a0b65202e3e99ea9a5f59e2e0dcc2c0f815ca6bc02c345a.1d76214281f2bbf79bc5294a6540fd64b51ed1dc7d83d1461194a5f57465b24b",
+        "ranAt": "2026-11-07 13:36:57",
+        "ruleVersion": 2,
+        "candidates": 4,
+        "evaluated": 4,
+        "unknown": 0,
+        "filtered": 0,
+        "would": 1,
+        "actual": null,
+        "added": null,
+        "removed": null,
+        "deduped": null,
+        "dedupeReason": "缺少可靠历史基线，未模拟去重",
+        "notice": "按当前可见对象数据计算条件；不重建历史状态、不模拟调度，不计算新增/减少命中或冷却去重。",
+        "samples": [
+          {
+            "key": "snapshot:M999",
+            "at": "2026-11-07 13:36:57",
+            "objKind": "MirrorDeviceObservation",
+            "objId": "M999",
+            "objLabel": "M999",
+            "dims": [],
+            "value": "temperature：99",
+            "diff": "条件满足（未执行动作）"
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "size": 10
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "template": {
+    "id": "reading_high",
+    "name": "共享读数高值验收",
+    "level": "中",
+    "logic": "且",
+    "dedupe": "",
+    "output": "告警",
+    "enabled": true,
+    "trigger": {
+      "cron": "0 8 * * *",
+      "kind": "定时",
+      "events": {},
+      "timezone": "Asia/Shanghai",
+      "catchupMinutes": 0
+    },
+    "bindings": {},
+    "cooldown": "不重复",
+    "conditions": [
+      {
+        "op": ">=",
+        "value": 45,
+        "propertyId": "shared_reading_verify"
+      }
+    ],
+    "description": "",
+    "compiledRules": [
+      {
+        "name": "共享读数高值验收 · 可靠性验收设备",
+        "ruleId": "IR-8e974a76a7f18905db07d9da9ba71",
+        "objectType": "ReliabilityDevice"
+      },
+      {
+        "name": "共享读数高值验收 · 可靠性验收设备视图",
+        "ruleId": "IR-69f36df193af1058e1ceece8123c8",
+        "objectType": "ReliabilityDeviceView"
+      },
+      {
+        "name": "共享读数高值验收 · 镜像设备 ES 状态",
+        "ruleId": "IR-c07ef15855bf098b0366d304622e3",
+        "objectType": "MirrorDeviceObservation"
+      }
+    ]
+  },
+  "passed": true
+}

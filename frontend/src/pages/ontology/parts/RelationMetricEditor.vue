@@ -4,6 +4,9 @@ import { definitionProperties, definitionContext, type DefinitionOption, type De
 const props = defineProps<{ plan: RelationMetricPlan; objects: DefinitionOption[]; links: DefinitionOption[]; disabled?: boolean }>();
 const emit = defineEmits<{ fields: [fields: { value: string; label: string; type: string }[]]; invalid: [message: string] }>();
 const properties = ref<Record<string, DefinitionProperty[]>>({});
+const section = ref('paths'), selectedMeasure = ref(0), expressionMode = ref('basic');
+const visibleMeasures = computed(() => props.plan.measures.map((measure, index) => ({ measure, index })).filter(entry => entry.index === selectedMeasure.value));
+watch(() => props.plan.measures.length, length => { selectedMeasure.value = Math.min(selectedMeasure.value, Math.max(0, length - 1)); });
 const error = ref(''), loading = ref(false);
 const parent = ref(props.plan.root.alias), relation = ref(''), joinKind = ref<'inner' | 'left'>('left');
 const publishedObjects = computed(() => props.objects.filter(o => o.status === '已发布'));
@@ -80,22 +83,49 @@ function addMeasure() {
   let index = 1;
   while (props.plan.measures.some(m => m.id === `m${index}`)) index++;
   props.plan.measures.push({ id: `m${index}`, aggregation: 'sum', expression: '', grain: [props.plan.root.alias], allocation: 'exclusive' });
+  selectedMeasure.value = props.plan.measures.length - 1; section.value = 'measures';
 }
 function addDimension() {
   let index = 1;
   while (props.plan.dimensions.some(d => d.id === `d${index}`)) index++;
   props.plan.dimensions.push({ id: `d${index}`, label: '', field: '' });
+  section.value = 'dimensions';
 }
+function focusInvalid() {
+  if (!props.plan.root.objectType) { section.value = 'paths'; return; }
+  const measureIndex = props.plan.measures.findIndex((measure, index) =>
+    !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(measure.id)
+    || props.plan.measures.findIndex(other => other.id === measure.id) !== index
+    || (measure.aggregation !== 'count' && !measure.expression?.trim())
+    || !measure.grain.length || measure.grain.length > 4
+    || measure.grain.some(alias => !nodes.value.some(node => node.alias === alias)));
+  if (!props.plan.measures.length || props.plan.measures.length > 16 || measureIndex >= 0) {
+    section.value = 'measures'; selectedMeasure.value = Math.max(0, measureIndex); expressionMode.value = 'basic';
+    return;
+  }
+  if (props.plan.dimensions.length > 6 || props.plan.dimensions.some((dimension, index) =>
+    !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(dimension.id) || !dimension.label.trim()
+    || props.plan.dimensions.findIndex(other => other.id === dimension.id) !== index
+    || !fields.value.some(field => field.value === dimension.field))) {
+    section.value = 'dimensions';
+    return;
+  }
+  section.value = 'paths';
+}
+
+defineExpose({ focusInvalid });
 </script>
 
 <template>
   <div class="relation-metric-editor">
     <a-alert v-if="error" type="error" :message="error" show-icon />
+    <a-tabs v-model:active-key="section" class="relation-editor-tabs">
+      <a-tab-pane key="paths" tab="关系路径">
     <a-form-item label="起始对象" required><a-select v-model:value="plan.root.objectType" :disabled="disabled || !!plan.joins.length" show-search option-filter-prop="label" placeholder="选择已发布对象" :options="publishedObjects.map(o => ({ value: o.id, label: `${o.name}（${o.api}）` }))" /></a-form-item>
     <div class="rm-heading"><strong>关系路径</strong><span class="t-12 c-3">根对象 {{ plan.root.alias }} · 最多4跳、8个对象</span></div>
     <p class="t-12 c-3">自关系按不同对象角色配置；多对多按贡献身份去重，含中间对象的关系须逐跳添加。ES明细沿已发布关系的有界父键读取，每项度量独立聚合。</p>
     <div v-for="join in plan.joins" :key="join.alias" class="rm-path">
-      <span>{{ join.parent }} → {{ links.find(l => l.id === join.relation)?.name ?? join.relation }} · {{ join.direction === 'forward' ? '正向' : '反向' }} → {{ nodeOptions.find(n => n.value === join.alias)?.label }}</span>
+      <span :title="`${join.parent} → ${links.find(link => link.id === join.relation)?.name || join.relation} → ${join.alias}`">{{ join.parent }} → {{ links.find(l => l.id === join.relation)?.name ?? join.relation }} · {{ join.direction === 'forward' ? '正向' : '反向' }} → {{ nodeOptions.find(n => n.value === join.alias)?.label }}</span>
       <a-select v-model:value="join.kind" aria-label="关联方式" :disabled="disabled" :options="[{ value: 'left', label: '保留未关联对象' }, { value: 'inner', label: '只保留匹配对象' }]" />
       <a-button size="small" :disabled="disabled" @click="removeJoin(join.alias)">移除分支</a-button>
     </div>
@@ -105,19 +135,27 @@ function addDimension() {
       <a-select v-model:value="joinKind" aria-label="新增关联方式" :disabled="disabled" :options="[{ value: 'left', label: '保留未关联对象' }, { value: 'inner', label: '只保留匹配对象' }]" />
       <a-button :disabled="disabled || !relation || plan.joins.length >= 7" @click="addJoin">添加关联</a-button>
     </div>
+      </a-tab-pane>
+      <a-tab-pane key="measures" tab="度量与粒度">
     <div class="rm-heading"><strong>度量与贡献粒度</strong><a-button size="small" :disabled="disabled || plan.measures.length >= 16" @click="addMeasure">新增度量</a-button></div>
     <p class="t-12 c-3">按贡献对象主键组合去重后聚合。跨组归属决定同一贡献记录能否在不同分组重复计入。</p>
-    <div v-for="(measure, i) in plan.measures" :key="i" class="rm-card">
+    <a-select v-model:value="selectedMeasure" aria-label="编辑度量" :options="plan.measures.map((measure,index) => ({value:index,label:measure.id}))" class="rm-measure-choice" />
+    <div v-for="entry in visibleMeasures" :key="entry.index" class="rm-card">
+      <a-radio-group v-model:value="expressionMode" :options="[{value:'basic',label:'度量设置'},{value:'expression',label:'行表达式'}]" class="rm-expression-mode" />
+      <template v-if="expressionMode === 'basic'">
       <div class="rm-grid">
-        <a-form-item label="度量编码" required><a-input v-model:value="measure.id" :disabled="disabled" :maxlength="32" /></a-form-item>
-        <a-form-item label="聚合方式"><a-select v-model:value="measure.aggregation" :disabled="disabled" :options="aggregations" /></a-form-item>
-        <a-form-item label="贡献对象" required><a-select v-model:value="measure.grain" mode="multiple" :disabled="disabled" :options="nodeOptions" /></a-form-item>
-        <a-form-item label="跨组归属"><a-select v-model:value="measure.allocation" :disabled="disabled" :options="[{ value: 'exclusive', label: '禁止跨组' }, { value: 'per_group', label: '每组独立' }]" /></a-form-item>
+        <a-form-item label="度量编码" required><a-input v-model:value="entry.measure.id" :disabled="disabled" :maxlength="32" /></a-form-item>
+        <a-form-item label="聚合方式"><a-select v-model:value="entry.measure.aggregation" :disabled="disabled" :options="aggregations" /></a-form-item>
+        <a-form-item label="贡献对象" required><a-select v-model:value="entry.measure.grain" mode="multiple" max-tag-count="responsive" :disabled="disabled" :options="nodeOptions" /></a-form-item>
+        <a-form-item label="跨组归属"><a-select v-model:value="entry.measure.allocation" :disabled="disabled" :options="[{ value: 'exclusive', label: '禁止跨组' }, { value: 'per_group', label: '每组独立' }]" /></a-form-item>
       </div>
-      <a-form-item label="度量字段" :extra="measure.aggregation === 'count' ? '留空时按贡献粒度计数' : undefined"><a-select :value="fields.some(f => f.value === measure.expression) ? measure.expression : undefined" allow-clear show-search option-filter-prop="label" :disabled="disabled" placeholder="选择真实对象属性" :options="['count', 'count_distinct', 'min', 'max'].includes(measure.aggregation) ? fields : numericFields" @change="(value: string | undefined) => measure.expression = value || ''" /></a-form-item>
-      <a-collapse ghost><a-collapse-panel key="expression" header="高级行表达式"><a-form-item label="表达式"><a-textarea v-model:value="measure.expression" :disabled="disabled" :rows="2" placeholder="选择字段，或填写由字段和算术运算组成的行表达式" /></a-form-item><a-select :value="undefined" show-search option-filter-prop="label" :disabled="disabled" placeholder="插入字段" :options="fields" @change="(value: string) => measure.expression = `${measure.expression || ''}${value}`" /></a-collapse-panel></a-collapse>
-      <a-button size="small" :disabled="disabled" @click="plan.measures.splice(i, 1)">移除度量</a-button>
+      <a-form-item label="度量字段" :extra="entry.measure.aggregation === 'count' ? '留空时按贡献粒度计数' : undefined"><a-select :value="fields.some(f => f.value === entry.measure.expression) ? entry.measure.expression : undefined" allow-clear show-search option-filter-prop="label" :disabled="disabled" placeholder="选择真实对象属性" :options="['count', 'count_distinct', 'min', 'max'].includes(entry.measure.aggregation) ? fields : numericFields" @change="(value: string | undefined) => entry.measure.expression = value || ''" /></a-form-item>
+            </template>
+      <div v-else class="rm-expression-editor"><a-form-item label="表达式"><a-textarea v-model:value="entry.measure.expression" :disabled="disabled" :rows="2" placeholder="选择字段，或填写由字段和算术运算组成的行表达式" /></a-form-item><a-select :value="undefined" show-search option-filter-prop="label" :disabled="disabled" placeholder="插入字段" :options="fields" @change="(value: string) => entry.measure.expression = `${entry.measure.expression || ''}${value}`" /></div>
+      <a-button size="small" :disabled="disabled" @click="plan.measures.splice(entry.index, 1)">移除度量</a-button>
     </div>
+      </a-tab-pane>
+      <a-tab-pane key="dimensions" tab="查询分组">
     <div class="rm-heading"><strong>可查询分组</strong><a-button size="small" :disabled="disabled || plan.dimensions.length >= 6" @click="addDimension">新增分组</a-button></div>
     <div v-for="(dimension, i) in plan.dimensions" :key="i" class="rm-dimension">
       <a-input v-model:value="dimension.id" aria-label="分组编码" :disabled="disabled" placeholder="分组编码" :maxlength="32" />
@@ -125,15 +163,24 @@ function addDimension() {
       <a-select v-model:value="dimension.field" aria-label="分组字段" :disabled="disabled" show-search option-filter-prop="label" placeholder="真实对象属性" :options="fields" />
       <a-button size="small" :disabled="disabled" @click="plan.dimensions.splice(i, 1)">移除</a-button>
     </div>
+      </a-tab-pane>
+    </a-tabs>
     <a-alert v-if="validation && !loading && !error" type="warning" :message="validation" show-icon />
   </div>
 </template>
 
 <style scoped>
-.relation-metric-editor { display: grid; gap: 12px; }
+.relation-metric-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: var(--space-3); }
+.relation-editor-tabs { flex: 1; min-height: 0; }
+.relation-editor-tabs :deep(.ant-tabs-content-holder) { flex: 1; min-height: 0; }
+.relation-editor-tabs :deep(.ant-tabs-content), .relation-editor-tabs :deep(.ant-tabs-tabpane) { height: 100%; min-height: 0; }
+.rm-expression-mode { margin-bottom: var(--space-3); }
+.rm-expression-editor { display: grid; gap: var(--space-3); }
+.rm-measure-choice { width: min(400px, 100%); margin-bottom: var(--space-3); }
+
 .rm-heading, .rm-path { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .rm-path { padding: 10px 12px; border: var(--border); border-radius: var(--radius); }
-.rm-path > span { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
+.rm-path > span { flex: 1; min-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rm-path .ant-select { min-width: 170px; }
 .rm-add-path { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(180px, 2fr) 170px auto; gap: 8px; }
 .rm-card { border: var(--border); border-radius: var(--radius); padding: 12px; background: var(--g2); }

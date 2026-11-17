@@ -1,0 +1,17 @@
+{
+  "offlineOnly": true,
+  "databaseConnected": false,
+  "requiredStartingRevision": "data_0067_mirror_history",
+  "targetRevision": "qa_0070_goal_read_budget",
+  "newTables": [
+    "qa_task",
+    "qa_task_step"
+  ],
+  "businessRowsModified": false,
+  "businessTablesAltered": false,
+  "existingTableDestruction": false,
+  "transactional": true,
+  "sha256": "51baf6f65b7845427db7f179281d977b20654050acc6e307a2db8e143eff484d",
+  "sqlFile": "2026-11-11-qa-0068-0070.sql",
+  "liveApplyAuthorized": false
+}

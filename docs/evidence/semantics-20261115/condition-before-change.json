@@ -1,0 +1,179 @@
+{
+  "path": "/api/ontology/v1/business-conditions/BC-084bd29f979e44dd83c0/evaluate",
+  "ontology": "23",
+  "status": 200,
+  "body": {
+    "kind": "all",
+    "truth": "false",
+    "children": [
+      {
+        "kind": "condition",
+        "condition": "BC-d4b3c9ea13e54d338ffe",
+        "version": 1,
+        "truth": "false",
+        "children": [
+          {
+            "kind": "all",
+            "truth": "false",
+            "children": [
+              {
+                "kind": "field",
+                "field": "location",
+                "operator": "notNull",
+                "expected": "",
+                "truth": "true",
+                "reason": null,
+                "fact": {
+                  "status": "observed",
+                  "value": "",
+                  "objectType": "oa_795827e4",
+                  "dataType": "string",
+                  "objectId": "OA-aa923ca52642414f214cf703",
+                  "field": "location",
+                  "observedAt": "2026-11-15T05:02:13.350374+00:00",
+                  "sources": [
+                    {
+                      "objectType": "oa_795827e4",
+                      "readMode": "sql",
+                      "sourceType": "PostgreSQL",
+                      "table": "office_business_assets",
+                      "readAt": "2026-11-15 13:02:13"
+                    }
+                  ],
+                  "complete": true
+                }
+              },
+              {
+                "kind": "field",
+                "field": "location",
+                "operator": "ne",
+                "expected": "",
+                "truth": "false",
+                "reason": null,
+                "fact": {
+                  "status": "observed",
+                  "value": "",
+                  "objectType": "oa_795827e4",
+                  "dataType": "string",
+                  "objectId": "OA-aa923ca52642414f214cf703",
+                  "field": "location",
+                  "observedAt": "2026-11-15T05:02:13.350374+00:00",
+                  "sources": [
+                    {
+                      "objectType": "oa_795827e4",
+                      "readMode": "sql",
+                      "sourceType": "PostgreSQL",
+                      "table": "office_business_assets",
+                      "readAt": "2026-11-15 13:02:13"
+                    }
+                  ],
+                  "complete": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "field",
+        "field": "archived",
+        "operator": "eq",
+        "expected": false,
+        "truth": "true",
+        "reason": null,
+        "fact": {
+          "status": "observed",
+          "value": false,
+          "objectType": "oa_795827e4",
+          "dataType": "boolean",
+          "objectId": "OA-aa923ca52642414f214cf703",
+          "field": "archived",
+          "observedAt": "2026-11-15T05:02:13.350374+00:00",
+          "sources": [
+            {
+              "objectType": "oa_795827e4",
+              "readMode": "sql",
+              "sourceType": "PostgreSQL",
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 13:02:13"
+            }
+          ],
+          "complete": true
+        }
+      }
+    ],
+    "condition": "BC-084bd29f979e44dd83c0",
+    "version": 1,
+    "objectType": "oa_795827e4",
+    "objectId": "OA-aa923ca52642414f214cf703",
+    "observedAt": "2026-11-15T05:02:13.350374+00:00",
+    "sources": [
+      {
+        "objectType": "oa_795827e4",
+        "readMode": "sql",
+        "sourceType": "PostgreSQL",
+        "table": "office_business_assets",
+        "readAt": "2026-11-15 13:02:13"
+      }
+    ],
+    "facts": {
+      "location": {
+        "status": "observed",
+        "value": "",
+        "objectType": "oa_795827e4",
+        "dataType": "string",
+        "objectId": "OA-aa923ca52642414f214cf703",
+        "field": "location",
+        "observedAt": "2026-11-15T05:02:13.350374+00:00",
+        "sources": [
+          {
+            "objectType": "oa_795827e4",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 13:02:13"
+          }
+        ],
+        "complete": true
+      },
+      "archived": {
+        "status": "observed",
+        "value": false,
+        "objectType": "oa_795827e4",
+        "dataType": "boolean",
+        "objectId": "OA-aa923ca52642414f214cf703",
+        "field": "archived",
+        "observedAt": "2026-11-15T05:02:13.350374+00:00",
+        "sources": [
+          {
+            "objectType": "oa_795827e4",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 13:02:13"
+          }
+        ],
+        "complete": true
+      }
+    },
+    "complete": true,
+    "conditionCodes": [
+      "BC-084bd29f979e44dd83c0",
+      "BC-d4b3c9ea13e54d338ffe"
+    ],
+    "definitionVersions": [
+      {
+        "id": "BC-084bd29f979e44dd83c0",
+        "version": 1
+      },
+      {
+        "id": "BC-d4b3c9ea13e54d338ffe",
+        "version": 1
+      }
+    ],
+    "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+    "semanticsVersion": 2,
+    "observationId": "CO-a96b10247abf4795b1a73f2968a4ce9b"
+  },
+  "at": "2026-11-15T05:02:13.394Z"
+}

@@ -10,11 +10,12 @@ import pytest
 import yaml
 from sqlalchemy import select
 
+from app.core import clock
 from app.modules.action.models import ActionParam
 from app.modules.admin.models import SysUser
 from app.modules.event.models import EventPayloadField, EventSource
-from app.modules.functions.models import FnParam, Function
-from tests.qa_access_support import seed_qa_access
+from app.modules.functions.models import FnParam, FnVersion, Function
+from tests.qa_access_support import seed_qa_access, use_transaction_local_reader
 from tests.test_event_ingress import event_type
 from tests.test_palantir_machine import execute, key, service_key
 from tests.test_palantir_policy import set_policy
@@ -86,6 +87,11 @@ async def extras(runtime):  # noqa: F811
         EventPayloadField(event_type_id=et.id, seq=0, name="等级", api="level", type="整数", required=True)
     )
     for fn in fns:
+        if fn.status == "published":
+            session.add(FnVersion(
+                function_id=fn.id, ver="v1.0.0", at=clock.now(), author_id=owner, note="测试发布",
+                snapshot={"name": fn.name, "code": fn.code_text, "timeoutS": fn.timeout_s},
+            ))
         session.add_all(
             [
                 FnParam(function_id=fn.id, direction="in", seq=0, name="price", type="float", desc="单价"),
@@ -111,10 +117,11 @@ ALL = ["meta:read", "objects:read", "actions:execute", "events:ingest", "functio
 
 
 # ---------- 对象查询 ----------
-async def test_objects_query_reuses_explore_and_row_scope(users, client):
+async def test_objects_query_reuses_explore_and_row_scope(users, client, monkeypatch):
     await seed_qa_access(users)
     await bind_fixture_members(users)  # 授权后重算工作空间成员角色
     await users.flush()
+    use_transaction_local_reader(monkeypatch, users)
     human = await client.post(
         "/api/qa/v1/object-types/store/search",
         json={"size": 200, "with_facets": False},
@@ -157,6 +164,29 @@ async def test_function_invoke_alias_published_only(extras, client):
     meta = {**(await key(client, ["meta:read"])), **ONT}
     denied = await client.post(f"{API}/machine/functions/FN-OPS-1:invoke", json={"input": {}}, headers=meta)
     assert denied.status_code == 403
+
+
+async def test_machine_function_uses_fixed_snapshot_and_rejects_wrong_json_types(extras, client):
+    session, _, _ = extras
+    fn = await session.scalar(select(Function).where(Function.code == "FN-OPS-1"))
+    session.add(FnVersion(
+        function_id=fn.id, ver="v2.0.0", at=clock.now(), author_id=fn.owner_id, note="固定版本验收",
+        snapshot={"name": "calculate", "timeoutS": 5,
+                  "code": "def calculate(price: float, qty: int) -> float:\n    return price + qty"},
+    ))
+    await session.flush()
+    auth = {**(await key(client, ["functions:invoke"])), **ONT}
+    url = f"{API}/machine/functions/FN-OPS-1:invoke"
+    for version, expected, selected in ((None, 6.5, "v2.0.0"), ("v1.0.0", 10.0, "v1.0.0")):
+        options = {"version": version} if version else {}
+        result = await client.post(url, headers=auth, json={"input": {"price": 2.5, "qty": 4}, **options})
+        assert result.status_code == 200 and result.json()["output"] == expected, result.text
+        assert result.json()["version"] == selected
+        for inputs, code in (({"price": "2.5", "qty": 4}, "FUNCTION_TYPE_INVALID"),
+                             ({"price": 2.5, "qty": True}, "FUNCTION_TYPE_INVALID"),
+                             ({"price": 2.5}, "FUNCTION_INPUT_INVALID")):
+            invalid = await client.post(url, headers=auth, json={"input": inputs, **options})
+            assert invalid.status_code == 422 and invalid.json()["code"] == code, invalid.text
 
 
 # ---------- 工具清单 ----------
@@ -217,7 +247,7 @@ async def test_tools_take_enum_and_events_from_capability_catalog(extras, client
 async def test_tools_respect_key_scopes_allowlists_and_policy(extras, client):
     session, action, _ = extras
     only_local = await key(client, ["meta:read", "actions:execute"], actionTypes=["ops_local"])
-    assert set(by_name(await tools_of(client, only_local))) == {"action_OpsLocal"}
+    assert set(by_name(await tools_of(client, only_local))) == {"action_OpsLocal", "get_action_run"}
     events = await key(client, ["meta:read", "events:ingest"], eventTypes=["OpsSignal"])
     assert set(by_name(await tools_of(client, events))) == {"event_OpsSignal"}
     fns = await key(client, ["meta:read", "functions:invoke"])
@@ -266,8 +296,11 @@ async def test_action_intent_eval_set_matches_tool_export(extras, client):
         if expect.get("tool"):
             assert expect["tool"] in tools, case["id"]
             schema = tools[expect["tool"]]["inputSchema"]
+        args = dict(expect.get("args") or {})
+        if args.get("expectedTypeVersion") == "$binding.version":
+            args["expectedTypeVersion"] = body["bindings"][expect["tool"]]["version"]
         if expect["kind"] in ("call", "confirm"):
-            assert valid(schema, expect["args"]) == [], (case["id"], valid(schema, expect["args"]))
+            assert valid(schema, args) == [], (case["id"], valid(schema, args))
         if expect["kind"] == "clarify" and expect.get("tool"):
             for missing in expect["missing"]:
                 node = schema
@@ -281,6 +314,6 @@ async def test_action_intent_eval_set_matches_tool_export(extras, client):
                 assert done.json()["status"] == "成功", (case["id"], done.text)
             bind = body["bindings"][expect["tool"]]
             res = await client.post(
-                bind["path"], json=expect["args"], headers={**auth, **ONT, "Idempotency-Key": uuid4().hex}
+                bind["path"], json=args, headers={**auth, **ONT, "Idempotency-Key": uuid4().hex}
             )
             assert res.status_code == 201 and res.json()["status"] == "待确认", (case["id"], res.text)

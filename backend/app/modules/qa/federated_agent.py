@@ -300,7 +300,7 @@ def result_snapshot(result, catalog, question):
 
 
 async def run_plan(session, conn, llm, user, catalog, initial, question, *, on_status=None,
-                   previous=None, started_at=None, planning_messages=None, generation_budget=None):
+                   previous=None, started_at=None, planning_messages=None, generation_budget=None, repair=True):
     from app.modules.qa.federated_query import Executor
     from app.modules.qa.generation_budget import GenerationBudget
 
@@ -428,6 +428,8 @@ async def run_plan(session, conn, llm, user, catalog, initial, question, *, on_s
                                       "context": deepcopy(context)}
                         execution = {**result["execution"], "kind": "federated-query-v1",
                                      "catalogFingerprint": catalog["fingerprint"], "plan": normalized}
+                        if "objectScope" in catalog:
+                            execution["catalogScope"] = {key: catalog[key] for key in ("objectScope", "metricScope")}
                         if semantic_requirements is not None:
                             execution['semantics'] = {'version': 2, 'requirements': deepcopy(semantic_requirements),
                                                       'translations': deepcopy(semantic_translations),
@@ -453,6 +455,9 @@ async def run_plan(session, conn, llm, user, catalog, initial, question, *, on_s
                     if filter_repair_fields:
                         problem += '；尚未读取任何步骤。若这些新条件符合用户原意，仅允许向delta.replace补齐下列差异字段；保留原replace、remove、flags、latest和任务来源，并给字段最终完整条件；否则恢复旧条件或澄清：' + json.dumps(
                             [{'step': step, 'field': field} for step, field in sorted(filter_repair_fields)], ensure_ascii=False)
+                if not repair:
+                    # The discovery caller already owns the evidence and repair loop.
+                    raise _invalid(problem)
                 signatures = {summary["signature"] for summary in executor.summaries()}
                 no_progress = 0 if signatures - before else no_progress + 1
                 if no_progress >= 2:

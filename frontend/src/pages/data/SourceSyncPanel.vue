@@ -3,6 +3,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppPagination from '@/components/AppPagination.vue';
+import { fitColumns } from '@/tableColumns';
 import { currentApiContext } from '@/api/http';
 import { cancelObjectMirror, getObjectMirror, startObjectMirror } from '@/api/datasources';
 import { listSourceSync, type SourceSyncHealth } from '@/api/sourceSync';
@@ -28,7 +29,7 @@ const page = computed({ get: () => numberQuery('syncPage', 1), set: value => { v
 const query = computed(() => typeof route.query.syncQuery === 'string' ? route.query.syncQuery : '');
 const viewport = ref<HTMLElement>(), total = ref(0), keyword = ref(query.value);
 const initialSize = numberQuery('syncSize', 0, 200);
-const { size, mode, ready } = useAdaptivePageSize({ container: viewport, rowHeight: 80, reserve: 48, min: 5, max: 50, initialSize: initialSize || 10 });
+const { size, mode, ready } = useAdaptivePageSize({ container: viewport, rowHeight: 56, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 48, min: 5, max: 50, initialSize: initialSize || 10 });
 if (initialSize) { size.value = initialSize; mode.value = initialSize; }
 const rows = ref<SourceSyncHealth[]>([]), loading = ref(!ready.value), refreshing = ref(false), error = ref('');
 const queryPending = ref(false);
@@ -120,10 +121,10 @@ defineExpose({ refresh });
 </script>
 <template>
   <section class="source-sync" aria-label="对象同步">
-    <div class="sync-toolbar"><div class="sync-heading"><strong>对象同步</strong><span class="sync-muted">{{ workersPaused ? '本体同步已暂停' : schedulerActive ? '调度运行中' : '调度状态未确认' }}</span></div><div class="sync-tools"><a-input-search v-model:value="keyword" placeholder="搜索对象或表名" allow-clear class="sync-search" /><a-tooltip title="每个任务的单批行数"><a-input-number v-model:value="batchSize" aria-label="每批同步行数" :min="1" :max="1000" /></a-tooltip><a-button :loading="refreshing || loading" @click="load()">刷新</a-button></div></div>
+    <div class="sync-toolbar"><div class="sync-heading"><strong>对象同步</strong></div><div class="sync-tools"><a-input-search v-model:value="keyword" placeholder="搜索对象或表名" allow-clear class="sync-search" /><a-tooltip title="每个任务的单批行数"><a-input-number v-model:value="batchSize" aria-label="每批同步行数" :min="1" :max="1000" /></a-tooltip><a-button :loading="refreshing || loading" @click="load()">刷新</a-button></div></div>
     <a-alert v-if="error" type="error" :message="error" show-icon><template #action><a-button size="small" @click="load()">重试</a-button></template></a-alert>
-    <div ref="viewport" class="sync-viewport"><a-table size="middle" :loading="loading" :pagination="false" :data-source="rows" row-key="objectId" :scroll="{ x: 1050 }" :columns="[{ title: '对象与来源', key: 'object', width: 260 }, { title: '读取状态', key: 'read', width: 150 }, { title: '增量状态', key: 'cdc', width: 160 }, { title: '最近核验 / 镜像写入', key: 'time', width: 210 }, { title: '操作', key: 'action', width: 250 }]"><template #bodyCell="{ column, record }">
-      <template v-if="column.key === 'object'"><button type="button" class="sync-name" @click="diagnose(record)">{{ record.name }}</button><div class="sync-muted sync-ellipsis" :title="record.source.objectTable || record.objectId">{{ record.source.objectTable || record.objectId }}</div></template>
+    <div ref="viewport" class="sync-viewport"><a-table size="small" :loading="loading" :pagination="false" :data-source="rows" row-key="objectId" table-layout="fixed" :columns="fitColumns([{ title: '对象与来源', key: 'object', width: 260 }, { title: '读取状态', key: 'read', width: 150 }, { title: '增量状态', key: 'cdc', width: 160 }, { title: '最近核验 / 镜像写入', key: 'time', width: 210 }, { title: '操作', key: 'action', width: 250 }]).map(column => ({ ...column, ellipsis: true }))"><template #bodyCell="{ column, record }">
+      <template v-if="column.key === 'object'"><button type="button" class="sync-name" :title="record.name" @click="diagnose(record)">{{ record.name }}</button><div class="sync-muted sync-ellipsis" :title="record.source.objectTable || record.objectId">{{ record.source.objectTable || record.objectId }}</div></template>
       <template v-else-if="column.key === 'read'"><a-badge :status="colors[record.readState as SourceSyncHealth['readState']]" :text="labels[record.readState as SourceSyncHealth['readState']]" /><div v-if="record.issues.length" class="sync-muted sync-ellipsis" :title="record.issues[0].message">{{ record.issues[0].message }}</div></template>
       <template v-else-if="column.key === 'cdc'"><div>{{ record.binding.declaredUniqueKey ? '视图镜像' : phases[record.cdc.phase] || record.cdc.phase }}</div><div class="sync-muted">{{ observationText(record) }}</div></template>
       <template v-else-if="column.key === 'time'"><div>{{ time(record.mirror.dataCheckedAt) }}</div><div class="sync-muted">{{ time(record.mirror.dataUpdatedAt) }}</div></template>
@@ -140,14 +141,13 @@ defineExpose({ refresh });
 .sync-tools { margin-left: auto; }
 .sync-search { width: 240px; max-width: 100%; }
 .sync-tools :deep(.ant-input-number) { width: 88px; }
-.sync-heading strong { font-size: var(--fs-16); }
+.sync-heading strong { font-size: var(--font-section); line-height: 22px; }
 .sync-muted { color: var(--g8); font-size: var(--fs-12); }
 .sync-viewport { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
-.sync-viewport :deep(.ant-table-tbody > tr > td) { height: 80px; }
-.sync-name { border: 0; background: transparent; padding: 0; color: var(--blue); cursor: pointer; font: inherit; text-align: left; }
+.sync-name { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border: 0; background: transparent; padding: 0; color: var(--blue); cursor: pointer; font: inherit; text-align: left; }
 .sync-name:hover { text-decoration: underline; }
 .sync-name:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
-.sync-ellipsis { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-ellipsis { display:block; max-width:100%; min-width:0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sync-row-actions { display: flex; flex-wrap: wrap; gap: 0 4px; }
 .sync-row-actions :deep(.ant-btn) { padding: 0 4px; }
 .sync-pagination { flex: none; padding: 12px 0 0; }

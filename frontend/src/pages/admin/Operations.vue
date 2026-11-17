@@ -27,7 +27,7 @@ const positive = (key: string, fallback: number) => {
 const page = computed({ get: () => positive('opsPage', 1), set: value => { void setQuery({ opsPage: value > 1 ? String(value) : undefined }); } });
 const viewport = ref<HTMLElement>();
 const explicitSize = computed(() => Math.min(positive('opsSize', 0), 100));
-const { size, mode, ready } = useAdaptivePageSize({ container: viewport, rowHeight: 64, reserve: 56, min: 5, max: 50, initialSize: explicitSize.value || 10 });
+const { size, mode, ready } = useAdaptivePageSize({ container: viewport, rowHeight: 64, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, initialSize: explicitSize.value || 10 });
 watch(explicitSize, value => { mode.value = value || 'auto'; }, { immediate: true, flush: 'sync' });
 async function changeMode(value?: PageSizeMode) {
   if (value === undefined || value === mode.value) return;
@@ -74,6 +74,7 @@ const filteredQueues = computed(() => {
     ? list.filter(item => (item.health !== 'ok' && item.health !== 'idle') || item.failed > 0 || item.stalled > 0)
     : list;
 });
+watch([queueHealthFilter, size], () => { if (['queues', 'processes'].includes(tab.value) && page.value > 1) page.value = 1; });
 const taskStates = ['todo', 'doing', 'succeeded', 'failed', 'cancelled', 'aborting', 'aborted'];
 const stateLabels: Record<string, string> = { todo: '等待', doing: '执行中', succeeded: '完成', failed: '失败', cancelled: '已取消', aborting: '取消中', aborted: '已终止' };
 const healthLabels: Record<string, string> = { idle: '空闲', ok: '运行中', backlog: '有积压', no_worker: '未观测到在线进程', stalled: '处理停滞', unobserved: '心跳未观测' };
@@ -161,6 +162,8 @@ async function recover() {
 function changeTab(value: string | number) { void setQuery({ opsTab: value === 'tasks' ? undefined : String(value), opsPage: undefined }); }
 function filter(key: string, value: string | undefined) { void setQuery({ [key]: value, opsPage: undefined }); }
 function openQueueTasks(targetQueue: string) { void setQuery({ opsTab: undefined, opsQueue: targetQueue || undefined, opsPage: undefined }); }
+function showQueueAttention() { queueHealthFilter.value = 'attention'; changeTab('queues'); }
+function showTaskState(value: string) { void setQuery({ opsTab: undefined, opsState: value, opsQueue: undefined, opsPage: undefined }); }
 function showDetail(record: OperationsProcess | OperationsSample) {
   detail.value = record;
   detailObservedAt.value = 'observedAt' in record ? record.observedAt : summary.value?.observedAt ?? '';
@@ -235,20 +238,18 @@ const queueSnapshotColumns = fitColumns([
 </script>
 
 <template>
-  <section class="panel operations" aria-label="运行与监控">
-    <div class="operations-toolbar">
+  <section class="panel admin-workspace operations" aria-label="运行与监控">
+    <header class="admin-toolbar operations-toolbar">
       <div class="operations-observation">
-        <span class="t-20 fw-600 c-1">运行状态</span>
+        <span class="operations-section-title fw-600 c-1">平台运行概况</span>
         <span class="t-12 c-3">采样于 {{ time(summary?.observedAt) }} · 北京时间</span>
       </div>
       <div class="operations-tools">
         <a-checkbox v-model:checked="autoRefresh">每 10 秒刷新</a-checkbox>
         <a-button :loading="refreshing" :disabled="recovering" @click="refresh()">刷新</a-button>
-        <a-tooltip :title="reason || (explicitReadonly ? '链接指定版本或身份预览，只读' : summaryError ? '先刷新确认当前状态' : '需系统配置管理权限')">
-          <a-button :disabled="!canRecover" :loading="recovering" @click="recover">恢复周期调度</a-button>
-        </a-tooltip>
+        <a-dropdown :trigger="['click']"><a-button :loading="recovering">调度操作</a-button><template #overlay><a-menu><a-menu-item :disabled="!canRecover" @click="recover"><a-tooltip :title="reason || (explicitReadonly ? '链接指定版本或身份预览，只读' : summaryError ? '先刷新确认当前状态' : !summary?.canRecover ? '需系统配置管理权限' : '')">恢复周期调度</a-tooltip></a-menu-item></a-menu></template></a-dropdown>
       </div>
-    </div>
+    </header>
     <a-alert v-if="summaryError" type="error" show-icon message="平台状态刷新失败" :description="summaryError" />
     <a-alert v-if="summary && (!summary.schemaReady || summary.degraded.length)" type="warning" show-icon message="监控处于降级状态">
       <template #description>
@@ -259,7 +260,6 @@ const queueSnapshotColumns = fitColumns([
       </template>
     </a-alert>
     <div v-if="summary" class="operations-context t-12 c-2">
-      当前工作空间 {{ summary.currentWorkspace.name }} · {{ summary.currentWorkspace.workersPaused ? '后台任务已暂停' : '后台任务未暂停' }}
       <span class="c-3">队列与进程为平台范围观测</span>
     </div>
     <div v-if="!summary && !summaryError" class="operations-unobserved c-3">
@@ -268,40 +268,31 @@ const queueSnapshotColumns = fitColumns([
     <div v-else-if="!summary" class="operations-unobserved c-3">尚无可用观测</div>
     <div v-if="summary" class="operations-queue-bar" :class="{ 'operations-stale': !!summaryError }">
       <div v-if="summary.queues.length" class="operations-queue-stats">
-        <div class="operations-stat">
-          <span class="t-12 c-3">队列</span>
-          <span class="t-14 fw-600 num c-1">{{ queueSummary.total }}</span>
-          <span v-if="queueSummary.attention" class="t-12" :class="queueSummary.errorQueues ? 'c-error' : 'c-warning'">需关注 {{ queueSummary.attention }}</span>
-          <span v-else class="t-12 c-2">正常</span>
-        </div>
-        <div class="operations-stat">
+        <button type="button" class="operations-stat" @click="showQueueAttention">
+          <span class="t-12 c-3">需关注队列</span>
+          <span class="num" :class="queueSummary.attention ? queueSummary.errorQueues ? 'c-error' : 'c-warning' : 'c-1'">{{ queueSummary.attention }}</span>
+          <span class="t-12 c-3">共 {{ queueSummary.total }} 个队列</span>
+        </button>
+        <button type="button" class="operations-stat" @click="showTaskState('todo')">
           <span class="t-12 c-3">待处理</span>
-          <span class="t-14 fw-600 num c-1">{{ observedNumber(queueSummary.pending) }}</span>
-        </div>
-        <div class="operations-stat">
-          <span class="t-12 c-3">运行</span>
-          <span class="t-14 fw-600 num c-1">{{ observedNumber(queueSummary.running) }}</span>
-        </div>
-        <div class="operations-stat">
-          <span class="t-12 c-3">到期</span>
-          <span class="t-14 fw-600 num c-1">{{ observedNumber(queueSummary.due) }}</span>
-        </div>
-        <div class="operations-stat">
-          <span class="t-12 c-3">停滞</span>
-          <span class="t-14 fw-600 num" :class="queueSummary.stalled ? 'c-warning' : 'c-2'">{{ observedNumber(queueSummary.stalled) }}</span>
-        </div>
-        <div class="operations-stat">
-          <span class="t-12 c-3">失败（24h）</span>
-          <span class="t-14 fw-600 num" :class="queueSummary.failed ? 'c-error' : 'c-2'">{{ observedNumber(queueSummary.failed) }}</span>
-        </div>
-        <div class="operations-stat">
-          <span class="t-12 c-3">完成（24h）</span>
-          <span class="t-14 fw-600 num c-2">{{ observedNumber(queueSummary.succeeded) }}</span>
-        </div>
+          <span class="num c-1">{{ observedNumber(queueSummary.pending) }}</span>
+          <span class="t-12 c-3">已到期 {{ observedNumber(queueSummary.due) }}</span>
+        </button>
+        <button type="button" class="operations-stat" @click="showTaskState('doing')">
+          <span class="t-12 c-3">执行中</span>
+          <span class="num c-1">{{ observedNumber(queueSummary.running) }}</span>
+          <span class="t-12 c-3">停滞 {{ observedNumber(queueSummary.stalled) }}</span>
+        </button>
+        <button type="button" class="operations-stat" title="查看全部失败任务" @click="showTaskState('failed')">
+          <span class="t-12 c-3">失败任务</span>
+          <span class="num" :class="queueSummary.failed ? 'c-error' : 'c-1'">{{ observedNumber(queueSummary.failed) }}</span>
+          <span class="t-12 c-3">最近 24 小时</span>
+        </button>
       </div>
       <div v-else class="t-12 c-3">尚无队列观测</div>
-      <div v-if="tab !== 'queues' && summary.queues.length" class="operations-queue-actions">
-        <button type="button" class="ui-text-btn t-12" @click="changeTab('queues')">查看全部队列明细</button>
+      <div v-if="summary.queues.length" class="operations-queue-actions">
+        <span class="t-12 c-3">最近 24 小时完成 {{ observedNumber(queueSummary.succeeded) }} 项任务</span>
+        <button v-if="tab !== 'queues'" type="button" class="ui-text-btn t-12" @click="queueHealthFilter = 'all'; changeTab('queues')">查看全部队列</button>
       </div>
     </div>
     <div class="operations-list">
@@ -329,7 +320,7 @@ const queueSnapshotColumns = fitColumns([
         :message="`列表刷新失败${listObservedAt ? `，保留 ${time(listObservedAt)} 读取的记录` : ''}`" :description="listError" />
       <div ref="viewport" class="operations-table paged-scroll">
         <a-table v-if="tab === 'tasks'" :columns="taskColumns" :data-source="tasks" :loading="loading" :pagination="false"
-          row-key="id" size="middle" table-layout="fixed" :locale="{ emptyText: listError ? '任务记录未读取成功' : '当前筛选下暂无任务' }">
+          row-key="id" size="small" table-layout="fixed" :locale="{ emptyText: listError ? '任务记录未读取成功' : '当前筛选下暂无任务' }">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'task'">
               <div class="operations-ellipsis" :title="record.task">{{ record.task }}</div>
@@ -347,8 +338,8 @@ const queueSnapshotColumns = fitColumns([
             <div v-else-if="column.key === 'attempts'" class="operations-ellipsis num" :title="`${record.attempts} / ${record.workerId ?? '未分配'}`">{{ record.attempts }} / {{ record.workerId ?? '未分配' }}</div>
           </template>
         </a-table>
-        <a-table v-else-if="tab === 'queues'" :columns="queueColumns" :data-source="filteredQueues"
-          :loading="!summary && refreshing" :pagination="false" row-key="queue" size="middle" table-layout="fixed"
+        <a-table v-else-if="tab === 'queues'" :columns="queueColumns" :data-source="filteredQueues.slice((page - 1) * size, page * size)"
+          :loading="!summary && refreshing" :pagination="false" row-key="queue" size="small" table-layout="fixed"
           :locale="{ emptyText: summaryError ? '队列状态未读取成功' : '当前筛选下暂无队列' }">
           <template #bodyCell="{ column, record }">
             <div v-if="column.key === 'queue'" class="operations-ellipsis fw-600 c-1" :title="record.queue">{{ record.queue }}</div>
@@ -359,8 +350,8 @@ const queueSnapshotColumns = fitColumns([
             <span v-else class="num" :class="column.key === 'failed' && record.failed ? 'c-error' : ''">{{ observedNumber(record[column.key]) }}</span>
           </template>
         </a-table>
-        <a-table v-else-if="tab === 'processes'" :columns="processColumns" :data-source="summary?.processes ?? []"
-          :loading="!summary && refreshing" :pagination="false" row-key="id" size="middle" table-layout="fixed"
+        <a-table v-else-if="tab === 'processes'" :columns="processColumns" :data-source="(summary?.processes ?? []).slice((page - 1) * size, page * size)"
+          :loading="!summary && refreshing" :pagination="false" row-key="id" size="small" table-layout="fixed"
           :locale="{ emptyText: summaryError ? '进程状态未读取成功' : '尚无进程心跳' }">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'process'">
@@ -383,7 +374,7 @@ const queueSnapshotColumns = fitColumns([
           </template>
         </a-table>
         <a-table v-else :columns="historyColumns" :data-source="history" :loading="loading" :pagination="false"
-          row-key="id" size="middle" table-layout="fixed" :locale="{ emptyText: listError ? '历史采样未读取成功' : '暂无历史采样' }">
+          row-key="id" size="small" table-layout="fixed" :locale="{ emptyText: listError ? '历史采样未读取成功' : '暂无历史采样' }">
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'observedAt'" class="t-12 num">{{ time(record.observedAt) }}</span>
             <div v-else-if="column.key === 'processId'" class="operations-ellipsis" :title="record.processId">{{ record.processId }}</div>
@@ -395,10 +386,7 @@ const queueSnapshotColumns = fitColumns([
         <AppPagination v-model:page="page" :size="size" :mode="mode" :total="total" :empty="false"
           @update:size="changeMode" @update:mode="changeMode" />
       </div>
-      <div v-else-if="tab === 'queues'" class="operations-pagination t-12 c-3">
-        平台队列共 {{ summary?.queues.length ?? 0 }} 个，采样于 {{ time(summary?.observedAt) }}；点击“查看任务”可按队列筛选。
-      </div>
-      <div v-else class="operations-pagination t-12 c-3">进程存活按最近心跳判断，采样于 {{ time(summary?.observedAt) }}。</div>
+      <div v-else class="operations-pagination"><AppPagination v-model:page="page" :size="size" :mode="mode" :total="tab === 'queues' ? filteredQueues.length : summary?.processes.length ?? 0" :empty="false" @update:size="changeMode" @update:mode="changeMode" /></div>
     </div>
     <a-drawer :open="!!detail" title="运行观测详情" width="min(1040px, 100vw)" @close="detail = null">
       <template v-if="detail">
@@ -476,34 +464,36 @@ const queueSnapshotColumns = fitColumns([
 </template>
 
 <style scoped>
-.operations { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; gap: 20px; padding: 24px; }
+.operations { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.operations-section-title { font-size: var(--font-section); line-height: 22px; }
 .operations-toolbar, .operations-observation, .operations-tools, .operations-context, .operations-list-head, .operations-filters { display: flex; align-items: center; gap: 8px 16px; }
 .operations-toolbar, .operations-list-head { justify-content: space-between; flex: none; flex-wrap: wrap; }
+.operations-toolbar { padding: var(--detail-header-padding); border-bottom: var(--border); }
+.operations > .ant-alert { margin: var(--space-3) var(--detail-inline-padding) 0; }
 .operations-observation { align-items: flex-start; flex-direction: column; gap: 4px; }
 .operations-tools { flex-wrap: wrap; }
-.operations-context { flex: none; flex-wrap: wrap; }
+.operations-context { flex: none; flex-wrap: wrap; padding: var(--space-3) var(--detail-inline-padding) 0; }
 .operations-unobserved { padding: 16px; display: flex; gap: 8px; align-items: center; }
-.operations-queue-bar { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 20px 0; border-top: var(--border); border-bottom: var(--border); }
-.operations-queue-stats { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 16px; min-width: 0; }
-.operations-stat { display: flex; flex-direction: column; gap: 8px; padding: 0 20px; border-right:var(--border); }
-.operations-stat:first-child { padding-left:0; }.operations-stat:last-child { border-right:0; }
-.operations-stat > .num { font-size:24px; line-height:1.2; font-weight:500; }
-.operations-queue-actions { display: flex; justify-content:flex-end; align-items: center; gap: 12px; flex: none; }
+.operations-queue-bar { flex: none; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--detail-inline-padding); border-bottom: var(--border); }
+.operations-queue-stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: var(--space-3); min-width: 0; }
+.operations-stat { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px var(--space-3); padding: 10px var(--space-3); border: var(--border); border-radius: var(--radius); background: var(--surface-subtle); cursor: pointer; text-align: left; }
+.operations-stat > span:last-child { grid-column: 1 / -1; }
+.operations-stat:hover { border-color: var(--brand); }.operations-stat:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.operations-stat > .num { font-size:var(--fs-kpi); line-height:1.2; font-weight:500; }
+.operations-queue-actions { display: flex; flex-wrap: wrap; justify-content:space-between; align-items: center; gap: 12px; flex: none; }
 .operations-stale { opacity: .7; }
-.operations-list { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.operations-list { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; padding: 0 var(--detail-inline-padding); }
 .operations-list-head { gap: 4px 16px; }
 .operations-tabs { flex: 1; min-width: 0; }
 .operations-list-head :deep(.ant-tabs-nav) { margin-bottom: 8px; }
 .operations-filters { flex-wrap: wrap; padding-bottom: 8px; }
 .operations-filters :deep(.ant-select) { width: 180px; }
 .operations-table { min-width: 0; }
-.operations-table :deep(.ant-table-tbody > tr > td) { height: 64px; }
 .operations-pagination { flex: none; min-height: 40px; padding-top: 8px; }
 .operations-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .operations-detail-tabs { margin-top:24px; }
 .operations-detail-section { display: flex; flex-direction: column; gap: 16px; }
 .operations-metric-name { overflow-wrap: anywhere; }
 @media (max-width: 1200px) { .operations-toolbar { align-items: flex-start; } }
-@media (max-width: 1100px) { .operations-queue-stats { grid-template-columns:repeat(4,minmax(0,1fr)); row-gap:24px; } }
-@media (max-width: 760px) { .operations { padding: 12px; } .operations-filters :deep(.ant-select) { width: 150px; } }
+@media (max-width: 760px) { .operations-queue-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }.operations-filters :deep(.ant-select) { width: 150px; } }
 </style>

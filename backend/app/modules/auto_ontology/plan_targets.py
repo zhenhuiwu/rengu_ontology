@@ -2,16 +2,20 @@
 import hashlib
 import json
 from typing import Literal
+from uuid import uuid4
 
 from sqlalchemy import select
 
 from app.common.auth import check_func
 from app.core.errors import AppError, NotFound, VersionConflict
 from app.modules.auto_ontology.assistant_contracts import clean_json
+from app.modules.automation.plan import Plan as AutomationDefinition
+from app.modules.semantics.schemas import Condition as ConditionExpression
 
-ExtraTarget = Literal["lifecycle", "shared_property", "interface", "collection", "governance", "connection", "read_binding"]
+ExtraTarget = Literal["lifecycle", "shared_property", "interface", "collection", "governance", "connection", "read_binding", "automation", "condition", "source_mapping"]
 PAGES = {"lifecycle": "object-types", "shared_property": "object-types", "interface": "object-types",
-         "collection": "object-types", "governance": "roles", "connection": "connections", "read_binding": "connections"}
+         "collection": "object-types", "governance": "roles", "connection": "connections", "read_binding": "connections",
+         "automation": "rules", "condition": "rules", "source_mapping": "connections"}
 FIELDS = {
     "lifecycle": {"objectType": "str", "field": "str", "desc": "str", "states": "rows", "transitions": "rows"},
     "shared_property": {"id": "str", "name": "str", "type": "str", "unit": "str", "description": "str"},
@@ -20,8 +24,13 @@ FIELDS = {
     "governance": {"classes": "rows", "levels": "rows", "purposes": "rows", "grants": "rows", "resources": "rows", "downgrades": "rows"},
     "connection": {"name": "str", "type": "str", "host": "str", "port": "int", "database": "str", "user": "str", "ssl": "bool",
                    "compatMode": "str", "databaseMode": "str", "erpSystem": "str", "appId": "str", "owner": "str", "mode": "str", "cron": "str"},
-    "read_binding": {"objectType": "str", "readColumns": "strings", "writeColumns": "strings", "declaredUniqueKey": "str"},
+    "read_binding": {"objectType": "str", "readColumns": "strings", "writeColumns": "strings", "declaredUniqueKey": "str", "managed": "bool"},
+    "automation": {"id": "str", "name": "str", "enabled": "bool", "definition": "object"},
+    "condition": {"name": "str", "description": "str", "objectType": "str", "expression": "object", "freshnessSeconds": "int", "publish": "bool", "enabled": "bool"},
+    "source_mapping": {"objectType": "str", "datasourceId": "str", "schema": "str", "table": "str"},
 }
+SCHEMAS = {"automation": {"definition": AutomationDefinition.model_json_schema(by_alias=True)},
+           "condition": {"expression": ConditionExpression.model_json_schema(by_alias=True)}}
 
 
 def clean(target, patch):
@@ -39,6 +48,10 @@ def clean(target, patch):
                  "strings": isinstance(value, list) and all(isinstance(v, str) for v in value), "object": isinstance(value, dict)}[kind]
         if not valid:
             raise ValueError(f"字段 {key} 的类型无效")
+        if target == "automation" and key == "definition":
+            AutomationDefinition.model_validate(value)
+        if target == "condition" and key == "expression":
+            ConditionExpression.model_validate(value)
     return patch
 
 
@@ -48,7 +61,38 @@ def fingerprint(target, code, base, version):
 
 async def base(session, user, target, code, *, lock=False):
     check_func(user, PAGES[target], "manage")
-    if target == "lifecycle":
+    if target == "source_mapping":
+        from app.modules.auto_ontology.build_sources import mapping_base
+        return await mapping_base(session, user, code, lock=lock)
+    details = {}
+    if target == "automation":
+        from app.modules.automation import service
+        from app.modules.automation.models import Automation
+        service.human_control(user)
+        if lock:
+            from app.db.dialects import get_adapter
+            await get_adapter(session).xact_lock(session, f"automation.definition.{code}")
+        statement = select(Automation).where(Automation.code == code)
+        if lock:
+            statement = statement.with_for_update().execution_options(populate_existing=True)
+        row = await session.scalar(statement)
+        if row is None:
+            raise NotFound("流程不存在")
+        await service.authorize_read(session, user, row.definition)
+        value = {"id": row.code, "name": row.name, "enabled": row.enabled, "definition": row.definition}
+        version = row.lock_version
+        details = {"definitionVersion": row.version}
+    elif target == "condition":
+        from app.modules.semantics import service
+        from app.modules.semantics.router import human_editor
+        human_editor(user)
+        row = await service.row_for(session, code, lock=lock)
+        if row.retired:
+            raise NotFound("业务条件已删除")
+        await service.compile_definition(session, user, row.draft, root=code, inactive_refs=True)
+        value, version = {**row.draft, "enabled": row.enabled}, row.lock_version
+        details = {"publishedVersion": row.published_version}
+    elif target == "lifecycle":
         from app.modules.static.models import ObjectType
         from app.modules.dynamic.rules_models import Lifecycle
         from app.modules.dynamic.sections import lifecycle_def
@@ -86,15 +130,20 @@ async def base(session, user, target, code, *, lock=False):
     elif target == "read_binding":
         from app.modules.static.models import ObjectType
         from app.modules.data import governed_router as bindings
+        from app.modules.data.managed_storage import is_external_datasource
         from app.modules.data.models import Datasource
         bindings.authorize(user)
         obj = await session.scalar(select(ObjectType).where(ObjectType.ontology_id == user.ontology_id, ObjectType.code == code))
         if obj is None:
             raise NotFound("请先完成目标对象定义")
+        if not (obj.source_table or "").strip():
+            value = {"objectType": code, "readColumns": [], "writeColumns": [], "managed": True}
+            clean_json(value)
+            return {"targetId": code, "version": "0", "lockVersion": 0, "baseDigest": fingerprint(target, code, value, 0), "base": value}
         sources = list(await session.scalars(select(Datasource).where(Datasource.ontology_id == user.ontology_id, (Datasource.code == obj.datasource_name) | (Datasource.name == obj.datasource_name))))
         if len(sources) > 1:
             raise ValueError("对象来源连接不唯一，请使用明确的连接编码")
-        external = bool(sources and sources[0].type.value in {"达梦 DM8", "MySQL", "Elasticsearch"})
+        external = bool(sources and is_external_datasource(sources[0]))
         if lock:
             from app.db.dialects import get_adapter
             adapter = get_adapter(session)
@@ -127,12 +176,15 @@ async def base(session, user, target, code, *, lock=False):
         value.update(mode=item["sync"]["mode"], cron=item["sync"]["cron"])
         version = row.lock_version
     clean_json(value)
-    return {"targetId": code, "version": str(version), "lockVersion": version,
+    return {"targetId": code, "version": str(version), "lockVersion": version, **details,
             "baseDigest": fingerprint(target, code, value, version), "base": value}
 
 
 async def apply(session, user, target, code, patch, review, request=None):
     check_func(user, PAGES[target], "manage")
+    if target == "source_mapping":
+        from app.modules.auto_ontology.build_sources import mapping_apply
+        return await mapping_apply(session, user, code, patch, review, request)
     if target == "read_binding":
         code = (review.get("edit") or {}).get("targetId")
         if not code:
@@ -144,6 +196,29 @@ async def apply(session, user, target, code, patch, review, request=None):
     if original and any(value.get(key) != original["base"].get(key) for key in ("id", "objectType") if key in original["base"]):
         raise ValueError("已有定义的身份或目标对象不能在计划中更换")
     version = original["lockVersion"] if original else 0
+    if target == "automation":
+        from app.modules.automation import service
+        from app.modules.automation.router import CreateIn, SaveIn
+        fields = {"name": value.get("name"), "enabled": value.get("enabled", True), "definition": value.get("definition")}
+        body = SaveIn.model_validate({**fields, "lockVersion": version}) if code else CreateIn.model_validate({**fields, "code": value.get("id") or f"AUTO-{uuid4().hex}"})
+        result = await service.save(session, user, code or body.code, body.name, body.enabled,
+                                    body.definition, body.lock_version)
+        return {**result, "targetId": result["id"]}
+    if target == "condition":
+        from app.modules.semantics import service
+        from app.modules.semantics.router import human_editor
+        from app.modules.semantics.schemas import Definition
+        human_editor(user)
+        definition = {key: child for key, child in value.items() if key not in {"publish", "enabled"}}
+        if not code or set(patch) - {"publish", "enabled"}:
+            result = await service.save(session, user, Definition.model_validate({**definition, **({"expectedVersion": version} if code else {})}), code)
+        else:
+            result = service.public(await service.row_for(session, code))
+        if patch.get("publish") is True:
+            result = await service.publish(session, user, result["id"], result["version"])
+        if "enabled" in patch and result["enabled"] != patch["enabled"]:
+            result = await service.set_enabled(session, user, result["id"], result["version"], enabled=patch["enabled"])
+        return {**result, "targetId": result["id"]}
     if target == "lifecycle":
         from app.modules.dynamic.lifecycle_edit import LifecycleSaveIn, save_lifecycle
         object_code = value.pop("objectType")
@@ -170,6 +245,10 @@ async def apply(session, user, target, code, patch, review, request=None):
         return {**await save_policy(PolicySave.model_validate({"revision": version, "definition": value}), session, user, request), "targetId": "current"}
     if target == "read_binding":
         from app.modules.data import governed_router as bindings
+        if value.get("managed") is True:
+            from app.modules.data.managed_storage import provision_managed_object
+            result = await provision_managed_object(session, user, code)
+            return {**result, "targetId": code}
         if "declaredUniqueKey" in original["base"]:
             if value.get("writeColumns"):
                 raise ValueError("外部只读绑定不能赋予源库写权限")

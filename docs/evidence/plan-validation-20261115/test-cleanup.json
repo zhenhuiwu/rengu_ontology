@@ -1,0 +1,20 @@
+{
+  "assetReceipt": {
+    "path": "/api/qa/v1/office/assets/OA-e41f154f221723abe6951df6",
+    "status": 200,
+    "at": "2026-11-15T09:02:21.679Z",
+    "body": {
+      "id": "OA-e41f154f221723abe6951df6",
+      "name": "方案验证验收打印机-1115",
+      "kind": "printer",
+      "location": "规划验收区",
+      "health": "unknown",
+      "note": "软件状态推演与Auto执行验收，使用合成设备记录。",
+      "archived": true,
+      "version": 4
+    }
+  },
+  "observedTicket": "办公设备高优先级维修\n已取消\n高优先级\n\n方案验证验收打印机-1115 · 维修人：admin\n\n工单编号：WO-a5c7aeb623de46fb",
+  "activeAssetCount": 0,
+  "at": "2026-11-15T09:04:09.559Z"
+}

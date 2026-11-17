@@ -29,6 +29,7 @@ export function formatDateTime(value: unknown): string {
 
 /** Known text columns remain text, even when an identifier happens to resemble a timestamp. */
 export function formatTableValue(value: unknown, type?: string): unknown {
+  if (typeof value === 'boolean') return value ? '是' : '否';
   if (typeof value !== 'string') return value;
   const temporal = ['date', 'datetime', 'timestamp', 'timestamptz', '日期', '日期时间'].includes((type ?? '').toLowerCase());
   return temporal || (!type && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(value)) ? formatDateTime(value) : value;

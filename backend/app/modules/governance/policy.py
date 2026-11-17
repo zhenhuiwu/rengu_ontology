@@ -1,8 +1,10 @@
 """One policy evaluator for every delivery channel; no cross-request authorization cache."""
 
 from collections import defaultdict
+from heapq import heappop, heappush
 
 from app.core.errors import AppError, Forbidden
+from app.common.auth import owns_current_workspace
 from app.modules.static.lineage import identity
 
 RAW_OPERATIONS = {"filter", "aggregate", "export", "external"}
@@ -22,11 +24,20 @@ def effective_policies(definition, graph):
     unknown = {row["node"] for row in graph.get("unresolved", [])}
     ranks = {row["code"]: i for i, row in enumerate(definition.get("levels", []))}
     states = {}
-    for _ in range(len(nodes) * (len(ranks) + len(definition.get("classes", [])) + 3) + 1):
-        changed = False
-        for resource in sorted(nodes):
+    children = defaultdict(set)
+    for target, sources in parents.items():
+        for source in sources:
+            children[source].add(target)
+    pending = sorted(nodes)
+    queued = set(nodes)
+    later = set()
+    limit = len(nodes) * (len(ranks) + len(definition.get("classes", [])) + 3) + 1
+    for _ in range(limit):
+        while pending:
+            resource = heappop(pending)
+            queued.remove(resource)
             rule = rules.get(resource)
-            inputs = [states[p] for p in parents[resource] if p in states and states[p]["protected"]]
+            inputs = [states[p] for p in sorted(parents[resource]) if p in states and states[p]["protected"]]
             unresolved = resource in unknown and not (rule or {}).get("dependencies_complete", False)
             protected = rule is not None or bool(inputs) or unresolved
             classes = set((rule or {}).get("classes", []))
@@ -59,9 +70,18 @@ def effective_policies(definition, graph):
                 "declared": rule is not None,
             }
             if states.get(resource) != state:
-                states[resource], changed = state, True
-        if not changed:
+                states[resource] = state
+                for child in children[resource] & nodes:
+                    if child <= resource:
+                        later.add(child)
+                    elif child not in queued:
+                        queued.add(child)
+                        heappush(pending, child)
+        if not later:
             return states
+        pending = sorted(later)
+        queued = set(later)
+        later.clear()
     raise Forbidden("治理标签依赖未能收敛，已阻止读取", code="GOVERNANCE_DEPENDENCY_UNRESOLVED")
 
 
@@ -104,6 +124,20 @@ def decide(definition, states, roles, resource, operation, purpose, *, unmasked=
         "purpose": purpose,
         "markings": state,
     }
+
+
+def operation_policy(definition, roles, purpose, operation):
+    roles = set(roles)
+    return {**definition, "grants": [grant for grant in definition.get("grants", [])
+        if grant["role"] in roles and purpose in grant["purposes"] and operation in grant["operations"]]}
+
+
+async def access_definition(session, user):
+    from app.core.config import get_settings
+    if not get_settings().governance_policy_enabled or owns_current_workspace(session, user):
+        from app.modules.governance.schemas import PolicyDefinition
+        return PolicyDefinition().model_dump(mode="json")
+    return await load_definition(session)
 
 
 async def load_definition(session):
@@ -270,6 +304,12 @@ async def policy_graph(session):
         )
     )
     known_rules = {r.code for r in rules}
+    event_rules = defaultdict(list)
+    for rule in rules:
+        if isinstance(rule.trigger, dict) and rule.trigger.get("kind") == "事件":
+            event_id = rule.trigger.get("eventId")
+            if isinstance(event_id, str):
+                event_rules[event_id].append(rule)
     for event in events:
         key = identity("event", event.code)
         graph["nodes"].append({"id": key, "kind": "event", "code": event.code, "name": event.name})
@@ -315,21 +355,16 @@ async def policy_graph(session):
                     "evidence": "events.opaque_payload_output",
                 }
             )
-        for rule in rules:
-            if (
-                isinstance(rule.trigger, dict)
-                and rule.trigger.get("kind") == "事件"
-                and rule.trigger.get("eventId") == event.code
-            ):
-                graph["edges"].append(
-                    {
-                        "id": identity("edge", key, rule.code),
-                        "source": key,
-                        "target": identity("rule", rule.code),
-                        "kind": "triggers",
-                        "evidence": "rules.trigger.eventId",
-                    }
-                )
+        for rule in event_rules[event.code]:
+            graph["edges"].append(
+                {
+                    "id": identity("edge", key, rule.code),
+                    "source": key,
+                    "target": identity("rule", rule.code),
+                    "kind": "triggers",
+                    "evidence": "rules.trigger.eventId",
+                }
+            )
     graph["referenceResources"] = {
         o.code: [
             identity("object", o.code),
@@ -380,11 +415,34 @@ async def policy_graph(session):
 
 async def enforce(session, user, resources, operation="read", *, purpose=None, unmasked=False):
     from app.common.ontology import require_ontology_id
+    from app.core.config import get_settings
 
     if user.ontology_id != require_ontology_id(session):
         raise Forbidden("治理身份与本体不一致", code="ONTOLOGY_SCOPE_CONFLICT")
     session.info["governance_user"] = user
+    if not get_settings().governance_policy_enabled or owns_current_workspace(session, user):
+        resources = [resources] if isinstance(resources, str) else resources
+        return {resource: {"allowed": True, "mask": "none", "legacy": True, "resource": resource,
+                           "owner": True} for resource in dict.fromkeys(resources)}
     definition = await load_definition(session)
+    states = await policy_states(session, definition)
+    purpose = purpose if purpose is not None else session.info.get("data_purpose")
+    if isinstance(resources, str):
+        resources = [resources]
+    roles = await policy_roles(session, user) if definition["resources"] else user.roles
+    selected = operation_policy(definition, roles, purpose, operation)
+    decisions = {
+        resource: decide(selected, states, roles, resource, operation, purpose, unmasked=unmasked)
+        for resource in dict.fromkeys(resources)
+    }
+    if any(not d["allowed"] for d in decisions.values()):
+        reason = next(d["reason"] for d in decisions.values() if not d["allowed"])
+        raise Forbidden(reason, code="GOVERNANCE_DENIED", details={"operation": operation})
+    return decisions
+
+
+async def policy_states(session, definition=None):
+    definition = await load_definition(session) if definition is None else definition
     cached = session.info.get("governance_states")
     if cached is not None and cached[0] is definition:
         states = cached[1]
@@ -393,18 +451,7 @@ async def enforce(session, user, resources, operation="read", *, purpose=None, u
             effective_policies(definition, await policy_graph(session)) if definition["resources"] else {}
         )
         session.info["governance_states"] = (definition, states)
-    purpose = purpose if purpose is not None else session.info.get("data_purpose")
-    if isinstance(resources, str):
-        resources = [resources]
-    roles = await policy_roles(session, user) if definition["resources"] else user.roles
-    decisions = {
-        resource: decide(definition, states, roles, resource, operation, purpose, unmasked=unmasked)
-        for resource in dict.fromkeys(resources)
-    }
-    if any(not d["allowed"] for d in decisions.values()):
-        reason = next(d["reason"] for d in decisions.values() if not d["allowed"])
-        raise Forbidden(reason, code="GOVERNANCE_DENIED", details={"operation": operation})
-    return decisions
+    return states
 
 
 async def policy_roles(session, user):
@@ -480,6 +527,9 @@ async def mask_properties(session, user, object_code, values, *, operation="read
 
 
 async def plain_reference(session, user, object_code):
+    from app.core.config import get_settings
+    if not get_settings().governance_policy_enabled or owns_current_workspace(session, user):
+        return True
     if not (await load_definition(session))["resources"]:
         return True
     resources = (await policy_graph(session))["referenceResources"].get(object_code)

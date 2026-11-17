@@ -1,0 +1,737 @@
+{
+  "backendTestsRun": false,
+  "steps": [
+    {
+      "name": "workers-still-paused:1",
+      "result": {
+        "status": 200,
+        "data": {
+          "workersPaused": true,
+          "id": 1,
+          "code": "retail",
+          "name": "零售经营本体",
+          "description": "既有领域定义、版本和业务记录完整保留于此工作空间",
+          "domain": "retail",
+          "isDefault": true,
+          "role": "owner",
+          "directPublishEnabled": true
+        }
+      }
+    },
+    {
+      "name": "refresh-capabilities:1",
+      "result": {
+        "status": 200,
+        "data": {
+          "metrics": [
+            {
+              "id": "metric_grain_verify",
+              "api": "metric_grain_verify",
+              "name": "关系粒度与扇出验收",
+              "group": "其他",
+              "unit": "验收单位",
+              "version": "v3",
+              "dims": [],
+              "dimensions": [
+                {
+                  "id": "city",
+                  "label": "城市",
+                  "field": "base.city",
+                  "type": "string"
+                },
+                {
+                  "id": "orderState",
+                  "label": "订单状态",
+                  "field": "a.status",
+                  "type": "enum"
+                }
+              ],
+              "hasTimeField": false,
+              "query": {
+                "method": "POST",
+                "path": "/api/qa/v1/metrics/metric_grain_verify/query",
+                "scopes": [
+                  "meta:read",
+                  "objects:read"
+                ]
+              },
+              "trialReady": true,
+              "issues": []
+            },
+            {
+              "id": "metric_allocation_verify",
+              "api": "metric_allocation_verify",
+              "name": "跨组分配验收",
+              "group": "其他",
+              "unit": "",
+              "version": "v1",
+              "dims": [],
+              "dimensions": [
+                {
+                  "id": "city",
+                  "label": "城市",
+                  "field": "base.city",
+                  "type": "string"
+                },
+                {
+                  "id": "orderState",
+                  "label": "订单状态",
+                  "field": "a.status",
+                  "type": "enum"
+                }
+              ],
+              "hasTimeField": false,
+              "query": {
+                "method": "POST",
+                "path": "/api/qa/v1/metrics/metric_allocation_verify/query",
+                "scopes": [
+                  "meta:read",
+                  "objects:read"
+                ]
+              },
+              "trialReady": true,
+              "issues": []
+            },
+            {
+              "id": "metric_time_grain_verify",
+              "api": "metric_time_grain_verify",
+              "name": "关系时间粒度验收",
+              "group": "其他",
+              "unit": "",
+              "version": "v1",
+              "dims": [],
+              "dimensions": [
+                {
+                  "id": "city",
+                  "label": "城市",
+                  "field": "base.city",
+                  "type": "string"
+                },
+                {
+                  "id": "orderState",
+                  "label": "订单状态",
+                  "field": "a.status",
+                  "type": "enum"
+                }
+              ],
+              "hasTimeField": true,
+              "query": {
+                "method": "POST",
+                "path": "/api/qa/v1/metrics/metric_time_grain_verify/query",
+                "scopes": [
+                  "meta:read",
+                  "objects:read"
+                ]
+              },
+              "trialReady": true,
+              "issues": []
+            },
+            {
+              "id": "metric_prev_grain_verify",
+              "api": "metric_prev_grain_verify",
+              "name": "metric_prev_grain_verify",
+              "group": "其他",
+              "unit": "",
+              "version": "v1",
+              "dims": [],
+              "dimensions": [
+                {
+                  "id": "city",
+                  "label": "城市",
+                  "field": "base.city",
+                  "type": "string"
+                },
+                {
+                  "id": "orderState",
+                  "label": "订单状态",
+                  "field": "a.status",
+                  "type": "enum"
+                }
+              ],
+              "hasTimeField": true,
+              "query": {
+                "method": "POST",
+                "path": "/api/qa/v1/metrics/metric_prev_grain_verify/query",
+                "scopes": [
+                  "meta:read",
+                  "objects:read"
+                ]
+              },
+              "trialReady": true,
+              "issues": []
+            },
+            {
+              "id": "metric_moving_grain_verify",
+              "api": "metric_moving_grain_verify",
+              "name": "metric_moving_grain_verify",
+              "group": "其他",
+              "unit": "",
+              "version": "v1",
+              "dims": [],
+              "dimensions": [
+                {
+                  "id": "city",
+                  "label": "城市",
+                  "field": "base.city",
+                  "type": "string"
+                },
+                {
+                  "id": "orderState",
+                  "label": "订单状态",
+                  "field": "a.status",
+                  "type": "enum"
+                }
+              ],
+              "hasTimeField": true,
+              "query": {
+                "method": "POST",
+                "path": "/api/qa/v1/metrics/metric_moving_grain_verify/query",
+                "scopes": [
+                  "meta:read",
+                  "objects:read"
+                ]
+              },
+              "trialReady": true,
+              "issues": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "refresh-release:1",
+      "result": {
+        "status": 200,
+        "data": {
+          "current": "v2026.11.12",
+          "next": "v2026.11.13",
+          "release": {
+            "ver": "v2026.11.12",
+            "scope": "working",
+            "publishedAt": "2026-11-07 15:04:51",
+            "by": "admin",
+            "byId": "U010001",
+            "note": "删除指标口径 metric_conflict_verify",
+            "parentVer": "v2026.11.11",
+            "kind": "发布",
+            "rollbackOf": null,
+            "changeOrderIds": []
+          },
+          "lockVersion": 447,
+          "formalCurrent": null,
+          "formalRelease": null
+        }
+      }
+    },
+    {
+      "name": "workers-still-paused:10",
+      "result": {
+        "status": 200,
+        "data": {
+          "workersPaused": true,
+          "id": 10,
+          "code": "flow-reliability-20261106",
+          "name": "流程可靠性合成验收",
+          "description": "验证待确认动作过期、问数确认取消及前端配置恢复；仅复用本机合成示例源。",
+          "domain": "合成办公设备",
+          "isDefault": false,
+          "role": "owner",
+          "directPublishEnabled": true
+        }
+      }
+    },
+    {
+      "name": "refresh-capabilities:10",
+      "result": {
+        "status": 200,
+        "data": {
+          "metrics": [
+            {
+              "id": "metric_relation_verify",
+              "api": "metric_relation_verify",
+              "name": "关系明细计算验收",
+              "group": "",
+              "unit": "",
+              "version": "v2",
+              "dims": [],
+              "dimensions": [
+                {
+                  "id": "state",
+                  "label": "设备状态",
+                  "field": "base.status",
+                  "type": "string"
+                }
+              ],
+              "hasTimeField": false,
+              "query": {
+                "method": "POST",
+                "path": "/api/qa/v1/metrics/metric_relation_verify/query",
+                "scopes": [
+                  "meta:read",
+                  "objects:read"
+                ]
+              },
+              "trialReady": true,
+              "issues": []
+            },
+            {
+              "id": "metric_pinned_verify",
+              "api": "metric_pinned_verify",
+              "name": "固定旧口径依赖验收",
+              "group": "其他",
+              "unit": "",
+              "version": "v1",
+              "dims": [],
+              "dimensions": [
+                {
+                  "id": "state",
+                  "label": "设备状态",
+                  "field": "base.status",
+                  "type": "string"
+                }
+              ],
+              "hasTimeField": false,
+              "query": {
+                "method": "POST",
+                "path": "/api/qa/v1/metrics/metric_pinned_verify/query",
+                "scopes": [
+                  "meta:read",
+                  "objects:read"
+                ]
+              },
+              "trialReady": true,
+              "issues": []
+            },
+            {
+              "id": "metric_two_versions_verify",
+              "api": "metric_two_versions_verify",
+              "name": "同指标双版本计算验收",
+              "group": "其他",
+              "unit": "",
+              "version": "v1",
+              "dims": [],
+              "dimensions": [
+                {
+                  "id": "state",
+                  "label": "设备状态",
+                  "field": "base.status",
+                  "type": "string"
+                }
+              ],
+              "hasTimeField": false,
+              "query": {
+                "method": "POST",
+                "path": "/api/qa/v1/metrics/metric_two_versions_verify/query",
+                "scopes": [
+                  "meta:read",
+                  "objects:read"
+                ]
+              },
+              "trialReady": true,
+              "issues": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "refresh-release:10",
+      "result": {
+        "status": 200,
+        "data": {
+          "current": "v2026.11.38",
+          "next": "v2026.11.39",
+          "release": {
+            "ver": "v2026.11.38",
+            "scope": "working",
+            "publishedAt": "2026-11-07 14:34:02",
+            "by": "admin",
+            "byId": "U010001",
+            "note": "保存：同指标双版本计算验收",
+            "parentVer": "v2026.11.37",
+            "kind": "发布",
+            "rollbackOf": null,
+            "changeOrderIds": [
+              "CR-0023"
+            ]
+          },
+          "lockVersion": 437,
+          "formalCurrent": null,
+          "formalRelease": null
+        }
+      }
+    },
+    {
+      "name": "business-source-count-unchanged:store",
+      "status": 200,
+      "total": 95
+    },
+    {
+      "name": "business-source-count-unchanged:order",
+      "status": 200,
+      "total": 1286
+    },
+    {
+      "name": "current-v3-still-calculable",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_grain_verify",
+          "version": "v3",
+          "formula": "stores + COALESCE(ordersA, 0) + COALESCE(ordersB, 0)",
+          "rows": [
+            {
+              "date": "当前",
+              "value": "2668"
+            }
+          ],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [],
+            "measures": [
+              "stores",
+              "ordersA",
+              "ordersB"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "crId": null,
+          "definitionVersion": "v3",
+          "dataMode": "current",
+          "executionContractDigest": "d8891f187c82aa3f00eaef42cecca72b61ab349d2c7db8611746ba72b0317053",
+          "total": 1,
+          "page": 1,
+          "size": 10
+        }
+      }
+    },
+    {
+      "name": "real-version-ledger",
+      "result": {
+        "status": 200,
+        "data": {
+          "items": [
+            {
+              "at": "2026-11-07 14:50:00",
+              "by": "admin",
+              "cr": "CR-0022",
+              "ver": "v3",
+              "change": "保存：关系粒度与扇出验收",
+              "release": "v2026.11.4",
+              "status": "生效中",
+              "canRollback": false,
+              "rollbackUnavailable": "当前生效版本"
+            },
+            {
+              "at": "2026-11-07 14:44:00",
+              "by": "admin",
+              "cr": "CR-0021",
+              "ver": "v2",
+              "change": "保存：关系粒度与扇出验收",
+              "release": "v2026.11.3",
+              "executionUnavailable": {
+                "code": "METRIC_VERSION_UNAVAILABLE",
+                "message": "指标字段没有当前公开的受控映射"
+              },
+              "status": "已替代",
+              "canRollback": true
+            },
+            {
+              "at": "2026-11-07 14:30:00",
+              "by": "admin",
+              "cr": "CR-0020",
+              "ver": "v1",
+              "change": "保存：关系粒度与扇出验收",
+              "release": "v2026.11.2",
+              "executionUnavailable": {
+                "code": "METRIC_VERSION_UNAVAILABLE",
+                "message": "指标字段没有当前公开的受控映射"
+              },
+              "status": "已替代",
+              "canRollback": true
+            }
+          ],
+          "total": 3,
+          "page": 1,
+          "size": 200
+        }
+      }
+    },
+    {
+      "name": "mcp-current-code",
+      "result": {
+        "status": 200,
+        "data": {
+          "jsonrpc": "2.0",
+          "id": "final-metric",
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"id\": \"metric_two_versions_verify\", \"version\": \"v1\", \"formula\": \"METRIC('metric_relation_verify','v2') - METRIC('metric_relation_verify','v1')\", \"scope\": \"当前快照 · 固定版本指标组合\", \"crId\": null, \"rows\": [{\"date\": \"当前\", \"value\": \"850.0000000000000000\", \"dimensions\": {\"state\": \"ready\"}}, {\"date\": \"当前\", \"value\": \"0E-16\", \"dimensions\": {\"state\": \"standby\"}}], \"dataCutoff\": null, \"dataSources\": [{\"objectType\": \"ReliabilityDevice\", \"mode\": \"mirror\", \"status\": \"succeeded\", \"mirrorRunId\": 36, \"mirrorCompleteness\": \"full\", \"deletionsAligned\": true, \"dataUpdatedAt\": \"2026-11-05T20:53:41.947415+00:00\", \"dataCheckedAt\": \"2026-11-05T20:53:41.947415+00:00\", \"dataPublishedAt\": \"2026-11-05T20:53:41.947415+00:00\"}, {\"objectType\": \"ReliabilityDeviceView\", \"mode\": \"mirror\", \"status\": \"succeeded\", \"mirrorRunId\": 37, \"mirrorCompleteness\": \"full\", \"deletionsAligned\": true, \"dataUpdatedAt\": \"2026-11-05T20:55:22.700712+00:00\", \"dataCheckedAt\": \"2026-11-05T20:55:22.700712+00:00\", \"dataPublishedAt\": \"2026-11-05T20:55:22.700712+00:00\"}], \"mirrorCompleteness\": \"full\", \"definitionVersion\": \"v1\", \"dataMode\": \"current\", \"executionContractDigest\": \"291865314e1e4647047b0e2a140d99a0a7b6ae247482d76ad6d9835e7e8f73e4\", \"dependencies\": [{\"id\": \"metric_relation_verify\", \"api\": \"metric_relation_verify\", \"version\": \"v2\", \"contractDigest\": \"4ffe550412987a06360d09bc876e636db05449e612a28cf11cd460522bce6249\"}, {\"id\": \"metric_relation_verify\", \"api\": \"metric_relation_verify\", \"version\": \"v1\", \"contractDigest\": \"e4f5dee3fa2cf92176440f37bec3c0a4b52c95d285b9724774ea6b6f617d92c8\"}], \"dimensions\": [{\"id\": \"state\", \"label\": \"设备状态\", \"field\": \"base.status\", \"type\": \"string\"}]}"
+              }
+            ],
+            "isError": false,
+            "structuredContent": {
+              "id": "metric_two_versions_verify",
+              "version": "v1",
+              "formula": "METRIC('metric_relation_verify','v2') - METRIC('metric_relation_verify','v1')",
+              "scope": "当前快照 · 固定版本指标组合",
+              "crId": null,
+              "rows": [
+                {
+                  "date": "当前",
+                  "value": "850.0000000000000000",
+                  "dimensions": {
+                    "state": "ready"
+                  }
+                },
+                {
+                  "date": "当前",
+                  "value": "0E-16",
+                  "dimensions": {
+                    "state": "standby"
+                  }
+                }
+              ],
+              "dataCutoff": null,
+              "dataSources": [
+                {
+                  "objectType": "ReliabilityDevice",
+                  "mode": "mirror",
+                  "status": "succeeded",
+                  "mirrorRunId": 36,
+                  "mirrorCompleteness": "full",
+                  "deletionsAligned": true,
+                  "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                  "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                  "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+                },
+                {
+                  "objectType": "ReliabilityDeviceView",
+                  "mode": "mirror",
+                  "status": "succeeded",
+                  "mirrorRunId": 37,
+                  "mirrorCompleteness": "full",
+                  "deletionsAligned": true,
+                  "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                  "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                  "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+                }
+              ],
+              "mirrorCompleteness": "full",
+              "definitionVersion": "v1",
+              "dataMode": "current",
+              "executionContractDigest": "291865314e1e4647047b0e2a140d99a0a7b6ae247482d76ad6d9835e7e8f73e4",
+              "dependencies": [
+                {
+                  "id": "metric_relation_verify",
+                  "api": "metric_relation_verify",
+                  "version": "v2",
+                  "contractDigest": "4ffe550412987a06360d09bc876e636db05449e612a28cf11cd460522bce6249"
+                },
+                {
+                  "id": "metric_relation_verify",
+                  "api": "metric_relation_verify",
+                  "version": "v1",
+                  "contractDigest": "e4f5dee3fa2cf92176440f37bec3c0a4b52c95d285b9724774ea6b6f617d92c8"
+                }
+              ],
+              "dimensions": [
+                {
+                  "id": "state",
+                  "label": "设备状态",
+                  "field": "base.status",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "refreshed-ui-saved-query",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "S0109",
+          "lastTurn": {
+            "id": "S0109-T002",
+            "kind": "answer",
+            "time": "2026-11-07 15:03:31",
+            "question": "开始新问题：严格使用已保存指标“关系时间粒度验收”（metric_time_grain_verify）的v1口径，查询2026年10月22日至10月25日（含25日），城市city只选择南京，按日展示金额，给出口径版本和来源。",
+            "answer": {
+              "card": "table",
+              "text": "查询返回 共 4 行。",
+              "basis": {
+                "perm": "已按行级权限过滤",
+                "notes": [],
+                "scope": "",
+                "caliber": "固定版本指标组合 · 受控确定性执行",
+                "dataMode": "current",
+                "sessionCaliber": null,
+                "definitionVersions": [
+                  {
+                    "id": "metric_time_grain_verify",
+                    "version": "v1",
+                    "dataMode": "current",
+                    "executionContractDigest": "c48e2bf1418fe41ed1b31b12b303849556b33c2c905a0cb1023e3cbbf4656bb3"
+                  }
+                ]
+              },
+              "table": {
+                "id": "result",
+                "items": [
+                  {
+                    "c0": "2026-10-22",
+                    "c1": "南京",
+                    "c2": 19601.6
+                  },
+                  {
+                    "c0": "2026-10-23",
+                    "c1": "南京",
+                    "c2": 19676.61
+                  },
+                  {
+                    "c0": "2026-10-24",
+                    "c1": "南京",
+                    "c2": 17008.6
+                  },
+                  {
+                    "c0": "2026-10-25",
+                    "c1": "南京",
+                    "c2": 11141.84
+                  }
+                ],
+                "paged": false,
+                "title": "开始新问题：严格使用已保存指标“关系时间粒度验收”（metr",
+                "total": 4,
+                "columns": [
+                  {
+                    "key": "c0",
+                    "title": "日期",
+                    "dataType": "text"
+                  },
+                  {
+                    "key": "c1",
+                    "title": "城市",
+                    "dataType": "text"
+                  },
+                  {
+                    "key": "c2",
+                    "align": "right",
+                    "title": "关系时间粒度验收"
+                  }
+                ],
+                "summary": "共 4 行"
+              },
+              "dataAsOf": null,
+              "dataSources": [
+                {
+                  "kind": "configured_local",
+                  "table": "store",
+                  "readMode": "sql",
+                  "objectType": "store",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "kind": "configured_local",
+                  "table": "biz_order",
+                  "readMode": "sql",
+                  "objectType": "order",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "metricQuery": {
+                "time": {
+                  "end": "2026-10-26",
+                  "grain": "day",
+                  "start": "2026-10-22"
+                },
+                "context": {
+                  "mode": "new",
+                  "sourceTurnId": null
+                },
+                "filters": [
+                  {
+                    "op": "=",
+                    "value": "南京",
+                    "dimension": "city"
+                  }
+                ],
+                "metrics": [
+                  "metric_time_grain_verify"
+                ],
+                "versions": {
+                  "metric_time_grain_verify": "v1"
+                },
+                "dimensions": [
+                  "city"
+                ]
+              }
+            },
+            "querySkills": [
+              {
+                "id": "ontology-semantics",
+                "revision": "e1df2e4d39e9cfd4"
+              },
+              {
+                "id": "query-continuation",
+                "revision": "43da5f08371a2af7"
+              },
+              {
+                "id": "sql-sources",
+                "revision": "dd6bb15cef831b84"
+              },
+              {
+                "id": "empty-result-grounding",
+                "revision": "a6cc6866ff7227d5"
+              }
+            ],
+            "memory": {
+              "summary": {
+                "decision": "not-requested"
+              }
+            },
+            "pinnable": false
+          }
+        }
+      }
+    }
+  ],
+  "passed": true
+}

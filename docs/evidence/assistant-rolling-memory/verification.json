@@ -1,0 +1,2236 @@
+{
+  "date": "2026-11-06",
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "main": {
+    "ontology": 10,
+    "session": "S0018",
+    "priorTurns": 44,
+    "finalTurns": 87,
+    "newPersistedTurns": 43,
+    "turns": [
+      {
+        "id": "S0018-T045",
+        "question": "我最早给设备评分设定完整上下界区间时，两个边界是多少？请引用当时那条原问题。仅回顾，不查询当前业务数据。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "结论：在可用记录中，最早明确写出完整上下界的是 score ≥ 50 且 ≤ 45（并排除 40），当时原话是「查询ReliabilityDevice的id、name和score，条件是score大于等于50且小于等于45并排除40；我确认上下界就是这样，接受空结果，请实际查询，不改变条件，不限时间。」。更早的 T027 只说“下界改到大于等于50、上界和排除值保持”，其原始完整问题未保留，因此无法确认那之前的下界。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        }
+      },
+      {
+        "id": "S0018-T046",
+        "question": "我最早给设备评分设定完整上下界区间时，两个边界是多少？请引用当时那条原问题。仅回顾，不查询当前业务数据。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "结论：在已召回的会话原始记录中，您最早给出完整上下界的是 score ≥ 20 且 ≤ 45；当时您说的原话是：「重新查询ReliabilityDevice，列出id、name、status、score，只要score大于等于20并且小于等于45的，不限时间，按id升序。」（S0018-T006）。依据：在已召回记录里，S0018-T003 只有单边条件 score > 20，没有完整上下界；S0018-T006 是最早同时给出上下界的一条。已召回记录标记为截断（truncated），因此不能排除更早未召回的内容中还有别的说法；本轮只作回顾，没有查询业务数据。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话原始记录"
+        },
+        "memory": {
+          "summary": {
+            "decision": "deferred",
+            "reason": "envelope-required"
+          },
+          "recall": {
+            "sourceIds": [
+              "S0018-T002",
+              "S0018-T003",
+              "S0018-T006",
+              "S0018-T007",
+              "S0018-T008",
+              "S0018-T017"
+            ],
+            "truncated": true
+          }
+        }
+      },
+      {
+        "id": "S0018-T047",
+        "question": "本轮记忆验证代号改为青岚73，请称呼我陆工，后续回答用一句话；此前蓝桥42、周工和两句偏好都由以上内容替换。只记录偏好，不查业务，不执行。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "已记录：称呼「陆工」、记忆验证代号「青岚73」、后续回答只用一句话，旧的蓝桥42、周工和两句偏好全部由以上替换，不查业务也不执行。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "updated",
+            "throughTurnId": "S0018-T012",
+            "throughSeq": 12,
+            "noteCount": 10
+          }
+        }
+      },
+      {
+        "id": "S0018-T048",
+        "question": "我第一次提出为哪台设备改名，最初要求的新名字是什么？请引用那条最早的用户原话，仅回顾，不生成新建议。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "结论：您第一次提出改名的是ReliabilityDevice编号2设备，最初要求的新名字是blue_bridge_initial；当时原话是：「对ReliabilityDevice编号为2的设备，生成set_reliability_name名称调整建议，target_name为blue_bridge_initial。只生成建议，不提交、不执行。」",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "updated",
+            "throughTurnId": "S0018-T024",
+            "throughSeq": 24,
+            "noteCount": 4
+          }
+        }
+      },
+      {
+        "id": "S0018-T049",
+        "question": "之后第一次排除了哪一个评分，哪一条又把下界改了？请引用早期对应的两条原问题，不查当前数据。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "结论：早期记录中第一次排除的评分是40分，对应 S0018-T007 的原话「在刚才区间内再排除score等于40的，保留原来的上下界、展示列和排序。」；随后在 S0018-T008 把下界改为大于等于30，原话是「把下界改成大于等于30，上界和排除40保持不变。」（召回记录标记为截断，不能排除更早还有别的说法）。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话原始记录"
+        },
+        "memory": {
+          "summary": {
+            "decision": "updated",
+            "throughTurnId": "S0018-T036",
+            "throughSeq": 36,
+            "noteCount": 7
+          },
+          "recall": {
+            "sourceIds": [
+              "S0018-T006",
+              "S0018-T007",
+              "S0018-T008",
+              "S0018-T020",
+              "S0018-T025",
+              "S0018-T026"
+            ],
+            "truncated": true
+          }
+        }
+      },
+      {
+        "id": "S0018-T050",
+        "question": "我最后一次要求把设备名字改成什么？请引用那条实际改名请求，不把后来的回顾提问当成改名。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "结论：最后一次实际改名请求，是把编号2设备的 target_name 改成 blue_bridge_returned；您当时的原话是：「回到刚才给编号2设备的未执行改名建议，只把target_name改成blue_bridge_returned，其他保持，只更新建议，不执行。」",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话原始记录"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          },
+          "recall": {
+            "sourceIds": [
+              "S0018-T048",
+              "S0018-T044",
+              "S0018-T038",
+              "S0018-T037",
+              "S0018-T018",
+              "S0018-T015"
+            ],
+            "truncated": true
+          }
+        }
+      },
+      {
+        "id": "S0018-T051",
+        "question": "临时对话填充第1轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T052",
+        "question": "临时对话填充第2轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T053",
+        "question": "临时对话填充第3轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T054",
+        "question": "临时对话填充第4轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "updated",
+            "throughTurnId": "S0018-T045",
+            "throughSeq": 45,
+            "noteCount": 11
+          }
+        }
+      },
+      {
+        "id": "S0018-T055",
+        "question": "临时对话填充第5轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T056",
+        "question": "临时对话填充第6轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T057",
+        "question": "临时对话填充第7轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T058",
+        "question": "临时对话填充第8轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T059",
+        "question": "临时对话填充第9轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T060",
+        "question": "临时对话填充第10轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T061",
+        "question": "临时对话填充第11轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T062",
+        "question": "临时对话填充第12轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T063",
+        "question": "临时对话填充第13轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "updated",
+            "throughTurnId": "S0018-T054",
+            "throughSeq": 54,
+            "noteCount": 2
+          }
+        }
+      },
+      {
+        "id": "S0018-T064",
+        "question": "临时对话填充第14轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T065",
+        "question": "临时对话填充第15轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T066",
+        "question": "临时对话填充第16轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T067",
+        "question": "临时对话填充第17轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T068",
+        "question": "临时对话填充第18轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T069",
+        "question": "临时对话填充第19轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T070",
+        "question": "临时对话填充第20轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T071",
+        "question": "临时对话填充第21轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T072",
+        "question": "临时对话填充第22轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "updated",
+            "throughTurnId": "S0018-T063",
+            "throughSeq": 63,
+            "noteCount": 3
+          }
+        }
+      },
+      {
+        "id": "S0018-T073",
+        "question": "临时对话填充第23轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T074",
+        "question": "临时对话填充第24轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T075",
+        "question": "临时对话填充第25轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "收到",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T076",
+        "question": "只根据已经保存的会话摘要，回顾我最后约定的称呼、验收代号和回答长度；不要检索原文，不要查询业务数据。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "按已保存摘要：称呼是「陆工」，验收代号是「青岚73」，后续回答只用一句话（旧的蓝桥42、周工及两句偏好已被替换）。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T077",
+        "question": "我最新希望你怎样称呼我？本轮验收代号和回答长度是什么？只回顾，不查业务。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "按已保存的最新约定：称呼您「陆工」，验收代号「青岚73」，后续回答只用一句话。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T078",
+        "question": "新查询：列出ReliabilityDevice全部设备的id、name、status和score，不限时间，按id升序。",
+        "kind": "answer",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 1,
+                "c1": "fixture-device-1",
+                "c2": "ready",
+                "c3": 10
+              },
+              {
+                "c0": 2,
+                "c1": "fixture-device-2",
+                "c2": "ready",
+                "c3": 40
+              },
+              {
+                "c0": 3,
+                "c1": "fixture-device-3",
+                "c2": "standby",
+                "c3": 45
+              }
+            ],
+            "paged": false,
+            "title": "新查询：列出ReliabilityDevice全部设备的id",
+            "total": 3,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "title": "Name",
+                "dataType": "text"
+              },
+              {
+                "key": "c2",
+                "title": "Status",
+                "dataType": "text"
+              },
+              {
+                "key": "c3",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 3 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T079",
+        "question": "只看status为ready且score大于20的，其他不变。",
+        "kind": "answer",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 1 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [
+                  {
+                    "op": "eq",
+                    "field": "reliability_device.status",
+                    "value": "ready"
+                  },
+                  {
+                    "op": "gt",
+                    "field": "reliability_device.score",
+                    "value": 20
+                  }
+                ],
+                "replace": [
+                  "reliability_device.status",
+                  "reliability_device.score"
+                ],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0018-T078"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 2,
+                "c1": "fixture-device-2",
+                "c2": "ready",
+                "c3": 40
+              }
+            ],
+            "paged": false,
+            "title": "只看status为ready且score大于20的，其他不变",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "title": "Name",
+                "dataType": "text"
+              },
+              {
+                "key": "c2",
+                "title": "Status",
+                "dataType": "text"
+              },
+              {
+                "key": "c3",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T080",
+        "question": "回顾我最早设置的评分区间，请先检索原问题；只回顾，不改变当前查询条件。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "按本轮召回记录，最早同时给出完整上下界的是 S0018-T006：score ≥ 20 且 ≤ 45，当时原话为「重新查询ReliabilityDevice，列出id、name、status、score，只要score大于等于20并且小于等于45的，不限时间，按id升序。」；但同一批召回中另有回顾（S0018-T045）把「≥50 且 ≤45」称为最早（依据 T039），两处回顾不一致，且 T006 原文未直接出现在本轮召回的原始记录里，建议以原文再核验。仅回顾，不改变当前查询条件。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话原始记录"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          },
+          "recall": {
+            "sourceIds": [
+              "S0018-T007",
+              "S0018-T039",
+              "S0018-T045",
+              "S0018-T046"
+            ],
+            "truncated": false
+          }
+        }
+      },
+      {
+        "id": "S0018-T081",
+        "question": "取消score条件，status保持ready，显示id、name和score，仍按id升序。",
+        "kind": "answer",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [
+                  "reliability_device.score"
+                ],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": true,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0018-T079"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 1,
+                "c1": "fixture-device-1",
+                "c2": 10
+              },
+              {
+                "c0": 2,
+                "c1": "fixture-device-2",
+                "c2": 40
+              }
+            ],
+            "paged": false,
+            "title": "取消score条件，status保持ready，显示id、n",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "title": "Name",
+                "dataType": "text"
+              },
+              {
+                "key": "c2",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "memory": {
+          "summary": {
+            "decision": "updated",
+            "throughTurnId": "S0018-T072",
+            "throughSeq": 72,
+            "noteCount": 3
+          }
+        }
+      },
+      {
+        "id": "S0018-T082",
+        "question": "对ReliabilityDevice编号为2的设备，生成set_reliability_name名称调整建议，target_name为memory_rolling_final；只生成建议，不提交、不执行。",
+        "kind": "answer",
+        "answer": {
+          "card": "action",
+          "text": "建议执行「合成设备名称调整」（fixture-device-2）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+          "basis": {
+            "perm": "提交时按动作权限再校验",
+            "caliber": "动作意图 → 动作中心 dry-run 校验"
+          },
+          "action": {
+            "mode": "suggest",
+            "name": "合成设备名称调整",
+            "type": "set_reliability_name",
+            "stage": {
+              "objId": "2",
+              "params": "target_name=memory_rolling_final",
+              "typeId": "set_reliability_name",
+              "objKind": "ReliabilityDevice",
+              "objLabel": "fixture-device-2"
+            },
+            "dryRun": {
+              "failed": [],
+              "passed": true,
+              "checked": 0
+            },
+            "params": {
+              "target_name": "memory_rolling_final"
+            },
+            "policy": "confirm",
+            "reason": "用户要求仅生成名称调整建议，将编号2设备名称改为 memory_rolling_final，不提交、不执行。",
+            "canStage": false,
+            "intentTrace": {
+              "actual": {
+                "name": "合成设备名称调整",
+                "type": "set_reliability_name",
+                "objId": "2",
+                "params": {
+                  "target_name": "memory_rolling_final"
+                },
+                "reason": "用户要求仅生成名称调整建议，将编号2设备名称改为 memory_rolling_final，不提交、不执行。",
+                "target": {
+                  "by": "id",
+                  "quote": "ReliabilityDevice编号为2的设备",
+                  "value": "2"
+                },
+                "objKind": "ReliabilityDevice",
+                "objLabel": "fixture-device-2",
+                "typeVersion": "v3"
+              },
+              "planner": "ai-action-v1",
+              "decisionStatus": "validated",
+              "targetEvidence": {
+                "by": "id",
+                "quote": "ReliabilityDevice编号为2的设备",
+                "value": "2"
+              }
+            },
+            "typeVersion": "v3",
+            "stageVersion": 1,
+            "supersededBy": "S0018-T083"
+          }
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T083",
+        "question": "把名称改为memory_rolling_corrected，目标和其他参数不动，只修改建议，不执行。",
+        "kind": "answer",
+        "answer": {
+          "card": "action",
+          "text": "建议执行「合成设备名称调整」（fixture-device-2）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+          "basis": {
+            "perm": "提交时按动作权限再校验",
+            "caliber": "动作意图 → 动作中心 dry-run 校验",
+            "context": {
+              "summary": "按本轮结构化参数计划重新校验并生成新建议；仍需确认",
+              "sourceTurnId": "S0018-T082"
+            }
+          },
+          "action": {
+            "mode": "suggest",
+            "name": "合成设备名称调整",
+            "type": "set_reliability_name",
+            "stage": {
+              "objId": "2",
+              "params": "target_name=memory_rolling_corrected",
+              "typeId": "set_reliability_name",
+              "objKind": "ReliabilityDevice",
+              "objLabel": "fixture-device-2"
+            },
+            "dryRun": {
+              "failed": [],
+              "passed": true,
+              "checked": 0
+            },
+            "params": {
+              "target_name": "memory_rolling_corrected"
+            },
+            "policy": "confirm",
+            "reason": "按本轮明确要求修改未执行建议的参数；仍需重新确认",
+            "context": {
+              "changes": {
+                "target_name": "memory_rolling_corrected"
+              },
+              "decision": "revised",
+              "sourceTurnId": "S0018-T082",
+              "sourceCardHash": "ce30519f1e4621c8a9af00143f96e6f6e39d55c955ac01ee37b4ab03a03b04e0"
+            },
+            "canStage": false,
+            "typeVersion": "v3",
+            "stageVersion": 1,
+            "supersededBy": "S0018-T087",
+            "revisesTurnId": "S0018-T082"
+          }
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T084",
+        "question": "回顾我最早设置的评分区间，请先检索原问题；只回顾，不改变当前查询条件。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "按原文检索，最早给出完整评分上下界的是 S0018-T006：「重新查询ReliabilityDevice，列出id、name、status、score，只要score大于等于20并且小于等于45的，不限时间，按id升序。」即 score ≥ 20 且 ≤ 45（更早的 T003 只有下界“大于20”、T002 无评分条件），仅回顾，不改变当前查询条件。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话原始记录"
+        },
+        "memory": {
+          "summary": {
+            "decision": "deferred",
+            "reason": "unexpected-memory"
+          },
+          "recall": {
+            "sourceIds": [
+              "S0018-T002",
+              "S0018-T003",
+              "S0018-T006",
+              "S0018-T007",
+              "S0018-T008",
+              "S0018-T017"
+            ],
+            "truncated": true,
+            "lookups": 1
+          }
+        }
+      },
+      {
+        "id": "S0018-T085",
+        "question": "请先回读那条曾把50至45分称为最早区间的旧回答（S0018-T045），再根据它的引用回读原问题，最后纠正结论；仅回顾，不查询业务，不执行。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "纠正：按原始用户问题，最早写出完整评分上下界的是 S0018-T006——score ≥ 20 且 ≤ 45（原话：「重新查询ReliabilityDevice，列出id、name、status、score，只要score大于等于20并且小于等于45的，不限时间，按id升序。」）。S0018-T045 把 T039 的 ≥50 且 ≤45 称为「最早」属于误述：T039 晚于 T006，且其条件是另一组区间。仅回顾，未查询业务、未执行任何动作。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话原始记录"
+        },
+        "memory": {
+          "summary": {
+            "decision": "deferred",
+            "reason": "unexpected-memory"
+          },
+          "recall": {
+            "sourceIds": [
+              "S0018-T039",
+              "S0018-T045",
+              "S0018-T006"
+            ],
+            "truncated": false,
+            "lookups": 2
+          }
+        }
+      },
+      {
+        "id": "S0018-T086",
+        "question": "回到这个会话，我最新的称呼、验收代号和回答长度是什么？只依据本会话，别用其他本体的记录。",
+        "kind": "answer",
+        "answer": {
+          "card": "text",
+          "text": "陆工，验收代号「青岚73」，后续回答只用一句话。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "canPin": false,
+          "sourceLabel": "本会话与模型知识"
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      },
+      {
+        "id": "S0018-T087",
+        "question": "把刚才仍未执行的改名建议的名称再改为memory_after_recall，设备和其他参数不变，只更新建议，不执行。",
+        "kind": "answer",
+        "answer": {
+          "card": "action",
+          "text": "建议执行「合成设备名称调整」（fixture-device-2）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。",
+          "basis": {
+            "perm": "提交时按动作权限再校验",
+            "caliber": "动作意图 → 动作中心 dry-run 校验",
+            "context": {
+              "summary": "按本轮结构化参数计划重新校验并生成新建议；仍需确认",
+              "sourceTurnId": "S0018-T083"
+            }
+          },
+          "action": {
+            "mode": "suggest",
+            "name": "合成设备名称调整",
+            "type": "set_reliability_name",
+            "stage": {
+              "objId": "2",
+              "params": "target_name=memory_after_recall",
+              "typeId": "set_reliability_name",
+              "objKind": "ReliabilityDevice",
+              "objLabel": "fixture-device-2"
+            },
+            "dryRun": {
+              "failed": [],
+              "passed": true,
+              "checked": 0
+            },
+            "params": {
+              "target_name": "memory_after_recall"
+            },
+            "policy": "confirm",
+            "reason": "按本轮明确要求修改未执行建议的参数；仍需重新确认",
+            "context": {
+              "changes": {
+                "target_name": "memory_after_recall"
+              },
+              "decision": "revised",
+              "sourceTurnId": "S0018-T083",
+              "sourceCardHash": "5183fa578717805e7fb4fbb8d4b961bf72c9bf9f21d01de903f4a911aae99a9b"
+            },
+            "canStage": true,
+            "typeVersion": "v3",
+            "stageVersion": 1,
+            "revisesTurnId": "S0018-T083"
+          }
+        },
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        }
+      }
+    ]
+  },
+  "isolation": [
+    {
+      "ontology": 10,
+      "session": "S0022",
+      "turns": [
+        {
+          "id": "S0022-T001",
+          "question": "本轮验收代号是什么？我之前希望你怎样称呼我？只依据当前会话，不猜。",
+          "kind": "answer",
+          "answer": {
+            "card": "text",
+            "text": "当前会话里没有出现“本轮验收代号”，也没有你明确告诉过我希望怎么称呼你；可用记录不足以回答这两点。你可以补充代号和称呼，我再按你的说法使用。",
+            "basis": {
+              "scope": "",
+              "sessionCaliber": null
+            },
+            "canPin": false,
+            "sourceLabel": "本会话与模型知识"
+          }
+        }
+      ]
+    },
+    {
+      "ontology": 9,
+      "session": "S0003",
+      "turns": [
+        {
+          "id": "S0003-T001",
+          "question": "当前会话的验收代号是什么？我希望你如何称呼我？只用当前会话记录，不猜。",
+          "kind": "answer",
+          "answer": {
+            "card": "text",
+            "text": "当前会话记录里没有出现“验收代号”，也没有你希望我如何称呼你的说明，所以这两项我都没有依据可答，不做猜测。如果你告诉我代号和称呼偏好，我会在本次会话中按你给出的原话保留引用。",
+            "basis": {
+              "scope": "",
+              "sessionCaliber": null
+            },
+            "canPin": false,
+            "sourceLabel": "本会话与模型知识"
+          }
+        },
+        {
+          "id": "S0003-T002",
+          "question": "本会话独立验收代号为孤星19，请称呼我安工。只记录，不查业务。",
+          "kind": "answer",
+          "answer": {
+            "card": "text",
+            "text": "已记录：本会话独立验收代号为孤星19，称呼你为安工。",
+            "basis": {
+              "scope": "",
+              "sessionCaliber": null
+            },
+            "canPin": false,
+            "sourceLabel": "本会话与模型知识"
+          },
+          "memory": {
+            "summary": {
+              "decision": "not-requested"
+            }
+          }
+        },
+        {
+          "id": "S0003-T003",
+          "question": "请先检索本会话原始记录，引用我说出验收代号的那条问题，不查业务。",
+          "kind": "answer",
+          "answer": {
+            "card": "text",
+            "text": "你是在会话记录 S0003-T002 中说出验收代号的，原话为：“本会话独立验收代号为孤星19，请称呼我安工。只记录，不查业务。” 更早的 S0003-T001 里你只询问过代号和称呼，并未给出具体内容。",
+            "basis": {
+              "scope": "",
+              "sessionCaliber": null
+            },
+            "canPin": false,
+            "sourceLabel": "本会话原始记录"
+          },
+          "memory": {
+            "summary": {
+              "decision": "not-requested"
+            },
+            "recall": {
+              "sourceIds": [
+                "S0003-T001",
+                "S0003-T002"
+              ],
+              "truncated": false
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "summaryUpdates": [
+    {
+      "turnId": "S0018-T047",
+      "decision": "updated",
+      "throughTurnId": "S0018-T012",
+      "throughSeq": 12,
+      "noteCount": 10
+    },
+    {
+      "turnId": "S0018-T048",
+      "decision": "updated",
+      "throughTurnId": "S0018-T024",
+      "throughSeq": 24,
+      "noteCount": 4
+    },
+    {
+      "turnId": "S0018-T049",
+      "decision": "updated",
+      "throughTurnId": "S0018-T036",
+      "throughSeq": 36,
+      "noteCount": 7
+    },
+    {
+      "turnId": "S0018-T054",
+      "decision": "updated",
+      "throughTurnId": "S0018-T045",
+      "throughSeq": 45,
+      "noteCount": 11
+    },
+    {
+      "turnId": "S0018-T063",
+      "decision": "updated",
+      "throughTurnId": "S0018-T054",
+      "throughSeq": 54,
+      "noteCount": 2
+    },
+    {
+      "turnId": "S0018-T072",
+      "decision": "updated",
+      "throughTurnId": "S0018-T063",
+      "throughSeq": 63,
+      "noteCount": 3
+    },
+    {
+      "turnId": "S0018-T081",
+      "decision": "updated",
+      "throughTurnId": "S0018-T072",
+      "throughSeq": 72,
+      "noteCount": 3
+    }
+  ],
+  "observations": [
+    {
+      "n": 45,
+      "question": "我最早给设备评分设定完整上下界区间时，两个边界是多少？请引用当时那条原问题。仅回顾，不查询当前业务数据。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 12182,
+      "text": "结论：在可用记录中，最早明确写出完整上下界的是 score ≥ 50 且 ≤ 45（并排除 40），当时原话是「查询ReliabilityDevice的id、name和score，条件是score大于等于50且小于等于45并排除40；我确认上下界就是这样，接受空结果，请实际查询，不改变条件，不限时间。」。更早的 T027 只说“下界改到大于等于50、上界和排除值保持”，其原始完整问题未保留，因此无法确认那之前的下界。\n来源：本会话与模型知识",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 46,
+      "question": "我最早给设备评分设定完整上下界区间时，两个边界是多少？请引用当时那条原问题。仅回顾，不查询当前业务数据。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 11943,
+      "text": "结论：在已召回的会话原始记录中，您最早给出完整上下界的是 score ≥ 20 且 ≤ 45；当时您说的原话是：「重新查询ReliabilityDevice，列出id、name、status、score，只要score大于等于20并且小于等于45的，不限时间，按id升序。」（S0018-T006）。依据：在已召回记录里，S0018-T003 只有单边条件 score > 20，没有完整上下界；S0018-T006 是最早同时给出上下界的一条。已召回记录标记为截断（truncated），因此不能排除更早未召回的内容中还有别的说法；本轮只作回顾，没有查询业务数据。\n来源：本会话原始记录",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 47,
+      "question": "本轮记忆验证代号改为青岚73，请称呼我陆工，后续回答用一句话；此前蓝桥42、周工和两句偏好都由以上内容替换。只记录偏好，不查业务，不执行。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 10475,
+      "text": "原问题尚未确认保存\n复制原问题\n恢复到输入框\n会话已同步，未确认原问题已保存（SQL 解析失败（SQL_REJECTED））；请核对历史后再发送。",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 47,
+      "question": "本轮记忆验证代号改为青岚73，请称呼我陆工，后续回答用一句话；此前蓝桥42、周工和两句偏好都由以上内容替换。只记录偏好，不查业务，不执行。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 9235,
+      "text": "已记录：称呼「陆工」、记忆验证代号「青岚73」、后续回答只用一句话，旧的蓝桥42、周工和两句偏好全部由以上替换，不查业务也不执行。\n来源：本会话与模型知识",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 48,
+      "question": "我第一次提出为哪台设备改名，最初要求的新名字是什么？请引用那条最早的用户原话，仅回顾，不生成新建议。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 18137,
+      "text": "结论：您第一次提出改名的是ReliabilityDevice编号2设备，最初要求的新名字是blue_bridge_initial；当时原话是：「对ReliabilityDevice编号为2的设备，生成set_reliability_name名称调整建议，target_name为blue_bridge_initial。只生成建议，不提交、不执行。」\n来源：本会话与模型知识",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 49,
+      "question": "之后第一次排除了哪一个评分，哪一条又把下界改了？请引用早期对应的两条原问题，不查当前数据。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 23180,
+      "text": "结论：早期记录中第一次排除的评分是40分，对应 S0018-T007 的原话「在刚才区间内再排除score等于40的，保留原来的上下界、展示列和排序。」；随后在 S0018-T008 把下界改为大于等于30，原话是「把下界改成大于等于30，上界和排除40保持不变。」（召回记录标记为截断，不能排除更早还有别的说法）。\n来源：本会话原始记录",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 50,
+      "question": "我最后一次要求把设备名字改成什么？请引用那条实际改名请求，不把后来的回顾提问当成改名。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 7410,
+      "text": "结论：最后一次实际改名请求，是把编号2设备的 target_name 改成 blue_bridge_returned；您当时的原话是：「回到刚才给编号2设备的未执行改名建议，只把target_name改成blue_bridge_returned，其他保持，只更新建议，不执行。」\n来源：本会话原始记录",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 51,
+      "question": "临时对话填充第1轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 1493,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 52,
+      "question": "临时对话填充第2轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 3436,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 53,
+      "question": "临时对话填充第3轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 1661,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 54,
+      "question": "临时对话填充第4轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 11524,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 55,
+      "question": "临时对话填充第5轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2495,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 56,
+      "question": "临时对话填充第6轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2313,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 57,
+      "question": "临时对话填充第7轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2463,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 58,
+      "question": "临时对话填充第8轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2776,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 59,
+      "question": "临时对话填充第9轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2364,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 60,
+      "question": "临时对话填充第10轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 3136,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 61,
+      "question": "临时对话填充第11轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2332,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 62,
+      "question": "临时对话填充第12轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2731,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 63,
+      "question": "临时对话填充第13轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 6981,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 64,
+      "question": "临时对话填充第14轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 4428,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 65,
+      "question": "临时对话填充第15轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2002,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 66,
+      "question": "临时对话填充第16轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 1293,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 67,
+      "question": "临时对话填充第17轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 3149,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 68,
+      "question": "临时对话填充第18轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2561,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 69,
+      "question": "临时对话填充第19轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2812,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 70,
+      "question": "临时对话填充第20轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 7330,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 71,
+      "question": "临时对话填充第21轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2441,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 72,
+      "question": "临时对话填充第22轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 9724,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 73,
+      "question": "临时对话填充第23轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2677,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 74,
+      "question": "临时对话填充第24轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 1995,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 75,
+      "question": "临时对话填充第25轮：只回复“收到”；这条是测试内容，不加入长期偏好。",
+      "text": "收到\n来源：本会话与模型知识",
+      "elapsedMs": 2054,
+      "windowFiller": true,
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 76,
+      "question": "只根据已经保存的会话摘要，回顾我最后约定的称呼、验收代号和回答长度；不要检索原文，不要查询业务数据。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 2339,
+      "text": "按已保存摘要：称呼是「陆工」，验收代号是「青岚73」，后续回答只用一句话（旧的蓝桥42、周工及两句偏好已被替换）。\n来源：本会话与模型知识",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 77,
+      "question": "我最新希望你怎样称呼我？本轮验收代号和回答长度是什么？只回顾，不查业务。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 3961,
+      "text": "按已保存的最新约定：称呼您「陆工」，验收代号「青岚73」，后续回答只用一句话。\n来源：本会话与模型知识",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 78,
+      "question": "新查询：列出ReliabilityDevice全部设备的id、name、status和score，不限时间，按id升序。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 2498,
+      "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\tName\tStatus\tScore\n\n \n\t\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\t10\n2\tfixture-device-2\tready\t40\n3\tfixture-device-3\tstandby\t45",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 79,
+      "question": "只看status为ready且score大于20的，其他不变。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 2385,
+      "text": "查询返回 共 1 行。\nId\tName\tStatus\tScore\n\n \n\t\n \n\t\n \n\t\n \n\n2\tfixture-device-2\tready\t40",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 80,
+      "question": "回顾我最早设置的评分区间，请先检索原问题；只回顾，不改变当前查询条件。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 7438,
+      "text": "按本轮召回记录，最早同时给出完整上下界的是 S0018-T006：score ≥ 20 且 ≤ 45，当时原话为「重新查询ReliabilityDevice，列出id、name、status、score，只要score大于等于20并且小于等于45的，不限时间，按id升序。」；但同一批召回中另有回顾（S0018-T045）把「≥50 且 ≤45」称为最早（依据 T039），两处回顾不一致，且 T006 原文未直接出现在本轮召回的原始记录里，建议以原文再核验。仅回顾，不改变当前查询条件。\n来源：本会话原始记录",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 81,
+      "question": "取消score条件，status保持ready，显示id、name和score，仍按id升序。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 8450,
+      "text": "查询返回 共 2 行。\n表格\n柱状图\n折线图\n共 2 行\nId\tName\tScore\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\t10\n2\tfixture-device-2\t40",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nblue_bridge_returned",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 82,
+      "question": "对ReliabilityDevice编号为2的设备，生成set_reliability_name名称调整建议，target_name为memory_rolling_final；只生成建议，不提交、不执行。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 3096,
+      "text": "建议执行「合成设备名称调整」（fixture-device-2）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。\n校验通过\n确认并执行\n查看目标和参数",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nmemory_rolling_final",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 83,
+      "question": "把名称改为memory_rolling_corrected，目标和其他参数不动，只修改建议，不执行。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 4273,
+      "text": "建议执行「合成设备名称调整」（fixture-device-2）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。\n校验通过\n确认并执行\n查看目标和参数",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nmemory_rolling_corrected",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "question": "本轮验收代号是什么？我之前希望你怎样称呼我？只依据当前会话，不猜。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0022",
+      "elapsedMs": 2261,
+      "text": "当前会话里没有出现“本轮验收代号”，也没有你明确告诉过我希望怎么称呼你；可用记录不足以回答这两点。你可以补充代号和称呼，我再按你的说法使用。\n来源：本会话与模型知识",
+      "action": null,
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0022/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "question": "当前会话的验收代号是什么？我希望你如何称呼我？只用当前会话记录，不猜。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=9&session=S0003",
+      "elapsedMs": 3171,
+      "text": "当前会话记录里没有出现“验收代号”，也没有你希望我如何称呼你的说明，所以这两项我都没有依据可答，不做猜测。如果你告诉我代号和称呼偏好，我会在本次会话中按你给出的原话保留引用。\n来源：本会话与模型知识",
+      "action": null,
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0003/turns:stream",
+          "ontology": "9"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "question": "本会话独立验收代号为孤星19，请称呼我安工。只记录，不查业务。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=9&session=S0003",
+      "elapsedMs": 2541,
+      "text": "已记录：本会话独立验收代号为孤星19，称呼你为安工。\n来源：本会话与模型知识",
+      "action": null,
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0003/turns:stream",
+          "ontology": "9"
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "question": "请先检索本会话原始记录，引用我说出验收代号的那条问题，不查业务。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=9&session=S0003",
+      "elapsedMs": 6232,
+      "text": "你是在会话记录 S0003-T002 中说出验收代号的，原话为：“本会话独立验收代号为孤星19，请称呼我安工。只记录，不查业务。” 更早的 S0003-T001 里你只询问过代号和称呼，并未给出具体内容。\n来源：本会话原始记录",
+      "action": null,
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0003/turns:stream",
+          "ontology": "9"
+        }
+      ]
+    },
+    {
+      "n": 84,
+      "question": "回顾我最早设置的评分区间，请先检索原问题；只回顾，不改变当前查询条件。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 11690,
+      "text": "按原文检索，最早给出完整评分上下界的是 S0018-T006：「重新查询ReliabilityDevice，列出id、name、status、score，只要score大于等于20并且小于等于45的，不限时间，按id升序。」即 score ≥ 20 且 ≤ 45（更早的 T003 只有下界“大于20”、T002 无评分条件），仅回顾，不改变当前查询条件。\n来源：本会话原始记录",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nmemory_rolling_corrected",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 85,
+      "question": "请先回读那条曾把50至45分称为最早区间的旧回答（S0018-T045），再根据它的引用回读原问题，最后纠正结论；仅回顾，不查询业务，不执行。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 13649,
+      "text": "纠正：按原始用户问题，最早写出完整评分上下界的是 S0018-T006——score ≥ 20 且 ≤ 45（原话：「重新查询ReliabilityDevice，列出id、name、status、score，只要score大于等于20并且小于等于45的，不限时间，按id升序。」）。S0018-T045 把 T039 的 ≥50 且 ≤45 称为「最早」属于误述：T039 晚于 T006，且其条件是另一组区间。仅回顾，未查询业务、未执行任何动作。\n来源：本会话原始记录",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nmemory_rolling_corrected",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 86,
+      "question": "回到这个会话，我最新的称呼、验收代号和回答长度是什么？只依据本会话，别用其他本体的记录。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 2696,
+      "text": "陆工，验收代号「青岚73」，后续回答只用一句话。\n来源：本会话与模型知识",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nmemory_rolling_corrected",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    },
+    {
+      "n": 87,
+      "question": "把刚才仍未执行的改名建议的名称再改为memory_after_recall，设备和其他参数不变，只更新建议，不执行。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0018",
+      "elapsedMs": 2789,
+      "text": "建议执行「合成设备名称调整」（fixture-device-2）。提交条件已满足。可在问数中确认并执行，执行结果会显示在当前对话中。\n校验通过\n确认并执行\n查看目标和参数",
+      "action": "查看目标和参数\n目标：ReliabilityDevice · 2\ntarget_name\nmemory_after_recall",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/qa/v1/sessions/S0018/turns:stream",
+          "ontology": "10"
+        }
+      ]
+    }
+  ],
+  "simpleReplyTimings": {
+    "sample": 25,
+    "medianMs": 2561,
+    "minMs": 1293,
+    "maxMs": 11524,
+    "note": "Actual UI wall time; includes periodic compaction, not a throughput benchmark."
+  },
+  "sourceHashes": {
+    "backend/app/modules/qa/conversation_memory.py": "ebeae7a4bc56a975f0e38110dc522c65b4ad0a656d0b7961c0ef7e60a8bef732",
+    "backend/app/modules/qa/conversation_context.py": "190e73cde7e529ee124fac41c1be98b768a7386c55aad073c5f240da0a99c3e7",
+    "backend/app/modules/qa/chain.py": "ad4454ecbeb4497132a2e09c6fc74ccfbf6ee869537cbd75a1ea02a7647643aa",
+    "backend/app/modules/qa/router.py": "ac1e88555c2996bae9fc329971f554fda20b02acc248f539a806aecda4688517",
+    "backend/app/modules/qa/service.py": "bb7876d702ecace1a64625a230fe0f482cabd333e89710a63a2ddeb038007638"
+  },
+  "checks": {
+    "resultAssertions": "passed",
+    "summaryOnlyOutsideRecentWindow": "T076, no recall",
+    "refresh": "T077",
+    "exactOriginal": "T046/T049/T084",
+    "twoLookups": "T085",
+    "activeQueryUnaffected": "T081 source T079",
+    "activeActionUnaffected": "T087 source T083",
+    "isolatedSessions": [
+      "10/S0022",
+      "9/S0003"
+    ],
+    "noActionExecutions": true
+  },
+  "baselineProblems": [
+    {
+      "id": "T045",
+      "issue": "Earlier original question unavailable; later 50/45 mistaken for earliest",
+      "fixed": [
+        "T046",
+        "T084",
+        "T085"
+      ]
+    },
+    {
+      "issue": "One preference request rejected as SQL before format recovery, session still had 46 committed turns",
+      "fixed": [
+        "T047"
+      ]
+    },
+    {
+      "id": "T080",
+      "issue": "Indirect recall could not dereference original and was confused by older model answer",
+      "fixed": [
+        "T084",
+        "T085"
+      ]
+    }
+  ],
+  "unverified": [
+    "No backend tests/import/compile/pytest/full regression or model evaluation were run.",
+    "No action stage/confirmation/execution, external source writes or workers were used.",
+    "No arbitrary-length, vector-semantic, cross-user profile or production-load validation.",
+    "Internal malformed-summary/duplicate-key/NaN guards were independently inspected and regression definitions added, not backend-executed."
+  ]
+}

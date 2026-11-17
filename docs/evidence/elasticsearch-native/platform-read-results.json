@@ -1,0 +1,167 @@
+{
+  "results": [
+    {
+      "name": "page2",
+      "ms": 119,
+      "body": {
+        "page": 2,
+        "size": 5,
+        "withFacets": false,
+        "sort": "name"
+      },
+      "status": 422,
+      "error": {
+        "code": "VALIDATION_FAILED",
+        "message": "排序属性不合法",
+        "details": {
+          "fields": [
+            {
+              "field": "sort",
+              "message": "属性 name 不存在、未接入数据或不可排序"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "deep-page",
+      "ms": 28,
+      "body": {
+        "page": 2005,
+        "size": 5,
+        "withFacets": false,
+        "sort": "name"
+      },
+      "status": 422,
+      "error": {
+        "code": "VALIDATION_FAILED",
+        "message": "排序属性不合法",
+        "details": {
+          "fields": [
+            {
+              "field": "sort",
+              "message": "属性 name 不存在、未接入数据或不可排序"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ready-filter",
+      "ms": 28,
+      "body": {
+        "page": 1,
+        "size": 5,
+        "withFacets": false,
+        "filters": {
+          "status": [
+            "ready"
+          ]
+        }
+      },
+      "status": 422,
+      "error": {
+        "code": "VALIDATION_FAILED",
+        "message": "筛选属性不合法",
+        "details": {
+          "fields": [
+            {
+              "field": "filters.status",
+              "message": "属性 status 不存在、未接入数据或不可筛选"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "numeric-filter",
+      "ms": 32,
+      "body": {
+        "page": 1,
+        "size": 5,
+        "withFacets": false,
+        "filters": {
+          "status": [
+            "ready"
+          ],
+          "score": {
+            "min": 90,
+            "max": 95
+          }
+        }
+      },
+      "status": 422,
+      "error": {
+        "code": "VALIDATION_FAILED",
+        "message": "筛选属性不合法",
+        "details": {
+          "fields": [
+            {
+              "field": "filters.status",
+              "message": "属性 status 不存在、未接入数据或不可筛选"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "null-query",
+      "ms": 67,
+      "body": {
+        "page": 1,
+        "size": 5,
+        "withFacets": false,
+        "kw": "不存在的验收名称"
+      },
+      "status": 422,
+      "error": {
+        "code": "ES_QUERY_UNSUPPORTED",
+        "message": "LIKE 仅支持默认反斜杠转义",
+        "details": null
+      }
+    }
+  ],
+  "detail": {
+    "status": 200,
+    "data": {
+      "id": "ES-00002",
+      "title": "ES验收设备2",
+      "values": {
+        "_id": "ES-00002",
+        "__es__timestamp_0b6e6f63c2a6": "2026-11-06 16:00:00",
+        "active": true,
+        "detail": "{\"owner\":\"验收员\"}",
+        "name": "ES验收设备2",
+        "observed_at": "2026-11-06 16:00:00",
+        "region": "南区",
+        "score": 2,
+        "status": "ready",
+        "tags": "[\"验收\",\"设备\"]"
+      },
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "_id",
+        "__es__timestamp_0b6e6f63c2a6",
+        "active",
+        "detail",
+        "name",
+        "observed_at",
+        "region",
+        "score",
+        "status",
+        "tags"
+      ],
+      "dataVersion": "current",
+      "mirrorCompleteness": null,
+      "dataSource": {
+        "mode": "native",
+        "readMode": "native",
+        "sourceType": "Elasticsearch",
+        "objectType": "EsAcceptanceDevice",
+        "datasourceId": "DS-001",
+        "index": "rengu-ontology-es-check-c5ac8ce4"
+      }
+    }
+  }
+}

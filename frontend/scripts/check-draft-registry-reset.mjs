@@ -27,7 +27,7 @@ scope.run(() => {
       const own = options.headers['X-Ontology-Id'] === '2';
       return path.endsWith('draft-targets') ? own ? { 'CR-0002': { link: ['L-0001'] } } : {} : own ? [structuredClone(header)] : [];
     } }) },
-    'vue-router': { useRoute: () => ({ query: { view: 'draft' } }), useRouter: () => ({ replace() {} }) },
+    'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({ replace() {} }) },
     '@/mock/releases': { DRAFTS: drafts, DRAFT_TARGETS: {} }, '@/mock/changes': { CHANGE_REQUESTS: [], CURRENT_USER: '王敏' },
     '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
   });
@@ -41,6 +41,7 @@ scope.run(() => {
 });
 await tick();
 assert.equal(view.draft.value.id, 'CR-0002');
+assert.equal(view.isDraft.value, true, 'definition pages resume available changes without a view toggle');
 assert.equal(cr.head.value.targets[0].isNew, true);
 assert.equal(cr.items.value.length, 0);
 registry.resetDraftState();

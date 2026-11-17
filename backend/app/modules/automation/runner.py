@@ -249,7 +249,10 @@ async def create_action(session, user, run, step, call, context):
                     idempotency_key=hashlib.sha256(
                         f"{run.code}:{step.phase}:{step.step_key}:{step.attempts}".encode()
                     ).hexdigest(),
-                )
+                ),
+                expected_type_version=call.version,
+                goal_origin=({**run.origin["goalRuntime"], "automationRunId":run.code}
+                             if run.origin.get("goalRuntime") else None),
             )
             record.review_snapshot = {
                 **(record.review_snapshot or {}),

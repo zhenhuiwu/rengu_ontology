@@ -1,0 +1,27 @@
+{
+  "path": "/api/data/v1/datasources/meta",
+  "status": 200,
+  "body": {
+    "types": [
+      "PostgreSQL",
+      "达梦 DM8",
+      "MySQL",
+      "Elasticsearch"
+    ],
+    "defaultPort": {
+      "PostgreSQL": 5432,
+      "达梦 DM8": 5236,
+      "MySQL": 3306,
+      "Elasticsearch": 9200
+    },
+    "dmCompat": [
+      "Oracle",
+      "MySQL",
+      "PostgreSQL",
+      "SQL Server",
+      "不兼容"
+    ],
+    "kbModes": [],
+    "erpSystems": []
+  }
+}

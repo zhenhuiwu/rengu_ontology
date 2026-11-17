@@ -1,0 +1,2541 @@
+{
+  "path": "/api/qa/v1/office/goals/QT-783eb2566be6469b843a524437ed7518",
+  "status": 200,
+  "at": "2026-11-15T12:54:18.867Z",
+  "body": {
+    "id": "QT-783eb2566be6469b843a524437ed7518",
+    "version": 70,
+    "goal": "为选中的打印机建立高优先级维修工单，指派给admin，完成到已指派即可。",
+    "relationId": null,
+    "readMode": "current",
+    "inspectionType": "goal-agent-v1",
+    "taskType": "goal-agent-v1",
+    "goalRevision": 1,
+    "qualityGoal": null,
+    "officeGoal": null,
+    "goalRuntime": {
+      "done": {
+        "open": "r1s014",
+        "assign": "r1s016"
+      },
+      "goal": "为选中的打印机建立高优先级维修工单，指派给admin，完成到已指派即可。",
+      "mode": "auto",
+      "plan": {
+        "steps": [
+          {
+            "id": "open",
+            "name": "为设计交互验收打印机-1115建立维修工单",
+            "tool": "office_operation",
+            "arguments": {
+              "title": "打印机维修",
+              "assetId": "OA-a4644f1adb15337375cd10b2",
+              "priority": "high",
+              "operation": "open_ticket"
+            },
+            "dependsOn": []
+          },
+          {
+            "id": "assign",
+            "name": "指派admin维修设计交互验收打印机-1115",
+            "tool": "office_operation",
+            "arguments": {
+              "assetId": "OA-a4644f1adb15337375cd10b2",
+              "assignee": "U010001",
+              "operation": "assign_ticket"
+            },
+            "dependsOn": [
+              "open"
+            ]
+          }
+        ],
+        "summary": "为设计交互验收打印机-1115（OA-a4644f1adb15337375cd10b2）建立高优先级维修工单，并指派给 admin（U010001），完成到已指派即可。",
+        "acceptance": {
+          "op": "eq",
+          "kind": "office_ticket",
+          "field": null,
+          "match": {},
+          "query": {},
+          "metric": null,
+          "measure": "count",
+          "outcome": "assigned",
+          "version": null,
+          "assetIds": [
+            "OA-a4644f1adb15337375cd10b2"
+          ],
+          "assignee": "U010001",
+          "children": [],
+          "expected": null,
+          "objectId": null,
+          "priority": "normal",
+          "objectType": null,
+          "conditionId": null,
+          "maxGapSeconds": 120,
+          "durationSeconds": 60,
+          "intervalSeconds": 60,
+          "conditionVersion": null,
+          "freshnessSeconds": 300
+        }
+      },
+      "phase": "achieved",
+      "scope": [
+        {
+          "objectIds": [
+            "OA-a4644f1adb15337375cd10b2"
+          ],
+          "collection": null,
+          "objectType": "office.asset"
+        }
+      ],
+      "world": {
+        "gaps": [],
+        "facts": [
+          {
+            "kind": "office_ticket",
+            "path": "root.0",
+            "truth": "true",
+            "actual": true,
+            "reason": null,
+            "sources": [
+              {
+                "table": "office_asset",
+                "readAt": "2026-11-15T12:51:11.935845+00:00",
+                "readMode": "sql",
+                "objectType": "office.asset",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "office_ticket",
+                "readAt": "2026-11-15T12:51:11.935845+00:00",
+                "readMode": "sql",
+                "objectType": "office.ticket",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "expected": true,
+            "observedAt": "2026-11-15T12:51:11.936848+00:00",
+            "nextCheckAt": null,
+            "predicateId": "dc0cbc831ed8bcb2a95c3ad1ec380a2ee352e7dff4f2cad9f76f9cc6abda64c8"
+          },
+          {
+            "kind": "office_ticket",
+            "path": "root.1",
+            "truth": "true",
+            "actual": true,
+            "reason": null,
+            "sources": [
+              {
+                "table": "office_asset",
+                "readAt": "2026-11-15T12:51:11.949494+00:00",
+                "readMode": "sql",
+                "objectType": "office.asset",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "office_ticket",
+                "readAt": "2026-11-15T12:51:11.949494+00:00",
+                "readMode": "sql",
+                "objectType": "office.ticket",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "expected": true,
+            "observedAt": "2026-11-15T12:51:11.949494+00:00",
+            "nextCheckAt": null,
+            "predicateId": "171ae82e2a7247a22ff81cf5daef776d44854b1152da55027b246ff15d36dbc2"
+          }
+        ],
+        "status": "satisfied",
+        "stepId": "r1s018",
+        "changes": [],
+        "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+        "version": 1,
+        "observedAt": "2026-11-15T12:51:11.964136+00:00",
+        "invalidated": false,
+        "nextCheckAt": null,
+        "goalRevision": 1,
+        "eventRevision": 0
+      },
+      "domain": "office-maintenance",
+      "events": [],
+      "answers": [],
+      "version": 2,
+      "deadline": "2026-11-22T12:45:41.872220+00:00",
+      "planHash": "f8ff2f93f8a65f5f121400c6d4875d1a5d3a63186a1a16a031f40ead43c1563a",
+      "acceptance": {
+        "op": "eq",
+        "kind": "office_ticket",
+        "field": null,
+        "match": {},
+        "query": {},
+        "metric": null,
+        "measure": "count",
+        "outcome": "assigned",
+        "version": null,
+        "assetIds": [
+          "OA-a4644f1adb15337375cd10b2"
+        ],
+        "assignee": "U010001",
+        "children": [],
+        "expected": null,
+        "objectId": null,
+        "priority": "normal",
+        "objectType": null,
+        "conditionId": null,
+        "maxGapSeconds": 120,
+        "durationSeconds": 60,
+        "intervalSeconds": 60,
+        "conditionVersion": null,
+        "freshnessSeconds": 300
+      },
+      "waitChecks": 0,
+      "corrections": 0,
+      "deliverable": "business",
+      "dependencies": {
+        "automations:AF-OFFICE-795827e4": {
+          "id": "AF-OFFICE-795827e4",
+          "kind": "automations",
+          "version": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd"
+        }
+      },
+      "requiredWork": [],
+      "worldVersion": 2,
+      "authorization": "approved_plan",
+      "officeTargets": {
+        "OA-a4644f1adb15337375cd10b2": "WO-1a323b2243964c22"
+      },
+      "lastAcceptance": {
+        "kind": "all",
+        "state": {},
+        "status": "satisfied",
+        "waitFor": [],
+        "children": [
+          {
+            "kind": "office_ticket",
+            "actual": true,
+            "status": "satisfied",
+            "waitFor": [],
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-a4644f1adb15337375cd10b2",
+                  "kind": "printer",
+                  "name": "设计交互验收打印机-1115",
+                  "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                  "health": "unknown",
+                  "version": 1,
+                  "archived": false,
+                  "location": "设计交互验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-15T12:51:11.935845+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-15T12:51:11.935845+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-a4644f1adb15337375cd10b2": {
+                  "id": "WO-1a323b2243964c22",
+                  "title": "打印机维修",
+                  "status": "assigned",
+                  "assetId": "OA-a4644f1adb15337375cd10b2",
+                  "version": 2,
+                  "assignee": "U010001",
+                  "priority": "high",
+                  "acceptedAt": null,
+                  "acceptedBy": null,
+                  "reportedBy": null,
+                  "repairReport": "",
+                  "assigneeEligible": true
+                }
+              },
+              "complete": true,
+              "criteria": [
+                {
+                  "status": "satisfied",
+                  "assetId": "OA-a4644f1adb15337375cd10b2",
+                  "ticketId": "WO-1a323b2243964c22",
+                  "requirement": "工单已分派",
+                  "actualStatus": "assigned",
+                  "actualAssignee": "U010001",
+                  "actualPriority": "high",
+                  "assigneeEligible": true,
+                  "expectedAssignee": "U010001",
+                  "expectedPriority": "normal"
+                }
+              ],
+              "satisfied": true,
+              "observedAt": "2026-11-15T12:51:11.936848+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "assigneeNames": {
+                "U010001": "admin"
+              }
+            },
+            "expected": true,
+            "operator": "eq"
+          },
+          {
+            "kind": "office_ticket",
+            "actual": true,
+            "status": "satisfied",
+            "waitFor": [],
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-a4644f1adb15337375cd10b2",
+                  "kind": "printer",
+                  "name": "设计交互验收打印机-1115",
+                  "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                  "health": "unknown",
+                  "version": 1,
+                  "archived": false,
+                  "location": "设计交互验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-15T12:51:11.949494+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-15T12:51:11.949494+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-a4644f1adb15337375cd10b2": {
+                  "id": "WO-1a323b2243964c22",
+                  "title": "打印机维修",
+                  "status": "assigned",
+                  "assetId": "OA-a4644f1adb15337375cd10b2",
+                  "version": 2,
+                  "assignee": "U010001",
+                  "priority": "high",
+                  "acceptedAt": null,
+                  "acceptedBy": null,
+                  "reportedBy": null,
+                  "repairReport": "",
+                  "assigneeEligible": true
+                }
+              },
+              "complete": true,
+              "criteria": [
+                {
+                  "status": "satisfied",
+                  "assetId": "OA-a4644f1adb15337375cd10b2",
+                  "ticketId": "WO-1a323b2243964c22",
+                  "requirement": "工单已分派",
+                  "actualStatus": "assigned",
+                  "actualAssignee": "U010001",
+                  "actualPriority": "high",
+                  "assigneeEligible": true,
+                  "expectedAssignee": "U010001",
+                  "expectedPriority": "high"
+                }
+              ],
+              "satisfied": true,
+              "observedAt": "2026-11-15T12:51:11.949494+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "assigneeNames": {
+                "U010001": "admin"
+              }
+            },
+            "expected": true,
+            "operator": "eq"
+          }
+        ],
+        "observedAt": "2026-11-15T12:51:11.919763+00:00",
+        "nextCheckAt": null,
+        "eventRevision": 0
+      },
+      "planGeneration": 1,
+      "planValidation": {
+        "steps": [
+          {
+            "id": "open",
+            "status": "valid",
+            "changes": [
+              {
+                "after": true,
+                "field": "ticketExists",
+                "before": false,
+                "fields": [
+                  "ticketExists",
+                  "status",
+                  "priorityRank"
+                ],
+                "objectId": "OA-a4644f1adb15337375cd10b2",
+                "objectType": "office.asset"
+              },
+              {
+                "after": "open",
+                "field": "status",
+                "before": null,
+                "fields": [
+                  "ticketExists",
+                  "status",
+                  "priorityRank"
+                ],
+                "objectId": "OA-a4644f1adb15337375cd10b2",
+                "objectType": "office.asset"
+              },
+              {
+                "after": "2",
+                "field": "priorityRank",
+                "before": "-1",
+                "fields": [
+                  "ticketExists",
+                  "status",
+                  "priorityRank"
+                ],
+                "objectId": "OA-a4644f1adb15337375cd10b2",
+                "objectType": "office.asset"
+              }
+            ]
+          },
+          {
+            "id": "assign",
+            "status": "valid",
+            "changes": [
+              {
+                "after": "assigned",
+                "field": "status",
+                "before": "open",
+                "fields": [
+                  "status",
+                  "assignee",
+                  "assigneeEligible"
+                ],
+                "objectId": "OA-a4644f1adb15337375cd10b2",
+                "objectType": "office.asset"
+              },
+              {
+                "after": "U010001",
+                "field": "assignee",
+                "before": null,
+                "fields": [
+                  "status",
+                  "assignee",
+                  "assigneeEligible"
+                ],
+                "objectId": "OA-a4644f1adb15337375cd10b2",
+                "objectType": "office.asset"
+              },
+              {
+                "after": true,
+                "field": "assigneeEligible",
+                "before": false,
+                "fields": [
+                  "status",
+                  "assignee",
+                  "assigneeEligible"
+                ],
+                "objectId": "OA-a4644f1adb15337375cd10b2",
+                "objectType": "office.asset"
+              }
+            ]
+          }
+        ],
+        "engine": "unified-planning",
+        "issues": [],
+        "status": "valid",
+        "evidence": [
+          {
+            "rows": [
+              {
+                "status": null,
+                "assignee": null,
+                "hasFeedback": false,
+                "priorityRank": -1,
+                "ticketExists": false,
+                "hasAcceptance": false,
+                "assigneeEligible": false
+              }
+            ],
+            "sources": [
+              {
+                "table": "office_asset",
+                "readAt": "2026-11-15T12:51:00.400569+00:00",
+                "readMode": "sql",
+                "objectType": "office.asset",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "office_ticket",
+                "readAt": "2026-11-15T12:51:00.400569+00:00",
+                "readMode": "sql",
+                "objectType": "office.ticket",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "objectId": "OA-a4644f1adb15337375cd10b2",
+            "fieldTypes": {
+              "status": "string",
+              "assignee": "string",
+              "hasFeedback": "boolean",
+              "priorityRank": "integer",
+              "ticketExists": "boolean",
+              "hasAcceptance": "boolean",
+              "assigneeEligible": "boolean"
+            },
+            "objectType": "office.asset",
+            "observedAt": "2026-11-15T12:51:00.400569+00:00"
+          }
+        ],
+        "planHash": "f8ff2f93f8a65f5f121400c6d4875d1a5d3a63186a1a16a031f40ead43c1563a",
+        "contracts": [],
+        "observedAt": "2026-11-15T12:51:00.389468+00:00",
+        "goalRevision": 1,
+        "hypothetical": true,
+        "eventRevision": 0,
+        "predictedGoal": true,
+        "definitionVersions": {}
+      },
+      "acceptanceState": {},
+      "acceptanceLabels": {},
+      "approvalSnapshot": "9bd00d74373d440a9236a30ce3ea6074f1f9f6f37b9f1f36a76032c9af70b72b",
+      "planVerification": [
+        {
+          "kind": "office_ticket",
+          "outcome": "assigned",
+          "assetIds": [
+            "OA-a4644f1adb15337375cd10b2"
+          ],
+          "assignee": "U010001",
+          "priority": "high"
+        }
+      ],
+      "remainingSeconds": 1629.664349,
+      "officeRequirement": {
+        "outcome": "assigned",
+        "assignee": "U010001"
+      },
+      "requiredWorkState": [],
+      "requirementsLocked": true,
+      "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e",
+      "observationObjectTypes": [],
+      "requirementContractVersion": 1
+    },
+    "olderStepsCursor": null,
+    "nextWakeAt": null,
+    "acceptance": null,
+    "origin": null,
+    "conversationId": null,
+    "allowActions": false,
+    "actionSuggestions": false,
+    "readOnlyConstraint": false,
+    "messages": [],
+    "revisions": [
+      {
+        "at": "2026-11-15 20:45:41",
+        "goal": "为选中的打印机建立高优先级维修工单，指派给admin，完成到已指派即可。",
+        "revision": 1
+      }
+    ],
+    "acceptedMessageIds": [],
+    "pendingAction": null,
+    "suggestedAction": null,
+    "actionRun": null,
+    "verificationOutcome": null,
+    "state": "completed",
+    "question": null,
+    "steps": [
+      {
+        "id": "r1s001",
+        "name": "goal_observe",
+        "operation": "goal_observe",
+        "params": {
+          "bootstrap": true
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "goal": {
+            "kind": "office_ticket",
+            "state": {},
+            "actual": false,
+            "status": "pending",
+            "waitFor": [],
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-a4644f1adb15337375cd10b2",
+                  "kind": "printer",
+                  "name": "设计交互验收打印机-1115",
+                  "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                  "health": "unknown",
+                  "version": 1,
+                  "archived": false,
+                  "location": "设计交互验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-15T12:45:42.434855+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-15T12:45:42.434855+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-a4644f1adb15337375cd10b2": null
+              },
+              "complete": true,
+              "criteria": [
+                {
+                  "status": "pending",
+                  "assetId": "OA-a4644f1adb15337375cd10b2",
+                  "ticketId": null,
+                  "requirement": "工单已分派",
+                  "actualStatus": "no_ticket",
+                  "actualAssignee": null,
+                  "actualPriority": null,
+                  "assigneeEligible": false,
+                  "expectedAssignee": "U010001",
+                  "expectedPriority": "normal"
+                }
+              ],
+              "satisfied": false,
+              "observedAt": "2026-11-15T12:45:42.434855+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "assigneeNames": {}
+            },
+            "expected": true,
+            "operator": "eq",
+            "observedAt": "2026-11-15T12:45:42.400009+00:00"
+          },
+          "effects": null,
+          "eventRevision": 0
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s002",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_office",
+            "arguments": {
+              "assetIds": [
+                "OA-a4644f1adb15337375cd10b2"
+              ]
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s003",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_office",
+          "arguments": {
+            "assetIds": [
+              "OA-a4644f1adb15337375cd10b2"
+            ]
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "assetIds": [
+              "OA-a4644f1adb15337375cd10b2"
+            ]
+          },
+          "operationKey": "61b78566cb59ff0005a1de8a8edbec326392ec30f0750cf099682cd1597506ae",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "assets": [
+            {
+              "id": "OA-a4644f1adb15337375cd10b2",
+              "kind": "printer",
+              "name": "设计交互验收打印机-1115",
+              "note": "本轮全平台视觉与交互验收的临时合成台账。",
+              "health": "unknown",
+              "version": 1,
+              "archived": false,
+              "location": "设计交互验收区"
+            }
+          ],
+          "sources": [
+            {
+              "table": "office_asset",
+              "readAt": "2026-11-15T12:45:59.200425+00:00",
+              "readMode": "sql",
+              "objectType": "office.asset",
+              "sourceType": "PostgreSQL"
+            },
+            {
+              "table": "office_ticket",
+              "readAt": "2026-11-15T12:45:59.200425+00:00",
+              "readMode": "sql",
+              "objectType": "office.ticket",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "tickets": {
+            "OA-a4644f1adb15337375cd10b2": null
+          },
+          "complete": true,
+          "observedAt": "2026-11-15T12:45:59.200425+00:00",
+          "consistency": {
+            "mode": "shared_local_snapshot"
+          },
+          "assigneeNames": {}
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s004",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "search_resources",
+            "arguments": {
+              "kind": "automations",
+              "query": "办公 维修 工单"
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s005",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "search_resources",
+          "arguments": {
+            "kind": "automations",
+            "query": "办公 维修 工单"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "kind": "automations",
+            "query": "办公 维修 工单"
+          },
+          "operationKey": "335b1e1b21f2e0bb440c8c8530ef117d9f3e7c77425633bf6dfc52b2e0081dba",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "items": [
+            {
+              "id": "AF-OFFICE-795827e4",
+              "kind": "automations",
+              "name": "办公异常核查流程",
+              "version": 1,
+              "resourceVersion": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd",
+              "executionAllowed": true
+            }
+          ],
+          "query": "办公 维修 工单",
+          "omitted": [],
+          "complete": true,
+          "nextCursor": null,
+          "visibility": "authorized"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s006",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "requirements",
+            "requiredWork": []
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s007",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "inspect_operation",
+            "arguments": {
+              "tool": "office_operation",
+              "arguments": {
+                "title": "办公设备维修",
+                "assetId": "OA-a4644f1adb15337375cd10b2",
+                "priority": "high",
+                "operation": "open_ticket"
+              }
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s008",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "inspect_operation",
+          "arguments": {
+            "tool": "office_operation",
+            "arguments": {
+              "title": "办公设备维修",
+              "assetId": "OA-a4644f1adb15337375cd10b2",
+              "priority": "high",
+              "operation": "open_ticket"
+            }
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "tool": "office_operation",
+            "arguments": {
+              "title": "办公设备维修",
+              "assetId": "OA-a4644f1adb15337375cd10b2",
+              "priority": "high",
+              "operation": "open_ticket"
+            }
+          },
+          "operationKey": "26704a3ba50f37cf2bbdda90297a0f28b02d04b4ee2ba1dcf1d330769c63ae80",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "before": {
+            "assets": [
+              {
+                "id": "OA-a4644f1adb15337375cd10b2",
+                "kind": "printer",
+                "name": "设计交互验收打印机-1115",
+                "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                "health": "unknown",
+                "version": 1,
+                "archived": false,
+                "location": "设计交互验收区"
+              }
+            ],
+            "sources": [
+              {
+                "table": "office_asset",
+                "readAt": "2026-11-15T12:46:38.726606+00:00",
+                "readMode": "sql",
+                "objectType": "office.asset",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "office_ticket",
+                "readAt": "2026-11-15T12:46:38.726606+00:00",
+                "readMode": "sql",
+                "objectType": "office.ticket",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "tickets": {
+              "OA-a4644f1adb15337375cd10b2": null
+            },
+            "complete": true,
+            "observedAt": "2026-11-15T12:46:38.726606+00:00",
+            "consistency": {
+              "mode": "shared_local_snapshot"
+            },
+            "assigneeNames": {}
+          },
+          "checks": {
+            "failed": [],
+            "passed": true
+          },
+          "coverage": "business_transition",
+          "applicable": true,
+          "observedAt": "2026-11-15T12:46:38.726606+00:00",
+          "hypothetical": true,
+          "verification": {
+            "kind": "office_ticket",
+            "outcome": "exists",
+            "assetIds": [
+              "OA-a4644f1adb15337375cd10b2"
+            ],
+            "assignee": null,
+            "priority": "high"
+          },
+          "waitForHuman": false,
+          "expectedChanges": [
+            {
+              "after": "open",
+              "field": "status",
+              "before": null
+            },
+            {
+              "after": "high",
+              "field": "priority",
+              "before": null
+            }
+          ],
+          "alreadySatisfied": false
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s009",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "search_members",
+            "arguments": {
+              "query": "U010001"
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s010",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "search_members",
+          "arguments": {
+            "query": "U010001"
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "query": "U010001"
+          },
+          "operationKey": "7f2900254a476bd03aeef2fafb13b1101c9f3adffb9d6d4a294607529b662086",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "page": 1,
+          "size": 20,
+          "items": [
+            {
+              "id": "U010001",
+              "name": "admin"
+            }
+          ],
+          "query": "U010001",
+          "total": 1,
+          "nextPage": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s011",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "tool",
+            "tool": "read_definition",
+            "arguments": {
+              "id": "AF-OFFICE-795827e4",
+              "kind": "automations",
+              "version": 1
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": null,
+          "approvalSnapshot": null
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s012",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "read_definition",
+          "arguments": {
+            "id": "AF-OFFICE-795827e4",
+            "kind": "automations",
+            "version": 1
+          },
+          "planStepId": null,
+          "argumentRefs": {
+            "id": "AF-OFFICE-795827e4",
+            "kind": "automations",
+            "version": 1
+          },
+          "operationKey": "b2023b1a8d283488802115187b27719decf8dfa9f1bd54e0e4be3ce88c2b3e2a",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "id": "AF-OFFICE-795827e4",
+          "data": {
+            "id": "AF-OFFICE-795827e4",
+            "name": "办公异常核查流程",
+            "version": 1,
+            "definition": {
+              "steps": [
+                {
+                  "id": "assess",
+                  "kind": "function",
+                  "name": "计算办公异常待办",
+                  "next": null,
+                  "calls": [],
+                  "items": null,
+                  "params": {
+                    "fault_count": {
+                      "path": "fault_count",
+                      "value": null,
+                      "source": "input"
+                    },
+                    "missing_locations": {
+                      "path": "missing_locations",
+                      "value": null,
+                      "source": "input"
+                    }
+                  },
+                  "target": "FN-001",
+                  "version": "v1.0.0",
+                  "objectId": null,
+                  "condition": null,
+                  "otherwise": null,
+                  "collection": null,
+                  "concurrency": 1,
+                  "repeatCount": 1,
+                  "compensation": null
+                },
+                {
+                  "id": "route",
+                  "kind": "branch",
+                  "name": "按实际异常决定是否需要处理",
+                  "next": "__end__",
+                  "calls": [],
+                  "items": null,
+                  "params": {},
+                  "target": "",
+                  "version": "",
+                  "objectId": null,
+                  "condition": {
+                    "op": "gt",
+                    "left": {
+                      "path": "assess.output.pendingCount",
+                      "value": null,
+                      "source": "step"
+                    },
+                    "right": {
+                      "path": "",
+                      "value": 0,
+                      "source": "literal"
+                    }
+                  },
+                  "otherwise": "__end__",
+                  "collection": null,
+                  "concurrency": 1,
+                  "repeatCount": 1,
+                  "compensation": null
+                }
+              ],
+              "inputs": [
+                {
+                  "api": "fault_count",
+                  "name": "故障设备数量",
+                  "type": "integer",
+                  "required": true
+                },
+                {
+                  "api": "missing_locations",
+                  "name": "位置缺失数量",
+                  "type": "integer",
+                  "required": true
+                }
+              ],
+              "failure": "stop",
+              "validitySeconds": 3600
+            },
+            "resourceKind": "automations",
+            "resourceVersion": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd",
+            "referencedResources": [
+              {
+                "id": "FN-001",
+                "kind": "functions",
+                "version": "v1.0.0"
+              }
+            ]
+          },
+          "path": [],
+          "total": 7,
+          "section": "automations",
+          "nextOffset": null,
+          "fingerprint": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd",
+          "executionAllowed": true,
+          "definitionVersion": 1
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s013",
+        "name": "goal_plan",
+        "operation": "goal_plan",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "decision": {
+            "kind": "plan",
+            "plan": {
+              "steps": [
+                {
+                  "id": "open",
+                  "name": "建立高优先级维修工单",
+                  "tool": "office_operation",
+                  "arguments": {
+                    "title": "打印机维修",
+                    "assetId": "OA-a4644f1adb15337375cd10b2",
+                    "priority": "high",
+                    "operation": "open_ticket"
+                  },
+                  "dependsOn": []
+                },
+                {
+                  "id": "assign",
+                  "name": "将工单指派给 admin（U010001）",
+                  "tool": "office_operation",
+                  "arguments": {
+                    "assetId": "OA-a4644f1adb15337375cd10b2",
+                    "assignee": "U010001",
+                    "operation": "assign_ticket"
+                  },
+                  "dependsOn": [
+                    "open"
+                  ]
+                }
+              ],
+              "summary": "为设计交互验收打印机-1115（OA-a4644f1adb15337375cd10b2）建立高优先级维修工单，并指派给 admin（U010001），完成到已指派即可。",
+              "acceptance": {
+                "op": "eq",
+                "kind": "office_ticket",
+                "field": null,
+                "match": {},
+                "query": {},
+                "metric": null,
+                "measure": "count",
+                "outcome": "assigned",
+                "version": null,
+                "assetIds": [
+                  "OA-a4644f1adb15337375cd10b2"
+                ],
+                "assignee": "U010001",
+                "children": [],
+                "expected": null,
+                "objectId": null,
+                "priority": "normal",
+                "objectType": null,
+                "conditionId": null,
+                "maxGapSeconds": 120,
+                "durationSeconds": 60,
+                "intervalSeconds": 60,
+                "conditionVersion": null,
+                "freshnessSeconds": 300
+              }
+            }
+          },
+          "eventRevision": 0,
+          "planValidation": {
+            "steps": [
+              {
+                "id": "open",
+                "status": "valid",
+                "changes": [
+                  {
+                    "after": true,
+                    "field": "ticketExists",
+                    "before": false,
+                    "fields": [
+                      "ticketExists",
+                      "status",
+                      "priorityRank"
+                    ],
+                    "objectId": "OA-a4644f1adb15337375cd10b2",
+                    "objectType": "office.asset"
+                  },
+                  {
+                    "after": "open",
+                    "field": "status",
+                    "before": null,
+                    "fields": [
+                      "ticketExists",
+                      "status",
+                      "priorityRank"
+                    ],
+                    "objectId": "OA-a4644f1adb15337375cd10b2",
+                    "objectType": "office.asset"
+                  },
+                  {
+                    "after": "2",
+                    "field": "priorityRank",
+                    "before": "-1",
+                    "fields": [
+                      "ticketExists",
+                      "status",
+                      "priorityRank"
+                    ],
+                    "objectId": "OA-a4644f1adb15337375cd10b2",
+                    "objectType": "office.asset"
+                  }
+                ]
+              },
+              {
+                "id": "assign",
+                "status": "valid",
+                "changes": [
+                  {
+                    "after": "assigned",
+                    "field": "status",
+                    "before": "open",
+                    "fields": [
+                      "status",
+                      "assignee",
+                      "assigneeEligible"
+                    ],
+                    "objectId": "OA-a4644f1adb15337375cd10b2",
+                    "objectType": "office.asset"
+                  },
+                  {
+                    "after": "U010001",
+                    "field": "assignee",
+                    "before": null,
+                    "fields": [
+                      "status",
+                      "assignee",
+                      "assigneeEligible"
+                    ],
+                    "objectId": "OA-a4644f1adb15337375cd10b2",
+                    "objectType": "office.asset"
+                  },
+                  {
+                    "after": true,
+                    "field": "assigneeEligible",
+                    "before": false,
+                    "fields": [
+                      "status",
+                      "assignee",
+                      "assigneeEligible"
+                    ],
+                    "objectId": "OA-a4644f1adb15337375cd10b2",
+                    "objectType": "office.asset"
+                  }
+                ]
+              }
+            ],
+            "engine": "unified-planning",
+            "issues": [],
+            "status": "valid",
+            "evidence": [
+              {
+                "rows": [
+                  {
+                    "status": null,
+                    "assignee": null,
+                    "hasFeedback": false,
+                    "priorityRank": -1,
+                    "ticketExists": false,
+                    "hasAcceptance": false,
+                    "assigneeEligible": false
+                  }
+                ],
+                "sources": [
+                  {
+                    "table": "office_asset",
+                    "readAt": "2026-11-15T12:48:23.713787+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.asset",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "office_ticket",
+                    "readAt": "2026-11-15T12:48:23.713787+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.ticket",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "complete": true,
+                "objectId": "OA-a4644f1adb15337375cd10b2",
+                "fieldTypes": {
+                  "status": "string",
+                  "assignee": "string",
+                  "hasFeedback": "boolean",
+                  "priorityRank": "integer",
+                  "ticketExists": "boolean",
+                  "hasAcceptance": "boolean",
+                  "assigneeEligible": "boolean"
+                },
+                "objectType": "office.asset",
+                "observedAt": "2026-11-15T12:48:23.713787+00:00"
+              }
+            ],
+            "contracts": [],
+            "observedAt": "2026-11-15T12:48:23.690471+00:00",
+            "goalRevision": 1,
+            "hypothetical": true,
+            "eventRevision": 0,
+            "predictedGoal": true,
+            "definitionVersions": {}
+          },
+          "approvalSnapshot": "9bd00d74373d440a9236a30ce3ea6074f1f9f6f37b9f1f36a76032c9af70b72b"
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s014",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "office_operation",
+          "arguments": {
+            "title": "打印机维修",
+            "assetId": "OA-a4644f1adb15337375cd10b2",
+            "priority": "high",
+            "operation": "open_ticket"
+          },
+          "planStepId": "open",
+          "argumentRefs": {
+            "title": "打印机维修",
+            "assetId": "OA-a4644f1adb15337375cd10b2",
+            "priority": "high",
+            "operation": "open_ticket"
+          },
+          "operationKey": "b092c97d1f1641533ea65fd825b43ddb59e035e078e56fbbc6b2f1bdcb1716f8",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "runId": "OR-f1e1153137bb45728762599faf089767",
+          "status": "succeeded",
+          "ticket": {
+            "id": "WO-1a323b2243964c22",
+            "title": "打印机维修",
+            "status": "open",
+            "assetId": "OA-a4644f1adb15337375cd10b2",
+            "version": 1,
+            "assignee": null,
+            "priority": "high",
+            "acceptedAt": null,
+            "acceptedBy": null,
+            "reportedBy": null,
+            "repairReport": ""
+          },
+          "replayed": false,
+          "observedAt": "2026-11-15 20:51:03",
+          "worldCheck": {
+            "before": {
+              "assets": [
+                {
+                  "id": "OA-a4644f1adb15337375cd10b2",
+                  "kind": "printer",
+                  "name": "设计交互验收打印机-1115",
+                  "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                  "health": "unknown",
+                  "version": 1,
+                  "archived": false,
+                  "location": "设计交互验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-15T12:51:03.425882+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-15T12:51:03.425882+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-a4644f1adb15337375cd10b2": null
+              },
+              "complete": true,
+              "observedAt": "2026-11-15T12:51:03.425882+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "assigneeNames": {}
+            },
+            "checks": {
+              "failed": [],
+              "passed": true
+            },
+            "coverage": "business_transition",
+            "applicable": true,
+            "observedAt": "2026-11-15T12:51:03.426398+00:00",
+            "hypothetical": true,
+            "verification": {
+              "kind": "office_ticket",
+              "outcome": "exists",
+              "assetIds": [
+                "OA-a4644f1adb15337375cd10b2"
+              ],
+              "assignee": null,
+              "priority": "high"
+            },
+            "waitForHuman": false,
+            "expectedChanges": [
+              {
+                "after": "open",
+                "field": "status",
+                "before": null
+              },
+              {
+                "after": "high",
+                "field": "priority",
+                "before": null
+              }
+            ],
+            "alreadySatisfied": false
+          }
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s015",
+        "name": "goal_observe",
+        "operation": "goal_observe",
+        "params": {
+          "effects": {
+            "kind": "office_ticket",
+            "outcome": "exists",
+            "assetIds": [
+              "OA-a4644f1adb15337375cd10b2"
+            ],
+            "assignee": null,
+            "priority": "high"
+          },
+          "bootstrap": false,
+          "planStepId": "open",
+          "sourceStep": "r1s014",
+          "eventRevision": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "goal": {
+            "kind": "all",
+            "state": {},
+            "status": "pending",
+            "waitFor": [],
+            "children": [
+              {
+                "kind": "office_ticket",
+                "actual": false,
+                "status": "pending",
+                "waitFor": [],
+                "evidence": {
+                  "assets": [
+                    {
+                      "id": "OA-a4644f1adb15337375cd10b2",
+                      "kind": "printer",
+                      "name": "设计交互验收打印机-1115",
+                      "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                      "health": "unknown",
+                      "version": 1,
+                      "archived": false,
+                      "location": "设计交互验收区"
+                    }
+                  ],
+                  "sources": [
+                    {
+                      "table": "office_asset",
+                      "readAt": "2026-11-15T12:51:05.558727+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.asset",
+                      "sourceType": "PostgreSQL"
+                    },
+                    {
+                      "table": "office_ticket",
+                      "readAt": "2026-11-15T12:51:05.558727+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.ticket",
+                      "sourceType": "PostgreSQL"
+                    }
+                  ],
+                  "tickets": {
+                    "OA-a4644f1adb15337375cd10b2": {
+                      "id": "WO-1a323b2243964c22",
+                      "title": "打印机维修",
+                      "status": "open",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "version": 1,
+                      "assignee": null,
+                      "priority": "high",
+                      "acceptedAt": null,
+                      "acceptedBy": null,
+                      "reportedBy": null,
+                      "repairReport": "",
+                      "assigneeEligible": false
+                    }
+                  },
+                  "complete": true,
+                  "criteria": [
+                    {
+                      "status": "pending",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "ticketId": "WO-1a323b2243964c22",
+                      "requirement": "工单已分派",
+                      "actualStatus": "open",
+                      "actualAssignee": null,
+                      "actualPriority": "high",
+                      "assigneeEligible": false,
+                      "expectedAssignee": "U010001",
+                      "expectedPriority": "normal"
+                    }
+                  ],
+                  "satisfied": false,
+                  "observedAt": "2026-11-15T12:51:05.558727+00:00",
+                  "consistency": {
+                    "mode": "shared_local_snapshot"
+                  },
+                  "assigneeNames": {}
+                },
+                "expected": true,
+                "operator": "eq"
+              },
+              {
+                "kind": "office_ticket",
+                "actual": false,
+                "status": "pending",
+                "waitFor": [],
+                "evidence": {
+                  "assets": [
+                    {
+                      "id": "OA-a4644f1adb15337375cd10b2",
+                      "kind": "printer",
+                      "name": "设计交互验收打印机-1115",
+                      "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                      "health": "unknown",
+                      "version": 1,
+                      "archived": false,
+                      "location": "设计交互验收区"
+                    }
+                  ],
+                  "sources": [
+                    {
+                      "table": "office_asset",
+                      "readAt": "2026-11-15T12:51:05.575021+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.asset",
+                      "sourceType": "PostgreSQL"
+                    },
+                    {
+                      "table": "office_ticket",
+                      "readAt": "2026-11-15T12:51:05.575021+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.ticket",
+                      "sourceType": "PostgreSQL"
+                    }
+                  ],
+                  "tickets": {
+                    "OA-a4644f1adb15337375cd10b2": {
+                      "id": "WO-1a323b2243964c22",
+                      "title": "打印机维修",
+                      "status": "open",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "version": 1,
+                      "assignee": null,
+                      "priority": "high",
+                      "acceptedAt": null,
+                      "acceptedBy": null,
+                      "reportedBy": null,
+                      "repairReport": "",
+                      "assigneeEligible": false
+                    }
+                  },
+                  "complete": true,
+                  "criteria": [
+                    {
+                      "status": "pending",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "ticketId": "WO-1a323b2243964c22",
+                      "requirement": "工单已分派",
+                      "actualStatus": "open",
+                      "actualAssignee": null,
+                      "actualPriority": "high",
+                      "assigneeEligible": false,
+                      "expectedAssignee": "U010001",
+                      "expectedPriority": "high"
+                    }
+                  ],
+                  "satisfied": false,
+                  "observedAt": "2026-11-15T12:51:05.575021+00:00",
+                  "consistency": {
+                    "mode": "shared_local_snapshot"
+                  },
+                  "assigneeNames": {}
+                },
+                "expected": true,
+                "operator": "eq"
+              }
+            ],
+            "observedAt": "2026-11-15T12:51:05.535066+00:00",
+            "nextCheckAt": null
+          },
+          "effects": {
+            "kind": "all",
+            "status": "satisfied",
+            "children": [
+              {
+                "kind": "office_ticket",
+                "state": {},
+                "actual": true,
+                "status": "satisfied",
+                "waitFor": [],
+                "evidence": {
+                  "assets": [
+                    {
+                      "id": "OA-a4644f1adb15337375cd10b2",
+                      "kind": "printer",
+                      "name": "设计交互验收打印机-1115",
+                      "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                      "health": "unknown",
+                      "version": 1,
+                      "archived": false,
+                      "location": "设计交互验收区"
+                    }
+                  ],
+                  "sources": [
+                    {
+                      "table": "office_asset",
+                      "readAt": "2026-11-15T12:51:05.589982+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.asset",
+                      "sourceType": "PostgreSQL"
+                    },
+                    {
+                      "table": "office_ticket",
+                      "readAt": "2026-11-15T12:51:05.589982+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.ticket",
+                      "sourceType": "PostgreSQL"
+                    }
+                  ],
+                  "tickets": {
+                    "OA-a4644f1adb15337375cd10b2": {
+                      "id": "WO-1a323b2243964c22",
+                      "title": "打印机维修",
+                      "status": "open",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "version": 1,
+                      "assignee": null,
+                      "priority": "high",
+                      "acceptedAt": null,
+                      "acceptedBy": null,
+                      "reportedBy": null,
+                      "repairReport": "",
+                      "assigneeEligible": false
+                    }
+                  },
+                  "complete": true,
+                  "satisfied": true,
+                  "observedAt": "2026-11-15T12:51:05.589982+00:00",
+                  "consistency": {
+                    "mode": "shared_local_snapshot"
+                  },
+                  "assigneeNames": {}
+                },
+                "expected": true,
+                "operator": "eq",
+                "observedAt": "2026-11-15T12:51:05.575021+00:00"
+              }
+            ]
+          },
+          "eventRevision": 0
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s016",
+        "name": "goal_tool",
+        "operation": "goal_tool",
+        "params": {
+          "tool": "office_operation",
+          "arguments": {
+            "assetId": "OA-a4644f1adb15337375cd10b2",
+            "assignee": "U010001",
+            "operation": "assign_ticket"
+          },
+          "planStepId": "assign",
+          "argumentRefs": {
+            "assetId": "OA-a4644f1adb15337375cd10b2",
+            "assignee": "U010001",
+            "operation": "assign_ticket"
+          },
+          "operationKey": "1da2fcddfb5e113c3c0cedd6ee521608ecb60f6070144ddb090cc99ed9ab7e19",
+          "eventRevision": 0,
+          "planningEpoch": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "runId": "OR-48637d5d970842ffadd28e20aeb1d0e8",
+          "status": "succeeded",
+          "ticket": {
+            "id": "WO-1a323b2243964c22",
+            "title": "打印机维修",
+            "status": "assigned",
+            "assetId": "OA-a4644f1adb15337375cd10b2",
+            "version": 2,
+            "assignee": "U010001",
+            "priority": "high",
+            "acceptedAt": null,
+            "acceptedBy": null,
+            "reportedBy": null,
+            "repairReport": ""
+          },
+          "replayed": false,
+          "observedAt": "2026-11-15 20:51:07",
+          "worldCheck": {
+            "before": {
+              "assets": [
+                {
+                  "id": "OA-a4644f1adb15337375cd10b2",
+                  "kind": "printer",
+                  "name": "设计交互验收打印机-1115",
+                  "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                  "health": "unknown",
+                  "version": 1,
+                  "archived": false,
+                  "location": "设计交互验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-15T12:51:07.709417+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-15T12:51:07.709417+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-a4644f1adb15337375cd10b2": {
+                  "id": "WO-1a323b2243964c22",
+                  "title": "打印机维修",
+                  "status": "open",
+                  "assetId": "OA-a4644f1adb15337375cd10b2",
+                  "version": 1,
+                  "assignee": null,
+                  "priority": "high",
+                  "acceptedAt": null,
+                  "acceptedBy": null,
+                  "reportedBy": null,
+                  "repairReport": "",
+                  "assigneeEligible": false
+                }
+              },
+              "complete": true,
+              "observedAt": "2026-11-15T12:51:07.709417+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "assigneeNames": {}
+            },
+            "checks": {
+              "failed": [],
+              "passed": true
+            },
+            "coverage": "business_transition",
+            "applicable": true,
+            "observedAt": "2026-11-15T12:51:07.711505+00:00",
+            "hypothetical": true,
+            "verification": {
+              "kind": "office_ticket",
+              "outcome": "assigned",
+              "assetIds": [
+                "OA-a4644f1adb15337375cd10b2"
+              ],
+              "assignee": "U010001",
+              "priority": "high"
+            },
+            "waitForHuman": false,
+            "expectedChanges": [
+              {
+                "after": "U010001",
+                "field": "assignee",
+                "before": null
+              },
+              {
+                "after": "assigned",
+                "field": "status",
+                "before": "open"
+              }
+            ],
+            "alreadySatisfied": false
+          }
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s017",
+        "name": "goal_observe",
+        "operation": "goal_observe",
+        "params": {
+          "effects": {
+            "kind": "office_ticket",
+            "outcome": "assigned",
+            "assetIds": [
+              "OA-a4644f1adb15337375cd10b2"
+            ],
+            "assignee": "U010001",
+            "priority": "high"
+          },
+          "bootstrap": false,
+          "planStepId": "assign",
+          "sourceStep": "r1s016",
+          "eventRevision": 0
+        },
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "goal": {
+            "kind": "all",
+            "state": {},
+            "status": "satisfied",
+            "waitFor": [],
+            "children": [
+              {
+                "kind": "office_ticket",
+                "actual": true,
+                "status": "satisfied",
+                "waitFor": [],
+                "evidence": {
+                  "assets": [
+                    {
+                      "id": "OA-a4644f1adb15337375cd10b2",
+                      "kind": "printer",
+                      "name": "设计交互验收打印机-1115",
+                      "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                      "health": "unknown",
+                      "version": 1,
+                      "archived": false,
+                      "location": "设计交互验收区"
+                    }
+                  ],
+                  "sources": [
+                    {
+                      "table": "office_asset",
+                      "readAt": "2026-11-15T12:51:09.817882+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.asset",
+                      "sourceType": "PostgreSQL"
+                    },
+                    {
+                      "table": "office_ticket",
+                      "readAt": "2026-11-15T12:51:09.817882+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.ticket",
+                      "sourceType": "PostgreSQL"
+                    }
+                  ],
+                  "tickets": {
+                    "OA-a4644f1adb15337375cd10b2": {
+                      "id": "WO-1a323b2243964c22",
+                      "title": "打印机维修",
+                      "status": "assigned",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "version": 2,
+                      "assignee": "U010001",
+                      "priority": "high",
+                      "acceptedAt": null,
+                      "acceptedBy": null,
+                      "reportedBy": null,
+                      "repairReport": "",
+                      "assigneeEligible": true
+                    }
+                  },
+                  "complete": true,
+                  "criteria": [
+                    {
+                      "status": "satisfied",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "ticketId": "WO-1a323b2243964c22",
+                      "requirement": "工单已分派",
+                      "actualStatus": "assigned",
+                      "actualAssignee": "U010001",
+                      "actualPriority": "high",
+                      "assigneeEligible": true,
+                      "expectedAssignee": "U010001",
+                      "expectedPriority": "normal"
+                    }
+                  ],
+                  "satisfied": true,
+                  "observedAt": "2026-11-15T12:51:09.817882+00:00",
+                  "consistency": {
+                    "mode": "shared_local_snapshot"
+                  },
+                  "assigneeNames": {
+                    "U010001": "admin"
+                  }
+                },
+                "expected": true,
+                "operator": "eq"
+              },
+              {
+                "kind": "office_ticket",
+                "actual": true,
+                "status": "satisfied",
+                "waitFor": [],
+                "evidence": {
+                  "assets": [
+                    {
+                      "id": "OA-a4644f1adb15337375cd10b2",
+                      "kind": "printer",
+                      "name": "设计交互验收打印机-1115",
+                      "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                      "health": "unknown",
+                      "version": 1,
+                      "archived": false,
+                      "location": "设计交互验收区"
+                    }
+                  ],
+                  "sources": [
+                    {
+                      "table": "office_asset",
+                      "readAt": "2026-11-15T12:51:09.838361+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.asset",
+                      "sourceType": "PostgreSQL"
+                    },
+                    {
+                      "table": "office_ticket",
+                      "readAt": "2026-11-15T12:51:09.838361+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.ticket",
+                      "sourceType": "PostgreSQL"
+                    }
+                  ],
+                  "tickets": {
+                    "OA-a4644f1adb15337375cd10b2": {
+                      "id": "WO-1a323b2243964c22",
+                      "title": "打印机维修",
+                      "status": "assigned",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "version": 2,
+                      "assignee": "U010001",
+                      "priority": "high",
+                      "acceptedAt": null,
+                      "acceptedBy": null,
+                      "reportedBy": null,
+                      "repairReport": "",
+                      "assigneeEligible": true
+                    }
+                  },
+                  "complete": true,
+                  "criteria": [
+                    {
+                      "status": "satisfied",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "ticketId": "WO-1a323b2243964c22",
+                      "requirement": "工单已分派",
+                      "actualStatus": "assigned",
+                      "actualAssignee": "U010001",
+                      "actualPriority": "high",
+                      "assigneeEligible": true,
+                      "expectedAssignee": "U010001",
+                      "expectedPriority": "high"
+                    }
+                  ],
+                  "satisfied": true,
+                  "observedAt": "2026-11-15T12:51:09.838887+00:00",
+                  "consistency": {
+                    "mode": "shared_local_snapshot"
+                  },
+                  "assigneeNames": {
+                    "U010001": "admin"
+                  }
+                },
+                "expected": true,
+                "operator": "eq"
+              }
+            ],
+            "observedAt": "2026-11-15T12:51:09.799583+00:00",
+            "nextCheckAt": null
+          },
+          "effects": {
+            "kind": "all",
+            "status": "satisfied",
+            "children": [
+              {
+                "kind": "office_ticket",
+                "state": {},
+                "actual": true,
+                "status": "satisfied",
+                "waitFor": [],
+                "evidence": {
+                  "assets": [
+                    {
+                      "id": "OA-a4644f1adb15337375cd10b2",
+                      "kind": "printer",
+                      "name": "设计交互验收打印机-1115",
+                      "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                      "health": "unknown",
+                      "version": 1,
+                      "archived": false,
+                      "location": "设计交互验收区"
+                    }
+                  ],
+                  "sources": [
+                    {
+                      "table": "office_asset",
+                      "readAt": "2026-11-15T12:51:09.858941+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.asset",
+                      "sourceType": "PostgreSQL"
+                    },
+                    {
+                      "table": "office_ticket",
+                      "readAt": "2026-11-15T12:51:09.858941+00:00",
+                      "readMode": "sql",
+                      "objectType": "office.ticket",
+                      "sourceType": "PostgreSQL"
+                    }
+                  ],
+                  "tickets": {
+                    "OA-a4644f1adb15337375cd10b2": {
+                      "id": "WO-1a323b2243964c22",
+                      "title": "打印机维修",
+                      "status": "assigned",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "version": 2,
+                      "assignee": "U010001",
+                      "priority": "high",
+                      "acceptedAt": null,
+                      "acceptedBy": null,
+                      "reportedBy": null,
+                      "repairReport": "",
+                      "assigneeEligible": true
+                    }
+                  },
+                  "complete": true,
+                  "criteria": [
+                    {
+                      "status": "satisfied",
+                      "assetId": "OA-a4644f1adb15337375cd10b2",
+                      "ticketId": "WO-1a323b2243964c22",
+                      "requirement": "工单已分派",
+                      "actualStatus": "assigned",
+                      "actualAssignee": "U010001",
+                      "actualPriority": "high",
+                      "assigneeEligible": true,
+                      "expectedAssignee": "U010001",
+                      "expectedPriority": "high"
+                    }
+                  ],
+                  "satisfied": true,
+                  "observedAt": "2026-11-15T12:51:09.858941+00:00",
+                  "consistency": {
+                    "mode": "shared_local_snapshot"
+                  },
+                  "assigneeNames": {
+                    "U010001": "admin"
+                  }
+                },
+                "expected": true,
+                "operator": "eq",
+                "observedAt": "2026-11-15T12:51:09.838887+00:00"
+              }
+            ]
+          },
+          "eventRevision": 0
+        },
+        "errorCode": null,
+        "errorMessage": null
+      },
+      {
+        "id": "r1s018",
+        "name": "goal_verify",
+        "operation": "goal_verify",
+        "params": {},
+        "goalRevision": 1,
+        "state": "completed",
+        "attempts": 1,
+        "result": {
+          "kind": "all",
+          "state": {},
+          "status": "satisfied",
+          "waitFor": [],
+          "children": [
+            {
+              "kind": "office_ticket",
+              "actual": true,
+              "status": "satisfied",
+              "waitFor": [],
+              "evidence": {
+                "assets": [
+                  {
+                    "id": "OA-a4644f1adb15337375cd10b2",
+                    "kind": "printer",
+                    "name": "设计交互验收打印机-1115",
+                    "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                    "health": "unknown",
+                    "version": 1,
+                    "archived": false,
+                    "location": "设计交互验收区"
+                  }
+                ],
+                "sources": [
+                  {
+                    "table": "office_asset",
+                    "readAt": "2026-11-15T12:51:11.935845+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.asset",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "office_ticket",
+                    "readAt": "2026-11-15T12:51:11.935845+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.ticket",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "tickets": {
+                  "OA-a4644f1adb15337375cd10b2": {
+                    "id": "WO-1a323b2243964c22",
+                    "title": "打印机维修",
+                    "status": "assigned",
+                    "assetId": "OA-a4644f1adb15337375cd10b2",
+                    "version": 2,
+                    "assignee": "U010001",
+                    "priority": "high",
+                    "acceptedAt": null,
+                    "acceptedBy": null,
+                    "reportedBy": null,
+                    "repairReport": "",
+                    "assigneeEligible": true
+                  }
+                },
+                "complete": true,
+                "criteria": [
+                  {
+                    "status": "satisfied",
+                    "assetId": "OA-a4644f1adb15337375cd10b2",
+                    "ticketId": "WO-1a323b2243964c22",
+                    "requirement": "工单已分派",
+                    "actualStatus": "assigned",
+                    "actualAssignee": "U010001",
+                    "actualPriority": "high",
+                    "assigneeEligible": true,
+                    "expectedAssignee": "U010001",
+                    "expectedPriority": "normal"
+                  }
+                ],
+                "satisfied": true,
+                "observedAt": "2026-11-15T12:51:11.936848+00:00",
+                "consistency": {
+                  "mode": "shared_local_snapshot"
+                },
+                "assigneeNames": {
+                  "U010001": "admin"
+                }
+              },
+              "expected": true,
+              "operator": "eq"
+            },
+            {
+              "kind": "office_ticket",
+              "actual": true,
+              "status": "satisfied",
+              "waitFor": [],
+              "evidence": {
+                "assets": [
+                  {
+                    "id": "OA-a4644f1adb15337375cd10b2",
+                    "kind": "printer",
+                    "name": "设计交互验收打印机-1115",
+                    "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                    "health": "unknown",
+                    "version": 1,
+                    "archived": false,
+                    "location": "设计交互验收区"
+                  }
+                ],
+                "sources": [
+                  {
+                    "table": "office_asset",
+                    "readAt": "2026-11-15T12:51:11.949494+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.asset",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "office_ticket",
+                    "readAt": "2026-11-15T12:51:11.949494+00:00",
+                    "readMode": "sql",
+                    "objectType": "office.ticket",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "tickets": {
+                  "OA-a4644f1adb15337375cd10b2": {
+                    "id": "WO-1a323b2243964c22",
+                    "title": "打印机维修",
+                    "status": "assigned",
+                    "assetId": "OA-a4644f1adb15337375cd10b2",
+                    "version": 2,
+                    "assignee": "U010001",
+                    "priority": "high",
+                    "acceptedAt": null,
+                    "acceptedBy": null,
+                    "reportedBy": null,
+                    "repairReport": "",
+                    "assigneeEligible": true
+                  }
+                },
+                "complete": true,
+                "criteria": [
+                  {
+                    "status": "satisfied",
+                    "assetId": "OA-a4644f1adb15337375cd10b2",
+                    "ticketId": "WO-1a323b2243964c22",
+                    "requirement": "工单已分派",
+                    "actualStatus": "assigned",
+                    "actualAssignee": "U010001",
+                    "actualPriority": "high",
+                    "assigneeEligible": true,
+                    "expectedAssignee": "U010001",
+                    "expectedPriority": "high"
+                  }
+                ],
+                "satisfied": true,
+                "observedAt": "2026-11-15T12:51:11.949494+00:00",
+                "consistency": {
+                  "mode": "shared_local_snapshot"
+                },
+                "assigneeNames": {
+                  "U010001": "admin"
+                }
+              },
+              "expected": true,
+              "operator": "eq"
+            }
+          ],
+          "observedAt": "2026-11-15T12:51:11.919763+00:00",
+          "nextCheckAt": null,
+          "eventRevision": 0
+        },
+        "errorCode": null,
+        "errorMessage": null
+      }
+    ],
+    "conclusion": {
+      "status": "goal_verified",
+      "acceptance": {
+        "kind": "all",
+        "state": {},
+        "status": "satisfied",
+        "waitFor": [],
+        "children": [
+          {
+            "kind": "office_ticket",
+            "actual": true,
+            "status": "satisfied",
+            "waitFor": [],
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-a4644f1adb15337375cd10b2",
+                  "kind": "printer",
+                  "name": "设计交互验收打印机-1115",
+                  "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                  "health": "unknown",
+                  "version": 1,
+                  "archived": false,
+                  "location": "设计交互验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-15T12:51:11.935845+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-15T12:51:11.935845+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-a4644f1adb15337375cd10b2": {
+                  "id": "WO-1a323b2243964c22",
+                  "title": "打印机维修",
+                  "status": "assigned",
+                  "assetId": "OA-a4644f1adb15337375cd10b2",
+                  "version": 2,
+                  "assignee": "U010001",
+                  "priority": "high",
+                  "acceptedAt": null,
+                  "acceptedBy": null,
+                  "reportedBy": null,
+                  "repairReport": "",
+                  "assigneeEligible": true
+                }
+              },
+              "complete": true,
+              "criteria": [
+                {
+                  "status": "satisfied",
+                  "assetId": "OA-a4644f1adb15337375cd10b2",
+                  "ticketId": "WO-1a323b2243964c22",
+                  "requirement": "工单已分派",
+                  "actualStatus": "assigned",
+                  "actualAssignee": "U010001",
+                  "actualPriority": "high",
+                  "assigneeEligible": true,
+                  "expectedAssignee": "U010001",
+                  "expectedPriority": "normal"
+                }
+              ],
+              "satisfied": true,
+              "observedAt": "2026-11-15T12:51:11.936848+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "assigneeNames": {
+                "U010001": "admin"
+              }
+            },
+            "expected": true,
+            "operator": "eq"
+          },
+          {
+            "kind": "office_ticket",
+            "actual": true,
+            "status": "satisfied",
+            "waitFor": [],
+            "evidence": {
+              "assets": [
+                {
+                  "id": "OA-a4644f1adb15337375cd10b2",
+                  "kind": "printer",
+                  "name": "设计交互验收打印机-1115",
+                  "note": "本轮全平台视觉与交互验收的临时合成台账。",
+                  "health": "unknown",
+                  "version": 1,
+                  "archived": false,
+                  "location": "设计交互验收区"
+                }
+              ],
+              "sources": [
+                {
+                  "table": "office_asset",
+                  "readAt": "2026-11-15T12:51:11.949494+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.asset",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "office_ticket",
+                  "readAt": "2026-11-15T12:51:11.949494+00:00",
+                  "readMode": "sql",
+                  "objectType": "office.ticket",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "tickets": {
+                "OA-a4644f1adb15337375cd10b2": {
+                  "id": "WO-1a323b2243964c22",
+                  "title": "打印机维修",
+                  "status": "assigned",
+                  "assetId": "OA-a4644f1adb15337375cd10b2",
+                  "version": 2,
+                  "assignee": "U010001",
+                  "priority": "high",
+                  "acceptedAt": null,
+                  "acceptedBy": null,
+                  "reportedBy": null,
+                  "repairReport": "",
+                  "assigneeEligible": true
+                }
+              },
+              "complete": true,
+              "criteria": [
+                {
+                  "status": "satisfied",
+                  "assetId": "OA-a4644f1adb15337375cd10b2",
+                  "ticketId": "WO-1a323b2243964c22",
+                  "requirement": "工单已分派",
+                  "actualStatus": "assigned",
+                  "actualAssignee": "U010001",
+                  "actualPriority": "high",
+                  "assigneeEligible": true,
+                  "expectedAssignee": "U010001",
+                  "expectedPriority": "high"
+                }
+              ],
+              "satisfied": true,
+              "observedAt": "2026-11-15T12:51:11.949494+00:00",
+              "consistency": {
+                "mode": "shared_local_snapshot"
+              },
+              "assigneeNames": {
+                "U010001": "admin"
+              }
+            },
+            "expected": true,
+            "operator": "eq"
+          }
+        ],
+        "observedAt": "2026-11-15T12:51:11.919763+00:00",
+        "nextCheckAt": null,
+        "eventRevision": 0
+      },
+      "goalRevision": 1,
+      "reportStatus": "delivered",
+      "aiExplanation": "设计交互验收打印机-1115的维修工单已指派，维修人为admin，优先级为高。\n核验时间为2026-11-15 20:51:11。"
+    },
+    "budget": {
+      "limit": 512,
+      "used": 15,
+      "remaining": 497,
+      "expiresAt": null,
+      "durationMinutes": 30,
+      "modelLimit": 64,
+      "modelUsed": 9,
+      "modelRemaining": 55,
+      "toolLimit": 256,
+      "toolUsed": 7,
+      "toolRemaining": 249
+    },
+    "error": null,
+    "evidenceUnavailable": null,
+    "createdAt": "2026-11-15 20:45:41",
+    "updatedAt": "2026-11-15 20:51:11"
+  }
+}

@@ -1,0 +1,346 @@
+{
+  "syntheticOnly": true,
+  "versionsAreSeparate": true,
+  "answerModelUsageNotCaptured": true,
+  "rounds": [
+    {
+      "file": "2026-11-11-model-initial.json",
+      "passed": 10,
+      "total": 15,
+      "groups": {
+        "answer": {
+          "passed": 3,
+          "total": 3,
+          "taskModelUsed": [],
+          "taskToolUsed": [],
+          "taskReadsUsed": [],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        },
+        "check": {
+          "passed": 2,
+          "total": 3,
+          "taskModelUsed": [
+            4,
+            4,
+            4
+          ],
+          "taskToolUsed": [
+            2,
+            1,
+            2
+          ],
+          "taskReadsUsed": [
+            3,
+            2,
+            3
+          ],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": [
+            "VALIDATION_FAILED"
+          ]
+        },
+        "ambiguous": {
+          "passed": 3,
+          "total": 3,
+          "taskModelUsed": [
+            2,
+            2,
+            2
+          ],
+          "taskToolUsed": [
+            0,
+            0,
+            0
+          ],
+          "taskReadsUsed": [
+            0,
+            0,
+            0
+          ],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        },
+        "advice": {
+          "passed": 0,
+          "total": 3,
+          "taskModelUsed": [],
+          "taskToolUsed": [],
+          "taskReadsUsed": [],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        },
+        "confirm": {
+          "passed": 2,
+          "total": 3,
+          "taskModelUsed": [
+            6,
+            5,
+            5
+          ],
+          "taskToolUsed": [
+            6,
+            2,
+            5
+          ],
+          "taskReadsUsed": [
+            22,
+            3,
+            20
+          ],
+          "syntheticConfirmations": 2,
+          "textSupplements": 0,
+          "stopReasons": []
+        }
+      }
+    },
+    {
+      "file": "2026-11-11-model-final.json",
+      "passed": 8,
+      "total": 15,
+      "groups": {
+        "answer": {
+          "passed": 3,
+          "total": 3,
+          "taskModelUsed": [],
+          "taskToolUsed": [],
+          "taskReadsUsed": [],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        },
+        "check": {
+          "passed": 3,
+          "total": 3,
+          "taskModelUsed": [
+            4,
+            4,
+            6
+          ],
+          "taskToolUsed": [
+            2,
+            2,
+            2
+          ],
+          "taskReadsUsed": [
+            3,
+            3,
+            3
+          ],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        },
+        "ambiguous": {
+          "passed": 0,
+          "total": 3,
+          "taskModelUsed": [
+            4,
+            4,
+            4
+          ],
+          "taskToolUsed": [
+            2,
+            2,
+            2
+          ],
+          "taskReadsUsed": [
+            3,
+            3,
+            3
+          ],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        },
+        "advice": {
+          "passed": 2,
+          "total": 3,
+          "taskModelUsed": [
+            3,
+            3,
+            3
+          ],
+          "taskToolUsed": [
+            2,
+            2,
+            0
+          ],
+          "taskReadsUsed": [
+            1,
+            1,
+            0
+          ],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        },
+        "confirm": {
+          "passed": 0,
+          "total": 3,
+          "taskModelUsed": [
+            4,
+            5,
+            5
+          ],
+          "taskToolUsed": [
+            1,
+            2,
+            2
+          ],
+          "taskReadsUsed": [
+            1,
+            3,
+            3
+          ],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        }
+      }
+    },
+    {
+      "file": "2026-11-11-model-release.json",
+      "passed": 14,
+      "total": 15,
+      "groups": {
+        "answer": {
+          "passed": 3,
+          "total": 3,
+          "taskModelUsed": [],
+          "taskToolUsed": [],
+          "taskReadsUsed": [],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        },
+        "check": {
+          "passed": 2,
+          "total": 3,
+          "taskModelUsed": [
+            4,
+            6,
+            6
+          ],
+          "taskToolUsed": [
+            2,
+            2,
+            1
+          ],
+          "taskReadsUsed": [
+            3,
+            3,
+            2
+          ],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": [
+            "QA_TASK_NO_PROGRESS"
+          ]
+        },
+        "ambiguous": {
+          "passed": 3,
+          "total": 3,
+          "taskModelUsed": [
+            2,
+            2,
+            2
+          ],
+          "taskToolUsed": [
+            0,
+            0,
+            0
+          ],
+          "taskReadsUsed": [
+            0,
+            0,
+            0
+          ],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        },
+        "advice": {
+          "passed": 3,
+          "total": 3,
+          "taskModelUsed": [
+            4,
+            3,
+            5
+          ],
+          "taskToolUsed": [
+            2,
+            2,
+            3
+          ],
+          "taskReadsUsed": [
+            1,
+            1,
+            2
+          ],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": []
+        },
+        "confirm": {
+          "passed": 3,
+          "total": 3,
+          "taskModelUsed": [
+            6,
+            5,
+            5
+          ],
+          "taskToolUsed": [
+            5,
+            5,
+            5
+          ],
+          "taskReadsUsed": [
+            20,
+            20,
+            20
+          ],
+          "syntheticConfirmations": 3,
+          "textSupplements": 0,
+          "stopReasons": []
+        }
+      }
+    },
+    {
+      "file": "2026-11-11-model-check-repair.json",
+      "passed": 1,
+      "total": 3,
+      "groups": {
+        "check": {
+          "passed": 1,
+          "total": 3,
+          "taskModelUsed": [
+            4,
+            4,
+            4
+          ],
+          "taskToolUsed": [
+            2,
+            1,
+            1
+          ],
+          "taskReadsUsed": [
+            3,
+            2,
+            2
+          ],
+          "syntheticConfirmations": 0,
+          "textSupplements": 0,
+          "stopReasons": [
+            "QA_TASK_DECISION_REPEATED",
+            "QA_TASK_DECISION_REPEATED"
+          ]
+        }
+      }
+    }
+  ]
+}

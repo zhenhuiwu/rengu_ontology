@@ -1,0 +1,1401 @@
+{
+  "id": "QT-93f7fadc595b46eb9c6f5cf8c9ecaaed",
+  "version": 69,
+  "goal": "发起新的纯计算目标：查询当前未归档办公资产按类别分组的真实数量，将数量列表交给办公批量统计（异步），iterations=1、delayS=90，等待本次作业并交付结果。",
+  "relationId": null,
+  "readMode": "current",
+  "inspectionType": "goal-agent-v1",
+  "taskType": "goal-agent-v1",
+  "goalRevision": 1,
+  "qualityGoal": null,
+  "officeGoal": null,
+  "goalRuntime": {
+    "done": {},
+    "goal": "发起新的纯计算目标：查询当前未归档办公资产按类别分组的真实数量，将数量列表交给办公批量统计（异步），iterations=1、delayS=90，等待本次作业并交付结果。",
+    "mode": "plan",
+    "phase": "cancelled",
+    "scope": [],
+    "world": {
+      "gaps": [
+        {
+          "need": "observe",
+          "path": "root",
+          "reason": "目标尚无验收条件"
+        }
+      ],
+      "facts": [
+        {
+          "kind": null,
+          "path": "root",
+          "truth": "unknown",
+          "reason": "目标尚无验收条件",
+          "sources": [],
+          "complete": null,
+          "observedAt": null,
+          "nextCheckAt": null,
+          "predicateId": null
+        }
+      ],
+      "status": "unverifiable",
+      "stepId": "r1s011",
+      "changes": [],
+      "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+      "version": 1,
+      "observedAt": "2026-11-14T16:30:35.440303+00:00",
+      "invalidated": false,
+      "nextCheckAt": null,
+      "goalRevision": 1,
+      "eventRevision": 0
+    },
+    "domain": "office-maintenance",
+    "events": [],
+    "answers": [],
+    "version": 2,
+    "waiting": {
+      "tool": "submit_function",
+      "deferred": false,
+      "arguments": {
+        "id": "FN-003",
+        "input": {
+          "delayS": 90,
+          "values": [
+            3
+          ],
+          "iterations": 1
+        },
+        "version": "v1.0.0"
+      },
+      "resources": [
+        {
+          "id": "FJ-96248bc149614f9793311edafeca5909",
+          "kind": "function"
+        }
+      ],
+      "planStepId": null,
+      "sourceStep": "r1s013",
+      "operationKey": "7838a0e0b1b04c844d7ce7a3c49ea14d94103a171249913618c8a1acb3459b06"
+    },
+    "deadline": "2026-11-21T16:28:31.831131+00:00",
+    "acceptance": null,
+    "waitChecks": 4,
+    "corrections": 0,
+    "deliverable": "report",
+    "dependencies": {
+      "functions:FN-003": {
+        "id": "FN-003",
+        "kind": "functions",
+        "version": "1f36ebb312b303ab758e353334dddc1ce3f5d54ded6bfdc5f0f02e6c3d3f0716"
+      },
+      "objects:oa_795827e4": {
+        "id": "oa_795827e4",
+        "kind": "objects",
+        "fields": [
+          "archived",
+          "kind"
+        ],
+        "version": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+        "rowAccessHash": "6d9695b0f6f0de8c737c15a199b1658001af6e4ef0d756109efffbd0c69ad4c9",
+        "identityVersion": "70ee70c79e61fae91bc9120b3851f5cf73248b5d47c479e260db789b47dcc30c"
+      }
+    },
+    "requiredWork": [
+      {
+        "id": "office_batch_stats",
+        "kind": "functions",
+        "name": "办公批量统计（异步）",
+        "tool": "submit_function",
+        "version": "v1.0.0",
+        "resourceId": "FN-003",
+        "requestText": "将数量列表交给办公批量统计（异步），iterations=1、delayS=90，等待本次作业并交付结果。",
+        "resourceVersion": "1f36ebb312b303ab758e353334dddc1ce3f5d54ded6bfdc5f0f02e6c3d3f0716",
+        "inputConstraints": {
+          "delayS": 90,
+          "iterations": 1
+        }
+      }
+    ],
+    "worldVersion": 2,
+    "officeTargets": {},
+    "lastAcceptance": {
+      "state": {},
+      "reason": "目标尚无验收条件",
+      "status": "unverifiable",
+      "hypothesis": false,
+      "eventRevision": 0,
+      "specification": null
+    },
+    "planGeneration": 0,
+    "resourceStatus": {
+      "phase": "cancel_requested",
+      "status": "cancelled",
+      "resources": [
+        {
+          "phase": "waiting_function",
+          "status": "cancelled",
+          "message": "任务已确认取消",
+          "receipt": {
+            "id": "FJ-96248bc149614f9793311edafeca5909",
+            "jobId": "FJ-96248bc149614f9793311edafeca5909",
+            "result": null,
+            "status": "cancelled",
+            "version": "v1.0.0",
+            "progress": 0,
+            "revision": "cpu-v1",
+            "errorCode": "FUNCTION_JOB_CANCELLED",
+            "startedAt": "2026-11-15 00:31:03",
+            "targetKey": "office_cpu_jobs",
+            "deadlineAt": "2026-11-15 00:36:03",
+            "finishedAt": "2026-11-15 00:31:52",
+            "functionId": "FN-003",
+            "lockVersion": 22,
+            "remoteJobId": "FJ-96248bc149614f9793311edafeca5909",
+            "runtimeMode": "remote_job",
+            "errorMessage": "任务已确认取消",
+            "invocationId": "FI-e736d9aa9b6349fdabeea1d3bdcf6c85",
+            "resourceLabels": [
+              "CPU"
+            ],
+            "cancelRequested": true,
+            "controlEvidence": {
+              "lastQuery": {
+                "at": "2026-11-14T16:31:45.128878+00:00",
+                "jobId": "FJ-96248bc149614f9793311edafeca5909",
+                "status": "running",
+                "revision": "cpu-v1",
+                "requestId": "FJ-96248bc149614f9793311edafeca5909"
+              }
+            },
+            "allowedOperations": [],
+            "resultUnavailable": null
+          },
+          "resource": {
+            "id": "FJ-96248bc149614f9793311edafeca5909",
+            "kind": "function"
+          }
+        }
+      ]
+    },
+    "acceptanceState": {},
+    "cancelRequested": false,
+    "remainingSeconds": 1664.380225,
+    "officeRequirement": null,
+    "requiredWorkState": [
+      {
+        "id": "office_batch_stats",
+        "name": "办公批量统计（异步）",
+        "status": "cancelled",
+        "resource": {
+          "id": "FJ-96248bc149614f9793311edafeca5909",
+          "kind": "function"
+        },
+        "requestText": "将数量列表交给办公批量统计（异步），iterations=1、delayS=90，等待本次作业并交付结果。",
+        "evidenceStepId": null
+      }
+    ],
+    "requirementsLocked": true,
+    "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e",
+    "requirementContractVersion": 1
+  },
+  "olderStepsCursor": null,
+  "nextWakeAt": null,
+  "acceptance": null,
+  "origin": null,
+  "conversationId": "S0006",
+  "allowActions": false,
+  "actionSuggestions": false,
+  "readOnlyConstraint": false,
+  "messages": [],
+  "revisions": [
+    {
+      "at": "2026-11-15 00:28:31",
+      "goal": "发起新的纯计算目标：查询当前未归档办公资产按类别分组的真实数量，将数量列表交给办公批量统计（异步），iterations=1、delayS=90，等待本次作业并交付结果。",
+      "revision": 1
+    }
+  ],
+  "acceptedMessageIds": [],
+  "pendingAction": null,
+  "suggestedAction": null,
+  "actionRun": null,
+  "verificationOutcome": null,
+  "state": "cancelled",
+  "question": null,
+  "steps": [
+    {
+      "id": "r1s001",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "search_resources",
+          "arguments": {
+            "query": "办公批量统计"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s002",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "search_resources",
+        "arguments": {
+          "query": "办公批量统计"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "query": "办公批量统计"
+        },
+        "operationKey": "d1bf5ab00556392ea9d04c3ad1e75493da36311fb5faf216e03306e6dbe1b4b4",
+        "eventRevision": 0,
+        "planningEpoch": 0
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "items": [
+          {
+            "id": "office.asset.changed",
+            "kind": "events",
+            "name": "办公资产发生变化",
+            "version": "native-v1",
+            "resourceVersion": "f4e7c273fdb170a7c2e59690dd7f57b69804ce112b985d868618578fde693f08"
+          },
+          {
+            "id": "oa_795827e4",
+            "kind": "objects",
+            "name": "办公资产",
+            "version": null,
+            "resourceVersion": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd"
+          },
+          {
+            "id": "ot_795827e4",
+            "kind": "objects",
+            "name": "维修工单",
+            "version": null,
+            "resourceVersion": "ea3088079c99512233905eb79d312f6f76f0d3ffc2f0ef2fb61ef290e5e359ea"
+          },
+          {
+            "id": "M-795827e4-faults",
+            "kind": "metrics",
+            "name": "办公设备故障数量",
+            "version": "v1",
+            "resourceVersion": "9d0bc37b6b624c018705eead24f8488047a46154b8cf98fee55426ecb1013af5"
+          },
+          {
+            "id": "M-795827e4-missing_locations",
+            "kind": "metrics",
+            "name": "办公资产位置缺失数量",
+            "version": "v1",
+            "resourceVersion": "fc71f1fe2f75f013b31c63c1b38225a2ec3d4161e299bc617927d89a638bf3a1"
+          },
+          {
+            "id": "FN-001",
+            "kind": "functions",
+            "name": "办公台账异常评估",
+            "version": "v1.0.0",
+            "resourceVersion": "239f326506c1375b0412ed754f3f52a39fcd837727fdb2ce417f830dddaccc00"
+          },
+          {
+            "id": "AF-OFFICE-795827e4",
+            "kind": "automations",
+            "name": "办公异常核查流程",
+            "version": 1,
+            "resourceVersion": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd",
+            "executionAllowed": true
+          },
+          {
+            "id": "sp_795827e4_location",
+            "kind": "sharedProperties",
+            "name": "办公位置",
+            "version": null,
+            "resourceVersion": "00305859a98b419c233dd618e8bcc30f9ef4fba2602e161cfc1310075e44d9c9"
+          },
+          {
+            "id": "if_office_795827e4",
+            "kind": "interfaces",
+            "name": "可盘点办公资产",
+            "version": 1,
+            "resourceVersion": "d92930dc67818cae24ba686c0a6eec01665edb3c7a4e540bf1b4d122fc8a6b00"
+          },
+          {
+            "id": "FN-003",
+            "kind": "functions",
+            "name": "办公批量统计（异步）",
+            "version": "v1.0.0",
+            "resourceVersion": "1f36ebb312b303ab758e353334dddc1ce3f5d54ded6bfdc5f0f02e6c3d3f0716"
+          }
+        ],
+        "query": "办公批量统计",
+        "omitted": [],
+        "complete": false,
+        "nextCursor": "eyJhZnRlciI6IDUwMSwgImNvbnRleHQiOiAiM2I1YjlhYWMwMzQ0Njk2NzViNzcxZmM4Y2IxYzdlYjg0MTczNGRlMDUyZThhOGVhNDJkODA5OGNjMTI5MmIzNSJ9",
+        "visibility": "authorized"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s003",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "read_definition",
+          "arguments": {
+            "id": "FN-003",
+            "kind": "functions",
+            "version": "v1.0.0"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s004",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "read_definition",
+        "arguments": {
+          "id": "FN-003",
+          "kind": "functions",
+          "version": "v1.0.0"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "FN-003",
+          "kind": "functions",
+          "version": "v1.0.0"
+        },
+        "operationKey": "5c93db9dd93631dd0183f02546d41d7536530538acd62acc919b7608e7ac2604",
+        "eventRevision": 0,
+        "planningEpoch": 0
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "FN-003",
+        "data": {
+          "id": "FN-003",
+          "name": "office_batch_795827e4",
+          "title": "办公批量统计（异步）",
+          "inputs": [
+            {
+              "desc": "",
+              "name": "values",
+              "type": "list[float]"
+            },
+            {
+              "desc": "",
+              "name": "iterations",
+              "type": "int"
+            },
+            {
+              "desc": "",
+              "name": "delayS",
+              "type": "float"
+            },
+            {
+              "desc": "",
+              "name": "fail",
+              "type": "bool"
+            }
+          ],
+          "machine": {
+            "query": {
+              "path": "/api/ontology/v1/function-jobs/{jobId}:query",
+              "scope": "functions:invoke",
+              "method": "POST"
+            },
+            "cancel": {
+              "path": "/api/ontology/v1/function-jobs/{jobId}:cancel",
+              "scope": "functions:invoke",
+              "method": "POST"
+            },
+            "status": {
+              "path": "/api/ontology/v1/function-jobs/{jobId}",
+              "scope": "functions:invoke",
+              "method": "GET"
+            },
+            "submit": {
+              "path": "/api/ontology/v1/functions/FN-003/jobs",
+              "scope": "functions:invoke",
+              "method": "POST",
+              "idempotencyHeader": "Idempotency-Key"
+            }
+          },
+          "outputs": [
+            {
+              "desc": "",
+              "name": "result",
+              "type": "dict[str, Any]"
+            }
+          ],
+          "runtime": "持久化远程计算任务",
+          "version": "v1.0.0",
+          "description": "把实际异常计数作为values，计算平方和用于汇总比较；持久纯计算，不代表实物检测或维修完成。",
+          "inputSchema": {
+            "type": "object",
+            "required": [
+              "values",
+              "iterations",
+              "delayS"
+            ],
+            "properties": {
+              "fail": {
+                "type": "boolean"
+              },
+              "delayS": {
+                "type": "number"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "iterations": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          },
+          "runtimeMode": "remote_job",
+          "outputSchema": {
+            "type": "object",
+            "required": [
+              "sumSquares",
+              "iterations"
+            ],
+            "properties": {
+              "iterations": {
+                "type": "integer"
+              },
+              "sumSquares": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          },
+          "resourceKind": "functions",
+          "resourceLabels": [
+            "CPU"
+          ],
+          "resourceVersion": "1f36ebb312b303ab758e353334dddc1ce3f5d54ded6bfdc5f0f02e6c3d3f0716"
+        },
+        "path": [],
+        "total": 15,
+        "section": "functions",
+        "nextOffset": null,
+        "fingerprint": "1f36ebb312b303ab758e353334dddc1ce3f5d54ded6bfdc5f0f02e6c3d3f0716"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s005",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "requirements",
+          "requiredWork": [
+            {
+              "id": "office_batch_stats",
+              "kind": "functions",
+              "version": "v1.0.0",
+              "resourceId": "FN-003",
+              "requestText": "将数量列表交给办公批量统计（异步），iterations=1、delayS=90，等待本次作业并交付结果。",
+              "inputConstraints": {
+                "delayS": 90,
+                "iterations": 1
+              }
+            }
+          ]
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s006",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "read_definition",
+          "arguments": {
+            "id": "oa_795827e4",
+            "kind": "objects",
+            "version": null
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s007",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "read_definition",
+        "arguments": {
+          "id": "oa_795827e4",
+          "kind": "objects",
+          "version": null
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "oa_795827e4",
+          "kind": "objects",
+          "version": null
+        },
+        "operationKey": "238126502027dfc395da0c02fe07b96f626466b71775fcba98df646e43ddc7f6",
+        "eventRevision": 0,
+        "planningEpoch": 0
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "oa_795827e4",
+        "data": {
+          "id": "oa_795827e4",
+          "api": "oa_795827e4",
+          "name": "办公资产",
+          "group": "办公资产",
+          "rowAccess": "all",
+          "primaryKey": "code",
+          "properties": [
+            {
+              "pk": true,
+              "api": "code",
+              "name": "设备编号",
+              "type": "string",
+              "title": false,
+              "sortable": true,
+              "dimension": false,
+              "filterable": true,
+              "description": "",
+              "bindingVersion": "75adc55e3d0e43647dbde264d4b4f4d8d46956306f3cb9d8ebbecb93a309c182"
+            },
+            {
+              "pk": false,
+              "api": "name",
+              "name": "设备名称",
+              "type": "string",
+              "title": true,
+              "sortable": true,
+              "dimension": false,
+              "filterable": true,
+              "description": "",
+              "bindingVersion": "e0501ffbef177ad803c555b3db38f0218a512ab0f27f65d32faa84fd72768850"
+            },
+            {
+              "pk": false,
+              "api": "kind",
+              "name": "设备类别",
+              "type": "string",
+              "title": false,
+              "sortable": true,
+              "dimension": true,
+              "filterable": true,
+              "description": "",
+              "bindingVersion": "91ca2feae3e12db494a7d6f72062c5740a37b0d50cc7727b7c7cf43ae36e8e72"
+            },
+            {
+              "pk": false,
+              "api": "location",
+              "name": "办公位置",
+              "type": "string",
+              "title": false,
+              "sortable": true,
+              "dimension": false,
+              "filterable": true,
+              "description": "",
+              "bindingVersion": "e4d897da9bb486dd085d9e9569adf20e1dfa6cf65c58257569c824d6619b88b5"
+            },
+            {
+              "pk": false,
+              "api": "health",
+              "name": "设备状况",
+              "type": "string",
+              "title": false,
+              "sortable": true,
+              "dimension": true,
+              "filterable": true,
+              "description": "设备状况：unknown尚未确认、normal正常、fault故障",
+              "bindingVersion": "e9eddc11529da52db5d0c03644db983d66b8e62600940102da56c27e9f838a23"
+            },
+            {
+              "pk": false,
+              "api": "archived",
+              "name": "是否归档",
+              "type": "boolean",
+              "title": false,
+              "sortable": true,
+              "dimension": false,
+              "filterable": true,
+              "description": "",
+              "bindingVersion": "9df6f0067bc8ae5582e8920bdebd95db336a8843d32aedb17948e4e61490b7b7"
+            }
+          ],
+          "description": "读取本空间办公应用的实际业务记录；人工反馈仍由办公业务入口提交。",
+          "resourceKind": "objects",
+          "identityVersion": "70ee70c79e61fae91bc9120b3851f5cf73248b5d47c479e260db789b47dcc30c",
+          "resourceVersion": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd"
+        },
+        "path": [],
+        "total": 11,
+        "section": "objects",
+        "nextOffset": null,
+        "fingerprint": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s008",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "query_objects",
+          "arguments": {
+            "size": 200,
+            "filters": {
+              "archived": [
+                false
+              ]
+            },
+            "groupBy": [
+              "kind"
+            ],
+            "aggregates": [
+              {
+                "op": "count",
+                "name": "assetCount"
+              }
+            ],
+            "objectType": "oa_795827e4"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s009",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "query_objects",
+        "arguments": {
+          "size": 200,
+          "filters": {
+            "archived": [
+              false
+            ]
+          },
+          "groupBy": [
+            "kind"
+          ],
+          "aggregates": [
+            {
+              "op": "count",
+              "name": "assetCount"
+            }
+          ],
+          "objectType": "oa_795827e4"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "size": 200,
+          "filters": {
+            "archived": [
+              false
+            ]
+          },
+          "groupBy": [
+            "kind"
+          ],
+          "aggregates": [
+            {
+              "op": "count",
+              "name": "assetCount"
+            }
+          ],
+          "objectType": "oa_795827e4"
+        },
+        "operationKey": "5a0111837e35dfbaa7174cbc70911f2d63b12c250e571d0ee67f9deead263033",
+        "eventRevision": 0,
+        "planningEpoch": 0
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "asOf": null,
+        "page": 1,
+        "rows": [
+          {
+            "kind": "printer",
+            "assetCount": 3
+          }
+        ],
+        "size": 200,
+        "total": 1,
+        "columns": [
+          {
+            "key": "kind",
+            "title": "设备类别"
+          },
+          {
+            "key": "assetCount",
+            "title": "assetCount"
+          }
+        ],
+        "sources": [
+          {
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 00:30:18",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "complete": true,
+        "nextPage": null,
+        "readMode": "current",
+        "timeZone": "Asia/Shanghai",
+        "warnings": [],
+        "fieldTypes": {
+          "code": "string",
+          "kind": "string",
+          "name": "string"
+        },
+        "objectType": "oa_795827e4",
+        "observedAt": "2026-11-14T16:30:18.345961+00:00",
+        "primaryKey": "code",
+        "sourceRead": {
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 00:30:18",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "schemaVersion": 1
+        },
+        "consistency": {
+          "mode": "shared_local_snapshot",
+          "localIsolation": "repeatable_read",
+          "crossSourceSnapshot": false
+        }
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s010",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "inspect_state",
+          "arguments": {}
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s011",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "inspect_state",
+        "arguments": {},
+        "planStepId": null,
+        "argumentRefs": {},
+        "operationKey": "26f7c9d573ed972845186d915e9438067346be2482d8fe39cd6f3e3978ed3514",
+        "eventRevision": 0,
+        "planningEpoch": 0
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "state": {},
+        "reason": "目标尚无验收条件",
+        "status": "unverifiable",
+        "hypothesis": false,
+        "eventRevision": 0,
+        "specification": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s012",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "submit_function",
+          "arguments": {
+            "id": "FN-003",
+            "input": {
+              "delayS": 90,
+              "values": [
+                3
+              ],
+              "iterations": 1
+            },
+            "version": "v1.0.0"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s013",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "submit_function",
+        "arguments": {
+          "id": "FN-003",
+          "input": {
+            "delayS": 90,
+            "values": [
+              3
+            ],
+            "iterations": 1
+          },
+          "version": "v1.0.0"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "FN-003",
+          "input": {
+            "delayS": 90,
+            "values": [
+              3
+            ],
+            "iterations": 1
+          },
+          "version": "v1.0.0"
+        },
+        "operationKey": "7838a0e0b1b04c844d7ce7a3c49ea14d94103a171249913618c8a1acb3459b06",
+        "eventRevision": 0,
+        "planningEpoch": 0
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "status": "queued",
+        "receipt": {
+          "id": "FJ-96248bc149614f9793311edafeca5909",
+          "jobId": "FJ-96248bc149614f9793311edafeca5909",
+          "result": null,
+          "status": "queued",
+          "version": "v1.0.0",
+          "progress": null,
+          "revision": "cpu-v1",
+          "errorCode": null,
+          "startedAt": "2026-11-15 00:31:03",
+          "targetKey": "office_cpu_jobs",
+          "deadlineAt": "2026-11-15 00:36:03",
+          "finishedAt": null,
+          "functionId": "FN-003",
+          "lockVersion": 1,
+          "remoteJobId": null,
+          "runtimeMode": "remote_job",
+          "errorMessage": null,
+          "invocationId": "FI-e736d9aa9b6349fdabeea1d3bdcf6c85",
+          "resourceLabels": [
+            "CPU"
+          ],
+          "cancelRequested": false,
+          "controlEvidence": {},
+          "allowedOperations": [
+            "query",
+            "cancel",
+            "resume"
+          ],
+          "resultUnavailable": null
+        },
+        "waiting": true,
+        "resource": {
+          "id": "FJ-96248bc149614f9793311edafeca5909",
+          "kind": "function"
+        }
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s014",
+      "name": "goal_wait",
+      "operation": "goal_wait",
+      "params": {
+        "tool": "submit_function",
+        "deferred": false,
+        "arguments": {
+          "id": "FN-003",
+          "input": {
+            "delayS": 90,
+            "values": [
+              3
+            ],
+            "iterations": 1
+          },
+          "version": "v1.0.0"
+        },
+        "resources": [
+          {
+            "id": "FJ-96248bc149614f9793311edafeca5909",
+            "kind": "function"
+          }
+        ],
+        "planStepId": null,
+        "sourceStep": "r1s013",
+        "operationKey": "7838a0e0b1b04c844d7ce7a3c49ea14d94103a171249913618c8a1acb3459b06"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "phase": "waiting_function",
+        "status": "pending",
+        "resources": [
+          {
+            "phase": "waiting_function",
+            "status": "pending",
+            "message": null,
+            "receipt": {
+              "id": "FJ-96248bc149614f9793311edafeca5909",
+              "jobId": "FJ-96248bc149614f9793311edafeca5909",
+              "result": null,
+              "status": "running",
+              "version": "v1.0.0",
+              "progress": 0,
+              "revision": "cpu-v1",
+              "errorCode": null,
+              "startedAt": "2026-11-15 00:31:03",
+              "targetKey": "office_cpu_jobs",
+              "deadlineAt": "2026-11-15 00:36:03",
+              "finishedAt": null,
+              "functionId": "FN-003",
+              "lockVersion": 5,
+              "remoteJobId": "FJ-96248bc149614f9793311edafeca5909",
+              "runtimeMode": "remote_job",
+              "errorMessage": null,
+              "invocationId": "FI-e736d9aa9b6349fdabeea1d3bdcf6c85",
+              "resourceLabels": [
+                "CPU"
+              ],
+              "cancelRequested": false,
+              "controlEvidence": {
+                "lastQuery": {
+                  "at": "2026-11-14T16:31:05.351425+00:00",
+                  "jobId": "FJ-96248bc149614f9793311edafeca5909",
+                  "status": "running",
+                  "revision": "cpu-v1",
+                  "requestId": "FJ-96248bc149614f9793311edafeca5909"
+                }
+              },
+              "allowedOperations": [
+                "query",
+                "cancel"
+              ],
+              "resultUnavailable": null
+            },
+            "resource": {
+              "id": "FJ-96248bc149614f9793311edafeca5909",
+              "kind": "function"
+            }
+          }
+        ]
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s015",
+      "name": "goal_wait",
+      "operation": "goal_wait",
+      "params": {
+        "tool": "submit_function",
+        "deferred": false,
+        "arguments": {
+          "id": "FN-003",
+          "input": {
+            "delayS": 90,
+            "values": [
+              3
+            ],
+            "iterations": 1
+          },
+          "version": "v1.0.0"
+        },
+        "resources": [
+          {
+            "id": "FJ-96248bc149614f9793311edafeca5909",
+            "kind": "function"
+          }
+        ],
+        "planStepId": null,
+        "sourceStep": "r1s013",
+        "operationKey": "7838a0e0b1b04c844d7ce7a3c49ea14d94103a171249913618c8a1acb3459b06"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "phase": "waiting_function",
+        "status": "pending",
+        "resources": [
+          {
+            "phase": "waiting_function",
+            "status": "pending",
+            "message": null,
+            "receipt": {
+              "id": "FJ-96248bc149614f9793311edafeca5909",
+              "jobId": "FJ-96248bc149614f9793311edafeca5909",
+              "result": null,
+              "status": "running",
+              "version": "v1.0.0",
+              "progress": 0,
+              "revision": "cpu-v1",
+              "errorCode": null,
+              "startedAt": "2026-11-15 00:31:03",
+              "targetKey": "office_cpu_jobs",
+              "deadlineAt": "2026-11-15 00:36:03",
+              "finishedAt": null,
+              "functionId": "FN-003",
+              "lockVersion": 15,
+              "remoteJobId": "FJ-96248bc149614f9793311edafeca5909",
+              "runtimeMode": "remote_job",
+              "errorMessage": null,
+              "invocationId": "FI-e736d9aa9b6349fdabeea1d3bdcf6c85",
+              "resourceLabels": [
+                "CPU"
+              ],
+              "cancelRequested": false,
+              "controlEvidence": {
+                "lastQuery": {
+                  "at": "2026-11-14T16:31:35.725378+00:00",
+                  "jobId": "FJ-96248bc149614f9793311edafeca5909",
+                  "status": "running",
+                  "revision": "cpu-v1",
+                  "requestId": "FJ-96248bc149614f9793311edafeca5909"
+                }
+              },
+              "allowedOperations": [
+                "query",
+                "cancel"
+              ],
+              "resultUnavailable": null
+            },
+            "resource": {
+              "id": "FJ-96248bc149614f9793311edafeca5909",
+              "kind": "function"
+            }
+          }
+        ]
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s016",
+      "name": "goal_wait",
+      "operation": "goal_wait",
+      "params": {
+        "tool": "submit_function",
+        "deferred": false,
+        "arguments": {
+          "id": "FN-003",
+          "input": {
+            "delayS": 90,
+            "values": [
+              3
+            ],
+            "iterations": 1
+          },
+          "version": "v1.0.0"
+        },
+        "resources": [
+          {
+            "id": "FJ-96248bc149614f9793311edafeca5909",
+            "kind": "function"
+          }
+        ],
+        "planStepId": null,
+        "sourceStep": "r1s013",
+        "operationKey": "7838a0e0b1b04c844d7ce7a3c49ea14d94103a171249913618c8a1acb3459b06"
+      },
+      "goalRevision": 1,
+      "state": "cancelled",
+      "attempts": 0,
+      "result": null,
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s017",
+      "name": "goal_wait",
+      "operation": "goal_wait",
+      "params": {
+        "tool": "submit_function",
+        "deferred": false,
+        "arguments": {
+          "id": "FN-003",
+          "input": {
+            "delayS": 90,
+            "values": [
+              3
+            ],
+            "iterations": 1
+          },
+          "version": "v1.0.0"
+        },
+        "resources": [
+          {
+            "id": "FJ-96248bc149614f9793311edafeca5909",
+            "kind": "function"
+          }
+        ],
+        "planStepId": null,
+        "sourceStep": "r1s013",
+        "operationKey": "7838a0e0b1b04c844d7ce7a3c49ea14d94103a171249913618c8a1acb3459b06"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "phase": "cancel_requested",
+        "status": "pending",
+        "resources": [
+          {
+            "phase": "waiting_function",
+            "status": "pending",
+            "message": null,
+            "receipt": {
+              "id": "FJ-96248bc149614f9793311edafeca5909",
+              "jobId": "FJ-96248bc149614f9793311edafeca5909",
+              "result": null,
+              "status": "cancel_requested",
+              "version": "v1.0.0",
+              "progress": 0,
+              "revision": "cpu-v1",
+              "errorCode": null,
+              "startedAt": "2026-11-15 00:31:03",
+              "targetKey": "office_cpu_jobs",
+              "deadlineAt": "2026-11-15 00:36:03",
+              "finishedAt": null,
+              "functionId": "FN-003",
+              "lockVersion": 20,
+              "remoteJobId": "FJ-96248bc149614f9793311edafeca5909",
+              "runtimeMode": "remote_job",
+              "errorMessage": null,
+              "invocationId": "FI-e736d9aa9b6349fdabeea1d3bdcf6c85",
+              "resourceLabels": [
+                "CPU"
+              ],
+              "cancelRequested": true,
+              "controlEvidence": {
+                "lastQuery": {
+                  "at": "2026-11-14T16:31:45.128878+00:00",
+                  "jobId": "FJ-96248bc149614f9793311edafeca5909",
+                  "status": "running",
+                  "revision": "cpu-v1",
+                  "requestId": "FJ-96248bc149614f9793311edafeca5909"
+                }
+              },
+              "allowedOperations": [
+                "query",
+                "cancel"
+              ],
+              "resultUnavailable": null
+            },
+            "resource": {
+              "id": "FJ-96248bc149614f9793311edafeca5909",
+              "kind": "function"
+            }
+          }
+        ]
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s018",
+      "name": "goal_wait",
+      "operation": "goal_wait",
+      "params": {
+        "tool": "submit_function",
+        "deferred": false,
+        "arguments": {
+          "id": "FN-003",
+          "input": {
+            "delayS": 90,
+            "values": [
+              3
+            ],
+            "iterations": 1
+          },
+          "version": "v1.0.0"
+        },
+        "resources": [
+          {
+            "id": "FJ-96248bc149614f9793311edafeca5909",
+            "kind": "function"
+          }
+        ],
+        "planStepId": null,
+        "sourceStep": "r1s013",
+        "operationKey": "7838a0e0b1b04c844d7ce7a3c49ea14d94103a171249913618c8a1acb3459b06"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "phase": "cancel_requested",
+        "status": "cancelled",
+        "resources": [
+          {
+            "phase": "waiting_function",
+            "status": "cancelled",
+            "message": "任务已确认取消",
+            "receipt": {
+              "id": "FJ-96248bc149614f9793311edafeca5909",
+              "jobId": "FJ-96248bc149614f9793311edafeca5909",
+              "result": null,
+              "status": "cancelled",
+              "version": "v1.0.0",
+              "progress": 0,
+              "revision": "cpu-v1",
+              "errorCode": "FUNCTION_JOB_CANCELLED",
+              "startedAt": "2026-11-15 00:31:03",
+              "targetKey": "office_cpu_jobs",
+              "deadlineAt": "2026-11-15 00:36:03",
+              "finishedAt": "2026-11-15 00:31:52",
+              "functionId": "FN-003",
+              "lockVersion": 22,
+              "remoteJobId": "FJ-96248bc149614f9793311edafeca5909",
+              "runtimeMode": "remote_job",
+              "errorMessage": "任务已确认取消",
+              "invocationId": "FI-e736d9aa9b6349fdabeea1d3bdcf6c85",
+              "resourceLabels": [
+                "CPU"
+              ],
+              "cancelRequested": true,
+              "controlEvidence": {
+                "lastQuery": {
+                  "at": "2026-11-14T16:31:45.128878+00:00",
+                  "jobId": "FJ-96248bc149614f9793311edafeca5909",
+                  "status": "running",
+                  "revision": "cpu-v1",
+                  "requestId": "FJ-96248bc149614f9793311edafeca5909"
+                }
+              },
+              "allowedOperations": [],
+              "resultUnavailable": null
+            },
+            "resource": {
+              "id": "FJ-96248bc149614f9793311edafeca5909",
+              "kind": "function"
+            }
+          }
+        ]
+      },
+      "errorCode": null,
+      "errorMessage": null
+    }
+  ],
+  "conclusion": null,
+  "budget": {
+    "limit": 512,
+    "used": 2,
+    "remaining": 510,
+    "expiresAt": null,
+    "durationMinutes": 30,
+    "modelLimit": 64,
+    "modelUsed": 8,
+    "modelRemaining": 56,
+    "toolLimit": 256,
+    "toolUsed": 6,
+    "toolRemaining": 250
+  },
+  "error": null,
+  "evidenceUnavailable": null,
+  "createdAt": "2026-11-15 00:28:31",
+  "updatedAt": "2026-11-15 00:32:16"
+}

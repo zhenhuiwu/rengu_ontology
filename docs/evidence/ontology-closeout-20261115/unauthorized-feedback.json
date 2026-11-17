@@ -1,0 +1,13 @@
+[
+  {
+    "path": "/api/qa/v1/office/tickets/WO-76329597a89b4459/feedback",
+    "status": 403,
+    "at": "2026-11-14T16:22:14.154Z",
+    "body": {
+      "code": "NO_PERMISSION",
+      "message": "只有指派的维修人或空间所有者可以提交维修反馈",
+      "details": null,
+      "requestId": "b5c68da2229748049969602d9b3acce7"
+    }
+  }
+]

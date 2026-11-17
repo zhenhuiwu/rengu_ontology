@@ -42,8 +42,13 @@ for (const changed of ['scope-round-trip', 'version']) {
     '@/api/static': { invalidateStaticAfterWrite() {} },
     '@/composables/useAssistantDraft': { useAssistantCurrentDefinition() {} },
     '@/composables/useDefinitionDelete': { useDefinitionDelete: () => ({ error: vue.ref(''), allowed: vue.ref(false), busy: vue.ref(false) }) },
-    '@/api/functions': { getFunction: async () => source, listFunctions: async () => ({ items: [], total: 0, page: 1 }), functionVersions: async () => ({ items: [], total: 0, page: 1 }) },
+    '@/api/functions': { getFunction: async () => source, listFunctions: async () => ({ items: [], total: 0, page: 1 }), functionVersions: async () => ({ items: [], total: 0, page: 1 }), functionTargets: async () => ({ items: [] }) },
+    '@/utils/definitionCode': { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`, isGeneratedCode: () => false, functionCodeName: () => undefined },
+    '@/tableColumns': { fitColumns: columns => columns },
+    '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
     '@/stores/confirm': { useConfirmStore: () => ({}) },
+    '@/composables/useAssistantQueue': { useAssistantQueue: () => ({ items: vue.ref([]), active: vue.ref(false), error: vue.ref(''), submitting: vue.ref(false), uncertain: vue.ref(''), nextBefore: vue.ref(null), refresh: async () => {}, recover: async () => {}, retry: async () => {}, enqueue: async () => {}, change: async () => {} }) },
+'@/stores/auth': { useAuthStore: () => ({ user: { code: 'user-a', functionPermissions: { functions: 'manage' } } }) },
     '@/composables/useReadonly': { useReadonly: () => ({ readonly, reason: vue.ref('') }) },
     '@/composables/useUnsavedGuard': { useUnsavedGuard: () => fn => fn(), confirmDiscard: () => confirmation.promise },
   }, {}, 'export { form, receiveAssistantDraft };');
@@ -58,34 +63,44 @@ for (const changed of ['scope-round-trip', 'version']) {
   assert.notEqual(functions.page.form.desc, 'old-scope proposal');
   functions.stop();
 }
-const app = vue.reactive({ ontologyId: '16', ontologyVersion: 'v2026.11.2', persona: 'admin' });
-const route = vue.reactive({ name: 'functions', fullPath: '/functions?ontology=16&fn=FN-001', query: { fn: 'FN-001' } });
-const firstModel = deferred(), model = deferred();
+const app = vue.reactive({ ontologyId: '16', ontologyVersion: 'v2026.11.2', persona: 'admin', assistantOpen: false, setAssistantOpen(value) { this.assistantOpen = value; } });
 const data = {};
-let modelCalls = 0;
+let finishSend;
 const build = load('components/BuildAssistant.vue', {
-  vue: { ...vue, onMounted() {}, onBeforeUnmount() {} },
-  'vue-router': { useRoute: () => route, useRouter: () => ({}) }, '@ant-design/icons-vue': {},
-  '@/stores/app': { useAppStore: () => app }, '@/api/http': { currentApiContext: () => ({ ontologyId: app.ontologyId, demoAs: 'user-a' }) },
-  'ant-design-vue': { message: { success() {} } },
+  vue,
+  'vue-router': { useRoute: () => ({ name: 'functions', fullPath: '/functions?ontology=16', query: {} }), useRouter: () => ({}) },
+  '@ant-design/icons-vue': {},
+  '@/stores/app': { useAppStore: () => app },
+  '@/stores/auth': { useAuthStore: () => ({ user: { code: 'user-a', name: '管理员' } }) },
+  '@/api/autoOntologyPlans': {
+    applyWholeBuildPlan: async () => ({}), cancelBuildJob: async () => ({}), resumeBuildJob: async () => ({}), verifyBuildPlan: async () => ({}),
+    getBuildPlan: async () => null, listBuildPlans: async () => ({ items: [] }),
+    createBuildConversation: async () => ({ id: 'C1', title: '', version: 1, messageCount: 0, messages: [] }),
+    listBuildConversations: async () => ({ items: [] }),
+    getBuildConversation: async () => ({ id: 'C1', title: '', version: 1, messageCount: 0, messages: [] }),
+    sendBuildMessage: () => new Promise(resolve => { finishSend = resolve; }),
+    renameBuildConversation: async () => ({ id: 'C1', version: 2 }), deleteBuildConversation: async () => {},
+  },
+  '@/api/http': { apiClient: () => ({}), currentApiContext: () => ({ ontologyId: app.ontologyId, demoAs: 'user-a' }), isApiError: () => false },
   '@/api/static': { invalidateStaticAfterWrite() {} }, '@/api/action': { invalidateActionSnapshot() {} },
-  '@/api/releases': { loadReleases: async () => ({}) }, '@/composables/useAssistantDraft': { assistantFieldLabels: {} },
-  '@/api/assistant': { assistantVersionReady: () => true, assistantCurrentDefinition: () => ({ target: 'function', targetId: 'FN-001' }),
-    getAssistantEditBase: () => { throw Error('semantic routing cannot perform an implicit frontend lookup'); },
-    clearAssistantPrefill() {}, putAssistantPrefill() {}, generateAssistantDraft: () => { modelCalls++; return modelCalls === 1 ? firstModel.promise : model.promise; } },
-}, { window: { location: { origin: 'http://localhost' } }, sessionStorage: { getItem: key => data[key] ?? null, setItem: (key, value) => { data[key] = value; }, removeItem: key => { delete data[key]; } } }, 'export { prompt, editing, generate, loading };');
+  '@/api/releases': { loadReleases: async () => ({ kind: 'ok' }) },
+  '@/composables/useAssistantDraft': { assistantFieldLabels: {} },
+  '@/composables/useAssistantQueue': { useAssistantQueue: () => ({ items: vue.ref([]), active: vue.ref(false), error: vue.ref(''), submitting: vue.ref(false), uncertain: vue.ref(''), nextBefore: vue.ref(null), refresh: async () => {}, recover: async () => {}, retry: async () => {}, enqueue: async () => {}, change: async () => {} }) },
+  '@/api/assistant': { assistantVersionReady: () => true, assistantCurrentDefinition: () => undefined },
+}, {
+  crypto, TextEncoder,
+  sessionStorage: { getItem: key => data[key] ?? null, setItem: (key, value) => { data[key] = value; }, removeItem: key => { delete data[key]; } },
+  window: { location: { origin: 'http://localhost' }, addEventListener() {}, removeEventListener() {} },
+  document: { querySelector: () => null, addEventListener() {}, removeEventListener() {} },
+}, 'export { prompt, history, conversation, busy, send };');
 build.page.prompt.value = '修改当前函数说明';
-const old = build.page.generate();
-route.query.form = 'new'; route.fullPath += '&form=new';
-build.page.prompt.value = '创建函数';
-const newer = build.page.generate();
-assert.equal(modelCalls, 2);
-firstModel.resolve({ intent: 'edit_selected', target: 'function', fields: ['desc'], dropFields: [], draft: { desc: 'late patch' }, message: 'controlled', warnings: [],
-  edit: { targetId: source.id, version: source.version, lockVersion: source.lockVersion },
-  editBase: { target: 'function', targetId: source.id, version: source.version, lockVersion: source.lockVersion, name: source.name, base: source } }); await old;
-assert.equal(build.page.editing.value, null, 'late AI edit intent cannot bind the new page');
-assert.equal(build.page.loading.value, true, 'old model completion must not clear a newer generation loading state');
-assert.equal(data['ontology:assistant-edit:v1:user-a:16:functions'], undefined);
-model.resolve({ intent: 'new_module', target: 'function', fields: ['name'], dropFields: [], message: 'controlled', draft: { name: 'new_function' }, warnings: [] }); await newer;
+const old = build.page.send();
+await tick();
+app.ontologyId = '4';
+finishSend({ id: 'C-stale', title: '', version: 2, messageCount: 1, messages: [{ role: 'assistant', seq: 1, content: 'late patch' }] });
+await old;
+assert.equal(build.page.conversation.value, null, 'a late reply cannot bind after the workspace changes');
+assert.equal(build.page.history.value.some(turn => turn.content === 'late patch'), false, 'a stale generation must not append its reply');
+assert.equal(build.page.busy.value, false);
 build.stop();
-console.log('assistant discard-confirmation and implicit-edit async boundaries passed (no API/DB/model)');
+console.log('assistant discard-confirmation and stale-send async boundaries passed (no API/DB/model)');

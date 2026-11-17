@@ -84,7 +84,6 @@ watch(() => JSON.stringify([props.objectId, currentApiContext()]), loadActions, 
 
 const typeCols = [
   { title: '动作类型', key: 'name', width: 170, ellipsis: true },
-  { title: '状态', key: 'status', width: 84 },
   { title: '外部系统', key: 'system', width: 100, ellipsis: true },
   { title: '超时 · 幂等', key: 'timeout', width: 100 },
   { title: '驱动的状态迁移', key: 'drives', ellipsis: true },
@@ -171,7 +170,6 @@ const recCols = [
         :custom-row="(r: ActionType) => ({ onClick: () => setOpen(r.id) })">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'"><button type="button" class="ui-text-btn" :title="record.api" @click.stop="setOpen(record.id)">{{ record.name }}</button></template>
-          <template v-else-if="column.key === 'status'"><a-badge status="default" :text="record.status" /></template>
           <template v-else-if="column.key === 'system'">
             <template v-if="record.sysId">{{ record.system }}</template>
             <span v-else class="c-3">本体内部</span>

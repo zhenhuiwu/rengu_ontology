@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.core.schema import _tz
-from app.modules.admin.models import SysUser
+from app.modules.admin.models import SysUser, UserStatus
 from app.modules.ontology.models import OntologyMember
 from app.modules.qa.pages_api import next_run
 from tests import qa_page_test_support
@@ -24,6 +24,8 @@ LIU = {"X-Demo-As": "U010004"}  # 刘婷：P004 可查看成员
 @pytest.fixture
 async def qa(users, client):
     await seed_qa_access(users)
+    await users.execute(update(SysUser).where(SysUser.code == "U010004").values(status=UserStatus.active))
+    await users.execute(update(SysUser).where(SysUser.code == "U010763").values(status=UserStatus.active, name="陈杰"))
     await grant_fixture_roles(users, {"U010004": "R-05"})
     # 页面级查看/编辑/不可见权限独立于空间级 viewer 写入禁令。
     await users.execute(

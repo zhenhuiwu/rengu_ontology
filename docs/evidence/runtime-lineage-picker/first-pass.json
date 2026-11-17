@@ -1,0 +1,125 @@
+{
+  "types": [
+    {
+      "kind": "automation",
+      "status": 200,
+      "total": 6,
+      "page": 1,
+      "size": 10,
+      "ids": [
+        "FLOW-6a737385ce7144b89dd4",
+        "FLOW-412ae0934aa54944a8f5",
+        "FLOW-ecc4c2ca582444e0a611",
+        "FLOW-650063ae93ed43958829",
+        "FLOW-d6d4239f821146e4b998",
+        "FLOW-9ac7d62a933c4b96803f"
+      ],
+      "names": [
+        "待确认到期撤回验收",
+        "待确认到期撤回验收",
+        "真实改名超期与补偿验收",
+        "真实改名超期与补偿验收",
+        "待确认到期撤回验收",
+        "待确认到期撤回验收"
+      ],
+      "nodes": 3,
+      "errors": [],
+      "idInput": 0
+    },
+    {
+      "kind": "function",
+      "status": 200,
+      "total": 0,
+      "page": 1,
+      "size": 10,
+      "ids": [],
+      "names": [],
+      "nodes": 0,
+      "errors": [],
+      "idInput": 0
+    },
+    {
+      "kind": "action",
+      "status": 200,
+      "total": 12,
+      "page": 1,
+      "size": 10,
+      "ids": [
+        "ACT-20261106-0012",
+        "ACT-20261106-0011",
+        "ACT-20261106-0010",
+        "ACT-20261106-0009",
+        "ACT-20261106-0008",
+        "ACT-20261106-0007",
+        "ACT-20261106-0006",
+        "ACT-20261106-0005",
+        "ACT-20261106-0004",
+        "ACT-20261106-0003"
+      ],
+      "names": [
+        "合成待确认处置",
+        "合成超时回执验收",
+        "合成超时回执验收",
+        "合成待确认处置",
+        "合成待确认处置",
+        "合成设备名称调整",
+        "合成待确认处置",
+        "合成设备名称调整",
+        "合成设备名称调整",
+        "合成待确认处置"
+      ],
+      "nodes": 2,
+      "errors": [],
+      "idInput": 0
+    },
+    {
+      "kind": "event",
+      "status": 500,
+      "nodes": 0,
+      "errors": [
+        "服务器内部错误"
+      ],
+      "idInput": 0
+    }
+  ],
+  "requests": [
+    {
+      "path": "/api/ontology/v1/ontology/runtime-lineage/records",
+      "query": "?kind=automation&page=1&size=10",
+      "status": 200,
+      "ontology": "10"
+    },
+    {
+      "path": "/api/ontology/v1/ontology/runtime-lineage",
+      "query": "?kind=automation&runId=FLOW-6a737385ce7144b89dd4",
+      "status": 200,
+      "ontology": "10"
+    },
+    {
+      "path": "/api/ontology/v1/ontology/runtime-lineage/records",
+      "query": "?kind=function&page=1&size=10",
+      "status": 200,
+      "ontology": "10"
+    },
+    {
+      "path": "/api/ontology/v1/ontology/runtime-lineage/records",
+      "query": "?kind=action&page=1&size=10",
+      "status": 200,
+      "ontology": "10"
+    },
+    {
+      "path": "/api/ontology/v1/ontology/runtime-lineage",
+      "query": "?kind=action&runId=ACT-20261106-0012",
+      "status": 200,
+      "ontology": "10"
+    },
+    {
+      "path": "/api/ontology/v1/ontology/runtime-lineage/records",
+      "query": "?kind=event&page=1&size=10",
+      "status": 500,
+      "ontology": "10"
+    }
+  ],
+  "writes": [],
+  "pageErrors": []
+}

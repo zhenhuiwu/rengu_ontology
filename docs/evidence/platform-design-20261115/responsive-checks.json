@@ -1,0 +1,23 @@
+{
+  "tablet": {
+    "viewport": [
+      1280,
+      900
+    ],
+    "document": [
+      1280,
+      900
+    ]
+  },
+  "phone": {
+    "viewport": [
+      390,
+      844
+    ],
+    "document": [
+      390,
+      844
+    ]
+  },
+  "lightBrand": "#1f5fd1"
+}

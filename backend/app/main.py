@@ -1,5 +1,11 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# 密钥模块只读进程环境变量。这里先把 backend/.env 补进环境，避免已保存的模型密钥解不开。
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -25,7 +31,11 @@ async def lifespan(_: FastAPI):
     scheduler = None
     cdc_worker = None
     function_worker = None
+    authoring_worker = None
+    assistant_queue_worker = None
+    embedded_worker = None
     try:
+        settings = get_settings()
         await recover_interrupted_runs()
         from app.modules.data.external_mirror import recover_interrupted_mirrors
         await recover_interrupted_mirrors()
@@ -33,13 +43,38 @@ async def lifespan(_: FastAPI):
         scheduler = asyncio.create_task(observe_background("mirror", mirror_loop))
         from app.modules.data.external_cdc import loop as cdc_loop
         cdc_worker = asyncio.create_task(observe_background("cdc", cdc_loop))
-        if get_settings().function_jobs_enabled:
+        if settings.function_jobs_enabled:
             from app.modules.functions.worker import loop as function_loop
             # Share the API pool with foreground requests; dedicated workers retain their own concurrency.
             function_worker = asyncio.create_task(observe_background("functions", lambda: function_loop(concurrency=2)))
-        async with process_lifespan("api", queues=[], concurrency=0):
+        from app.modules.auto_ontology.worker import loop as authoring_loop
+        authoring_worker = asyncio.create_task(observe_background("authoring", authoring_loop))
+        from app.modules.qa.queue_worker import loop as assistant_queue_loop
+        assistant_queue_worker = asyncio.create_task(observe_background("assistant_queue", assistant_queue_loop))
+        api_queues: list[str] = []
+        api_concurrency = 0
+        if settings.embedded_workers_enabled and settings.env != "test":
+            from app.jobs.unified_worker import embedded_runtime_loop
+            from app.modules.qa.task_health import queue_tag
+
+            embedded_worker = asyncio.create_task(observe_background("unified_runtime", embedded_runtime_loop))
+            api_queues = [queue_tag(None, "all", False)]
+            api_concurrency = min(settings.goal_worker_concurrency, 2)
+        async with process_lifespan("api", queues=api_queues, concurrency=api_concurrency):
             yield
     finally:
+        if embedded_worker is not None:
+            embedded_worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await embedded_worker
+        if assistant_queue_worker is not None:
+            assistant_queue_worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await assistant_queue_worker
+        if authoring_worker is not None:
+            authoring_worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await authoring_worker
         if function_worker is not None:
             function_worker.cancel()
             with suppress(asyncio.CancelledError):

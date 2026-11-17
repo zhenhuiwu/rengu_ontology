@@ -1,0 +1,104 @@
+{
+  "scope": "synthetic model-only, tool results supplied by test",
+  "cases": [
+    {
+      "scenario": "explanation",
+      "repeat": 1,
+      "passed": true,
+      "text": "关系「平台归属装备」表示平台的装备编号必须引用装备的唯一编号，且该字段不可为空；这意味着每个平台所关联的装备必须在装备表中存在唯一标识，确保了平台与装备之间关联的完整性。多个平台可以共享同一个装备，但不能引用不存在或未定义的装备编号。"
+    },
+    {
+      "scenario": "anomaly_followup",
+      "repeat": 1,
+      "passed": true,
+      "next": {
+        "kind": "read_objects",
+        "objectType": "O1",
+        "fields": [
+          "state"
+        ],
+        "filters": {},
+        "objectIds": [
+          "synthetic-p1"
+        ],
+        "purpose": "必要补查"
+      },
+      "final": {
+        "kind": "finish",
+        "summary": "已检查平台归属装备关系，发现1个异常平台（synthetic-p1）处于offline状态。补查已完成，无未读异常。报告受限于仅读取权限，无法执行修复操作。",
+        "outcome": "report_ready",
+        "evidenceStepIds": [
+          "checked",
+          "state-read"
+        ]
+      },
+      "modelRequests": 2
+    },
+    {
+      "scenario": "explanation",
+      "repeat": 2,
+      "passed": true,
+      "text": "关系「平台归属装备」表示平台的装备编号必须引用装备的唯一编号，且该字段不可为空。这意味着每个平台在关联装备时，必须指定一个有效的、唯一的装备编号；多个平台可以共享同一个装备编号，但不能存在空引用。此规则确保了平台与装备之间的关联具有数据完整性，防止出现无效或缺失的装备引用。"
+    },
+    {
+      "scenario": "anomaly_followup",
+      "repeat": 2,
+      "passed": true,
+      "next": {
+        "kind": "read_objects",
+        "objectType": "O1",
+        "fields": [
+          "state"
+        ],
+        "filters": {},
+        "objectIds": [
+          "synthetic-p1"
+        ],
+        "purpose": "补查异常平台的state"
+      },
+      "final": {
+        "kind": "finish",
+        "summary": "已检查平台归属装备关系，发现1个异常平台（synthetic-p1）处于offline状态。补查确认该异常平台的state为offline，无其他未读异常。报告范围内的目标已完成，但因仅限只读且未授权访问更多字段，无法验证其他潜在异常或状态变更历史。",
+        "outcome": "report_ready",
+        "evidenceStepIds": [
+          "checked",
+          "state-read"
+        ]
+      },
+      "modelRequests": 2
+    },
+    {
+      "scenario": "explanation",
+      "repeat": 3,
+      "passed": true,
+      "text": "关系「平台归属装备」表示平台的装备编号必须引用装备表中的唯一编号，且该字段不可为空；多个平台可以共用同一个装备编号，但每个平台的装备编号必须在装备表中存在对应记录，以确保数据完整性。"
+    },
+    {
+      "scenario": "anomaly_followup",
+      "repeat": 3,
+      "passed": true,
+      "next": {
+        "kind": "read_objects",
+        "objectType": "O1",
+        "fields": [
+          "state"
+        ],
+        "filters": {},
+        "objectIds": [
+          "synthetic-p1"
+        ],
+        "purpose": "补查异常平台的state"
+      },
+      "final": {
+        "kind": "finish",
+        "summary": "已检查平台归属装备关系，发现1个异常平台（synthetic-p1）处于offline状态。补查确认该平台状态后，未发现其他异常。报告基于现有数据完成，无更多可补查项。",
+        "outcome": "report_ready",
+        "evidenceStepIds": [
+          "checked",
+          "state-read"
+        ]
+      },
+      "modelRequests": 2
+    }
+  ]
+}

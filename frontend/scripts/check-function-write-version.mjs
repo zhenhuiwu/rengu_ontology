@@ -34,6 +34,11 @@ const imports = {
   '@/stores/confirm': { useConfirmStore: () => ({}) },
   '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
   '@/composables/useUnsavedGuard': { useUnsavedGuard: () => fn => fn(), confirmDiscard: async () => true },
+  '@/utils/definitionCode': { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`, isGeneratedCode: () => false, functionCodeName: () => undefined },
+  '@/tableColumns': { fitColumns: columns => columns },
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
+  '@/composables/useAssistantDraft': { useAssistantCurrentDefinition() {} },
+  '@/composables/useDefinitionDelete': { useDefinitionDelete: () => ({ error: vue.ref(''), allowed: vue.ref(false), busy: vue.ref(false) }) },
 };
 const raw = readFileSync(new URL('../src/pages/functions/RealFunctions.vue', import.meta.url), 'utf8');
 const script = raw.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];

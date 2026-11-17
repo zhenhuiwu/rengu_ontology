@@ -1,0 +1,90 @@
+{
+  "backendTestsRun": false,
+  "disabled": {
+    "status": 200,
+    "data": {
+      "id": "EXT-N03",
+      "name": "本机生命周期条件执行验收",
+      "vendor": "本机模拟接收端",
+      "category": "Webhook",
+      "endpoint": "http://127.0.0.1:8897",
+      "auth": "无需授权",
+      "authDetail": "",
+      "idempotent": true,
+      "idemKey": "Idempotency-Key",
+      "timeoutMs": 1000,
+      "maxRetry": 0,
+      "retry": "不重试：外部明确失败转人工；超时标记结果未知，人工对账",
+      "rateLimit": "10次/秒",
+      "owner": "admin",
+      "status": "停用",
+      "env": "测试",
+      "usage": null,
+      "actionCount": null,
+      "lockVersion": 2,
+      "actionTypes": [
+        {
+          "id": "atomic_lifecycle_verify",
+          "name": "生命周期条件执行验收",
+          "group": "平台验收",
+          "status": "已发布",
+          "endpoint": "POST /atomic",
+          "httpEndpointId": null
+        }
+      ]
+    }
+  },
+  "workspaces": [
+    {
+      "id": 1,
+      "workersPaused": true
+    },
+    {
+      "id": 8,
+      "workersPaused": true
+    },
+    {
+      "id": 10,
+      "workersPaused": true
+    }
+  ],
+  "receiver": [
+    {
+      "runId": "ACT-20261107-0001",
+      "posts": 1,
+      "mode": "normal",
+      "httpStatus": 200
+    },
+    {
+      "runId": "ACT-20261107-0002",
+      "posts": 1,
+      "mode": "normal",
+      "httpStatus": 409
+    },
+    {
+      "runId": "ACT-20261107-0003",
+      "posts": 1,
+      "mode": "missing_receipt",
+      "httpStatus": 200
+    },
+    {
+      "runId": "ACT-20261107-0004",
+      "posts": 1,
+      "mode": "bare_conflict",
+      "httpStatus": 409
+    },
+    {
+      "runId": "ACT-20261107-0005",
+      "posts": 1,
+      "mode": "timeout_after_commit",
+      "httpStatus": 200
+    },
+    {
+      "runId": "ACT-20261107-0006",
+      "posts": 1,
+      "mode": "missing_receipt",
+      "httpStatus": 200
+    }
+  ],
+  "passed": true
+}

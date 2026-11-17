@@ -1,0 +1,12 @@
+{
+  "saved": {
+    "status": 201,
+    "data": {
+      "targetId": "atomic_lifecycle_verify",
+      "ver": "v2026.11.42",
+      "crId": "CR-0026",
+      "created": true
+    }
+  },
+  "backendTestsRun": false
+}

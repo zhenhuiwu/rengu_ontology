@@ -112,7 +112,15 @@ async def save_lifecycle(session, user, code: str, body: LifecycleSaveIn):
     for transition in edits["addTransitions"]:
         guards = contract(transition.get("guard"), "guard", legacy=True)
         effects = contract(transition.get("effect"), "effect", legacy=True)
-        refs = {item["field"] for item in guards or []} | set(effects or {})
+        if isinstance(guards, dict):
+            from app.modules.semantics.contracts import expression, resolve
+            from app.modules.semantics.engine import fields
+            ref = guards["condition"]
+            compiled = await resolve(session, ref["id"], ref["version"], obj.code, user=user)
+            expression(compiled, "Object")
+            refs = fields(compiled) | set(effects or {})
+        else:
+            refs = {item["field"] for item in guards or []} | set(effects or {})
         if not refs <= properties.keys():
             raise AppError("迁移条件/结果须引用当前对象公开属性API", code="VALIDATION_FAILED", status_code=422)
         if effects and body.field in effects:

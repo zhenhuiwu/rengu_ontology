@@ -3,6 +3,7 @@
 # Local investigation artifacts; keep documentation images under docs/.
 /_fetch/
 /.ruff_cache/
+/.local/
 /backend/testlogs/
 /backend/tests/e2e/results/
 /frontend/shots/

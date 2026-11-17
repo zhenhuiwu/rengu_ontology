@@ -2,18 +2,19 @@
 
 - 只读当前空间的定义表（会话已按本体隔离），不支持 ?ver=（历史版本没有试算 / 执行能力）。
 - 每一节按对应页面的 view 权限放行，没有权限的节列入 omitted，不报错；一节都看不到 → 403。
-  API 密钥的功能权限已被 scope 收窄：只有 meta:read 的密钥只能看到 objects / metrics 两节；
-  再加 dynamic:read 看 rules，加 events:ingest 看 events（scope→页面映射见 admin/api_keys.SCOPE_PAGES）。
+  API 密钥的功能权限已被 scope 收窄：meta:read 仅携带获授权定义页的 view 权限；
+  元数据读取不授予函数或动作执行权（scope→页面映射见 admin/api_keys.SCOPE_PAGES）。
 - 敏感属性、隐藏属性不出现；行级范围不随目录下发，只给 rowAccess（all / scoped / none）提示。
 - 函数不暴露代码、样例；动作给出执行策略（action/policy 的公开函数读）和机器执行接口。
 - 参数枚举（enum）：动作参数按提交校验同一个公开函数 checker.literal_enum_choices 解析；
-  函数参数按入参注解 Literal[...] 解析（只是声明，解释器不强制）。没有声明的参数不带 enum 字段。
+  本地函数机器入口按发布快照严格校验注解及 Literal；试跑与规则保留原策略。没有声明的参数不带 enum 字段。
 - 事件类型（static-t3）：已发布 / 变更中、未下线；载荷不带样例；ingest 给出事件接收接口，
   accepting = 已发布且来源为外部（static-t4，与 palantir-t4 入站检查一致）。
 - 形状只增不改：palantir /machine/tools 基于 capabilities() 组装，新增内容一律是新键。
 """
 
 import ast
+import json
 from typing import Any
 
 from fastapi import Request
@@ -27,6 +28,7 @@ from app.core.errors import AppError, Forbidden
 from app.modules.action import policy as action_policy
 from app.modules.action.checker import literal_enum_choices
 from app.modules.action.models import ActionType, TypeStatus
+from app.modules.action.sections import action_def
 from app.modules.dynamic.rules_models import Rule, RuleStatus
 from app.modules.event.models import EventType
 from app.modules.functions.models import FnParam, Function
@@ -39,6 +41,7 @@ SECTIONS = (
     ("interfaces", "object-types"),
     ("metrics", "metrics"),
     ("functions", "functions"),
+    ("conditions", "rules"),
     ("actions", "action-types"),
     ("rules", "rules"),
     ("events", "event-types"),
@@ -49,7 +52,8 @@ NOTES = [
     "取数时后台照常按调用者过滤。",
     "敏感属性、隐藏属性不列出。",
     "enum 只出现在声明了取值的参数上：动作参数来自参数规则（枚举列表为元素取值）；"
-    "本地函数参数注解 Literal[...] 调用时不强制；远程纯计算按固定版本 JSON schema 严格校验。",
+    "本地函数机器调用按发布快照严格校验类型和 Literal；试跑与规则保留原策略；"
+    "远程纯计算按固定版本 JSON schema 严格校验。",
 ]
 
 
@@ -84,11 +88,12 @@ def _visible_props(obj: ObjectType) -> list[dict[str, Any]]:
     ]
 
 
-async def _objects(session, user, access, readable_only) -> tuple[list[dict], dict[str, ObjectType]]:
+async def _objects(session, user, access, readable_only, codes=None) -> tuple[list[dict], dict[str, ObjectType]]:
     rows = list(
         await session.scalars(
             select(ObjectType)
             .where(ObjectType.status == ObjectStatus.published)
+            .where(ObjectType.code.in_(codes) if codes is not None else True)
             .order_by(ObjectType.seq, ObjectType.id)
         )
     )
@@ -111,10 +116,11 @@ async def _objects(session, user, access, readable_only) -> tuple[list[dict], di
     return out, {o.code: o for o in rows}
 
 
-async def _metrics(session, user) -> list[dict]:
+async def _metrics(session, user, codes=None) -> list[dict]:
     rows = list(
         await session.scalars(
-            select(Metric).where(Metric.status == MetricStatus.published).order_by(Metric.seq, Metric.id)
+            select(Metric).where(Metric.status == MetricStatus.published)
+            .where(Metric.code.in_(codes) if codes is not None else True).order_by(Metric.seq, Metric.id)
         )
     )
     ready: dict[str, dict] = {}
@@ -184,13 +190,15 @@ def _action_param(p) -> dict:
     return out
 
 
-async def _functions(session) -> list[dict]:
+async def _functions(session, codes=None) -> list[dict]:
+    from app.contracts.functions import annotation_schema
     from app.modules.functions.models import FnVersion
-    from app.modules.functions.runtime import definition
+    from app.modules.functions.runtime import definition, signature
     from app.modules.functions.service import version_order
 
     fns = list(
-        await session.scalars(select(Function).where(Function.status == "published").order_by(Function.name))
+        await session.scalars(select(Function).where(Function.status == "published")
+                             .where(Function.code.in_(codes) if codes is not None else True).order_by(Function.name))
     )
     params: dict[int, list[FnParam]] = {}
     versions = {}
@@ -220,17 +228,44 @@ async def _functions(session) -> list[dict]:
     result = []
     for f in fns:
         version = versions.get(f.id)
-        snapshot = version.snapshot if version else {}
-        required = None
-        if (snapshot.get("runtimeMode", "local") == "local"
-                and isinstance(snapshot.get("code"), str) and isinstance(snapshot.get("name"), str)):
+        snapshot = version.snapshot if version and isinstance(version.snapshot, dict) else {}
+        mode = snapshot.get("runtimeMode", "local")
+        contract = snapshot.get("llm") if mode == "llm" else snapshot.get("remote")
+        input_schema = (contract or {}).get("inputSchema")
+        output_schema = (contract or {}).get("outputSchema")
+        machine = _function_machine(f.code, mode) if version else {}
+        required = set((input_schema or {}).get("required") or []) if mode in ("llm", "remote_http", "remote_job") and isinstance(input_schema, dict) else None
+        if mode == "local":
             try:
+                if (not version or not isinstance(snapshot.get("code"), str)
+                        or not isinstance(snapshot.get("name"), str)
+                        or type(snapshot.get("timeoutS")) is not int or not 1 <= snapshot["timeoutS"] <= 120):
+                    raise AppError(
+                        "函数版本缺少可执行快照", code="FUNCTION_VERSION_UNAVAILABLE", status_code=409
+                    )
                 function = definition(snapshot["code"], snapshot["name"])
                 required_count = len(function.args.args) - len(function.args.defaults)
                 required = {arg.arg for arg in function.args.args[:required_count]}
-            except AppError:
-                # Legacy signatures without valid source do not advertise guessed requirements.
-                required = None
+                declared, output = signature(snapshot["code"], snapshot["name"])
+                descriptions = {p.name: p.desc for p in params.get(f.id, []) if p.direction == "in"}
+                input_schema = {
+                    "type": "object",
+                    "properties": {
+                        p["name"]: {
+                            **annotation_schema(p["type"]),
+                            **({"description": descriptions[p["name"]]}
+                               if descriptions.get(p["name"]) else {}),
+                        } for p in declared
+                    },
+                    "required": [p["name"] for p in declared if p["name"] in required],
+                    "additionalProperties": False,
+                }
+                output_schema = annotation_schema(output["type"])
+            except AppError as error:
+                machine = {"unavailable": {
+                    "code": error.code, "message": "本地函数合同不可用，请检查已发布定义",
+                }}
+                input_schema = output_schema = None
         result.append({
             "id": f.code,
             "name": f.name,
@@ -239,12 +274,12 @@ async def _functions(session) -> list[dict]:
             "runtimeMode": snapshot.get("runtimeMode", "local"),
             "resourceLabels": (snapshot.get("remote") or {}).get("resourceLabels", []),
             "version": version.ver if version else None,
-            "inputSchema": (snapshot.get("remote") or {}).get("inputSchema"),
-            "outputSchema": (snapshot.get("remote") or {}).get("outputSchema"),
+            "inputSchema": input_schema,
+            "outputSchema": output_schema,
             "description": f.description,
             "inputs": [shape(p, required) for p in params.get(f.id, []) if p.direction == "in"],
             "outputs": [shape(p) for p in params.get(f.id, []) if p.direction == "out"],
-            "machine": _function_machine(f.code, snapshot.get("runtimeMode", "local")) if version else {},
+            "machine": machine,
         })
     return result
 
@@ -284,7 +319,48 @@ def _machine(code: str, key_context) -> dict:
     return out
 
 
-async def _actions(session, user, objects, access, key_context) -> list[dict]:
+def action_details(value: dict) -> dict:
+    """Public declarations only; execution mappings and transport configuration stay private."""
+    def text(raw):
+        if not isinstance(raw, str):
+            return ""
+        if raw.lstrip().startswith(("{", "[")):
+            return "已配置结构化映射（不在目录展开）"
+        return raw
+
+    def criterion(row):
+        out = {key:text(row.get(key)) for key in ("kind","name","expr","fail")}
+        from app.modules.semantics.contracts import reference
+        try:
+            ref = reference(row.get("expr"))
+        except AppError:
+            ref = None
+        if ref:
+            out["expr"] = json.dumps({"v":2,"condition":{"id":ref[0],"version":ref[1]}},ensure_ascii=False,separators=(",",":"))
+        return out
+
+    writeback = value.get("writeback") or {}
+    return {
+        "desc": text(value.get("desc")),
+        "conds": [criterion(row) for row in value.get("conds") or []],
+        "writeback": {
+            "edits": [
+                {key: text(row.get(key)) for key in ("op", "obj", "field")}
+                for row in writeback.get("edits") or []
+            ],
+            "effects": [
+                {
+                    **{key: text(row.get(key)) for key in ("kind", "when", "note")},
+                    "target": "" if row.get("kind") == "Webhook" else text(row.get("target")),
+                    **({"targetHidden": True} if row.get("kind") == "Webhook" else {}),
+                }
+                for row in writeback.get("effects") or []
+            ],
+        },
+    }
+
+
+async def _actions(session, user, objects, access, key_context, codes=None) -> list[dict]:
     rows = [
         a
         for a in await session.scalars(
@@ -292,6 +368,7 @@ async def _actions(session, user, objects, access, key_context) -> list[dict]:
             .where(
                 ActionType.status.in_([TypeStatus.published, TypeStatus.changing]),
                 ActionType.retired_release_id.is_(None),
+                ActionType.code.in_(codes) if codes is not None else True,
             )
             .order_by(ActionType.code)
         )
@@ -313,6 +390,10 @@ async def _actions(session, user, objects, access, key_context) -> list[dict]:
                 "objectApi": a.target_api or (obj.api_name if obj else ""),
                 "rowAccess": await _row_access(user, a.target_kind, access),
                 "params": [_action_param(p) for p in a.params],
+                **action_details(action_def(a)),
+                **({"simulation": {key: a.simulation.get(key) for key in ("schemaVersion", "minDurationSeconds", "maxDurationSeconds", "notBefore", "deadline")},
+                    "simulationOutcomes": [{"name": o["name"], "result": o["result"]} for o in a.simulation.get("outcomes", [])]}
+                   if getattr(a, "simulation", None) is not None else {}),
                 "external": a.system.name if a.system is not None else None,
                 **({"httpLifecycle": a.http_mapping["lifecycle"]}
                    if isinstance(a.http_mapping, dict) and isinstance(a.http_mapping.get("lifecycle"), dict) else {}),
@@ -323,11 +404,12 @@ async def _actions(session, user, objects, access, key_context) -> list[dict]:
     return out
 
 
-async def _rules(session, user, access) -> list[dict]:
+async def _rules(session, user, access, codes=None) -> list[dict]:
     rows = list(
         await session.scalars(
             select(Rule)
             .where(Rule.status.in_([RuleStatus.published, RuleStatus.changing]), Rule.version.is_not(None))
+            .where(Rule.code.in_(codes) if codes is not None else True)
             .order_by(Rule.code)
         )
     )
@@ -378,7 +460,7 @@ def _ingest(et: EventType, key_context) -> dict:
     return out
 
 
-async def _events(session, user, access, key_context) -> list[dict]:
+async def _events(session, user, access, key_context, codes=None) -> list[dict]:
     rows = list(
         await session.scalars(
             select(EventType)
@@ -386,6 +468,7 @@ async def _events(session, user, access, key_context) -> list[dict]:
             .where(
                 EventType.status.in_([TypeStatus.published, TypeStatus.changing]),
                 EventType.retired_release_id.is_(None),
+                EventType.code.in_(codes) if codes is not None else True,
             )
             .order_by(EventType.code)
         )
@@ -454,6 +537,26 @@ async def capabilities(
     out = await filter_catalog(session, user, out)
     if allowed["interfaces"]:
         await _interface_catalog(session, out)
+    if allowed["conditions"]:
+        from app.modules.semantics import service as conditions
+        from app.modules.semantics.models import BusinessCondition
+        out["conditions"] = []
+        if await conditions.ready(session):
+            for row in await session.scalars(select(BusinessCondition).where(
+                BusinessCondition.enabled.is_(True), BusinessCondition.retired.is_(False),
+                BusinessCondition.published_version > 0)):
+                try:
+                    definition = await conditions.snapshot(session, user, row.code)
+                    await conditions.compile_definition(session, user, definition, root=row.code, inactive_refs=True)
+                    out["conditions"].append({"id": row.code, "version": row.published_version,
+                                              **definition, "semanticsVersion": 2, "effect": "read_only"})
+                except AppError as error:
+                    if error.status_code not in (403, 404):
+                        raise
+    from app.modules.office.service import capability as office_capability
+
+    if office := await office_capability(session, user):
+        out["applications"] = {"officeMaintenance": office}
     return out
 
 

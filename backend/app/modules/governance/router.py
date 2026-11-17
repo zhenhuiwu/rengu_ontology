@@ -94,8 +94,11 @@ async def save_policy(body: PolicySave, session: SessionDep, user: Manager, requ
 
 @router.get("/my-access", dependencies=[Depends(require_api_scope("meta:read"))])
 async def my_access(session: SessionDep, user: CurrentUserDep):
+    from app.core.config import get_settings
     from app.modules.governance.policy import policy_roles
 
+    if not get_settings().governance_policy_enabled:
+        return {"purposes": [], "selected": None, "configured": False}
     definition = await load_definition(session)
     roles = await policy_roles(session, user)
     codes = {p for g in definition["grants"] if g["role"] in roles for p in g["purposes"]}

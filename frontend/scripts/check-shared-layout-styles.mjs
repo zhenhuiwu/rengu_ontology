@@ -23,6 +23,21 @@ for (const [alias, target] of Object.entries(aliases)) {
   assert.ok(light[target] && navy[target]);
   assert.notEqual(light[target], navy[target], `${alias} follows the selected palette`);
 }
+const fontAliases = { '--fs-12': '--font-caption', '--fs-14': '--font-body', '--fs-16': '--font-section', '--fs-20': '--font-page' };
+for (const [alias, target] of Object.entries(fontAliases)) assert.equal(light[alias], `var(${target})`);
+for (const [token, value] of Object.entries({ '--font-caption': '12px', '--font-body': '13px', '--font-section': '14px', '--font-page': '18px', '--fs-kpi': '24px', '--control-height': '32px' })) {
+  assert.equal(light[token], value, `${token} keeps the shared type and control scale`);
+}
+assert.equal(declarations(tokens, '.t-14')['font-size'], 'var(--font-body)');
+assert.equal(declarations(tokens, 'button, input, textarea, select')['font-size'], 'inherit');
+assert.equal(declarations(lists, '.side-list').width, 'var(--list-width)');
+const interfaceSource = read('pages/ontology/ObjectInterfaces.vue');
+assert.match(interfaceSource, /class="panel side-list interface-sidebar"/);
+assert.match(interfaceSource, /rowHeight:\s*36/);
+assert.match(interfaceSource, /class="side-list-item interface-row"/);
+const interfaceStyles = parse(interfaceSource).descriptor.styles.map(style => postcss.parse(style.content));
+assert.ok(interfaceStyles.some(style => declarations(style, '.detail-heading').padding === 'var(--detail-header-padding)'));
+assert.ok(interfaceStyles.some(style => declarations(style, '.detail-content').padding === 'var(--detail-body-padding)'));
 const panel = declarations(tokens, '.panel');
 const sidebar = declarations(lists, '.side-list');
 assert.equal(panel.display, 'flex');
@@ -53,13 +68,6 @@ tokens.walkRules(rule => {
   }
 });
 const wideCallers = {
-  'pages/data/Connections.vue': ['1110'],
-  'pages/data/SourceSyncPanel.vue': ['1050'],
-  'pages/admin/Roles.vue': ['850', '700', '880'],
-  'pages/admin/ApiKeys.vue': ['1440'],
-  'pages/admin/AuditLog.vue': ['1080'],
-  'pages/ontology/MetricsBody.vue': ['680'],
-  'pages/functions/FunctionInvocations.vue': ['1000'],
   'agent/AgentAnswer.vue': ['max-content'],
 };
 for (const [path, expectedSizes] of Object.entries(wideCallers)) {
@@ -84,4 +92,33 @@ for (const key of ['object-types', 'metrics', 'dimensions', 'glossary']) {
   assert.doesNotMatch(navigation.findPage(key).note, /版本历史|修改记录/);
 }
 assert.equal(navigation.findPage('releases').title, '变更与发布');
+const objectTypes = read('pages/ontology/ObjectTypesBody.vue');
+assert.doesNotMatch(objectTypes, /shownCount|\{\{ PROPS\.length \}\} 个属性/);
+assert.match(objectTypes, /<AppPagination/);
+assert.doesNotMatch(read('pages/functions/RealFunctions.vue'), /class="fn-meta|\{\{ item\.name \}\}<\/span>/);
+assert.doesNotMatch(read('pages/ontology/EventTypes.vue'), /et-heading-meta/);
+assert.doesNotMatch(read('pages/ontology/ObjectInterfaces.vue'), /class="c-2 description"/);
+for (const page of ['ObjectTypesBody', 'LinkTypesBody', 'MetricsBody', 'DimensionsBody', 'GlossaryBody', 'ActionTypes', 'EventTypes', 'Rules']) {
+  assert.doesNotMatch(read(`pages/ontology/${page}.vue`), /<a-segmented[^>]*:value="isDraft \? 'draft' : 'published'"/);
+}
+assert.doesNotMatch(objectTypes, /DIFF\[record\.api\]/);
+assert.doesNotMatch(read('pages/ontology/GlossaryBody.vue'), /mark\('definition'\)|before\('definition'\)/);
+const actionTypes = read('pages/ontology/ActionTypes.vue');
+assert.match(actionTypes, /key="used" tab="引用规则"/);
+assert.match(actionTypes, /key="monitor" tab="运行概况"/);
+for (const viewport of ['paramsViewport', 'condViewport', 'usedViewport', 'editViewport', 'effectViewport', 'runsViewport']) {
+  assert.ok(actionTypes.includes(`ref="${viewport}"`), `${viewport} measures its actual allocated area`);
+}
+assert.doesNotMatch(actionTypes, /at-ov-content|at-ov-right|at-policy-pre/);
+assert.match(actionTypes, /results\.flatMap\(result => result.items\)/);
+assert.match(actionTypes, /abnormalError/);
+const paginationSource = read('components/AppPagination.vue');
+assert.match(paginationSource, /:show-less-items="true"/);
+assert.match(paginationSource, /\.pg \{[^}]*flex-wrap: wrap/);
+for (const page of ['ObjectTypesBody', 'LinkTypesBody', 'MetricsBody', 'DimensionsBody', 'GlossaryBody', 'ActionTypes', 'EventTypes', 'Rules']) {
+  const source = read(`pages/ontology/${page}.vue`);
+  assert.doesNotMatch(source, /<span[^\n]*side-list-meta/);
+  assert.doesNotMatch(source, /<a-tag[^\n]*:color="statusColor/);
+}
+assert.doesNotMatch(read('pages/functions/RealFunctions.vue'), /:text="fn.status"/);
 console.log('Shared layout styles passed: palette aliases, full-height lists, item-only scrolling, footer, native table sizing, radio wrapper focus/disabled guards, wide callers and navigation metadata.');

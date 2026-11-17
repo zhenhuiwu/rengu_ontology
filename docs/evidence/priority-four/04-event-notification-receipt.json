@@ -1,0 +1,51 @@
+{
+  "hit": {
+    "id": "RH-892ee1e439abf09f1ef7ac152a320947306ff2f651f733e63a5e169cf1fe",
+    "ruleId": "R-001",
+    "at": "2026-11-08 22:36:37",
+    "objKind": "priority4_device_20261108",
+    "objId": "2",
+    "objLabel": "2",
+    "dims": [],
+    "value": "priority_device_amount v1 day/value：20 · priority_device_amount v1 day/prev：10 · priority_device_amount v1 day/wow：1",
+    "threshold": "(metric_value(\"priority_device_amount\", 1, \"day\", \"value\") >= 10.0) AND (metric_value(\"priority_device_amount\", 1, \"day\", \"prev\") >= 5.0) AND (metric_value(\"priority_device_amount\", 1, \"day\", \"wow\") >",
+    "alertId": null,
+    "result": "已通知"
+  },
+  "detail": {
+    "id": "RH-892ee1e439abf09f1ef7ac152a320947306ff2f651f733e63a5e169cf1fe",
+    "ruleId": "R-001",
+    "at": "2026-11-08 22:36:37",
+    "objKind": "priority4_device_20261108",
+    "objId": "2",
+    "objLabel": "2",
+    "dims": [],
+    "value": "priority_device_amount v1 day/value：20 · priority_device_amount v1 day/prev：10 · priority_device_amount v1 day/wow：1",
+    "threshold": "(metric_value(\"priority_device_amount\", 1, \"day\", \"value\") >= 10.0) AND (metric_value(\"priority_device_amount\", 1, \"day\", \"prev\") >= 5.0) AND (metric_value(\"priority_device_amount\", 1, \"day\", \"wow\") >",
+    "alertId": null,
+    "result": "已通知",
+    "alert": null,
+    "linkedAction": null,
+    "timeline": [
+      {
+        "time": "2026-11-08 22:36:37",
+        "text": "规则 R-001 v1 命中",
+        "desc": "系统",
+        "status": "done"
+      },
+      {
+        "time": "2026-11-08 22:36:37",
+        "text": "站内通知已送达 U010001 · 1",
+        "desc": "系统",
+        "status": "done"
+      }
+    ],
+    "notification": {
+      "notificationId": "1",
+      "recipientUserId": "U010001",
+      "notificationStatus": "delivered",
+      "deliveredAt": "2026-11-08 22:36:37",
+      "readAt": null
+    }
+  }
+}

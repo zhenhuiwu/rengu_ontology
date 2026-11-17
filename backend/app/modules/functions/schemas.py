@@ -33,9 +33,10 @@ class SaveIn(ApiModel):
     desc: str = Field(default="", max_length=8_192)
     timeout_s: int = Field(default=5, ge=1, le=60)
     code: str = Field(default="", max_length=65_536)
-    runtime_mode: Literal["local", "remote_http", "remote_job"] = "local"
+    runtime_mode: Literal["local", "llm", "remote_http", "remote_job"] = "local"
     job_timeout_s: int | None = Field(default=None, ge=1, le=604800)
     remote: dict | None = None
+    llm: dict[str, Any] | None = None
     input_descriptions: list[InputDescriptionIn] | None = Field(default=None, max_length=32)
     output_description: str | None = Field(default=None, max_length=8_192)
     sample_in: dict[str, Any] | None = None
@@ -60,9 +61,15 @@ class SaveIn(ApiModel):
         json_value(self.sample_in)
         json_value(self.sample_out)
         if self.runtime_mode == "local":
-            if not self.code.strip() or self.remote is not None:
-                raise ValueError("本地函数须填写代码，且不能混入远程配置")
-        elif (not isinstance(self.remote, dict) or not isinstance(self.remote.get("targetKey"), str)
+            if not self.code.strip() or self.remote is not None or self.llm is not None:
+                raise ValueError("本地函数须填写代码，且不能混入远程或 AI 配置")
+        elif self.runtime_mode == "llm":
+            if not self.code.strip() or self.remote is not None or not isinstance(self.llm, dict):
+                raise ValueError("AI 语义函数须填写 Prompt 模板与 llm 配置，且不能混入远程配置")
+            from app.modules.functions.llm_runtime import validate_llm_spec
+
+            self.llm = validate_llm_spec(self.llm, self.code)
+        elif (self.llm is not None or not isinstance(self.remote, dict) or not isinstance(self.remote.get("targetKey"), str)
               or not isinstance(self.remote.get("revision"), str)
               or set(self.remote) - {
                   "targetKey", "revision", "inputSchema", "outputSchema", "bindingDigest", "jobTimeoutS", "resourceLabels"
@@ -142,3 +149,10 @@ class JobLookupIn(ApiModel):
     @classmethod
     def valid_key(cls, value):
         return json_value(value)
+
+
+class JobNotAcceptedReview(ApiModel):
+    model_config=ConfigDict(extra="forbid")
+    expected_version:int=Field(ge=1,strict=True)
+    confirmed_not_accepted:bool=Field(strict=True)
+    note:str=Field(min_length=20,max_length=2000)

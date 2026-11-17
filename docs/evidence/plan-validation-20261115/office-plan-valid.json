@@ -1,0 +1,139 @@
+{
+  "path": "/api/qa/v1/goals/QT-611f610f338242789d3650bb1a8e429e/plan-validation",
+  "status": 200,
+  "at": "2026-11-15T08:35:52.417Z",
+  "body": {
+    "engine": "unified-planning",
+    "observedAt": "2026-11-15T08:35:49.734679+00:00",
+    "hypothetical": true,
+    "goalRevision": 1,
+    "eventRevision": 0,
+    "status": "valid",
+    "issues": [],
+    "steps": [
+      {
+        "id": "check_open",
+        "status": "valid",
+        "changes": []
+      },
+      {
+        "id": "open_ticket",
+        "status": "valid",
+        "changes": [
+          {
+            "objectType": "office.asset",
+            "objectId": "OA-e41f154f221723abe6951df6",
+            "fields": [
+              "ticketExists",
+              "status",
+              "priorityRank"
+            ],
+            "field": "ticketExists",
+            "before": false,
+            "after": true
+          },
+          {
+            "objectType": "office.asset",
+            "objectId": "OA-e41f154f221723abe6951df6",
+            "fields": [
+              "ticketExists",
+              "status",
+              "priorityRank"
+            ],
+            "field": "status",
+            "before": null,
+            "after": "open"
+          },
+          {
+            "objectType": "office.asset",
+            "objectId": "OA-e41f154f221723abe6951df6",
+            "fields": [
+              "ticketExists",
+              "status",
+              "priorityRank"
+            ],
+            "field": "priorityRank",
+            "before": "-1",
+            "after": "1"
+          }
+        ]
+      },
+      {
+        "id": "check_assign",
+        "status": "valid",
+        "changes": []
+      },
+      {
+        "id": "assign_ticket",
+        "status": "valid",
+        "changes": [
+          {
+            "objectType": "office.asset",
+            "objectId": "OA-e41f154f221723abe6951df6",
+            "fields": [
+              "status",
+              "assignee",
+              "assigneeEligible"
+            ],
+            "field": "status",
+            "before": "open",
+            "after": "assigned"
+          },
+          {
+            "objectType": "office.asset",
+            "objectId": "OA-e41f154f221723abe6951df6",
+            "fields": [
+              "status",
+              "assignee",
+              "assigneeEligible"
+            ],
+            "field": "assignee",
+            "before": null,
+            "after": "U010001"
+          },
+          {
+            "objectType": "office.asset",
+            "objectId": "OA-e41f154f221723abe6951df6",
+            "fields": [
+              "status",
+              "assignee",
+              "assigneeEligible"
+            ],
+            "field": "assigneeEligible",
+            "before": false,
+            "after": true
+          }
+        ]
+      },
+      {
+        "id": "check_raise",
+        "status": "valid",
+        "changes": []
+      },
+      {
+        "id": "raise_priority",
+        "status": "valid",
+        "changes": [
+          {
+            "objectType": "office.asset",
+            "objectId": "OA-e41f154f221723abe6951df6",
+            "fields": [
+              "priorityRank"
+            ],
+            "field": "priorityRank",
+            "before": "1",
+            "after": "2"
+          }
+        ]
+      },
+      {
+        "id": "final_state",
+        "status": "valid",
+        "changes": []
+      }
+    ],
+    "predictedGoal": true,
+    "definitionVersions": {},
+    "planHash": "26fe0e9996c5e2d5f770ca2755a589394c40801022f9a9b9342834a9941142d8"
+  }
+}

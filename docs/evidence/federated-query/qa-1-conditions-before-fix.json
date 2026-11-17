@@ -1,0 +1,36 @@
+{
+  "status": 200,
+  "data": {
+    "turnId": "S0001-T002",
+    "steps": [
+      {
+        "id": "base",
+        "object": "FederatedDeviceBase",
+        "name": "联查设备基本信息",
+        "condition": "\"Region\" = 'A'",
+        "latest": null,
+        "navigation": null,
+        "rows": 0,
+        "readAt": "2026-11-06T09:37:06.297122+00:00"
+      },
+      {
+        "id": "situation",
+        "object": "FederatedDeviceSituation",
+        "name": "联查设备实时状态",
+        "condition": null,
+        "latest": {
+          "key": "device_id",
+          "time": "observed_at"
+        },
+        "navigation": {
+          "fromStep": "base",
+          "relationId": "L-FED-001"
+        },
+        "rows": 0,
+        "readAt": "2026-11-06T09:37:06.775132+00:00"
+      }
+    ],
+    "filters": [],
+    "complete": true
+  }
+}

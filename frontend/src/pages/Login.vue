@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { theme } from 'ant-design-vue';
 import { EyeOutlined, EyeInvisibleOutlined, ArrowRightOutlined } from '@ant-design/icons-vue';
 import { useAuthStore } from '@/stores/auth';
+import ChangePasswordModal from '@/components/ChangePasswordModal.vue';
 import { safeReturnUrl } from '@/api/auth';
 import { isApiError } from '@/api/http';
 import { applyChrome, chrome } from '@/theme';
@@ -42,7 +43,7 @@ async function submit() {
   try {
     await auth.signIn(username.value.trim(), password.value);
     password.value = '';
-    await router.replace(safeReturnUrl(route.query.returnUrl));
+    if (!auth.user?.mustChangePassword) await router.replace(safeReturnUrl(route.query.returnUrl));
   } catch (e) {
     if (isApiError(e) && e.status === 401) {
       error.value = '账号或密码错误，请重新输入'; password.value = ''; passwordInput.value?.focus();
@@ -53,6 +54,7 @@ onBeforeUnmount(() => { password.value = ''; });
 </script>
 
 <template>
+  <ChangePasswordModal :open="!!auth.user?.mustChangePassword" required @update:open="open => { if (!open && !auth.user?.mustChangePassword) router.replace(safeReturnUrl(route.query.returnUrl)); }" />
   <main class="login-page" :style="loginTokens">
     <header class="login-header">
       <div class="login-brand">

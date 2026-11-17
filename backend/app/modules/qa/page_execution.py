@@ -30,9 +30,26 @@ def unavailable(message):
 
 
 async def fingerprint(session, user):
-    from app.modules.governance.policy import load_definition, policy_graph, policy_roles
+    from app.modules.governance.policy import access_definition, policy_graph, policy_roles
+    from app.modules.qa.catalog_revision import current
+    from app.common.sql_guard import ensure_governed_tables
 
-    definition = await load_definition(session)
+    if user.ontology_id != require_ontology_id(session):
+        raise Forbidden("来源身份与本体工作空间不一致", code="ONTOLOGY_SCOPE_CONFLICT")
+    session.info["composition_viewer"] = user
+    await ensure_governed_tables(session)
+    definition = await access_definition(session, user)
+    revision = await current(session)
+    if revision is not None:
+        value = {
+            "schemaVersion": 2, "user": user.id, "ontology": user.ontology_id, "tenant": user.tenant_id,
+            "filters": user.row_filters, "attrs": user.attrs, "func": user.func,
+            "purpose": session.info.get("data_purpose"), "metadataRevision": revision,
+            "roles": sorted(await policy_roles(session, user)), "governance": definition,
+            "apiScopes": user.api_scopes, "functionAllowlist": user.function_allowlist,
+            "actionAllowlist": user.action_allowlist, "eventAllowlist": user.event_allowlist,
+        }
+        return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
     bindings = governed_tables(require_ontology_id(session), session)
     value = {
         "user": user.id,

@@ -1,0 +1,75 @@
+{
+  "narrow": {
+    "status": 200,
+    "data": {
+      "version": 2,
+      "datasourceId": "DS-001",
+      "schema": "elasticsearch",
+      "table": "rengu-es-multisource-mw5485sf",
+      "readColumns": [
+        "_id",
+        "active",
+        "device_id",
+        "group_kind",
+        "nullable_text",
+        "observed_at",
+        "record_id",
+        "state"
+      ],
+      "changed": true
+    }
+  },
+  "read": {
+    "status": 200,
+    "total": 4,
+    "hasTemperature": false
+  },
+  "deniedSort": {
+    "status": 422,
+    "data": {
+      "code": "VALIDATION_FAILED",
+      "message": "排序属性不合法",
+      "details": {
+        "fields": [
+          {
+            "field": "sort",
+            "message": "属性 temperature 不存在、未接入数据或不可排序"
+          }
+        ]
+      },
+      "requestId": "9eb122923d9b43c9985bde1d351f11b1"
+    }
+  },
+  "crossOntology": {
+    "status": 404,
+    "data": {
+      "code": "NOT_FOUND",
+      "message": "已发布对象类型不存在",
+      "details": {
+        "objectType": "ReliabilityDevice"
+      },
+      "requestId": "ebdd080c8def43c59198eb11cb241222"
+    }
+  },
+  "restored": {
+    "status": 200,
+    "data": {
+      "version": 3,
+      "datasourceId": "DS-001",
+      "schema": "elasticsearch",
+      "table": "rengu-es-multisource-mw5485sf",
+      "readColumns": [
+        "_id",
+        "active",
+        "device_id",
+        "group_kind",
+        "nullable_text",
+        "observed_at",
+        "record_id",
+        "state",
+        "temperature"
+      ],
+      "changed": true
+    }
+  }
+}

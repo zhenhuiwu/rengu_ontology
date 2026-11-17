@@ -16,7 +16,7 @@ from app.core.schema import _fmt_dt_seconds
 from app.db.session import get_sessionmaker
 from app.modules.functions.models import FnInvocation
 
-PRODUCTION = ("api", "action", "rule", "automation")
+PRODUCTION = ("api", "action", "rule", "automation", "goal")
 NONPRODUCTION_PHASES = {"test", "trial", "dry-run", "dry_run", "preflight", "preview", "validate"}
 
 
@@ -171,10 +171,18 @@ async def finish(
     success_count=None,
     failure_count=None,
     result_summary=None,
+    source_read=None,
 ):
     try:
         async with get_sessionmaker()() as journal:
             await set_ontology_scope(journal, ontology_id)
+            origin_patch = {}
+            if isinstance(source_read, dict) and source_read.get("dataSources"):
+                current_origin = await journal.scalar(
+                    select(FnInvocation.origin).where(FnInvocation.code == invocation_id)
+                )
+                if isinstance(current_origin, dict) and "sourceRead" not in current_origin:
+                    origin_patch["origin"] = {**current_origin, "sourceRead": source_read}
             result_write = await journal.execute(
                 update(FnInvocation)
                 .where(FnInvocation.code == invocation_id, FnInvocation.status == "running")
@@ -192,6 +200,7 @@ async def finish(
                     else None,
                     error_code=safe_error(error) if error else None,
                     lock_version=FnInvocation.lock_version + 1,
+                    **origin_patch,
                 )
             )
             if result_write.rowcount != 1:
@@ -312,6 +321,7 @@ class InvocationBatch:
                 "error": None,
                 "result": None,
                 "unknown": False,
+                "source_read": None,
             }
         row = self.records[key]
         row["count"] += 1
@@ -319,8 +329,10 @@ class InvocationBatch:
         self.session.info["last_function_invocation"] = row["id"]
         return row
 
-    def complete(self, row, *, elapsed_ms, result=None, error=None):
+    def complete(self, row, *, elapsed_ms, result=None, error=None, source_read=None):
         row["elapsed"] += elapsed_ms
+        if isinstance(source_read, dict) and source_read.get("dataSources") and row["source_read"] is None:
+            row["source_read"] = source_read
         if error is not None:
             row["failure"] += 1
             row["error"] = error
@@ -358,6 +370,7 @@ class InvocationBatch:
                 call_count=row["count"],
                 success_count=row["success"],
                 failure_count=row["failure"],
+                source_read=row["source_read"],
             )
 
 

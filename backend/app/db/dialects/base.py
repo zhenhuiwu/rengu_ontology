@@ -45,6 +45,10 @@ class DialectAdapter(Protocol):
         """尝试获取事务锁；已由其他事务持有时立即返回 False。"""
         ...
 
+    async def shared_xact_lock(self, session: AsyncSession, name: str) -> None:
+        """Allow concurrent observation transactions while excluding writers using the same lock name."""
+        ...
+
     def session_lock(self, connection: AsyncConnection, name: str) -> AbstractAsyncContextManager[None]:
         """独占显式连接上的会话锁，允许业务逐次提交；退出时释放后才能归还连接池。"""
         ...

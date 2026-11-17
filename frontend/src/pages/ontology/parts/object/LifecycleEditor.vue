@@ -196,7 +196,7 @@ async function save() {
                 <a-input v-else v-model:value="transition.by" :aria-label="`触发来源 ${index + 1}`" :maxlength="200" placeholder="操作或任务名称" />
               </a-form-item>
             </div>
-            <LifecycleContractEditor v-model:value="transition.guard" kind="guard" :fields="fields" :state-field="form.field"
+            <LifecycleContractEditor v-model:value="transition.guard" kind="guard" :object-type="objectId" :fields="fields" :state-field="form.field"
               @problem="contractProblems[`${transition.id}:guard`] = $event" />
             <LifecycleContractEditor v-model:value="transition.effect" kind="effect" :fields="fields" :state-field="form.field"
               :params="catalog.actions.find(action => action.id === transition.actionId)?.params"

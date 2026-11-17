@@ -35,7 +35,7 @@ let loadFailure;
 let reads = 0;
 const puts = [];
 const profileReads = [];
-const profileContext = vue.reactive({ demoAs: 'SETTINGS-DB-USER', previewAs: '', ver: '' });
+const profileContext = vue.reactive({ demoAs: 'SETTINGS-DB-USER', ontologyId: '23', previewAs: '', ver: '' });
 const slowOptions = defer();
 const api = {
   isReal: () => real,
@@ -64,13 +64,20 @@ slowOptions.resolve([{ value: 'old', label: 'stale' }]);
 await oldOptions;
 assert.equal(tenants.tenantOptions.value[0].label, '简称 / 东部', 'late old GET must not overwrite saved labels');
 
-const app = vue.reactive({ tenant: 'hn' });
+const app = vue.reactive({ tenant: 'hn', ontologyId: '23', workspaceEpoch: 1,
+  workspace: { id: 23, name: '当前本体' }, workspaceError: '', workspaceLoading: false,
+  user: { name: '已认证用户', role: '成员' } });
 const topScope = vue.effectScope();
 topScope.run(() => load('layouts/TopBar.vue', {
   vue: quietVue, 'vue-router': { useRouter: () => ({ currentRoute: vue.ref({ name: 'settings' }) }) }, 'ant-design-vue': {},
-  '@/api/workspaces': { workspaceCatalog: async () => ({ items: [] }) }, '@/api/config': { anyReal: () => real },
+  '@/api/workspaces': { workspaceCatalog: async () => ({ items: [{ id: 23, name: '当前本体' }] }) }, '@/api/config': { anyReal: () => real },
   '@/api/notifications': { isNotificationsReal: () => false, notificationContextKey: () => 'settings' },
   '@/stores/app': { useAppStore: () => app }, '@/api/tenants': tenants, '@/nav': {},
+  '@/stores/auth': { useAuthStore: () => ({ user: { code: 'SETTINGS-DB-USER' } }) },
+  '@/stores/preview': { usePreviewStore: () => ({ canPage: () => false }) },
+  '@/composables/useAreaSwitch': { useAreaSwitch: () => ({ areaKey: vue.ref('admin'), areaOptions: vue.ref([]) }) },
+  '@/api/governance': { myGovernanceAccess: async () => ({ purposes: [], configured: false }) },
+  '@/theme': { chrome: vue.ref('light'), applyChrome() {} },
   '@/api/admin': { adminApiOn: () => real }, '@/api/profile': profileApi, '@/api/http': http,
 }));
 tenants.setTenantOptions([{ value: 'hd', label: 'new / East', default: true }, { value: 'hn', label: 'new / South' }]);
@@ -81,7 +88,9 @@ assert.equal(app.user.name, '配置数据库用户'); assert.equal(app.user.role
 assert.equal(profileReads[0].headers['X-Demo-As'], 'SETTINGS-DB-USER'); assert.equal(profileReads[0].readonlyParams, false);
 tenants.setTenantOptions([{ value: 'hd', label: 'new / East', default: true }]);
 await vue.nextTick();
-assert.equal(app.tenant, 'hd', 'an invalid selection uses the configured fallback');
+assert.equal(app.tenant, 'hn', 'organization label refresh does not silently change a legacy selection');
+assert.equal(app.ontologyId, '23', 'organization defaults cannot switch the current ontology');
+assert.equal(app.workspace.id, 23);
 
 const mock = load('mock/settings.ts', {});
 const route = vue.reactive({ query: {} });
@@ -158,4 +167,4 @@ await mockPage.save();
 assert.equal(mockPage.saved.value.tenant.name, '演示修改');
 assert.equal(puts.length, 2, 'mock saves must not issue backend requests');
 for (const s of [scope, failedScope, mockScope, topScope]) s.stop();
-console.log('Tenant settings checks passed (frozen versions, 409 preservation, isolated saves, shared labels, stale GET, fallback, readonly, mock).');
+console.log('Tenant settings passed (frozen versions, 409 preservation, isolated saves, labels, stale GET, workspace isolation, readonly and mock).');

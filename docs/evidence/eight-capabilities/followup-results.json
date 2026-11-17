@@ -1,0 +1,487 @@
+{
+  "checkedDate": "2026-11-09",
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "backendTestSuitesRun": false,
+  "newModelEvaluationRequests": 0,
+  "functions": {
+    "id": "FN-002",
+    "created": {
+      "status": 201,
+      "data": {
+        "id": "FN-002",
+        "crId": "CR-0037",
+        "crLockVersion": 4,
+        "status": "已发布",
+        "ver": "v2026.11.37"
+      }
+    },
+    "afterRefresh": {
+      "status": 200,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "int",
+          "desc": "输入计数"
+        },
+        {
+          "name": "scale",
+          "type": "int",
+          "desc": "默认倍数"
+        }
+      ],
+      "output": {
+        "name": "result",
+        "type": "int",
+        "desc": "放大后的计数"
+      },
+      "sampleIn": {
+        "value": 3
+      },
+      "sampleOut": 6
+    },
+    "normalEdit": {
+      "status": 200,
+      "data": {
+        "id": "FN-002",
+        "crId": "CR-0038",
+        "crLockVersion": 4,
+        "status": "已发布",
+        "ver": "v2026.11.38"
+      }
+    },
+    "afterEdit": {
+      "status": 200,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "int",
+          "desc": "待放大的计数"
+        },
+        {
+          "name": "scale",
+          "type": "int",
+          "desc": ""
+        }
+      ],
+      "output": {
+        "name": "result",
+        "type": "int",
+        "desc": "放大后的计数"
+      },
+      "sampleIn": {
+        "value": 3
+      },
+      "sampleOut": 6
+    },
+    "assistant": {
+      "status": 200,
+      "data": {
+        "id": "FN-002",
+        "crId": "CR-0039",
+        "crLockVersion": 4,
+        "status": "已发布",
+        "ver": "v2026.11.39"
+      }
+    },
+    "afterAssistant": {
+      "status": 200,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "int",
+          "desc": "待放大的计数"
+        },
+        {
+          "name": "scale",
+          "type": "int",
+          "desc": ""
+        }
+      ],
+      "output": {
+        "name": "result",
+        "type": "int",
+        "desc": "AI确定性修改后的返回计数"
+      },
+      "sampleIn": {
+        "value": 3
+      },
+      "sampleOut": 6
+    },
+    "codePreserved": true,
+    "pureFunction": {
+      "status": 200,
+      "data": {
+        "output": 6,
+        "invocationId": "FI-a1806adb6bfa4612bbca640b8d2edf32",
+        "ms": 21,
+        "at": "2026-11-09 08:50:08"
+      }
+    },
+    "capabilities": {
+      "status": 200,
+      "function": {
+        "id": "FN-002",
+        "name": "followup_contract_20261109",
+        "title": "函数合同接续验收",
+        "runtime": "受限纯计算表达式",
+        "runtimeMode": "local",
+        "resourceLabels": [],
+        "version": "v1.0.2",
+        "inputSchema": null,
+        "outputSchema": null,
+        "description": "合成纯计算，用于验证说明与默认参数",
+        "inputs": [
+          {
+            "name": "value",
+            "type": "int",
+            "desc": "待放大的计数",
+            "required": true
+          },
+          {
+            "name": "scale",
+            "type": "int",
+            "desc": "",
+            "required": false
+          }
+        ],
+        "outputs": [
+          {
+            "name": "result",
+            "type": "int",
+            "desc": "AI确定性修改后的返回计数"
+          }
+        ],
+        "machine": {
+          "invoke": {
+            "method": "POST",
+            "path": "/api/ontology/v1/machine/functions/FN-002:invoke",
+            "scope": "functions:invoke"
+          }
+        }
+      }
+    },
+    "sdk": {
+      "status": 200,
+      "bytes": 11681
+    },
+    "tool": {
+      "status": 200,
+      "name": "fn_followup_contract_20261109",
+      "description": "函数合同接续验收。合成纯计算，用于验证说明与默认参数。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "description": "待放大的计数"
+              },
+              "scale": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          "version": {
+            "type": "string",
+            "enum": [
+              "v1.0.2"
+            ]
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pureFunctionFinal2K": {
+      "status": 200,
+      "data": {
+        "output": 6,
+        "invocationId": "FI-de0b6253fb0b4eb6a1a2e25df84ac277",
+        "ms": 15,
+        "at": "2026-11-09 08:57:59"
+      }
+    }
+  },
+  "rules": {
+    "targetId": "R-001",
+    "before": {
+      "desc": "",
+      "level": "中"
+    },
+    "after": {
+      "desc": "规则字段接续验收说明",
+      "level": "高"
+    },
+    "apply": {
+      "status": 200,
+      "data": {
+        "cr": "CR-0040",
+        "lockVersion": 4,
+        "crChanges": 2,
+        "draft": {
+          "id": "R-001",
+          "name": "验收规则",
+          "version": 4,
+          "status": "变更中",
+          "owner": "admin",
+          "core": false,
+          "objKind": "CoverageAsset",
+          "level": "高",
+          "output": "告警",
+          "weekly": 0,
+          "desc": "规则字段接续验收说明",
+          "conds": [
+            {
+              "op": ">",
+              "value": "1",
+              "expression": "CoverageAsset.score"
+            }
+          ],
+          "logic": "且",
+          "expr": "(CoverageAsset.score > 1.0)",
+          "dedupe": "id",
+          "cooldown": "1 小时",
+          "trigger": {
+            "cron": "0 8 * * *",
+            "kind": "定时",
+            "text": "每天 08:00",
+            "enabled": false,
+            "timezone": "Asia/Shanghai",
+            "runAsUserId": "U010001",
+            "catchupMinutes": 0
+          },
+          "actionTypeId": null,
+          "autoStage": {
+            "enabled": false,
+            "executionMode": "confirm",
+            "validitySeconds": 0,
+            "actionTypeId": "",
+            "confirmer": "",
+            "mapping": []
+          }
+        },
+        "message": "规则已保存并生效",
+        "ver": "v2026.11.40"
+      }
+    },
+    "changedFields": [
+      "desc",
+      "level"
+    ]
+  },
+  "evaluation": {
+    "modelRequests": 0,
+    "saved": {
+      "status": 201,
+      "data": {
+        "id": "EQ-fe44dd99299a482fbc0f",
+        "question": "评测类型切换接续验收（不执行）",
+        "group": null,
+        "expect": {
+          "schemaVersion": 2,
+          "metric": null,
+          "metricApi": null,
+          "dims": [],
+          "timeRange": null,
+          "filters": [],
+          "filterMode": "exact",
+          "action": null,
+          "target": null,
+          "params": null,
+          "result": null,
+          "expectedSql": null,
+          "refuse": {
+            "code": "NO_DATA",
+            "reason": "合成评测拒答验收"
+          },
+          "scenario": []
+        },
+        "expectText": "拒答 NO_DATA",
+        "last": null,
+        "cr": null,
+        "evaluation": {
+          "status": "unrun",
+          "expectedDigest": "0815733bbc55b758dc72c06b76a38646d1cf7fb77810bb82b8d65317f4a4202a"
+        }
+      }
+    },
+    "readback": {
+      "status": 200,
+      "data": {
+        "id": "EQ-fe44dd99299a482fbc0f",
+        "question": "评测类型切换接续验收（不执行）",
+        "expectedPlan": {
+          "dims": [],
+          "action": null,
+          "metric": null,
+          "params": null,
+          "refuse": {
+            "code": "NO_DATA",
+            "reason": "合成评测拒答验收"
+          },
+          "result": null,
+          "target": null,
+          "filters": [],
+          "scenario": [],
+          "metricApi": null,
+          "timeRange": null,
+          "filterMode": "exact",
+          "expectedSql": null,
+          "schemaVersion": 2
+        },
+        "group": null,
+        "baseDigest": "0815733bbc55b758dc72c06b76a38646d1cf7fb77810bb82b8d65317f4a4202a",
+        "evaluation": {
+          "status": "unrun",
+          "expectedDigest": "0815733bbc55b758dc72c06b76a38646d1cf7fb77810bb82b8d65317f4a4202a"
+        }
+      }
+    }
+  },
+  "metrics": {
+    "metricId": "metric_es_alias_collision_20261109",
+    "planId": "BUILD-49603a4a252e4131b06570fa85aac2aa",
+    "apply": {
+      "targetId": "metric_es_alias_collision_20261109",
+      "ver": "v2026.11.51",
+      "crId": "CR-0034",
+      "created": true
+    },
+    "role": "m_sales",
+    "measure": "sales",
+    "current": {
+      "status": 200,
+      "rows": [
+        {
+          "date": "当前",
+          "value": "10.0000000000000000",
+          "dimensions": {
+            "device_status": "ready",
+            "observation_state": "old"
+          }
+        },
+        {
+          "date": "当前",
+          "value": "20.0000000000000000",
+          "dimensions": {
+            "device_status": "ready",
+            "observation_state": "ready"
+          }
+        },
+        {
+          "date": "当前",
+          "value": "20.0000000000000000",
+          "dimensions": {
+            "device_status": "ready",
+            "observation_state": "warning"
+          }
+        }
+      ]
+    },
+    "capture": {
+      "status": 200,
+      "executionId": "55333705-0042-4bcb-8681-e94a6b7e2512",
+      "inputDigest": "26ecf42194d8a017c52d6bbde814c1b6ed3d43a9b96356be8c909115a62d5221",
+      "rows": [
+        {
+          "date": "当前",
+          "value": "10.0000000000000000",
+          "dimensions": {
+            "device_status": "ready",
+            "observation_state": "old"
+          }
+        },
+        {
+          "date": "当前",
+          "value": "20.0000000000000000",
+          "dimensions": {
+            "device_status": "ready",
+            "observation_state": "ready"
+          }
+        },
+        {
+          "date": "当前",
+          "value": "20.0000000000000000",
+          "dimensions": {
+            "device_status": "ready",
+            "observation_state": "warning"
+          }
+        }
+      ]
+    },
+    "replay": {
+      "status": 200,
+      "executionId": "55333705-0042-4bcb-8681-e94a6b7e2512",
+      "inputDigest": "26ecf42194d8a017c52d6bbde814c1b6ed3d43a9b96356be8c909115a62d5221",
+      "rows": [
+        {
+          "date": "当前",
+          "value": "10.0000000000000000",
+          "dimensions": {
+            "device_status": "ready",
+            "observation_state": "old"
+          }
+        },
+        {
+          "date": "当前",
+          "value": "20.0000000000000000",
+          "dimensions": {
+            "device_status": "ready",
+            "observation_state": "ready"
+          }
+        },
+        {
+          "date": "当前",
+          "value": "20.0000000000000000",
+          "dimensions": {
+            "device_status": "ready",
+            "observation_state": "warning"
+          }
+        }
+      ]
+    }
+  },
+  "workspaceState": [
+    {
+      "id": 20,
+      "workersPaused": true
+    },
+    {
+      "id": 10,
+      "workersPaused": true
+    }
+  ],
+  "validation": {
+    "frontendTypecheck": true,
+    "sdkStrictTypes": true,
+    "definitionFormCheck": true,
+    "evaluationEditorCheck": true,
+    "cancelRaceRuntimeTested": false
+  },
+  "normalRestart": {
+    "functionReadHttpStatus": 200,
+    "functionVersion": "v1.0.2",
+    "metadataPreserved": true,
+    "workspaceStates": [
+      {
+        "id": 10,
+        "workersPaused": true
+      },
+      {
+        "id": 20,
+        "workersPaused": true
+      }
+    ]
+  }
+}

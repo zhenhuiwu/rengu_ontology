@@ -20,6 +20,7 @@
 import asyncio
 from typing import Annotated
 
+from sqlalchemy import select
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -92,18 +93,27 @@ async def current_profile(
     from sqlalchemy import select
 
     from app.modules.admin.models import SysRole
+    from app.common.auth import is_ontology_owner, ontology_permissions
 
     roles = list(
         await session.scalars(select(SysRole.name).where(SysRole.code.in_(user.roles)).order_by(SysRole.code))
     )
-    manage = user.func.get("releases") == "manage"
+    permissions = ontology_permissions(user)
+    manage = permissions.get("releases") == "manage"
     profile = {
         "id": user.id,
         "name": user.name,
         "roles": list(user.roles),
         "roleNames": roles,
-        "func": user.func,
-        "capabilities": {"publish": manage and user.is_ontology_admin, "rollback": manage},
+        "func": permissions,
+        "capabilities": {
+            "publish": manage and (
+                is_ontology_owner(user)
+                or getattr(user, "ontology_role", None) == "editor"
+                or user.is_ontology_admin
+            ),
+            "rollback": manage,
+        },
     }
     if include_account:
         account = await session.scalar(select(SysUser).where(SysUser.code == user.id))
@@ -217,6 +227,8 @@ async def download_audit_export(
 
 _users_view = require_func("users", "view")
 _users_manage = require_func("users", "manage")
+from app.modules.admin.credentials import router as credentials_router
+router.include_router(credentials_router)
 UsersManage = Annotated[CurrentUser, Depends(_users_manage)]
 
 
@@ -244,7 +256,11 @@ async def list_users(
 ) -> AdminUserPage:
     rows, total = await UserService(session).page(make_user_filter(dept, status, kw), page)
     counts = await pending_approvals(session, list(rows))
-    return AdminUserPage.of([user_out(u, counts.get(u.code, 0)) for u in rows], total, page)
+    from app.modules.admin.models import AuthCredential
+    credentials = dict((await session.execute(select(AuthCredential.user_id,AuthCredential.must_change_password)
+        .where(AuthCredential.user_id.in_([u.id for u in rows])))).all())
+    return AdminUserPage.of([user_out(u, counts.get(u.code, 0)).model_copy(update={
+        "login_enabled":u.id in credentials,"must_change_password":credentials.get(u.id,False)}) for u in rows], total, page)
 
 
 @router.get("/depts", response_model=list[str], summary="部门下拉", dependencies=[Depends(_users_view)])

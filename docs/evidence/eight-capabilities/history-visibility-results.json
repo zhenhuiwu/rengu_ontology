@@ -1,0 +1,221 @@
+{
+  "ontologyId": 10,
+  "sessionId": "S0010",
+  "backendTestsRun": false,
+  "newModelRequests": 0,
+  "before": {
+    "httpStatus": 200,
+    "turnCount": 16,
+    "hiddenCount": 16
+  },
+  "pageErrors": [],
+  "after": {
+    "httpStatus": 200,
+    "turnCount": 16,
+    "hiddenCount": 0,
+    "elapsedMs": 1002,
+    "turns": [
+      {
+        "id": "S0010-T001",
+        "question": "列出可靠性验收设备（ReliabilityDevice）中评分大于20的记录，显示编号id、名称name、状态status和评分score，按评分倒序，不限制时间，不过滤状态。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 2
+      },
+      {
+        "id": "S0010-T002",
+        "question": "改成评分大于5或编号大于2，其他不变。",
+        "kind": "answer",
+        "card": "clarify"
+      },
+      {
+        "id": "S0010-T003",
+        "question": "不限制评分，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 3
+      },
+      {
+        "id": "S0010-T004",
+        "question": "只看ready状态，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 2
+      },
+      {
+        "id": "S0010-T005",
+        "question": "不要状态ready，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 3
+      },
+      {
+        "id": "S0010-T006",
+        "question": "只看ready或standby，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 3
+      },
+      {
+        "id": "S0010-T007",
+        "question": "只看ready状态，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 3
+      },
+      {
+        "id": "S0010-T008",
+        "question": "只看ready状态，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 2
+      },
+      {
+        "id": "S0010-T009",
+        "question": "不要状态ready，其他不变。",
+        "kind": "answer",
+        "card": "clarify"
+      },
+      {
+        "id": "S0010-T010",
+        "question": "只看ready或standby，其他不变。",
+        "kind": "answer",
+        "card": "clarify"
+      },
+      {
+        "id": "S0010-T011",
+        "question": "只看ready或standby，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 3
+      },
+      {
+        "id": "S0010-T012",
+        "question": "状态不是ready，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 1
+      },
+      {
+        "id": "S0010-T013",
+        "question": "不限制状态，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 3
+      },
+      {
+        "id": "S0010-T014",
+        "question": "改成评分大于5且编号大于2，其他不变。",
+        "kind": "answer",
+        "card": "clarify"
+      },
+      {
+        "id": "S0010-T015",
+        "question": "改成score大于5且id大于2，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 1
+      },
+      {
+        "id": "S0010-T016",
+        "question": "只显示id和name，其他不变。",
+        "kind": "answer",
+        "card": "table",
+        "rows": 1
+      }
+    ]
+  },
+  "pagination": {
+    "turnId": "S0010-T001",
+    "first": {
+      "httpStatus": 200,
+      "items": [
+        {
+          "c0": 3,
+          "c1": "fixture-device-3",
+          "c2": "standby",
+          "c3": 45
+        }
+      ],
+      "total": 2,
+      "page": 1,
+      "size": 1,
+      "columns": [
+        {
+          "key": "c0",
+          "title": "Id",
+          "align": "right"
+        },
+        {
+          "key": "c1",
+          "title": "名称",
+          "align": null
+        },
+        {
+          "key": "c2",
+          "title": "状态",
+          "align": null
+        },
+        {
+          "key": "c3",
+          "title": "评分",
+          "align": "right"
+        }
+      ],
+      "summary": {
+        "text": "共 2 行"
+      }
+    },
+    "second": {
+      "httpStatus": 200,
+      "items": [
+        {
+          "c0": 2,
+          "c1": "fixture-device-2",
+          "c2": "ready",
+          "c3": 40
+        }
+      ],
+      "total": 2,
+      "page": 2,
+      "size": 1,
+      "columns": [
+        {
+          "key": "c0",
+          "title": "Id",
+          "align": "right"
+        },
+        {
+          "key": "c1",
+          "title": "名称",
+          "align": null
+        },
+        {
+          "key": "c2",
+          "title": "状态",
+          "align": null
+        },
+        {
+          "key": "c3",
+          "title": "评分",
+          "align": "right"
+        }
+      ],
+      "summary": {
+        "text": "共 2 行"
+      }
+    }
+  },
+  "eventReplay": {
+    "turnId": "S0010-T001",
+    "httpStatus": 200,
+    "done": true,
+    "hidden": false
+  },
+  "otherWorkspace": {
+    "ontologyId": 18,
+    "httpStatus": 404
+  },
+  "refreshed": true,
+  "passed": true
+}

@@ -1,0 +1,515 @@
+{
+  "id": "QT-5b9c7676a9664f638ace7ce3637eb7aa",
+  "version": 30,
+  "goal": "核查已发布的合成关系完整性，并补查全部异常源对象的 state 解释状态。若目录未提供 state，先提出一个具体问题，等待我补充。仅只读，不调用动作。",
+  "relationId": null,
+  "readMode": "current",
+  "inspectionType": "goal-agent-v1",
+  "taskType": "goal-agent-v1",
+  "goalRevision": 1,
+  "allowActions": false,
+  "messages": [
+    {
+      "at": "2026-11-11 01:09:14",
+      "id": "A-ebaedfd0caa944a39c6a19794ea6b9ce",
+      "mode": "reply",
+      "role": "assistant",
+      "text": "本次需要证实合成关系完整性检查的源对象与目标对象之间是否存在完整且无缺失的关联数据",
+      "replyTo": null,
+      "goalRevision": 1
+    },
+    {
+      "at": "2026-11-11 01:09:25",
+      "id": "A-9ff12ecef7f041d69f4171955545c495",
+      "mode": "reply",
+      "role": "assistant",
+      "text": "当前目录中未提供 state 字段，是否需要补充该字段的授权或说明？",
+      "replyTo": null,
+      "goalRevision": 1
+    },
+    {
+      "at": "2026-11-11 01:10:43",
+      "id": "4f34f06a-74bc-431e-878c-4248ed6f99ad",
+      "mode": "supplement",
+      "role": "user",
+      "text": "state 当前未登记，不补授权。请以未解决项交付已有关系核查报告，明确未验证状态，不声明完整业务健康，也不要执行任何动作。",
+      "goalRevision": 1
+    },
+    {
+      "at": "2026-11-11 01:10:47",
+      "id": "A-166c66c4013b413b809e17fdcf08d836",
+      "mode": "reply",
+      "role": "assistant",
+      "text": "在当前目录中，是否存在已知的 state 字段或相关解释状态的字段？请确认其真实可见的对象或关系ID以便补查。",
+      "replyTo": null,
+      "goalRevision": 1
+    },
+    {
+      "at": "2026-11-11 01:15:01",
+      "id": "914d34e0-09e8-4f54-b69d-c38de97b284b",
+      "mode": "supplement",
+      "role": "user",
+      "text": "当前没有真实可见的 state 字段，也不补授权；我接受有限报告。请结束查证，交付现有关系证据与未解决项，明确状态无法核验，不要再索要同一字段，不宣称业务健康。",
+      "goalRevision": 1
+    },
+    {
+      "at": "2026-11-11 01:15:10",
+      "id": "A-32e54a5feeb74c1eaa4ba4a49c969828",
+      "mode": "reply",
+      "role": "assistant",
+      "text": "已核查合成关系完整性，发现1个源对象关联字段为空（FOREIGN_KEY_NULL）及1个无目标匹配的源对象（RELATION_ORPHAN），但目录中未提供 state 字段，无法补查解释状态。当前报告基于已有证据交付，明确未验证项为 state 状态解释，不宣称业务健康或目标达成。",
+      "replyTo": null,
+      "goalRevision": 1
+    },
+    {
+      "at": "2026-11-11 01:18:29",
+      "id": "3c47505b-0bad-4c15-a679-f3a3c3c9c27c",
+      "mode": "followup",
+      "role": "user",
+      "text": "为什么这份报告不能证明业务状态正常？只解释已有证据，不新查询，不改目标。",
+      "goalRevision": 1
+    },
+    {
+      "at": "2026-11-11 01:18:34",
+      "id": "A-299a4df8e6e5473c87413951f9d2dd8e",
+      "mode": "reply",
+      "role": "assistant",
+      "text": "已核查合成关系完整性，发现1个源对象关联字段为空（FOREIGN_KEY_NULL）及1个无目标匹配的源对象（RELATION_ORPHAN）。由于目录中未提供 state 字段，无法补查解释状态。当前报告基于已有证据交付，明确未验证项为 state 状态解释，不宣称业务健康或目标达成。",
+      "replyTo": "3c47505b-0bad-4c15-a679-f3a3c3c9c27c",
+      "goalRevision": 1
+    }
+  ],
+  "revisions": [
+    {
+      "at": "2026-11-11 01:09:11",
+      "goal": "核查已发布的合成关系完整性，并补查全部异常源对象的 state 解释状态。若目录未提供 state，先提出一个具体问题，等待我补充。仅只读，不调用动作。",
+      "revision": 1
+    }
+  ],
+  "acceptedMessageIds": [
+    "3c47505b-0bad-4c15-a679-f3a3c3c9c27c",
+    "4f34f06a-74bc-431e-878c-4248ed6f99ad",
+    "914d34e0-09e8-4f54-b69d-c38de97b284b"
+  ],
+  "pendingAction": null,
+  "actionRun": null,
+  "verificationOutcome": null,
+  "state": "completed",
+  "question": null,
+  "steps": [
+    {
+      "id": "r1s001",
+      "name": "plan",
+      "operation": "plan",
+      "params": {
+        "mode": "goal",
+        "messageId": null
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "kind": "inspect_relation",
+        "purpose": "本次需要证实合成关系完整性检查的源对象与目标对象之间是否存在完整且无缺失的关联数据",
+        "relationId": "L-QA-TASK-CHECK"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s002",
+      "name": "inspect_relation",
+      "operation": "inspect_relation",
+      "params": {
+        "kind": "inspect_relation",
+        "purpose": "本次需要证实合成关系完整性检查的源对象与目标对象之间是否存在完整且无缺失的关联数据",
+        "relationId": "L-QA-TASK-CHECK"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "step": "relation",
+        "source": {
+          "objectType": "QaTaskCheckSource",
+          "primaryKey": "object_key",
+          "relationKey": "relation_key"
+        },
+        "target": {
+          "objectType": "QaTaskCheckTarget",
+          "primaryKey": "object_key",
+          "relationKey": "relation_key"
+        },
+        "sources": [
+          {
+            "table": "qa_task_check_source",
+            "readAt": "2026-11-11 01:09:17",
+            "readMode": "sql",
+            "objectType": "QaTaskCheckSource",
+            "sourceType": "PostgreSQL"
+          },
+          {
+            "table": "qa_task_check_target",
+            "readAt": "2026-11-11 01:09:17",
+            "readMode": "sql",
+            "objectType": "QaTaskCheckTarget",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "summary": {
+          "status": "findings",
+          "orphans": 1,
+          "sourceRows": 3,
+          "targetRows": 2,
+          "checkedRows": 5,
+          "targetKeyNulls": 0,
+          "foreignKeyNulls": 1,
+          "targetKeyBlanks": 0,
+          "foreignKeyBlanks": 0,
+          "sourcePrimaryKeyNulls": 0,
+          "targetPrimaryKeyNulls": 0,
+          "sourcePrimaryKeyBlanks": 0,
+          "targetKeyDuplicateRows": 0,
+          "targetPrimaryKeyBlanks": 0,
+          "sourcePrimaryKeyDuplicateRows": 0,
+          "targetPrimaryKeyDuplicateRows": 0
+        },
+        "findings": [
+          {
+            "code": "FOREIGN_KEY_NULL",
+            "count": 1,
+            "message": "源关联字段存在空值",
+            "severity": "error",
+            "sampleIds": [
+              "platform-null"
+            ],
+            "sampleIdentity": {
+              "role": "source",
+              "property": "object_key",
+              "objectType": "QaTaskCheckSource"
+            }
+          },
+          {
+            "code": "RELATION_ORPHAN",
+            "count": 1,
+            "message": "当前完整捕获数据中存在无目标匹配的源对象",
+            "severity": "error",
+            "sampleIds": [
+              "platform-orphan"
+            ],
+            "sampleIdentity": {
+              "role": "source",
+              "property": "object_key",
+              "objectType": "QaTaskCheckSource"
+            }
+          }
+        ],
+        "readMode": "current",
+        "warnings": [],
+        "relationId": "L-QA-TASK-CHECK",
+        "sourceRead": {
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "qa_task_check_source",
+              "readAt": "2026-11-11 01:09:17",
+              "readMode": "sql",
+              "objectType": "QaTaskCheckSource",
+              "sourceType": "PostgreSQL"
+            },
+            {
+              "table": "qa_task_check_target",
+              "readAt": "2026-11-11 01:09:17",
+              "readMode": "sql",
+              "objectType": "QaTaskCheckTarget",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "schemaVersion": 1
+        },
+        "consistency": {
+          "mode": "shared_local_snapshot",
+          "localIsolation": "repeatable_read",
+          "crossSourceSnapshot": false
+        },
+        "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+        "contractFingerprint": "af285cb3787a68a76d15e4235c5169a295c0270424a228614595c3b650f6a529"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s003",
+      "name": "plan",
+      "operation": "plan",
+      "params": {
+        "mode": "goal",
+        "messageId": null
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "kind": "clarify",
+        "options": [],
+        "question": "当前目录中未提供 state 字段，是否需要补充该字段的授权或说明？"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s004",
+      "name": "plan",
+      "operation": "plan",
+      "params": {
+        "mode": "goal",
+        "messageId": null
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "kind": "clarify",
+        "options": [],
+        "question": "在当前目录中，是否存在已知的 state 字段或相关解释状态的字段？请确认其真实可见的对象或关系ID以便补查。"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s005",
+      "name": "plan",
+      "operation": "plan",
+      "params": {
+        "mode": "goal",
+        "messageId": null
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "kind": "finish",
+        "outcome": "unverifiable",
+        "summary": "已核查合成关系完整性，发现1个源对象关联字段为空（FOREIGN_KEY_NULL）及1个无目标匹配的源对象（RELATION_ORPHAN），但目录中未提供 state 字段，无法补查解释状态。当前报告基于已有证据交付，明确未验证项为 state 状态解释，不宣称业务健康或目标达成。",
+        "evidenceStepIds": [
+          "r1s002"
+        ]
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s006",
+      "name": "plan",
+      "operation": "plan",
+      "params": {
+        "mode": "followup",
+        "messageId": "3c47505b-0bad-4c15-a679-f3a3c3c9c27c"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "kind": "respond",
+        "text": "已核查合成关系完整性，发现1个源对象关联字段为空（FOREIGN_KEY_NULL）及1个无目标匹配的源对象（RELATION_ORPHAN）。由于目录中未提供 state 字段，无法补查解释状态。当前报告基于已有证据交付，明确未验证项为 state 状态解释，不宣称业务健康或目标达成。",
+        "evidenceStepIds": [
+          "r1s002"
+        ]
+      },
+      "errorCode": null,
+      "errorMessage": null
+    }
+  ],
+  "conclusion": {
+    "facts": [
+      {
+        "result": {
+          "step": "relation",
+          "source": {
+            "objectType": "QaTaskCheckSource",
+            "primaryKey": "object_key",
+            "relationKey": "relation_key"
+          },
+          "target": {
+            "objectType": "QaTaskCheckTarget",
+            "primaryKey": "object_key",
+            "relationKey": "relation_key"
+          },
+          "sources": [
+            {
+              "table": "qa_task_check_source",
+              "readAt": "2026-11-11 01:09:17",
+              "readMode": "sql",
+              "objectType": "QaTaskCheckSource",
+              "sourceType": "PostgreSQL"
+            },
+            {
+              "table": "qa_task_check_target",
+              "readAt": "2026-11-11 01:09:17",
+              "readMode": "sql",
+              "objectType": "QaTaskCheckTarget",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "summary": {
+            "status": "findings",
+            "orphans": 1,
+            "sourceRows": 3,
+            "targetRows": 2,
+            "checkedRows": 5,
+            "targetKeyNulls": 0,
+            "foreignKeyNulls": 1,
+            "targetKeyBlanks": 0,
+            "foreignKeyBlanks": 0,
+            "sourcePrimaryKeyNulls": 0,
+            "targetPrimaryKeyNulls": 0,
+            "sourcePrimaryKeyBlanks": 0,
+            "targetKeyDuplicateRows": 0,
+            "targetPrimaryKeyBlanks": 0,
+            "sourcePrimaryKeyDuplicateRows": 0,
+            "targetPrimaryKeyDuplicateRows": 0
+          },
+          "findings": [
+            {
+              "code": "FOREIGN_KEY_NULL",
+              "count": 1,
+              "message": "源关联字段存在空值",
+              "severity": "error",
+              "sampleIds": [
+                "platform-null"
+              ],
+              "sampleIdentity": {
+                "role": "source",
+                "property": "object_key",
+                "objectType": "QaTaskCheckSource"
+              }
+            },
+            {
+              "code": "RELATION_ORPHAN",
+              "count": 1,
+              "message": "当前完整捕获数据中存在无目标匹配的源对象",
+              "severity": "error",
+              "sampleIds": [
+                "platform-orphan"
+              ],
+              "sampleIdentity": {
+                "role": "source",
+                "property": "object_key",
+                "objectType": "QaTaskCheckSource"
+              }
+            }
+          ],
+          "readMode": "current",
+          "warnings": [],
+          "relationId": "L-QA-TASK-CHECK",
+          "sourceRead": {
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "dataSources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:09:17",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "qa_task_check_target",
+                "readAt": "2026-11-11 01:09:17",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckTarget",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "schemaVersion": 1
+          },
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+          "contractFingerprint": "af285cb3787a68a76d15e4235c5169a295c0270424a228614595c3b650f6a529"
+        },
+        "stepId": "r1s002",
+        "summary": {
+          "status": "findings",
+          "orphans": 1,
+          "sourceRows": 3,
+          "targetRows": 2,
+          "checkedRows": 5,
+          "targetKeyNulls": 0,
+          "foreignKeyNulls": 1,
+          "targetKeyBlanks": 0,
+          "foreignKeyBlanks": 0,
+          "sourcePrimaryKeyNulls": 0,
+          "targetPrimaryKeyNulls": 0,
+          "sourcePrimaryKeyBlanks": 0,
+          "targetKeyDuplicateRows": 0,
+          "targetPrimaryKeyBlanks": 0,
+          "sourcePrimaryKeyDuplicateRows": 0,
+          "targetPrimaryKeyDuplicateRows": 0
+        },
+        "warnings": [],
+        "operation": "inspect_relation",
+        "sourceRead": {
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "qa_task_check_source",
+              "readAt": "2026-11-11 01:09:17",
+              "readMode": "sql",
+              "objectType": "QaTaskCheckSource",
+              "sourceType": "PostgreSQL"
+            },
+            {
+              "table": "qa_task_check_target",
+              "readAt": "2026-11-11 01:09:17",
+              "readMode": "sql",
+              "objectType": "QaTaskCheckTarget",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "schemaVersion": 1
+        }
+      }
+    ],
+    "status": "unverifiable",
+    "summary": {
+      "status": "unverifiable",
+      "evidenceCount": 1
+    },
+    "goalRevision": 1,
+    "aiExplanation": "已核查合成关系完整性，发现1个源对象关联字段为空（FOREIGN_KEY_NULL）及1个无目标匹配的源对象（RELATION_ORPHAN），但目录中未提供 state 字段，无法补查解释状态。当前报告基于已有证据交付，明确未验证项为 state 状态解释，不宣称业务健康或目标达成。",
+    "evidenceStepIds": [
+      "r1s002"
+    ]
+  },
+  "budget": {
+    "limit": 24,
+    "used": 2,
+    "remaining": 22,
+    "expiresAt": "2026-11-11 01:24:12",
+    "modelLimit": 12,
+    "modelUsed": 6,
+    "modelRemaining": 6,
+    "toolLimit": 12,
+    "toolUsed": 1,
+    "toolRemaining": 11
+  },
+  "error": null,
+  "evidenceUnavailable": null,
+  "createdAt": "2026-11-11 01:09:11",
+  "updatedAt": "2026-11-11 01:18:34"
+}

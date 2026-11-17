@@ -1,0 +1,104 @@
+{
+  "path": "/api/ontology/v1/business-conditions/BC-51857f91e595b39cf76ff7de/evaluate",
+  "status": 200,
+  "at": "2026-11-15T06:42:17.221Z",
+  "body": {
+    "kind": "metric",
+    "field": null,
+    "evidenceKey": "metric:18ced63024855886ba2d7cfba4861b6eecce1c03081ef2e8336ae3383eb10aba",
+    "operator": "eq",
+    "expected": 0,
+    "truth": "false",
+    "reason": null,
+    "fact": {
+      "status": "observed",
+      "value": "1",
+      "dataType": "decimal",
+      "label": "办公资产位置缺失数量",
+      "unit": "台",
+      "scope": "当前调用身份与固定查询口径内的指标结果",
+      "observedAt": "2026-11-15T06:42:17.211981+00:00",
+      "sources": [
+        {
+          "objectType": "oa_795827e4",
+          "readMode": "sql",
+          "sourceType": "PostgreSQL",
+          "table": "office_business_assets",
+          "readAt": "2026-11-15 14:42:17"
+        }
+      ],
+      "complete": true,
+      "metric": "M-795827e4-missing_locations",
+      "metricVersion": "v1",
+      "query": {
+        "period": "none",
+        "snapshot": true
+      }
+    },
+    "condition": "BC-51857f91e595b39cf76ff7de",
+    "conditionName": "资产位置缺失指标为零",
+    "version": 1,
+    "objectType": "oa_795827e4",
+    "objectId": "OA-aa923ca52642414f214cf703",
+    "observedAt": "2026-11-15T06:42:17.176982+00:00",
+    "sources": [
+      {
+        "objectType": "oa_795827e4",
+        "readMode": "sql",
+        "sourceType": "PostgreSQL",
+        "table": "office_business_assets",
+        "readAt": "2026-11-15 14:42:17"
+      },
+      {
+        "objectType": "oa_795827e4",
+        "readMode": "sql",
+        "sourceType": "PostgreSQL",
+        "table": "office_business_assets",
+        "readAt": "2026-11-15 14:42:17"
+      }
+    ],
+    "facts": {
+      "metric:18ced63024855886ba2d7cfba4861b6eecce1c03081ef2e8336ae3383eb10aba": {
+        "status": "observed",
+        "value": "1",
+        "dataType": "decimal",
+        "label": "办公资产位置缺失数量",
+        "unit": "台",
+        "scope": "当前调用身份与固定查询口径内的指标结果",
+        "observedAt": "2026-11-15T06:42:17.211981+00:00",
+        "sources": [
+          {
+            "objectType": "oa_795827e4",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 14:42:17"
+          }
+        ],
+        "complete": true,
+        "metric": "M-795827e4-missing_locations",
+        "metricVersion": "v1",
+        "query": {
+          "period": "none",
+          "snapshot": true
+        }
+      }
+    },
+    "complete": true,
+    "globalDependencyObjectTypes": [
+      "oa_795827e4"
+    ],
+    "conditionCodes": [
+      "BC-51857f91e595b39cf76ff7de"
+    ],
+    "definitionVersions": [
+      {
+        "id": "BC-51857f91e595b39cf76ff7de",
+        "version": 1
+      }
+    ],
+    "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+    "semanticsVersion": 2,
+    "observationId": "CO-74b2f0a4ddc647949ec974a8866ef517"
+  }
+}

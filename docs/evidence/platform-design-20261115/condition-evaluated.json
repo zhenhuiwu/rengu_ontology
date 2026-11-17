@@ -1,0 +1,92 @@
+{
+  "path": "/api/ontology/v1/business-conditions/BC-8e074b61a9e40c777b1fabfd/evaluate",
+  "status": 200,
+  "at": "2026-11-15T12:50:58.379Z",
+  "body": {
+    "kind": "all",
+    "truth": "true",
+    "children": [
+      {
+        "kind": "field",
+        "field": "location",
+        "evidenceKey": "location",
+        "operator": "eq",
+        "expected": "设计交互验收区",
+        "truth": "true",
+        "reason": null,
+        "fact": {
+          "status": "observed",
+          "value": "设计交互验收区",
+          "objectType": "oa_795827e4",
+          "label": "办公位置",
+          "dataType": "string",
+          "objectId": "OA-a4644f1adb15337375cd10b2",
+          "field": "location",
+          "observedAt": "2026-11-15T12:50:58.334148+00:00",
+          "sources": [
+            {
+              "objectType": "oa_795827e4",
+              "readMode": "sql",
+              "sourceType": "PostgreSQL",
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 20:50:58"
+            }
+          ],
+          "complete": true
+        }
+      }
+    ],
+    "condition": "BC-8e074b61a9e40c777b1fabfd",
+    "conditionName": "设计交互核验-1115",
+    "version": 1,
+    "objectType": "oa_795827e4",
+    "objectId": "OA-a4644f1adb15337375cd10b2",
+    "observedAt": "2026-11-15T12:50:58.334148+00:00",
+    "sources": [
+      {
+        "objectType": "oa_795827e4",
+        "readMode": "sql",
+        "sourceType": "PostgreSQL",
+        "table": "office_business_assets",
+        "readAt": "2026-11-15 20:50:58"
+      }
+    ],
+    "facts": {
+      "location": {
+        "status": "observed",
+        "value": "设计交互验收区",
+        "objectType": "oa_795827e4",
+        "label": "办公位置",
+        "dataType": "string",
+        "objectId": "OA-a4644f1adb15337375cd10b2",
+        "field": "location",
+        "observedAt": "2026-11-15T12:50:58.334148+00:00",
+        "sources": [
+          {
+            "objectType": "oa_795827e4",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 20:50:58"
+          }
+        ],
+        "complete": true
+      }
+    },
+    "complete": true,
+    "unresolvedFacts": [],
+    "globalDependencyObjectTypes": [],
+    "conditionCodes": [
+      "BC-8e074b61a9e40c777b1fabfd"
+    ],
+    "definitionVersions": [
+      {
+        "id": "BC-8e074b61a9e40c777b1fabfd",
+        "version": 1
+      }
+    ],
+    "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+    "semanticsVersion": 2,
+    "observationId": "CO-54bea66cf5924bc7a9d3215386b51aed"
+  }
+}

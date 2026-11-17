@@ -35,14 +35,16 @@ class JobSpec:
 
 async def deliver_event(event_id: str) -> None:
     """事件投递给订阅方。失败记录次数并交给 redeliver_failed_events。"""
-    # EXTENSION POINT (event 负责人)
+    from app.modules.event.worker import sweep
+
+    await sweep()
 
 
 async def redeliver_failed_events() -> int:
     """重投失败的事件（按退避时间，截止 clock.now()）。返回本轮重投条数。"""
-    _due_before = clock.now()
-    # EXTENSION POINT (event 负责人)
-    return 0
+    from app.modules.event.worker import sweep
+
+    return await sweep()
 
 
 async def dispatch_outbox(timestamp: int = 0) -> int:
@@ -53,8 +55,10 @@ async def dispatch_outbox(timestamp: int = 0) -> int:
 
 
 async def after_release_commit(ver: str) -> None:
-    """发布**提交后**的派生刷新（问数缓存、搜索索引等，可重做）。定义表展开已在发布事务里同步完成。"""
-    # EXTENSION POINT (static / qa 负责人)
+    """发布**提交后**的派生刷新（受控绑定缓存失效等，可重做）。定义表展开已在发布事务里同步完成。"""
+    from app.common.sql_guard import _GOVERNED
+
+    _GOVERNED.clear()
 
 
 async def reconcile_due() -> int:
@@ -79,15 +83,25 @@ async def function_jobs() -> int:
     return await sweep()
 
 
+async def automation_sweep() -> int:
+    from app.modules.automation.worker import sweep
+
+    return await sweep()
+
+
+async def rule_sweep() -> int:
+    from app.modules.dynamic.scheduler import sweep
+
+    return await sweep()
+
+
 async def export_job(export_id: str) -> None:
-    """导出（列表 / 模型导出）生成文件。"""
-    # EXTENSION POINT (各模块)
+    """审计与清单导出已在创建事务内冻结成员清单并流式读取，无需异步生成临时文件。"""
+    return None
 
 
 async def expire_api_keys() -> int:
-    """把 expires_at <= clock.now() 的 API Key 置为已过期。返回条数。"""
-    _now = clock.now()
-    # EXTENSION POINT (admin / PDE)
+    """API Key 到期状态通过 status_expr(security_now()) 实时判定，无需后台批量写表。"""
     return 0
 
 
@@ -113,6 +127,8 @@ JOBS: list[JobSpec] = [
     ),
     JobSpec("action.dispatch", "reconcile", "integration", dispatch_actions, "* * * * *", "持久动作执行队列"),
     JobSpec("function.jobs", "functions", "functions", function_jobs, "* * * * *", "持久函数任务恢复与查询"),
+    JobSpec("automation.sweep", "automation", "automation", automation_sweep, "* * * * *", "持久化自动化流程恢复"),
+    JobSpec("rule.sweep", "rules", "dynamic", rule_sweep, "* * * * *", "定时业务规则评估"),
     JobSpec("export.run", "export", "各模块", export_job, description="导出"),
     JobSpec("admin.expire_api_keys", "maintenance", "admin", expire_api_keys, "0 * * * *", "API Key 过期"),
     JobSpec(

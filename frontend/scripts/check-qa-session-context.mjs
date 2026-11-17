@@ -24,7 +24,7 @@ const deps = {
 const source = readFileSync(new URL('../src/pages/qa/useQaSession.ts', import.meta.url), 'utf8');
 const js = ts.transpileModule(`${source}\nexport { draftVersion };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const exports = {}, scope = vue.effectScope();
-scope.run(() => runInNewContext(js, { exports, AbortController, require: k => { assert.ok(k in deps, k); return deps[k]; } }));
+scope.run(() => runInNewContext(js, { exports, AbortController, defineExpose: () => {}, defineEmits: () => () => {}, require: k => { assert.ok(k in deps, k); return deps[k]; } }));
 const session = exports.useQaSession();
 const detail = id => ({ id, title: '新会话', scope: '', caliber: '', turns: [] });
 async function tick() { await Promise.resolve(); await vue.nextTick(); await Promise.resolve(); }
@@ -160,7 +160,7 @@ const wbDeps = {
   '@/api/http': { currentApiContext: () => context },
   '@/api/qa': { qaRequestOptions: options, patchSession: (id, body, opts) => { const d = deferred(); patches.push({ id, body, opts, ...d }); return d.promise; } },
 };
-scope.run(() => runInNewContext(wbJs, { exports: wb, require: k => k.endsWith('.vue') ? {} : (() => { assert.ok(k in wbDeps, k); return wbDeps[k]; })() }));
+scope.run(() => runInNewContext(wbJs, { exports: wb, defineExpose: () => {}, defineEmits: () => () => {}, require: k => k.endsWith('.vue') ? {} : (() => { assert.ok(k in wbDeps, k); return wbDeps[k]; })() }));
 await tick(); await tick(); await tick(); assert.equal(patches.length, 0, 'loading/synchronizing a session is read-only');
 // Actual sidebar + shared session: an initial delayed list must not steal a pending new-session selection.
 route.query = { ontology: context.ontologyId }; await tick();
@@ -184,7 +184,7 @@ const panelDeps = {
   '../qaScope': { useScopeCaliber: () => ({}) },
 };
 panelScope.run(() => runInNewContext(ts.transpileModule(panelFile.scriptSetup.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText,
-  { exports: {}, defineEmits: () => () => {}, require: key => key === '@/mock' || key === '@ant-design/icons-vue' || key.endsWith('.vue') ? {} : (() => { assert.ok(key in panelDeps, key); return panelDeps[key]; })() }));
+  { exports: {}, defineEmits: () => () => {}, defineExpose: () => {}, require: key => key === '@/mock' || key === '@ant-design/icons-vue' || key.endsWith('.vue') ? {} : (() => { assert.ok(key in panelDeps, key); return panelDeps[key]; })() }));
 assert.equal(listReads, 1);
 const createWhileInitialListPending = session.newSessionReal('new scope', '');
 session.draft.value = '保留新建期间的输入';
@@ -227,7 +227,7 @@ const composerDeps = {
   '@/composables/usePreview': { usePreview: () => ({ active: vue.ref(false) }) },
 };
 scope.run(() => runInNewContext(ts.transpileModule(`${composerFile.scriptSetup.content}\nexport { text, readonly, reason, input, inputDisabled, onKey, onSend, canSend };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText,
-  { exports: composer, defineModel: () => vue.ref(''), require: key => { assert.ok(key in composerDeps, key); return composerDeps[key]; } }));
+  { exports: composer, defineModel: () => vue.ref(''), defineProps: () => ({}), defineEmits: () => () => {}, defineExpose: () => {}, require: key => { assert.ok(key in composerDeps, key); return composerDeps[key]; } }));
 const textareaTemplate = composerFile.template.content.match(/<a-textarea\b[\s\S]*?\/>/)[0];
 const renderedModel = compileTemplate({ source: textareaTemplate, filename: 'QaComposer.vue', id: 'composer-model' });
 assert.equal(renderedModel.errors.length, 0);
@@ -374,7 +374,7 @@ inputModel()['onUpdate:value']('换成折线图'); session.send(); assert.equal(
 route.query = { ontology: '8', session: 'OLD-WORKSPACE-SESSION' };
 context.ontologyId = '9'; await tick();
 const beforeTransitionReads = reads.length, beforeTransitionMounts = mounts.length;
-scope.run(() => runInNewContext(wbJs, { exports: {}, require: k => k.endsWith('.vue') ? {} : (() => { assert.ok(k in wbDeps, k); return wbDeps[k]; })() }));
+scope.run(() => runInNewContext(wbJs, { exports: {}, defineExpose: () => {}, defineEmits: () => () => {}, require: k => k.endsWith('.vue') ? {} : (() => { assert.ok(k in wbDeps, k); return wbDeps[k]; })() }));
 mounts.slice(beforeTransitionMounts).forEach(callback => callback()); await tick();
 assert.equal(session.activeId.value, '', 'an old route session cannot initialize state under the new ontology');
 assert.equal(reads.length, beforeTransitionReads, 'initialization and mounted recovery must not read the previous ontology session');

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { apiClient, currentApiContext, isApiError, type RequestOptions } from '@/api/http';
 import { isStaticReal } from '@/api/static';
+import { getDatasourceMeta } from '@/api/datasources';
 import type { CurrentVersionDto } from '@/api/releases';
 import { metricStatus, objectStatus, sourceStatus, syncStatus, type GuideStatus, type GuidePage, type GuideObject, type GuideSource, type GuideReadiness, type GuideSync } from './buildGuideState';
 
@@ -12,7 +13,7 @@ interface Step { title: string; purpose: string; paths: { label: string; path: s
 const definitions: Omit<Step, 'state' | 'detail'>[] = [
   { title: '数据连接', purpose: '登记只读连接，手动测试连通性并查看可内省的库表。', paths: [{ label: '连接与库表', path: '/build/data/connections', currentOnly: true }] },
   { title: '对象映射与读取授权', purpose: '从真实表导入主子对象与关系，或补全手工对象的主键、来源列；在连接库表配置读取授权。', paths: [{ label: '对象定义与映射', path: '/build/ontology/object-types' }, { label: '库表读取授权', path: '/build/data/connections?tab=tables', currentOnly: true }, { label: '对象关系', path: '/build/ontology/link-types' }] },
-  { title: '同步与读取就绪', purpose: 'Elasticsearch 按授权直接读取；其他外部来源需完成首轮镜像或 CDC，本地表需受控绑定。核对实际对象读取。', paths: [{ label: '同步诊断与读取检查', path: '/build/data/connections?tab=sync', currentOnly: true }] },
+  { title: '同步与读取就绪', purpose: 'Elasticsearch 按授权直接读取；已支持的同步来源完成镜像或 CDC，本地表配置受控绑定。核对实际对象读取。', paths: [{ label: '同步诊断与读取检查', path: '/build/data/connections?tab=sync', currentOnly: true }] },
   { title: '指标、维度与知识', purpose: '维度关联真实属性，知识解释业务含义；指标口径的保存、执行映射检查和真实计算结果分别核对。', paths: [{ label: '指标口径', path: '/build/ontology/metrics' }, { label: '维度与字典', path: '/build/ontology/dimensions' }, { label: '业务知识', path: '/build/ontology/glossary' }] },
   { title: '函数（可选）', purpose: '登记纯计算函数；远程函数选择获准的计算目标。', paths: [{ label: '函数', path: '/build/ontology/functions', currentOnly: true }] },
   { title: '动作、外部接口与事件（可选）', purpose: '动作绑定目标与参数；外部系统配置目录、映射及动作授权，事件配置载荷和真实订阅通道。', paths: [{ label: '动作类型', path: '/build/ontology/action-types' }, { label: '外部系统与接口', path: '/build/data/external', currentOnly: true }, { label: '事件类型', path: '/build/ontology/event-types' }] },
@@ -66,7 +67,7 @@ async function load() {
   const page = <T,>(module: 'static' | 'action' | 'dynamic' | 'data' | 'integration', path: string, size = 1) => apiClient(module).get<GuidePage<T>>(path, { ...readOptions, query: { ...readOptions.query, page: 1, size } });
   const registered = (n: number, text: string, next: string): GuideStatus => ({ state: n ? '已登记 · 待验证' : '按需配置', detail: `${n} ${text}；${next}` });
   const results = await Promise.allSettled([
-    history ? Promise.resolve(historyRuntime()) : page<GuideSource>('data', '/datasources', 20).then(data => { if (my === seq && key === ctxKey() && open.value) { sources.value = data.items; sourceTotal.value = data.total; } return sourceStatus(data); }),
+    history ? Promise.resolve(historyRuntime()) : Promise.all([page<GuideSource>('data', '/datasources', 20), getDatasourceMeta()]).then(([data, metadata]) => { if (my === seq && key === ctxKey() && open.value) { sources.value = data.items.filter(source=>metadata.types.some(type=>type===source.type)); sourceTotal.value = data.total; } return sourceStatus(data); }),
     page<GuideObject>('static', '/object-types', 20).then(data => objectStatus(data)),
     Promise.resolve(history ? historyRuntime() : { state: '待选择连接', detail: '连接元数据加载后选择连接；不会自动探测源或启动同步。' }),
     Promise.all([page<{ id: string }>('static', '/metrics', 20), page('static', '/dimensions'), page('static', '/knowledge')]).then(async ([metrics, dims, knowledge]) => {
@@ -101,7 +102,7 @@ function go(path: string) {
     <a-spin :spinning="loading"><ol class="build-steps"><li v-for="(step, i) in steps" :key="step.title">
       <div class="build-step-head"><span class="t-16 fw-600">{{ i + 1 }}. {{ step.title }}</span><a-tag>{{ step.state }}</a-tag></div>
       <p class="t-14 c-2">{{ step.purpose }}</p>
-      <div v-if="i === 2 && !historical && sources.length" class="build-source"><label for="build-guide-source" class="t-12 c-3">检查范围：连接列表前 {{ sources.length }}/{{ sourceTotal }} 项中选择一个，仅检查其前20个外部同步对象</label><a-select id="build-guide-source" v-model:value="sourceId" :options="sources.map(source => ({ value: source.id, label: source.name }))" :loading="syncLoading" :disabled="loading" /></div>
+      <div v-if="i === 2 && !historical && sources.length" class="build-source"><label for="build-guide-source" class="t-12 c-3">已加载 {{ sources.length }} 项可用连接，登记总数 {{ sourceTotal }} 项；选择后仅检查其前20个外部同步对象</label><a-select id="build-guide-source" v-model:value="sourceId" :options="sources.map(source => ({ value: source.id, label: source.name }))" :loading="syncLoading" :disabled="loading" /></div>
       <p class="t-12 c-3" role="status">{{ step.detail }}</p>
       <a-space wrap><a-button v-for="link in step.paths" :key="link.path" size="small" :disabled="historical && !!link.currentOnly" @click="go(link.path)">{{ link.label }}</a-button></a-space>
     </li></ol></a-spin>

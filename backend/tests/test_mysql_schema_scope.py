@@ -78,11 +78,19 @@ async def test_mysql_same_database_inspection_keeps_real_identifiers(monkeypatch
     reflected.assert_called_once_with(connection, "Office_Demo", ["Orders"])
 
 
-@pytest.mark.parametrize("kind", ["PostgreSQL", "人大金仓 KingbaseES"])
-async def test_postgres_database_is_not_a_schema_boundary(monkeypatch, kind):
+async def test_postgres_database_is_not_a_schema_boundary(monkeypatch):
+    kind = "PostgreSQL"
     connector.require_configured_schema(kind, {"database": "application_db"}, ["public", "tenant"])
     monkeypatch.setattr(connector, "_read", AsyncMock(return_value=["public", "tenant", "pg_catalog"]))
     assert await connector.list_schemas(kind, {"database": "application_db"}) == ["public", "tenant"]
+
+
+async def test_legacy_kingbase_catalog_is_blocked_before_read(monkeypatch):
+    read = AsyncMock()
+    monkeypatch.setattr(connector, "_read", read)
+    with pytest.raises(RuntimeError, match="尚未适配"):
+        await connector.list_schemas("人大金仓 KingbaseES", {"database": "application_db"})
+    read.assert_not_awaited()
 
 
 def test_dm_optional_schema_contract_is_unchanged():

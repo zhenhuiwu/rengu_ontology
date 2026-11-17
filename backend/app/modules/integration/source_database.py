@@ -451,7 +451,13 @@ async def lifecycle_mapping(session, user, obj, grant, values, action_code):
             continue
         guards = contract(transition.get("guard"), "guard", legacy=True)
         effects = contract(transition.get("effect"), "effect", legacy=True)
-        reads.update(item["field"] for item in guards or [])
+        from app.modules.dynamic.lifecycle_contract import guard_fields
+        if isinstance(guards, dict):
+            from app.modules.semantics.contracts import resolve
+            ref = guards["condition"]
+            lifecycle.setdefault("conditionDefinitions", {})[f"{ref['id']}:{ref['version']}"] = await resolve(
+                session, ref["id"], ref["version"], obj.code, user=user)
+        reads.update(guard_fields(guards, lifecycle.get("conditionDefinitions")))
         writes.update(effects or {})
     if not (reads | writes).issubset(columns):
         raise unavailable("生命周期条件/结果引用了不可读取的公开属性")

@@ -56,8 +56,36 @@ def path_predicate(condition, columns, links, attrs):
         target = link.target.alias(f"rls_h{index}")
         adapt = ClauseAdapter(target)
         local = _root_local(link, columns) if source is None else source.c[link.local.name]
-        clauses = [adapt.traverse(link.target_key) == local]
         source_table = getattr(local, "table", None)
+        if link.via_table is not None and link.via_local_key is not None and link.via_target_key is not None:
+            via = link.via_table.alias(f"rls_v{index}")
+            via_adapt = ClauseAdapter(via)
+            clauses = [
+                via_adapt.traverse(link.via_local_key) == local,
+                adapt.traverse(link.target_key) == via_adapt.traverse(link.via_target_key),
+            ]
+            if link.ontology_id is not None:
+                if (
+                    source_table is None
+                    or link.source_scope not in source_table.c
+                    or link.via_scope not in via.c
+                    or link.target_scope not in target.c
+                ):
+                    from app.common.row_filter import _bad
+
+                    raise _bad(condition.field, "路径缺少本体隔离列")
+                clauses += [
+                    source_table.c[link.source_scope] == link.ontology_id,
+                    via.c[link.via_scope] == link.ontology_id,
+                    target.c[link.target_scope] == link.ontology_id,
+                ]
+            clauses.append(
+                compile_hop(index + 1, target)
+                if index + 1 < len(hops)
+                else _cond(condition, adapt.traverse(terminal), attrs)
+            )
+            return exists(select(1).select_from(via.join(target, adapt.traverse(link.target_key) == via_adapt.traverse(link.via_target_key))).where(and_(*clauses)).correlate_except(via, target))
+        clauses = [adapt.traverse(link.target_key) == local]
         if link.ontology_id is not None:
             if (
                 source_table is None
@@ -101,14 +129,28 @@ def path_rows(mapping, field, *, include_sources=False):
             from app.common.row_filter import _bad
 
             raise _bad(field, "关联键不在受控来源")
-        root = root.join(target, adapt.traverse(link.target_key) == source.c[link.local.name])
-        if link.ontology_id is not None:
-            clauses.extend(
-                [
-                    source.c[link.source_scope] == link.ontology_id,
-                    target.c[link.target_scope] == link.ontology_id,
-                ]
-            )
+        if link.via_table is not None and link.via_local_key is not None and link.via_target_key is not None:
+            via = link.via_table.alias(f"scope_v{index}")
+            via_adapt = ClauseAdapter(via)
+            root = root.join(via, via_adapt.traverse(link.via_local_key) == source.c[link.local.name])
+            root = root.join(target, adapt.traverse(link.target_key) == via_adapt.traverse(link.via_target_key))
+            if link.ontology_id is not None:
+                clauses.extend(
+                    [
+                        source.c[link.source_scope] == link.ontology_id,
+                        via.c[link.via_scope] == link.ontology_id,
+                        target.c[link.target_scope] == link.ontology_id,
+                    ]
+                )
+        else:
+            root = root.join(target, adapt.traverse(link.target_key) == source.c[link.local.name])
+            if link.ontology_id is not None:
+                clauses.extend(
+                    [
+                        source.c[link.source_scope] == link.ontology_id,
+                        target.c[link.target_scope] == link.ontology_id,
+                    ]
+                )
         source = target
         sources.append((link.target_object, target))
     column = ClauseAdapter(source).traverse(terminal)
@@ -157,13 +199,64 @@ async def attach_relations(session, ontology_id):
         .execution_options(populate_existing=True)
     ):
         frm, to = relation.from_code, relation.to_code
-        if relation.via or frm not in rows or to not in rows:
-            continue
-        local, key = columns[frm].get(relation.from_prop), columns[to].get(relation.to_prop)
-        if local is None or key is None or not getattr(local, "name", None) or not getattr(key, "name", None):
+        if frm not in rows or to not in rows:
             continue
         sg, tg = specs[frm], specs[to]
         if sg.scope_column not in sources[frm].c or tg.scope_column not in sources[to].c:
+            continue
+        if relation.via:
+            via_code = next(
+                (
+                    c
+                    for c, obj in rows.items()
+                    if relation.via in {c, obj.api_name, specs[c].name, (obj.source_table or "").removeprefix("public.")}
+                ),
+                None,
+            )
+            if via_code is None:
+                continue
+            vg = specs[via_code]
+            if vg.scope_column not in sources[via_code].c:
+                continue
+            from app.modules.qa.object_source import primary_property
+            src_pk = primary_property(rows[frm])
+            dst_pk = primary_property(rows[to])
+            local = columns[frm].get(relation.from_prop) or (columns[frm].get(src_pk.api_name) if src_pk else None)
+            key = columns[to].get(relation.to_prop) or (columns[to].get(dst_pk.api_name) if dst_pk else None)
+            if local is None or key is None:
+                continue
+            from_cands = [relation.from_prop, src_pk.api_name if src_pk else None, f"{frm}_id"]
+            to_cands = [relation.to_prop, dst_pk.api_name if dst_pk else None, f"{to}_id"]
+            via_local = next((columns[via_code].get(c) for c in from_cands if c and columns[via_code].get(c) is not None), None)
+            via_target = next(
+                (
+                    columns[via_code].get(c)
+                    for c in to_cands
+                    if c and columns[via_code].get(c) is not None and (via_local is None or getattr(columns[via_code].get(c), "name", None) != getattr(via_local, "name", None))
+                ),
+                None,
+            )
+            if via_local is None or via_target is None:
+                continue
+            links[frm][relation.code] = LinkPath(
+                relation.code,
+                local,
+                sources[to],
+                key,
+                terminals[to],
+                target_links=links[to],
+                ontology_id=ontology_id,
+                source_scope=sg.scope_column,
+                target_scope=tg.scope_column,
+                target_object=to,
+                via_table=sources[via_code],
+                via_local_key=via_local,
+                via_target_key=via_target,
+                via_scope=vg.scope_column,
+            )
+            continue
+        local, key = columns[frm].get(relation.from_prop), columns[to].get(relation.to_prop)
+        if local is None or key is None or not getattr(local, "name", None) or not getattr(key, "name", None):
             continue
         try:
             tree = sqlglot.parse_one(relation.join_sql, read="postgres")

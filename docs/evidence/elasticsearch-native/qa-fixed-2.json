@@ -1,0 +1,70 @@
+{
+  "n": 2,
+  "question": "只看status等于ready的设备，统计设备数和score总和，不限制时间。",
+  "elapsedMs": 58,
+  "url": "http://localhost:5280/use/qa/workbench?ontology=11&session=S0001",
+  "turn": {
+    "id": "S0001-T002",
+    "kind": "answer",
+    "time": "2026-11-06 16:34:39",
+    "question": "只看status等于ready的设备，统计设备数和score总和，不限制时间。",
+    "answer": {
+      "card": "table",
+      "text": "查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。",
+      "basis": {
+        "perm": "已按行级权限过滤",
+        "notes": [
+          "已按同会话结构约束延续筛选，并应用本轮明确变更",
+          "数据直接查询 Elasticsearch，未复制到平台镜像。"
+        ],
+        "scope": "",
+        "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+        "timeRange": "未限定",
+        "sessionCaliber": null
+      },
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 5012,
+            "c1": 246154
+          }
+        ],
+        "paged": false,
+        "title": "只看status等于ready的设备，统计设备数和score",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "align": "right",
+            "title": "设备数"
+          },
+          {
+            "key": "c1",
+            "align": "right",
+            "title": "score总和"
+          }
+        ],
+        "summary": "共 1 行"
+      },
+      "dataAsOf": null,
+      "dataSources": [
+        {
+          "mode": "native",
+          "index": "rengu-ontology-es-check-c5ac8ce4",
+          "readMode": "native",
+          "objectType": "EsAcceptanceDevice",
+          "sourceType": "Elasticsearch",
+          "datasourceId": "DS-001"
+        }
+      ]
+    },
+    "memory": {
+      "summary": {
+        "decision": "not-requested"
+      }
+    },
+    "pinnable": true
+  },
+  "text": "使用/\n操作中心/\n智能助手\n智能助手\n新建会话\n历史会话1\n全部时间\n今天\nES验收设备一共有多少台？不限制时间，不\n2026-11-06 16:32:58\nES验收设备一共有多少台？不限制时间，不添加状态或其他过滤。\na\n数量：10024 时间范围：未限定，按当前口径及权限范围查询。\n2026-11-06 16:34:39\n只看status等于ready的设备，统计设备数和score总和，不限制时间。\na\n查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。\n设备数\tscore总和\n\n \n\t\n \n\n5012\t246154\n发送"
+}

@@ -1,0 +1,784 @@
+{
+  "id": "QT-f81ffa7bfb1944d881cce238ff783148",
+  "version": 16,
+  "goal": "持续核验选中设备的位置登记，固定使用“资产位置已登记”条件。当前若未满足，请等待真实台账数据变化，保留原目标和验收标准。达标后独立验收完成。全程只读，不修改台账，不需要我补充位置。",
+  "relationId": null,
+  "readMode": "current",
+  "inspectionType": "goal-agent-v1",
+  "taskType": "goal-agent-v1",
+  "goalRevision": 1,
+  "qualityGoal": null,
+  "officeGoal": null,
+  "goalRuntime": {
+    "done": {},
+    "goal": "持续核验选中设备的位置登记，固定使用“资产位置已登记”条件。当前若未满足，请等待真实台账数据变化，保留原目标和验收标准。达标后独立验收完成。全程只读，不修改台账，不需要我补充位置。",
+    "mode": "plan",
+    "phase": "achieved",
+    "scope": [
+      {
+        "objectIds": [
+          "OA-e41f154f221723abe6951df6"
+        ],
+        "collection": null,
+        "objectType": "oa_795827e4"
+      }
+    ],
+    "world": {
+      "gaps": [],
+      "facts": [
+        {
+          "kind": "condition",
+          "path": "root",
+          "truth": "true",
+          "actual": true,
+          "reason": null,
+          "sources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 16:51:17",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "complete": true,
+          "expected": true,
+          "observedAt": "2026-11-15T08:51:17.250669+00:00",
+          "nextCheckAt": null,
+          "predicateId": "9758378db0f5e361561326e37bd6f01bb3ef710688fd1c4bfba61e94a9715aa3"
+        }
+      ],
+      "status": "satisfied",
+      "stepId": "r1s004",
+      "changes": [
+        {
+          "path": "root",
+          "after": true,
+          "before": false,
+          "truthAfter": "true",
+          "truthBefore": "false"
+        }
+      ],
+      "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+      "version": 1,
+      "observedAt": "2026-11-15T08:51:17.269208+00:00",
+      "invalidated": false,
+      "nextCheckAt": null,
+      "goalRevision": 1,
+      "eventRevision": 1
+    },
+    "domain": "office-maintenance",
+    "events": [
+      {
+        "at": "2026-11-15T08:51:15.526512+00:00",
+        "id": "outbox:715",
+        "type": "office.asset.changed",
+        "objectId": "OA-e41f154f221723abe6951df6",
+        "objectType": "office.asset"
+      }
+    ],
+    "answers": [],
+    "version": 2,
+    "deadline": "2026-11-22T08:48:33.549439+00:00",
+    "acceptance": {
+      "op": "eq",
+      "kind": "condition",
+      "field": null,
+      "match": {},
+      "query": {},
+      "metric": null,
+      "measure": "count",
+      "outcome": "closed",
+      "version": null,
+      "assetIds": [],
+      "assignee": null,
+      "children": [],
+      "expected": true,
+      "objectId": "OA-e41f154f221723abe6951df6",
+      "priority": "normal",
+      "objectType": null,
+      "conditionId": "BC-d4b3c9ea13e54d338ffe",
+      "maxGapSeconds": 120,
+      "durationSeconds": 60,
+      "intervalSeconds": 60,
+      "conditionVersion": 2,
+      "freshnessSeconds": 300
+    },
+    "eventCount": 1,
+    "waitChecks": 0,
+    "waitReason": "只读核验已确认：设备 OA-e41f154f221723abe6951df6 的办公位置字段当前为空（未登记），条件“资产位置已登记”(BC-d4b3c9ea13e54d338ffe) 当前为假。目标要求全程只读、不修改台账，也不要求用户补充位置，因此不存在可执行的写入或提升路径；只能等待真实台账发生数据变化（位置被业务方登记）后重新观测并独立验收。保留原目标与既有验收标准不变。",
+    "deliverable": "business",
+    "dependencies": {
+      "objects:oa_795827e4": {
+        "id": "oa_795827e4",
+        "kind": "objects",
+        "fields": [
+          "code",
+          "location"
+        ],
+        "version": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+        "rowAccessHash": "6d9695b0f6f0de8c737c15a199b1658001af6e4ef0d756109efffbd0c69ad4c9",
+        "identityVersion": "70ee70c79e61fae91bc9120b3851f5cf73248b5d47c479e260db789b47dcc30c"
+      },
+      "conditions:BC-d4b3c9ea13e54d338ffe": {
+        "id": "BC-d4b3c9ea13e54d338ffe",
+        "kind": "conditions",
+        "version": "71b19599bdb4f3a0763c42a0ad7966ce143783bc3733dbd001460d2d375c62fb"
+      }
+    },
+    "requiredWork": [],
+    "worldVersion": 2,
+    "eventRevision": 1,
+    "officeTargets": {},
+    "lastAcceptance": {
+      "kind": "condition",
+      "state": {},
+      "actual": true,
+      "status": "satisfied",
+      "waitFor": [],
+      "evidence": {
+        "kind": "all",
+        "facts": {
+          "location": {
+            "field": "location",
+            "label": "办公位置",
+            "value": "规划验收区",
+            "status": "observed",
+            "sources": [
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-15 16:51:17",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "dataType": "string",
+            "objectId": "OA-e41f154f221723abe6951df6",
+            "objectType": "oa_795827e4",
+            "observedAt": "2026-11-15T08:51:17.250669+00:00"
+          }
+        },
+        "truth": "true",
+        "sources": [
+          {
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 16:51:17",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "version": 2,
+        "children": [
+          {
+            "fact": {
+              "field": "location",
+              "label": "办公位置",
+              "value": "规划验收区",
+              "status": "observed",
+              "sources": [
+                {
+                  "table": "office_business_assets",
+                  "readAt": "2026-11-15 16:51:17",
+                  "readMode": "sql",
+                  "objectType": "oa_795827e4",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "dataType": "string",
+              "objectId": "OA-e41f154f221723abe6951df6",
+              "objectType": "oa_795827e4",
+              "observedAt": "2026-11-15T08:51:17.250669+00:00"
+            },
+            "kind": "field",
+            "field": "location",
+            "truth": "true",
+            "reason": null,
+            "expected": "",
+            "operator": "notNull",
+            "evidenceKey": "location"
+          },
+          {
+            "fact": {
+              "field": "location",
+              "label": "办公位置",
+              "value": "规划验收区",
+              "status": "observed",
+              "sources": [
+                {
+                  "table": "office_business_assets",
+                  "readAt": "2026-11-15 16:51:17",
+                  "readMode": "sql",
+                  "objectType": "oa_795827e4",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "dataType": "string",
+              "objectId": "OA-e41f154f221723abe6951df6",
+              "objectType": "oa_795827e4",
+              "observedAt": "2026-11-15T08:51:17.250669+00:00"
+            },
+            "kind": "field",
+            "field": "location",
+            "truth": "true",
+            "reason": null,
+            "expected": "",
+            "operator": "ne",
+            "evidenceKey": "location"
+          }
+        ],
+        "complete": true,
+        "objectId": "OA-e41f154f221723abe6951df6",
+        "condition": "BC-d4b3c9ea13e54d338ffe",
+        "objectType": "oa_795827e4",
+        "observedAt": "2026-11-15T08:51:17.250669+00:00",
+        "conditionName": "资产位置已登记",
+        "observationId": "CO-c321a00a1865406181ec00424c99066c",
+        "conditionCodes": [
+          "BC-d4b3c9ea13e54d338ffe"
+        ],
+        "unresolvedFacts": [],
+        "semanticsVersion": 2,
+        "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+        "definitionVersions": [
+          {
+            "id": "BC-d4b3c9ea13e54d338ffe",
+            "version": 2
+          }
+        ],
+        "globalDependencyObjectTypes": []
+      },
+      "expected": true,
+      "operator": "eq",
+      "observedAt": "2026-11-15T08:51:17.226075+00:00",
+      "eventRevision": 1
+    },
+    "planGeneration": 0,
+    "acceptanceState": {},
+    "acceptanceLabels": {
+      "root": "资产位置已登记（版本 2）"
+    },
+    "remainingSeconds": 1777.329819,
+    "officeRequirement": null,
+    "requiredWorkState": [],
+    "requirementsLocked": true,
+    "acceptanceReadCosts": {
+      "9758378db0f5e361561326e37bd6f01bb3ef710688fd1c4bfba61e94a9715aa3": 1
+    },
+    "observationSubjects": [
+      {
+        "objectIds": [
+          "OA-e41f154f221723abe6951df6"
+        ],
+        "objectType": "oa_795827e4"
+      }
+    ],
+    "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e",
+    "observationObjectTypes": [],
+    "requirementContractVersion": 1
+  },
+  "olderStepsCursor": null,
+  "nextWakeAt": null,
+  "acceptance": null,
+  "origin": null,
+  "conversationId": null,
+  "allowActions": false,
+  "actionSuggestions": false,
+  "readOnlyConstraint": false,
+  "messages": [],
+  "revisions": [
+    {
+      "at": "2026-11-15 16:48:33",
+      "goal": "持续核验选中设备的位置登记，固定使用“资产位置已登记”条件。当前若未满足，请等待真实台账数据变化，保留原目标和验收标准。达标后独立验收完成。全程只读，不修改台账，不需要我补充位置。",
+      "revision": 1
+    }
+  ],
+  "acceptedMessageIds": [],
+  "pendingAction": null,
+  "suggestedAction": null,
+  "actionRun": null,
+  "verificationOutcome": null,
+  "state": "completed",
+  "question": null,
+  "steps": [
+    {
+      "id": "r1s001",
+      "name": "goal_observe",
+      "operation": "goal_observe",
+      "params": {
+        "bootstrap": true
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "goal": {
+          "kind": "condition",
+          "state": {},
+          "actual": false,
+          "status": "pending",
+          "waitFor": [],
+          "evidence": {
+            "kind": "all",
+            "facts": {
+              "location": {
+                "field": "location",
+                "label": "办公位置",
+                "value": "",
+                "status": "observed",
+                "sources": [
+                  {
+                    "table": "office_business_assets",
+                    "readAt": "2026-11-15 16:48:35",
+                    "readMode": "sql",
+                    "objectType": "oa_795827e4",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "complete": true,
+                "dataType": "string",
+                "objectId": "OA-e41f154f221723abe6951df6",
+                "objectType": "oa_795827e4",
+                "observedAt": "2026-11-15T08:48:35.754824+00:00"
+              }
+            },
+            "truth": "false",
+            "sources": [
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-15 16:48:35",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "version": 2,
+            "children": [
+              {
+                "fact": {
+                  "field": "location",
+                  "label": "办公位置",
+                  "value": "",
+                  "status": "observed",
+                  "sources": [
+                    {
+                      "table": "office_business_assets",
+                      "readAt": "2026-11-15 16:48:35",
+                      "readMode": "sql",
+                      "objectType": "oa_795827e4",
+                      "sourceType": "PostgreSQL"
+                    }
+                  ],
+                  "complete": true,
+                  "dataType": "string",
+                  "objectId": "OA-e41f154f221723abe6951df6",
+                  "objectType": "oa_795827e4",
+                  "observedAt": "2026-11-15T08:48:35.754824+00:00"
+                },
+                "kind": "field",
+                "field": "location",
+                "truth": "true",
+                "reason": null,
+                "expected": "",
+                "operator": "notNull",
+                "evidenceKey": "location"
+              },
+              {
+                "fact": {
+                  "field": "location",
+                  "label": "办公位置",
+                  "value": "",
+                  "status": "observed",
+                  "sources": [
+                    {
+                      "table": "office_business_assets",
+                      "readAt": "2026-11-15 16:48:35",
+                      "readMode": "sql",
+                      "objectType": "oa_795827e4",
+                      "sourceType": "PostgreSQL"
+                    }
+                  ],
+                  "complete": true,
+                  "dataType": "string",
+                  "objectId": "OA-e41f154f221723abe6951df6",
+                  "objectType": "oa_795827e4",
+                  "observedAt": "2026-11-15T08:48:35.754824+00:00"
+                },
+                "kind": "field",
+                "field": "location",
+                "truth": "false",
+                "reason": null,
+                "expected": "",
+                "operator": "ne",
+                "evidenceKey": "location"
+              }
+            ],
+            "complete": true,
+            "objectId": "OA-e41f154f221723abe6951df6",
+            "condition": "BC-d4b3c9ea13e54d338ffe",
+            "objectType": "oa_795827e4",
+            "observedAt": "2026-11-15T08:48:35.754824+00:00",
+            "conditionName": "资产位置已登记",
+            "observationId": "CO-7c89de2909314268bcd46a0b65742da5",
+            "conditionCodes": [
+              "BC-d4b3c9ea13e54d338ffe"
+            ],
+            "unresolvedFacts": [],
+            "semanticsVersion": 2,
+            "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+            "definitionVersions": [
+              {
+                "id": "BC-d4b3c9ea13e54d338ffe",
+                "version": 2
+              }
+            ],
+            "globalDependencyObjectTypes": []
+          },
+          "expected": true,
+          "operator": "eq",
+          "observedAt": "2026-11-15T08:48:35.580170+00:00"
+        },
+        "effects": null,
+        "eventRevision": 0
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s002",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "requirements",
+          "requiredWork": []
+        },
+        "eventRevision": 0,
+        "planValidation": null,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s003",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "wait",
+          "reason": "只读核验已确认：设备 OA-e41f154f221723abe6951df6 的办公位置字段当前为空（未登记），条件“资产位置已登记”(BC-d4b3c9ea13e54d338ffe) 当前为假。目标要求全程只读、不修改台账，也不要求用户补充位置，因此不存在可执行的写入或提升路径；只能等待真实台账发生数据变化（位置被业务方登记）后重新观测并独立验收。保留原目标与既有验收标准不变。",
+          "criteria": null
+        },
+        "eventRevision": 0,
+        "planValidation": null,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s004",
+      "name": "goal_verify",
+      "operation": "goal_verify",
+      "params": {
+        "monitoringData": true,
+        "waitAtEventRevision": 0
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "kind": "condition",
+        "state": {},
+        "actual": true,
+        "status": "satisfied",
+        "waitFor": [],
+        "evidence": {
+          "kind": "all",
+          "facts": {
+            "location": {
+              "field": "location",
+              "label": "办公位置",
+              "value": "规划验收区",
+              "status": "observed",
+              "sources": [
+                {
+                  "table": "office_business_assets",
+                  "readAt": "2026-11-15 16:51:17",
+                  "readMode": "sql",
+                  "objectType": "oa_795827e4",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "dataType": "string",
+              "objectId": "OA-e41f154f221723abe6951df6",
+              "objectType": "oa_795827e4",
+              "observedAt": "2026-11-15T08:51:17.250669+00:00"
+            }
+          },
+          "truth": "true",
+          "sources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 16:51:17",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "version": 2,
+          "children": [
+            {
+              "fact": {
+                "field": "location",
+                "label": "办公位置",
+                "value": "规划验收区",
+                "status": "observed",
+                "sources": [
+                  {
+                    "table": "office_business_assets",
+                    "readAt": "2026-11-15 16:51:17",
+                    "readMode": "sql",
+                    "objectType": "oa_795827e4",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "complete": true,
+                "dataType": "string",
+                "objectId": "OA-e41f154f221723abe6951df6",
+                "objectType": "oa_795827e4",
+                "observedAt": "2026-11-15T08:51:17.250669+00:00"
+              },
+              "kind": "field",
+              "field": "location",
+              "truth": "true",
+              "reason": null,
+              "expected": "",
+              "operator": "notNull",
+              "evidenceKey": "location"
+            },
+            {
+              "fact": {
+                "field": "location",
+                "label": "办公位置",
+                "value": "规划验收区",
+                "status": "observed",
+                "sources": [
+                  {
+                    "table": "office_business_assets",
+                    "readAt": "2026-11-15 16:51:17",
+                    "readMode": "sql",
+                    "objectType": "oa_795827e4",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "complete": true,
+                "dataType": "string",
+                "objectId": "OA-e41f154f221723abe6951df6",
+                "objectType": "oa_795827e4",
+                "observedAt": "2026-11-15T08:51:17.250669+00:00"
+              },
+              "kind": "field",
+              "field": "location",
+              "truth": "true",
+              "reason": null,
+              "expected": "",
+              "operator": "ne",
+              "evidenceKey": "location"
+            }
+          ],
+          "complete": true,
+          "objectId": "OA-e41f154f221723abe6951df6",
+          "condition": "BC-d4b3c9ea13e54d338ffe",
+          "objectType": "oa_795827e4",
+          "observedAt": "2026-11-15T08:51:17.250669+00:00",
+          "conditionName": "资产位置已登记",
+          "observationId": "CO-c321a00a1865406181ec00424c99066c",
+          "conditionCodes": [
+            "BC-d4b3c9ea13e54d338ffe"
+          ],
+          "unresolvedFacts": [],
+          "semanticsVersion": 2,
+          "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+          "definitionVersions": [
+            {
+              "id": "BC-d4b3c9ea13e54d338ffe",
+              "version": 2
+            }
+          ],
+          "globalDependencyObjectTypes": []
+        },
+        "expected": true,
+        "operator": "eq",
+        "observedAt": "2026-11-15T08:51:17.226075+00:00",
+        "eventRevision": 1
+      },
+      "errorCode": null,
+      "errorMessage": null
+    }
+  ],
+  "conclusion": {
+    "status": "goal_verified",
+    "acceptance": {
+      "kind": "condition",
+      "state": {},
+      "actual": true,
+      "status": "satisfied",
+      "waitFor": [],
+      "evidence": {
+        "kind": "all",
+        "facts": {
+          "location": {
+            "field": "location",
+            "label": "办公位置",
+            "value": "规划验收区",
+            "status": "observed",
+            "sources": [
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-15 16:51:17",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "dataType": "string",
+            "objectId": "OA-e41f154f221723abe6951df6",
+            "objectType": "oa_795827e4",
+            "observedAt": "2026-11-15T08:51:17.250669+00:00"
+          }
+        },
+        "truth": "true",
+        "sources": [
+          {
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 16:51:17",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "version": 2,
+        "children": [
+          {
+            "fact": {
+              "field": "location",
+              "label": "办公位置",
+              "value": "规划验收区",
+              "status": "observed",
+              "sources": [
+                {
+                  "table": "office_business_assets",
+                  "readAt": "2026-11-15 16:51:17",
+                  "readMode": "sql",
+                  "objectType": "oa_795827e4",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "dataType": "string",
+              "objectId": "OA-e41f154f221723abe6951df6",
+              "objectType": "oa_795827e4",
+              "observedAt": "2026-11-15T08:51:17.250669+00:00"
+            },
+            "kind": "field",
+            "field": "location",
+            "truth": "true",
+            "reason": null,
+            "expected": "",
+            "operator": "notNull",
+            "evidenceKey": "location"
+          },
+          {
+            "fact": {
+              "field": "location",
+              "label": "办公位置",
+              "value": "规划验收区",
+              "status": "observed",
+              "sources": [
+                {
+                  "table": "office_business_assets",
+                  "readAt": "2026-11-15 16:51:17",
+                  "readMode": "sql",
+                  "objectType": "oa_795827e4",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "dataType": "string",
+              "objectId": "OA-e41f154f221723abe6951df6",
+              "objectType": "oa_795827e4",
+              "observedAt": "2026-11-15T08:51:17.250669+00:00"
+            },
+            "kind": "field",
+            "field": "location",
+            "truth": "true",
+            "reason": null,
+            "expected": "",
+            "operator": "ne",
+            "evidenceKey": "location"
+          }
+        ],
+        "complete": true,
+        "objectId": "OA-e41f154f221723abe6951df6",
+        "condition": "BC-d4b3c9ea13e54d338ffe",
+        "objectType": "oa_795827e4",
+        "observedAt": "2026-11-15T08:51:17.250669+00:00",
+        "conditionName": "资产位置已登记",
+        "observationId": "CO-c321a00a1865406181ec00424c99066c",
+        "conditionCodes": [
+          "BC-d4b3c9ea13e54d338ffe"
+        ],
+        "unresolvedFacts": [],
+        "semanticsVersion": 2,
+        "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+        "definitionVersions": [
+          {
+            "id": "BC-d4b3c9ea13e54d338ffe",
+            "version": 2
+          }
+        ],
+        "globalDependencyObjectTypes": []
+      },
+      "expected": true,
+      "operator": "eq",
+      "observedAt": "2026-11-15T08:51:17.226075+00:00",
+      "eventRevision": 1
+    },
+    "goalRevision": 1,
+    "reportStatus": "delivered",
+    "aiExplanation": "已重新读取实际业务状态，全部固定验收条件满足。"
+  },
+  "budget": {
+    "limit": 512,
+    "used": 2,
+    "remaining": 510,
+    "expiresAt": null,
+    "durationMinutes": 30,
+    "modelLimit": 64,
+    "modelUsed": 3,
+    "modelRemaining": 61,
+    "toolLimit": 256,
+    "toolUsed": 0,
+    "toolRemaining": 256
+  },
+  "error": null,
+  "evidenceUnavailable": null,
+  "createdAt": "2026-11-15 16:48:33",
+  "updatedAt": "2026-11-15 16:51:17"
+}

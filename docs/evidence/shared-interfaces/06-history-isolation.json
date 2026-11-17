@@ -1,0 +1,91 @@
+{
+  "checks": [
+    {
+      "ontology": 10,
+      "url": "/api/ontology/v1/object-interfaces?ver=v2026.11.16&page=1&size=10",
+      "status": 200,
+      "data": {
+        "items": [],
+        "total": 0,
+        "page": 1,
+        "size": 10
+      }
+    },
+    {
+      "ontology": 10,
+      "url": "/api/ontology/v1/object-interfaces/ReadableAssetVerify?ver=v2026.11.16",
+      "status": 404,
+      "data": {
+        "code": "NOT_FOUND",
+        "message": "该定义在指定历史版本中不存在",
+        "details": {
+          "id": "ReadableAssetVerify"
+        },
+        "requestId": "6988ad555bef476798547c8bb26e5639"
+      }
+    },
+    {
+      "ontology": 10,
+      "url": "/api/ontology/v1/object-interfaces/ReadableAssetVerify?ver=v2026.11.19",
+      "status": 200,
+      "data": {
+        "id": "ReadableAssetVerify",
+        "name": "可读资产共享接口验收",
+        "description": "统一读取设备分数与ES温度，保留具体类型和身份，复用同一读数规则",
+        "properties": [
+          {
+            "required": true,
+            "propertyId": "shared_reading_verify"
+          },
+          {
+            "required": false,
+            "propertyId": "shared_state_verify"
+          }
+        ],
+        "resolvedProperties": [
+          {
+            "id": "shared_reading_verify",
+            "name": "共享读数验收",
+            "type": "number",
+            "unit": "",
+            "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+            "required": true
+          },
+          {
+            "id": "shared_state_verify",
+            "name": "共享状态验收",
+            "type": "string",
+            "unit": "",
+            "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+            "required": false
+          }
+        ],
+        "implementations": [],
+        "rules": [],
+        "lockVersion": 0
+      }
+    },
+    {
+      "ontology": 10,
+      "url": "/api/ontology/v1/object-interfaces/ReadableAssetVerify/rules?ver=v2026.11.19",
+      "status": 200,
+      "data": {
+        "items": [],
+        "interfaceLockVersion": 0
+      }
+    },
+    {
+      "ontology": 13,
+      "url": "/api/ontology/v1/object-interfaces/ReadableAssetVerify",
+      "status": 404,
+      "data": {
+        "code": "NOT_FOUND",
+        "message": "对象接口不存在",
+        "details": null,
+        "requestId": "3730bd353d564aa5803e9b2f2c3748a5"
+      }
+    }
+  ],
+  "passed": true,
+  "backendTestsRun": false
+}

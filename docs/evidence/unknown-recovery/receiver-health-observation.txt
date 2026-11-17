@@ -1,0 +1,1 @@
+- generic: "{\"status\":\"ready\",\"ontologyId\":10,\"synthetic\":true,\"postDelaySeconds\":0,\"receipts\":2,\"posts\":2,\"writes\":1,\"queries\":0,\"queryCounterScope\":\"current process\"}"

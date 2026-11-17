@@ -11,6 +11,7 @@ import { useReadonly } from '@/composables/useReadonly';
 import { useConfirmStore } from '@/stores/confirm';
 import { applyModelChange, fetchCurrentAfterWrite } from '@/api/static';
 import ActionExecutionEditor from './ActionExecutionEditor.vue';
+import ConditionReferencePicker from './ConditionReferencePicker.vue';
 import HttpEndpointSelect from './HttpEndpointSelect.vue';
 import PayloadSchemaEditor from '../PayloadSchemaEditor.vue';
 import type { ActionParam, ActionType } from '@/mock/actionEvent';
@@ -39,6 +40,7 @@ const loading = ref(false);
 const error = ref('');
 const saveError = ref('');
 const savedState = ref('');
+const initialState = ref('');
 const fingerprint = computed(() => JSON.stringify([form, rows]));
 const saved = computed(() => !!savedState.value && savedState.value === fingerprint.value);
 const baseline: Record<string, DraftRow[]> = {};
@@ -46,7 +48,13 @@ const crId = ref('');
 const version = ref<number>();
 const loadedKey = ref('');
 const activeTab = ref('def');
-const executionEditors = ref<{ validate: () => boolean }[]>([]);
+const selectedRows = reactive<Record<string, number>>({});
+const rowIds = new WeakMap<object, symbol>();
+function rowId(row: object) {
+  if (!rowIds.has(row)) rowIds.set(row, Symbol());
+  return rowIds.get(row)!;
+}
+const executionEditors = ref<{ validate: () => boolean; section: string; row: Record<string, any> }[]>([]);
 const newAction = computed(() => ({ ...form, id: form.api, target: objects.value.find(o => o.id === form.targetKind)?.name ?? '', targetApi: objects.value.find(o => o.id === form.targetKind)?.api ?? '' }) as ActionType);
 const label = computed(() => props.kind === 'action' ? '动作类型' : '事件类型');
 const validContext = computed(() => loadedKey.value === actionContextKey());
@@ -106,7 +114,8 @@ async function load() {
   owners.value = []; objects.value = []; rules.value = []; crId.value = ''; version.value = undefined;
   for (const k of Object.keys(form)) delete form[k];
   Object.assign(form, { name: '', api: createDefinitionCode(props.kind), group: '', targetKind: null, objKind: null, owner: '', desc: '', source: '外部系统', sourceRef: '', ruleId: null, retention: '30 天', runners: '', approval: '免审', dedupKey: '', dedupWindow: '24 小时', delivery: '', ordering: '' });
-  for (const section of Object.keys(props.rowForms)) rows[section] = [];
+  for (const section of Object.keys(props.rowForms)) { rows[section] = []; selectedRows[section] = 0; }
+  initialState.value = fingerprint.value;
   const options = { readonlyParams: false, headers: { 'X-Demo-As': ctx.demoAs ?? '', 'X-Ontology-Id': ctx.ontologyId ?? '' }, query: { ver: ctx.ver, previewAs: ctx.previewAs } };
   try {
     lockVersion.value = (await fetchCurrentAfterWrite()).lockVersion;
@@ -125,6 +134,7 @@ async function load() {
     }
     owners.value = people; objects.value = all.filter(o => !o.status || o.status === '已发布');
     form.owner = people.find(u => u.id === ctx.demoAs)?.id ?? '';
+    initialState.value = fingerprint.value;
     if (props.kind === 'action' && props.assistantDraft) for (const field of ['name', 'api', 'group', 'targetKind', 'desc']) {
       if (typeof props.assistantDraft[field] === 'string') form[field] = props.assistantDraft[field];
     }
@@ -181,8 +191,17 @@ watch(() => form.source, async source => {
   } catch (e) { if (key === actionContextKey()) message.error(`来源规则读取失败：${crErrText(e)}`); }
 });
 async function remove(section: string, index: number) {
-  if (readonly.value || busy.value) return;
-  if (await confirm.ask({ title: '删除草稿条目', target: `${props.rowForms[section].title} · ${rowKey(section, rows[section][index])}`, impact: '保存草稿后生效' })) rows[section].splice(index, 1);
+  if (readonly.value || busy.value || loading.value || !validContext.value) return;
+  const key = actionContextKey(), row = rows[section][index];
+  if (await confirm.ask({ title: '删除草稿条目', target: `${props.rowForms[section].title} · ${rowKey(section, row)}`, impact: '保存草稿后生效' }) && open.value && key === actionContextKey() && rows[section][index] === row && !readonly.value && !busy.value) {
+    rows[section].splice(index, 1);
+    selectedRows[section] = Math.max(0, Math.min(selectedRows[section], rows[section].length - 1));
+  }
+}
+function addRow(section: string) {
+  if (readonly.value || busy.value || loading.value || !validContext.value || (section === 'config' && rows[section].length)) return;
+  rows[section].push(section === 'config' ? { sysId: null, endpoint: '—', idemKey: '' } : props.rowForms[section].blank());
+  selectedRows[section] = rows[section].length - 1;
 }
 function mergeRows(base: DraftRow[], local: DraftRow[], remote: DraftRow[]): DraftRow[] {
   const encode = (row?: DraftRow) => JSON.stringify(row, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -200,7 +219,12 @@ function mergeRows(base: DraftRow[], local: DraftRow[], remote: DraftRow[]): Dra
 }
 async function save() {
   if (!canSave.value || lockVersion.value === undefined) return;
-  if (props.kind === 'action' && executionEditors.value.some(editor => !editor.validate())) { message.error('请检查本体编辑或副作用的映射配置'); return; }
+  const invalidEditor = props.kind === 'action' ? executionEditors.value.find(editor => !editor.validate()) : undefined;
+  if (invalidEditor) {
+    activeTab.value = invalidEditor.section;
+    selectedRows[invalidEditor.section] = rows[invalidEditor.section].indexOf(invalidEditor.row);
+    message.error('请检查本体编辑或副作用的映射配置'); return;
+  }
   const key = actionContextKey(), id = String(form.api);
   if (crId.value) { message.error('历史草稿不能直接保存，请先处理该草稿'); return; }
   saveError.value = '';
@@ -219,7 +243,9 @@ async function save() {
 
 async function close() {
   if (busy.value) return;
-  if (!saved.value && (form.api || form.name) && !await confirm.ask({ title: '关闭新建表单', target: label.value, impact: '未保存输入将丢失；已入库的草稿仍保留' })) return;
+  const key = actionContextKey(), state = fingerprint.value;
+  if (fingerprint.value !== (savedState.value || initialState.value) && !await confirm.ask({ title: '关闭新建表单', target: label.value, impact: '未保存输入将丢失；已入库的草稿仍保留' })) return;
+  if (!open.value || busy.value || key !== actionContextKey() || state !== fingerprint.value) return;
   open.value = false;
   if (route.query.createType) await router.replace({ query: { ...route.query, createType: undefined, createCr: undefined } });
 }
@@ -239,27 +265,35 @@ async function close() {
               <DefinitionCodeInput v-if="f.k === 'api'" v-model:value="form[f.k]" :disabled="!!crId || readonly || busy || loading || !validContext" />
               <a-select v-else-if="f.kind === 'select'" v-model:value="form[f.k]" :options="choices(f)" allow-clear show-search option-filter-prop="label" />
               <a-textarea v-else-if="f.kind === 'textarea'" v-model:value="form[f.k]" :rows="3" :maxlength="4000" />
-              <a-input v-else v-model:value="form[f.k]" :maxlength="['name', 'api'].includes(f.k) ? 64 : f.k === 'group' ? 32 : 64" :disabled="f.k === 'api' && !!crId" :placeholder="f.k === 'api' ? '英文字母、数字和下划线，以字母或下划线开头' : undefined" />
+              <a-input v-else v-model:value="form[f.k]" :maxlength="['name', 'api'].includes(f.k) ? 64 : f.k === 'group' ? 32 : 64" />
             </a-form-item>
           </a-form>
         </a-tab-pane>
-        <a-tab-pane v-for="(spec, section) in rowForms" :key="section" :tab="spec.title">
-          <div v-for="(row, index) in rows[section]" :key="index" class="nt-row">
-            <div class="nt-row-head t-14 fw-600"><span>{{ spec.title }} {{ index + 1 }}</span><a-button type="text" danger :disabled="readonly || busy" @click="remove(String(section), index)">移除</a-button></div>
-            <ActionExecutionEditor v-if="kind === 'action' && (section === 'edits' || section === 'effects')" ref="executionEditors" v-model="rows[section][index]" :section="section" :action="newAction" :params="(rows.params ?? []) as ActionParam[]" />
+        <a-tab-pane v-for="(spec, section) in rowForms" :key="section" :tab="spec.title" force-render>
+          <div class="nt-row-tools">
+            <a-select v-if="rows[section]?.length" v-model:value="selectedRows[section]" :aria-label="`选择${spec.title}`" show-search option-filter-prop="label" :options="rows[section].map((row, index) => ({ value: index, label: String(row.name || row.api || row.target || `${spec.title} ${index + 1}`) }))" />
+            <a-button :disabled="readonly || busy || loading || !validContext || (section === 'config' && rows[section]?.length > 0)" @click="addRow(String(section))"><PlusOutlined />添加{{ spec.title }}</a-button>
+          </div>
+          <a-empty v-if="!rows[section]?.length" :description="`暂无${spec.title}`" :image-style="{ height: '40px' }" />
+          <div v-for="(row, index) in rows[section]" v-show="selectedRows[section] === index" :key="rowId(row)" class="nt-row">
+            <div class="nt-row-head t-14 fw-600"><span>{{ row.name || spec.title }}</span><a-button type="text" danger :disabled="readonly || busy || loading || !validContext" @click="remove(String(section), index)">移除</a-button></div>
+            <ActionExecutionEditor v-if="kind === 'action' && (section === 'edits' || section === 'effects')" ref="executionEditors" v-model="rows[section][index]" :disabled="readonly || busy || loading || !validContext" :section="section" :action="newAction" :params="(rows.params ?? []) as ActionParam[]" />
             <a-form v-else layout="vertical" class="nt-grid" :disabled="readonly || busy || loading || !validContext">
+              <a-form-item v-if="kind === 'action' && section === 'conds'" class="nt-wide" label="引用业务条件（可选）">
+                <ConditionReferencePicker v-model:value="row.expr" :object-type="form.targetKind" :disabled="readonly || busy || loading || !validContext"
+                  @selected="condition => Object.assign(row, { kind: '上下文对象', name: row.name || '核验已发布业务条件', fail: '未满足：' + condition.name })" />
+              </a-form-item>
               <a-form-item v-for="f in spec.fields()" :key="f.k" :label="f.label" :required="f.required && f.k !== 'api'">
-                <HttpEndpointSelect v-if="kind === 'action' && section === 'config' && f.k === 'endpoint'" v-model="rows[section][index]" />
+                <HttpEndpointSelect v-if="kind === 'action' && section === 'config' && f.k === 'endpoint'" v-model="rows[section][index]" :disabled="readonly || busy || loading || !validContext" />
                 <DefinitionCodeInput v-else-if="f.k === 'api'" v-model:value="row[f.k]" :disabled="readonly || busy || loading || !validContext" />
                 <a-select v-else-if="f.kind === 'select'" v-model:value="row[f.k]" :options="rowChoices(section, f)" />
                 <a-switch v-else-if="f.kind === 'switch'" v-model:checked="row[f.k]" />
                 <a-textarea v-else-if="f.kind === 'textarea'" v-model:value="row[f.k]" :rows="2" />
-                <a-input v-else v-model:value="row[f.k]" :disabled="section === 'config' && !row.sysId" />
+                <a-input v-else v-model:value="row[f.k]" :disabled="readonly || busy || loading || !validContext || (section === 'config' && !row.sysId)" />
               </a-form-item>
             </a-form>
             <PayloadSchemaEditor v-if="kind === 'event' && section === 'payload'" :node="row" :disabled="readonly || busy || loading || !validContext" />
           </div>
-          <a-button type="dashed" block :disabled="readonly || busy || loading || (section === 'config' && rows[section]?.length > 0)" @click="rows[section].push(section === 'config' ? { sysId: null, endpoint: '—', idemKey: '' } : spec.blank())"><PlusOutlined />添加{{ spec.title }}</a-button>
         </a-tab-pane>
       </a-tabs>
     </a-spin>
@@ -272,7 +306,9 @@ async function close() {
 <style scoped>
 .nt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; }
 .nt-wide { grid-column: 1 / -1; }
-.nt-row { padding: 20px; margin-bottom: 16px; border: var(--border); border-radius: var(--radius); }
+.nt-row { padding: 16px; border: var(--border); border-radius: var(--radius); }
+.nt-row-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.nt-row-tools :deep(.ant-select) { flex: 1; min-width: 160px; }
 .nt-row-head, .nt-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .nt-row-head { margin-bottom: 12px; }
 .nt-footer { justify-content: flex-end; }

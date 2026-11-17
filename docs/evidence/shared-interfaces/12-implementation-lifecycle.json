@@ -1,0 +1,198 @@
+{
+  "steps": [
+    {
+      "name": "remove-implementation",
+      "data": {
+        "id": "ReadableAssetVerify",
+        "name": "可读资产共享接口验收",
+        "description": "统一读取设备分数与ES温度，保留具体类型和身份，复用同一读数规则",
+        "properties": [
+          {
+            "required": true,
+            "propertyId": "shared_reading_verify"
+          },
+          {
+            "required": false,
+            "propertyId": "shared_state_verify"
+          }
+        ],
+        "resolvedProperties": [
+          {
+            "id": "shared_reading_verify",
+            "name": "共享读数验收",
+            "type": "number",
+            "unit": "",
+            "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+            "required": true
+          },
+          {
+            "id": "shared_state_verify",
+            "name": "共享状态验收",
+            "type": "string",
+            "unit": "",
+            "description": "共享接口真实前端验收，复用现有合成源，不修改源记录",
+            "required": false
+          }
+        ],
+        "implementations": [
+          {
+            "objectType": "ReliabilityDevice",
+            "mapping": {
+              "shared_state_verify": "status",
+              "shared_reading_verify": "score"
+            },
+            "name": "可靠性验收设备",
+            "properties": [
+              {
+                "api": "id",
+                "name": "Id",
+                "type": "number",
+                "unit": ""
+              },
+              {
+                "api": "name",
+                "name": "Name",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "status",
+                "name": "Status",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "score",
+                "name": "Score",
+                "type": "number",
+                "unit": ""
+              }
+            ]
+          },
+          {
+            "objectType": "MirrorDeviceObservation",
+            "mapping": {
+              "shared_state_verify": "state",
+              "shared_reading_verify": "temperature"
+            },
+            "name": "镜像设备 ES 状态",
+            "properties": [
+              {
+                "api": "_id",
+                "name": "文档编号",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "active",
+                "name": "active",
+                "type": "boolean",
+                "unit": ""
+              },
+              {
+                "api": "device_id",
+                "name": "device_id",
+                "type": "number",
+                "unit": ""
+              },
+              {
+                "api": "group_kind",
+                "name": "group_kind",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "nullable_text",
+                "name": "nullable_text",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "observed_at",
+                "name": "observed_at",
+                "type": "datetime",
+                "unit": ""
+              },
+              {
+                "api": "record_id",
+                "name": "record_id",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "state",
+                "name": "state",
+                "type": "string",
+                "unit": ""
+              },
+              {
+                "api": "temperature",
+                "name": "temperature",
+                "type": "number",
+                "unit": ""
+              }
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "id": "reading_high",
+            "name": "共享读数高值验收",
+            "description": "",
+            "logic": "且",
+            "conditions": [
+              {
+                "propertyId": "shared_reading_verify",
+                "op": ">=",
+                "value": 45
+              }
+            ],
+            "trigger": {
+              "kind": "定时",
+              "cron": "0 8 * * *",
+              "timezone": "Asia/Shanghai",
+              "catchupMinutes": 0,
+              "events": {}
+            },
+            "output": "告警",
+            "level": "中",
+            "dedupe": "",
+            "cooldown": "不重复",
+            "enabled": true,
+            "bindings": {},
+            "compiledRules": [
+              {
+                "objectType": "ReliabilityDevice",
+                "ruleId": "IR-8e974a76a7f18905db07d9da9ba71",
+                "name": "共享读数高值验收 · 可靠性验收设备"
+              },
+              {
+                "objectType": "MirrorDeviceObservation",
+                "ruleId": "IR-c07ef15855bf098b0366d304622e3",
+                "name": "共享读数高值验收 · 镜像设备 ES 状态"
+              }
+            ]
+          }
+        ],
+        "lockVersion": 11,
+        "ver": "v2026.11.33"
+      }
+    },
+    {
+      "name": "removed-rule-stopped",
+      "ruleId": "IR-69f36df193af1058e1ceece8123c8",
+      "status": "已停用",
+      "version": 3,
+      "queryTotal": 7
+    },
+    {
+      "name": "readd-same-rule-identity",
+      "ruleId": "IR-69f36df193af1058e1ceece8123c8",
+      "status": "已发布",
+      "version": 4,
+      "queryTotal": 10
+    }
+  ],
+  "backendTestsRun": false,
+  "passed": true
+}

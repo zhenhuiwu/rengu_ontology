@@ -1,0 +1,103 @@
+{
+  "ontology": 10,
+  "steps": [
+    {
+      "name": "plain-dictionary-and-knowledge",
+      "question": "可用的验收高分设备有哪些？给我编号和分数。",
+      "elapsedMs": 3169,
+      "turn": {
+        "id": "S0028-T001",
+        "kind": "answer",
+        "time": "2026-11-07 01:56:51",
+        "question": "可用的验收高分设备有哪些？给我编号和分数。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 2,
+                "c1": 40
+              },
+              {
+                "c0": 3,
+                "c1": 45
+              }
+            ],
+            "paged": false,
+            "title": "可用的验收高分设备有哪些？给我编号和分数。",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "编号"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "分数"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "pinnable": true
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "session": "S0028"
+}

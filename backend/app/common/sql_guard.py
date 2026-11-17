@@ -426,7 +426,7 @@ _BOUND_TTL = 30.0
 _BOUND_VERSION: dict[int, int] = {}
 _BINDING_TABLES = frozenset({
     "object_type", "property", "governed_binding", "external_read_binding",
-    "external_mirror_state", "datasource", "link_type",
+    "external_mirror_state", "datasource", "link_type", "qa_goal_profile", "office_profile",
 })
 
 
@@ -516,6 +516,8 @@ async def load_governed_tables(session: Any, ontology_id: int | None = None) -> 
     from app.modules.data.external_mirror import governed_mirrors
     from app.modules.data.governed_binding import load_bindings
     dynamic, blocked = await load_bindings(session, oid)
+    from app.modules.office.ontology_binding import bindings as office_bindings
+    dynamic.update(await office_bindings(session, oid))
     static = _resolve(session.info["governed_binding"][1], oid)
     mirrors, gaps = await governed_mirrors(
         session, oid,

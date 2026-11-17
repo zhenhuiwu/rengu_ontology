@@ -214,7 +214,7 @@ async function toggleSens(p: ObjProp) {
 </template>
 
 <style scoped>
-.ot-body { flex: 1; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ot-body { flex: 1; min-height: 0; min-width: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
 .pm-tool { display: flex; align-items: center; gap: 12px; flex: none; }
 .pm-sp { flex: 1; }
 .pm-tag { margin-inline: 8px 0; }

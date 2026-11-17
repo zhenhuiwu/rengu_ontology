@@ -1,0 +1,113 @@
+{
+  "backendTestsRun": false,
+  "graph": {
+    "status": 200,
+    "data": {
+      "root": "[\"runtime\",\"query\",\"S0038-T001\"]",
+      "nodes": [
+        {
+          "id": "[\"runtime\",\"query\",\"S0038-T001\"]",
+          "kind": "query",
+          "code": "S0038-T001",
+          "name": "问数运行 S0038-T001",
+          "status": "done",
+          "version": "v2026.11.46",
+          "at": "2026-11-07 19:50:39",
+          "detail": {
+            "kind": "answer",
+            "elapsedMs": 8234,
+            "sourceEvidence": "已保存实际来源观察"
+          }
+        },
+        {
+          "id": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]:0:0ad716588f8123fd\"]",
+          "kind": "source_observation",
+          "code": "[\"runtime\",\"query\",\"S0038-T001\"]:0:0ad716588f8123fd",
+          "name": "ReliabilityDevice · 读取水位",
+          "status": "full",
+          "version": null,
+          "at": null,
+          "detail": {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "bindingVersion": 1,
+            "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+            "dataVersion": 30,
+            "scanId": 40,
+            "mirrorRunId": 40,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "baselinePending": false,
+            "readAt": "2026-11-07 19:50:39",
+            "dataUpdatedAt": "2026-11-07 17:02:36",
+            "dataCheckedAt": "2026-11-07 17:02:36",
+            "dataPublishedAt": "2026-11-07 17:02:36"
+          }
+        },
+        {
+          "id": "[\"runtime\",\"source_run\",\"mirror:40\"]",
+          "kind": "source_run",
+          "code": "mirror:40",
+          "name": "同步运行 #40",
+          "status": "succeeded",
+          "version": null,
+          "at": "2026-11-07 17:02:36",
+          "detail": {
+            "complete": true
+          }
+        },
+        {
+          "id": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]:1:17e1e10f12e98694\"]",
+          "kind": "source_observation",
+          "code": "[\"runtime\",\"query\",\"S0038-T001\"]:1:17e1e10f12e98694",
+          "name": "MirrorDeviceObservation · 读取水位",
+          "status": "observed",
+          "version": null,
+          "at": null,
+          "detail": {
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-002",
+            "index": "rengu-es-multisource-mw5485sf",
+            "bindingVersion": 1,
+            "readAt": "2026-11-07 19:50:39"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"query\\\\\\\",\\\\\\\"S0038-T001\\\\\\\"]:0:0ad716588f8123fd\\\"]\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]\",\"persisted dataSources watermark\"]",
+          "source": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]:0:0ad716588f8123fd\"]",
+          "target": "[\"runtime\",\"query\",\"S0038-T001\"]",
+          "kind": "reads",
+          "evidence": "persisted dataSources watermark"
+        },
+        {
+          "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_run\\\",\\\"mirror:40\\\"]\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"query\\\\\\\",\\\\\\\"S0038-T001\\\\\\\"]:0:0ad716588f8123fd\\\"]\",\"external_mirror_run.id = observed mirrorRunId\"]",
+          "source": "[\"runtime\",\"source_run\",\"mirror:40\"]",
+          "target": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]:0:0ad716588f8123fd\"]",
+          "kind": "observed",
+          "evidence": "external_mirror_run.id = observed mirrorRunId"
+        },
+        {
+          "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"query\\\\\\\",\\\\\\\"S0038-T001\\\\\\\"]:1:17e1e10f12e98694\\\"]\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]\",\"persisted dataSources watermark\"]",
+          "source": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]:1:17e1e10f12e98694\"]",
+          "target": "[\"runtime\",\"query\",\"S0038-T001\"]",
+          "kind": "reads",
+          "evidence": "persisted dataSources watermark"
+        }
+      ],
+      "unresolved": [],
+      "scope": "runtime",
+      "notes": [
+        "状态来自真实运行记录，关联只说明已记录的发生关系。执行中、失败、结果未知均不代表业务成功。",
+        "来源水位取运行保存的快照；未保存的历史运行或指标试算不会推测补齐。最多显示100个节点。"
+      ]
+    }
+  },
+  "detail": "{\n  \"objectType\": \"ReliabilityDevice\",\n  \"mode\": \"mirror\",\n  \"status\": \"succeeded\",\n  \"bindingVersion\": 1,\n  \"bindingSignature\": \"31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce\",\n  \"dataVersion\": 30,\n  \"scanId\": 40,\n  \"mirrorRunId\": 40,\n  \"mirrorCompleteness\": \"full\",\n  \"deletionsAligned\": true,\n  \"baselinePending\": false,\n  \"readAt\": \"2026-11-07 19:50:39\",\n  \"dataUpdatedAt\": \"2026-11-07 17:02:36\",\n  \"dataCheckedAt\": \"2026-11-07 17:02:36\",\n  \"dataPublishedAt\": \"2026-11-07 17:02:36\"\n}",
+  "passed": true
+}

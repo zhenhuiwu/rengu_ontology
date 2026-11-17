@@ -20,9 +20,17 @@ from app.modules.integration import models as _integration  # noqa: F401
 from app.modules.interfaces import models as _interfaces  # noqa: F401
 from app.modules.notifications import models as _notifications  # noqa: F401
 from app.modules.ontology import models as _ontology  # noqa: F401
+from app.modules.office import models as _office  # noqa: F401
 from app.modules.qa import models as _qa  # noqa: F401
+from app.modules.qa import task_models as _qa_tasks  # noqa: F401
+from app.modules.qa import quality_trigger_models as _qa_quality_triggers  # noqa: F401
+from app.modules.qa import resource_models as _qa_resources  # noqa: F401
+from app.modules.qa import goal_models as _qa_goals  # noqa: F401
+from app.modules.semantics import models as _semantics  # noqa: F401
 from app.modules.static import models as _static  # noqa: F401
 from app.modules.static import metric_execution_models as _metric_inputs  # noqa: F401
 from app.modules.versioning import models as _versioning  # noqa: F401
+
+from app.modules.qa import queue_models as _assistant_queue  # noqa: F401
 
 __all__ = ["Base"]

@@ -1,0 +1,9 @@
+{
+  "url": "http://localhost:5280/use/qa/workbench?ontology=13&session=S0007",
+  "body": "使用/\n操作中心/\n智能助手\n智能助手\n新建会话\n历史会话7\n全部时间\n今天\n开始新问题：查询MirrorDevice\n开始新问题：统计MirrorDevice\n仅查询MirrorDeviceObser\n开始新的问题：只查MirrorDevic\n仅查询MirrorDeviceObser\n新会话\n仅查询MirrorDeviceObser\n2026-11-07 02:08:59\n开始新问题：查询MirrorDeviceObservation中temperature不低于10且不高于20，并排除temperature等于20的记录，仅列record_id和temperature，record_id升序，不限时间。\na\n查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。\n表格\n柱状图\n折线图\n共 1 行\n记录ID\t温度\n\n \n\t\n \n\nM1-OLD\t10\n数据来源Elasticsearch\n2026-11-07 02:09:03\n只把temperature下限改为20，其他要求不变。\na\n没有查到符合条件的数据，可以换个时间范围或条件再问。\n无数据\n数据来源Elasticsearch\n发送",
+  "button": {
+    "disabled": true,
+    "title": null
+  },
+  "inert": false
+}

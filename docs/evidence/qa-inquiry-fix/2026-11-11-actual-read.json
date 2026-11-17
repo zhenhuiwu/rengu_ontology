@@ -1,0 +1,58 @@
+{
+  "date": "2026-11-11",
+  "ontologyId": 6,
+  "relationId": "L-0001",
+  "sessionId": "S0027",
+  "turnId": "S0027-T001",
+  "storedTurns": 1,
+  "checks": {
+    "核查范围": "sim_plt_platform（本地）与 eqp_equipment（镜像）按 equip_id 关联",
+    "核验平台数": 59,
+    "核验装备型号数": 9,
+    "平台数据时间": "2026-11-05 19:53:37",
+    "装备数据时间说明": "装备类型表无更新时间列（镜像来源，更新时间以数据源元信息为准）",
+    "缺失关联键数量": 0,
+    "缺失关联键代表记录": "无",
+    "重复目标键数量": 0,
+    "重复目标键代表记录": "无",
+    "悬空外键数量": 0,
+    "找不到对应装备的代表记录": "无",
+    "平台主键重复数": 0
+  },
+  "sources": [
+    {
+      "objectType": "EqpEquipment",
+      "readAt": "2026-11-11 09:49:52",
+      "dataVersion": 12467,
+      "dataUpdatedAt": "2026-11-06 08:38:07",
+      "dataCheckedAt": "2026-11-06 08:38:07",
+      "mirrorCompleteness": "full",
+      "deletionsAligned": true,
+      "baselinePending": false,
+      "cdcPhase": "reconnecting"
+    },
+    {
+      "objectType": "PltPlatform",
+      "sourceType": "PostgreSQL",
+      "readMode": "sql",
+      "readAt": "2026-11-11 09:49:52"
+    }
+  ],
+  "requestId": "17cd8b182da44576aa1a902c08d42287",
+  "elapsedMs": 58625,
+  "modelTransportRetries": 1,
+  "modelConfigChanged": false,
+  "queryPath": "SQL; optimized independent semantic branch not selected on this run",
+  "previousFailure": {
+    "requestId": "d0416e4d18524e30968440d7c0491bc5",
+    "code": "QA_LLM_FAILED",
+    "reason": "APITimeoutError",
+    "semanticPromptChars": 50041,
+    "storedTurns": 0
+  },
+  "businessActionsExecuted": false,
+  "migrationsApplied": false,
+  "oldInternalErrorTraceCaptured": false,
+  "modelGenerations": 1,
+  "modelPhysicalAttempts": 2
+}

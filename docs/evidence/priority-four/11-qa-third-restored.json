@@ -1,0 +1,74 @@
+{
+  "backendTestsRun": false,
+  "ontology": 10,
+  "sessionId": "S0041",
+  "turnIds": [
+    "S0041-T001",
+    "S0041-T002",
+    "S0041-T003"
+  ],
+  "thirdExecution": {
+    "status": 200,
+    "data": {
+      "turnId": "S0041-T003",
+      "steps": [
+        {
+          "id": "base",
+          "object": "ReliabilityDevice",
+          "name": "可靠性验收设备",
+          "condition": "\"Id\" = 1",
+          "latest": null,
+          "navigation": null,
+          "rows": 1,
+          "readAt": "2026-11-08 23:11:50"
+        },
+        {
+          "id": "obs",
+          "object": "MirrorDeviceObservation",
+          "name": "镜像设备 ES 状态",
+          "condition": "\"observed_at\" >= '2026-11-02T00:00:00+08:00' AND \"observed_at\" < '2026-11-08T23:11:43+08:00'",
+          "latest": {
+            "key": "device_id",
+            "time": "observed_at"
+          },
+          "navigation": {
+            "fromStep": "base",
+            "relationId": "L-ES-MIRROR-001"
+          },
+          "rows": 1,
+          "readAt": "2026-11-08 23:11:50"
+        }
+      ],
+      "filters": [],
+      "complete": true,
+      "skills": [
+        {
+          "id": "ontology-semantics",
+          "revision": "cfa0605d8db90432"
+        },
+        {
+          "id": "query-continuation",
+          "revision": "43da5f08371a2af7"
+        },
+        {
+          "id": "sql-sources",
+          "revision": "dd6bb15cef831b84"
+        },
+        {
+          "id": "elasticsearch-native",
+          "revision": "cfe1652096f5b6f3"
+        },
+        {
+          "id": "federated-navigation",
+          "revision": "112971403713d6c5"
+        },
+        {
+          "id": "empty-result-grounding",
+          "revision": "a6cc6866ff7227d5"
+        }
+      ]
+    }
+  },
+  "restored": true,
+  "passed": true
+}

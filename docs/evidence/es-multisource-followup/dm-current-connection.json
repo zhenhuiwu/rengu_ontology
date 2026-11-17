@@ -1,0 +1,12 @@
+{
+  "savedConnection": {
+    "status": 200,
+    "data": {
+      "time": "2026-11-06 23:57",
+      "ok": false,
+      "ms": 1104,
+      "msg": "连接失败：达梦建立连接失败（错误代码 -70019）"
+    }
+  },
+  "note": "TCP port reachable in separate connection-only probe; no source table read or source write was performed."
+}

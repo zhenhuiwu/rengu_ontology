@@ -1,0 +1,200 @@
+{
+  "steps": [
+    {
+      "id": "metric_empty_count_verify",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_empty_count_verify",
+          "version": "v1",
+          "formula": "ordersA",
+          "rows": [
+            {
+              "date": "当前",
+              "value": "0"
+            }
+          ],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [],
+            "measures": [
+              "ordersA"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "crId": null,
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "5b040543b7b1e9c0d2d961fd4f965b6f3b665eeedb425bb40a0028c300a4f149",
+          "total": 1,
+          "page": 1,
+          "size": 10
+        }
+      }
+    },
+    {
+      "id": "metric_grain_verify",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_grain_verify",
+          "version": "v3",
+          "formula": "stores + COALESCE(ordersA, 0) + COALESCE(ordersB, 0)",
+          "rows": [
+            {
+              "date": "当前",
+              "value": null
+            }
+          ],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [],
+            "measures": [
+              "stores",
+              "ordersA",
+              "ordersB"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "crId": null,
+          "definitionVersion": "v3",
+          "dataMode": "current",
+          "executionContractDigest": "d8891f187c82aa3f00eaef42cecca72b61ab349d2c7db8611746ba72b0317053",
+          "total": 1,
+          "page": 1,
+          "size": 10
+        }
+      }
+    },
+    {
+      "name": "no-fabricated-dimension-group",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_empty_count_verify",
+          "version": "v1",
+          "formula": "ordersA",
+          "rows": [],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [
+              "city"
+            ],
+            "measures": [
+              "ordersA"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "crId": null,
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "5b040543b7b1e9c0d2d961fd4f965b6f3b665eeedb425bb40a0028c300a4f149",
+          "total": 0,
+          "page": 1,
+          "size": 10
+        }
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "passed": true
+}

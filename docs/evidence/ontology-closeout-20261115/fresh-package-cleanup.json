@@ -1,0 +1,15 @@
+{
+  "deletedWorkspace": {
+    "workersPaused": false,
+    "id": 24,
+    "code": "ontology-075e4a3db71e9d5b",
+    "name": "民用能力安装验收-1115",
+    "description": "本轮新能力包安装验收，使用空民用台账，不连接任何源库；验收后删除此临时空间。",
+    "domain": "asset-inventory",
+    "isDefault": false,
+    "role": "owner",
+    "lockVersion": 1
+  },
+  "observedAt": "2026-11-14T16:47:18.448Z",
+  "remainingText": "仁谷科技\nRenGu Technology\n选择本体工作空间\n当前本体\n工作空间\n使用\n构建\n管理\nA\nadmin\n平台/\n本体工作空间\n本体工作空间\n新建本体\n全部本体 19 个\n刷新\n本体\t领域\t描述\t自动化\t我的权限\t操作\n\n办公设备维修\noffice-38e12eda9bc7\n\toffice-maintenance\t独立的办公设备与维修工单工作空间\t已启用\t所有者\t\n进入本体\n更多\n共 19 条\n1\n2\n3\n自动 · 9 条/页"
+}

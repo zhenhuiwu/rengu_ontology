@@ -1,0 +1,523 @@
+{
+  "steps": [
+    {
+      "name": "query:metric_relation_verify",
+      "extra": {},
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_relation_verify",
+          "version": "v2",
+          "formula": "m1",
+          "rows": [
+            {
+              "date": "当前",
+              "value": "3725"
+            }
+          ],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "state",
+              "label": "设备状态",
+              "field": "base.status",
+              "type": "string"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [],
+            "measures": [
+              "m1",
+              "m2"
+            ]
+          },
+          "dataSources": [
+            {
+              "objectType": "ReliabilityDevice",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 36,
+              "dataVersion": 18,
+              "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+              "scanId": 36,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+            },
+            {
+              "objectType": "ReliabilityDeviceView",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 37,
+              "dataVersion": 14,
+              "bindingSignature": "277bf941a45788fcdefc2a447e317ad1b8b0745db113b33288a91e5e18da9272",
+              "scanId": 37,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+            }
+          ],
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "mirrorCompleteness": "full",
+          "crId": null,
+          "definitionVersion": "v2",
+          "dataMode": "current",
+          "executionContractDigest": "4ffe550412987a06360d09bc876e636db05449e612a28cf11cd460522bce6249",
+          "total": 1,
+          "page": 1,
+          "size": 10
+        }
+      }
+    },
+    {
+      "name": "query:metric_relation_verify",
+      "extra": {
+        "metricVersion": "v1"
+      },
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_relation_verify",
+          "version": "v1",
+          "formula": "m1 / m2",
+          "rows": [
+            {
+              "date": "当前",
+              "value": "1241.6666666666666667"
+            }
+          ],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "state",
+              "label": "设备状态",
+              "field": "base.status",
+              "type": "string"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [],
+            "measures": [
+              "m1",
+              "m2"
+            ]
+          },
+          "dataSources": [
+            {
+              "objectType": "ReliabilityDevice",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 36,
+              "dataVersion": 18,
+              "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+              "scanId": 36,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+            },
+            {
+              "objectType": "ReliabilityDeviceView",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 37,
+              "dataVersion": 14,
+              "bindingSignature": "277bf941a45788fcdefc2a447e317ad1b8b0745db113b33288a91e5e18da9272",
+              "scanId": 37,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+            }
+          ],
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "mirrorCompleteness": "full",
+          "crId": null,
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "e4f5dee3fa2cf92176440f37bec3c0a4b52c95d285b9724774ea6b6f617d92c8",
+          "total": 1,
+          "page": 1,
+          "size": 10
+        }
+      }
+    },
+    {
+      "name": "query:metric_relation_verify",
+      "extra": {
+        "releaseVersion": "v2026.11.35"
+      },
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_relation_verify",
+          "version": "v1",
+          "formula": "m1 / m2",
+          "rows": [
+            {
+              "date": "当前",
+              "value": "1241.6666666666666667"
+            }
+          ],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "state",
+              "label": "设备状态",
+              "field": "base.status",
+              "type": "string"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [],
+            "measures": [
+              "m1",
+              "m2"
+            ]
+          },
+          "dataSources": [
+            {
+              "objectType": "ReliabilityDevice",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 36,
+              "dataVersion": 18,
+              "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+              "scanId": 36,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+            },
+            {
+              "objectType": "ReliabilityDeviceView",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 37,
+              "dataVersion": 14,
+              "bindingSignature": "277bf941a45788fcdefc2a447e317ad1b8b0745db113b33288a91e5e18da9272",
+              "scanId": 37,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+            }
+          ],
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "mirrorCompleteness": "full",
+          "crId": null,
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "e4f5dee3fa2cf92176440f37bec3c0a4b52c95d285b9724774ea6b6f617d92c8",
+          "total": 1,
+          "page": 1,
+          "size": 10
+        }
+      }
+    },
+    {
+      "name": "query:metric_pinned_verify",
+      "extra": {},
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_pinned_verify",
+          "version": "v1",
+          "formula": "METRIC('metric_relation_verify', 'v1')",
+          "scope": "当前快照 · 固定版本指标组合",
+          "crId": null,
+          "rows": [
+            {
+              "date": "当前",
+              "value": "1241.6666666666666667"
+            }
+          ],
+          "dataCutoff": null,
+          "dataSources": [
+            {
+              "objectType": "ReliabilityDevice",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 36,
+              "dataVersion": 18,
+              "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+              "scanId": 36,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+            },
+            {
+              "objectType": "ReliabilityDeviceView",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 37,
+              "dataVersion": 14,
+              "bindingSignature": "277bf941a45788fcdefc2a447e317ad1b8b0745db113b33288a91e5e18da9272",
+              "scanId": 37,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+            }
+          ],
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "mirrorCompleteness": "full",
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "cfe5dee0934542dcb5b42ddf1a716a943e0fb8eabf861330236ba60d4fb051fb",
+          "dependencies": [
+            {
+              "id": "metric_relation_verify",
+              "api": "metric_relation_verify",
+              "version": "v1",
+              "contractDigest": "e4f5dee3fa2cf92176440f37bec3c0a4b52c95d285b9724774ea6b6f617d92c8"
+            }
+          ],
+          "dimensions": [
+            {
+              "id": "state",
+              "label": "设备状态",
+              "field": "base.status",
+              "type": "string"
+            }
+          ],
+          "total": 1,
+          "page": 1,
+          "size": 10
+        }
+      }
+    },
+    {
+      "name": "query:metric_two_versions_verify",
+      "extra": {},
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_two_versions_verify",
+          "version": "v1",
+          "formula": "METRIC('metric_relation_verify','v2') - METRIC('metric_relation_verify','v1')",
+          "scope": "当前快照 · 固定版本指标组合",
+          "crId": null,
+          "rows": [
+            {
+              "date": "当前",
+              "value": "2483.3333333333333333"
+            }
+          ],
+          "dataCutoff": null,
+          "dataSources": [
+            {
+              "objectType": "ReliabilityDevice",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 36,
+              "dataVersion": 18,
+              "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+              "scanId": 36,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+            },
+            {
+              "objectType": "ReliabilityDeviceView",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 37,
+              "dataVersion": 14,
+              "bindingSignature": "277bf941a45788fcdefc2a447e317ad1b8b0745db113b33288a91e5e18da9272",
+              "scanId": 37,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+            }
+          ],
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "mirrorCompleteness": "full",
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "291865314e1e4647047b0e2a140d99a0a7b6ae247482d76ad6d9835e7e8f73e4",
+          "dependencies": [
+            {
+              "id": "metric_relation_verify",
+              "api": "metric_relation_verify",
+              "version": "v2",
+              "contractDigest": "4ffe550412987a06360d09bc876e636db05449e612a28cf11cd460522bce6249"
+            },
+            {
+              "id": "metric_relation_verify",
+              "api": "metric_relation_verify",
+              "version": "v1",
+              "contractDigest": "e4f5dee3fa2cf92176440f37bec3c0a4b52c95d285b9724774ea6b6f617d92c8"
+            }
+          ],
+          "dimensions": [
+            {
+              "id": "state",
+              "label": "设备状态",
+              "field": "base.status",
+              "type": "string"
+            }
+          ],
+          "total": 1,
+          "page": 1,
+          "size": 10
+        }
+      }
+    },
+    {
+      "name": "same-code-two-versions-grouped",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_two_versions_verify",
+          "version": "v1",
+          "formula": "METRIC('metric_relation_verify','v2') - METRIC('metric_relation_verify','v1')",
+          "scope": "当前快照 · 固定版本指标组合",
+          "crId": null,
+          "rows": [
+            {
+              "date": "当前",
+              "value": "850.0000000000000000",
+              "dimensions": {
+                "state": "ready"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "0E-16",
+              "dimensions": {
+                "state": "standby"
+              }
+            }
+          ],
+          "dataCutoff": null,
+          "dataSources": [
+            {
+              "objectType": "ReliabilityDevice",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 36,
+              "dataVersion": 18,
+              "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+              "scanId": 36,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+              "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+            },
+            {
+              "objectType": "ReliabilityDeviceView",
+              "mode": "mirror",
+              "status": "succeeded",
+              "mirrorRunId": 37,
+              "dataVersion": 14,
+              "bindingSignature": "277bf941a45788fcdefc2a447e317ad1b8b0745db113b33288a91e5e18da9272",
+              "scanId": 37,
+              "baselinePending": false,
+              "mirrorCompleteness": "full",
+              "deletionsAligned": true,
+              "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+              "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+            }
+          ],
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "mirrorCompleteness": "full",
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "291865314e1e4647047b0e2a140d99a0a7b6ae247482d76ad6d9835e7e8f73e4",
+          "dependencies": [
+            {
+              "id": "metric_relation_verify",
+              "api": "metric_relation_verify",
+              "version": "v2",
+              "contractDigest": "4ffe550412987a06360d09bc876e636db05449e612a28cf11cd460522bce6249"
+            },
+            {
+              "id": "metric_relation_verify",
+              "api": "metric_relation_verify",
+              "version": "v1",
+              "contractDigest": "e4f5dee3fa2cf92176440f37bec3c0a4b52c95d285b9724774ea6b6f617d92c8"
+            }
+          ],
+          "dimensions": [
+            {
+              "id": "state",
+              "label": "设备状态",
+              "field": "base.status",
+              "type": "string"
+            }
+          ],
+          "total": 2,
+          "page": 1,
+          "size": 10
+        }
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "passed": true
+}

@@ -177,6 +177,8 @@ async def bind_metric_values(session, user, tree, obj, at, timezone, *, object_i
 
 
 async def bind_metrics(session, user, tree, obj, gov, at, timezone, *, object_identity=None, source_row=None):
+    from app.modules.semantics.contracts import expand_rule
+    tree = await expand_rule(session, tree, obj, user)
     tree, bindings = await bind_metric_values(session, user, tree, obj, at, timezone, object_identity=object_identity)
     from app.modules.dynamic.rule_functions import bind_rule_functions
     functions = await bind_rule_functions(session, user, tree)

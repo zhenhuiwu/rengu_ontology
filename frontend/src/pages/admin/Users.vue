@@ -1,18 +1,26 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { adminApiOn, fetchCurrentAccount, type AccountDetails } from '@/api/admin';
 import { currentApiContext, isApiError } from '@/api/http';
+import { useAuthStore } from '@/stores/auth';
+import ChangePasswordModal from '@/components/ChangePasswordModal.vue';
+import UserManagement from './UserManagement.vue';
+import AccountProfile from './AccountProfile.vue';
 
+const auth = useAuthStore();
+const canViewUsers = computed(() => ['view', 'manage'].includes(auth.user?.functionPermissions?.users || ''));
+const activeTab = ref('account'), passwordOpen = ref(false);
 const account = ref<AccountDetails | null>(null);
 const loading = ref(false);
 const error = ref('');
-let request = 0;
+let request = 0, alive = true;
 
 async function reload() {
   const sequence = ++request;
   const context = JSON.stringify(currentApiContext());
   account.value = null;
   error.value = '';
+  loading.value = false;
   if (!adminApiOn()) {
     error.value = '账号信息需要连接平台服务';
     return;
@@ -20,67 +28,50 @@ async function reload() {
   loading.value = true;
   try {
     const result = await fetchCurrentAccount();
-    if (sequence !== request || context !== JSON.stringify(currentApiContext())) return;
+    if (!alive || sequence !== request || context !== JSON.stringify(currentApiContext())) return;
     account.value = result;
     if (!account.value) error.value = '当前账号信息不可用';
   } catch (cause) {
-    if (sequence === request && context === JSON.stringify(currentApiContext())) {
+    if (alive && sequence === request && context === JSON.stringify(currentApiContext())) {
       error.value = isApiError(cause) ? cause.message : '账号信息加载失败';
     }
   } finally {
-    if (sequence === request) loading.value = false;
+    if (alive && sequence === request) loading.value = false;
   }
 }
 
-watch(() => JSON.stringify(currentApiContext()), reload, { immediate: true });
+watch(canViewUsers, value => { activeTab.value = value ? 'users' : 'account'; }, { immediate: true });
+watch(() => JSON.stringify([currentApiContext(), auth.user?.code]), () => {
+  passwordOpen.value = false;
+  void reload();
+}, { immediate: true });
+onBeforeUnmount(() => { alive = false; request++; });
 </script>
 
 <template>
-  <section class="panel account-panel">
-    <div class="panel-head account-toolbar">
-      <span class="t-16 fw-600">个人资料</span>
-      <a-button :loading="loading" @click="reload">刷新</a-button>
-    </div>
-    <div class="account-body">
-      <a-alert v-if="error" type="error" show-icon :message="error" />
-      <a-spin :spinning="loading">
-        <template v-if="account">
-          <div class="account-heading">
-            <div class="account-avatar" aria-hidden="true">{{ (account.name || account.account).slice(0, 1).toUpperCase() }}</div>
-            <div class="account-identity"><h2 class="t-20 fw-600 c-1">{{ account.name }}</h2><span class="t-14 c-2">{{ account.account }}</span></div>
-            <a-badge :status="account.status === '启用' ? 'success' : 'default'" :text="account.status" />
-          </div>
-          <dl class="account-fields">
-            <div><dt class="t-12 c-3">用户名</dt><dd class="t-14 c-1">{{ account.account }}</dd></div>
-            <div><dt class="t-12 c-3">用户编号</dt><dd class="t-14 c-1 num">{{ account.id }}</dd></div>
-            <div><dt class="t-12 c-3">所属组织</dt><dd class="t-14 c-1">{{ account.dept || '—' }}</dd></div>
-            <div><dt class="t-12 c-3">最近登录</dt><dd class="t-14 c-1 num">{{ account.lastLogin || '—' }}</dd></div>
-            <div><dt class="t-12 c-3">创建日期</dt><dd class="t-14 c-1 num">{{ account.createdAt || '—' }}</dd></div>
-          </dl>
-        </template>
-        <a-empty v-else-if="!loading && !error" description="暂无账号信息" />
-      </a-spin>
-    </div>
+  <section class="accounts-page">
+    <UserManagement v-if="canViewUsers"><template #toolbar-actions><a-button @click="activeTab = 'account'">我的账号</a-button></template></UserManagement>
+    <section v-else class="admin-workspace personal-account" aria-label="我的账号">
+      <header class="admin-toolbar"><h2>我的账号</h2><a-button :loading="loading" @click="reload">刷新</a-button></header>
+      <div class="admin-scroll personal-account-body">
+        <a-alert v-if="error" type="error" show-icon :message="error"><template #action><a-button size="small" @click="reload">重试</a-button></template></a-alert>
+        <a-spin :spinning="loading"><AccountProfile v-if="account" :account="account" :role="auth.user?.role" :must-change-password="auth.user?.mustChangePassword" @password="passwordOpen = true" /><a-empty v-else-if="!loading && !error" description="暂无账号信息" /></a-spin>
+      </div>
+    </section>
+    <a-drawer :open="canViewUsers && activeTab === 'account'" title="我的账号" :width="'min(520px, 100vw)'" @close="activeTab = 'users'">
+      <a-alert v-if="error" type="error" show-icon :message="error"><template #action><a-button size="small" @click="reload">重试</a-button></template></a-alert>
+      <a-spin :spinning="loading"><AccountProfile v-if="account" :account="account" :role="auth.user?.role" :must-change-password="auth.user?.mustChangePassword" @password="passwordOpen = true" /><a-empty v-else-if="!loading && !error" description="暂无账号信息" /></a-spin>
+      <template #footer><div class="profile-footer"><a-button :loading="loading" @click="reload">刷新资料</a-button><a-button @click="activeTab = 'users'">关闭</a-button></div></template>
+    </a-drawer>
+    <ChangePasswordModal v-model:open="passwordOpen" />
   </section>
 </template>
 
 <style scoped>
-.account-panel { flex: none; width: 100%; max-width: 1080px; min-width: 0; min-height: 0; overflow: auto; }
-.account-toolbar { height: auto; min-height: 64px; padding: 12px 24px; gap: 16px; }
-.account-body { padding: 32px; }
-.account-heading { display: flex; align-items: center; gap: 20px; padding-bottom: 32px; }
-.account-avatar { width: 64px; height: 64px; border-radius: 16px; background: var(--brand-bg); color: var(--brand); display: grid; place-items: center; font-size: 28px; font-weight: 600; flex: none; }
-.account-identity { display: flex; flex-direction: column; gap: 6px; flex: 1; }
-.account-heading h2 { margin: 0; }
-.account-heading :deep(.ant-tag) { margin: 0; }
-.account-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; margin: 0; }
-.account-fields > div { min-width: 0; padding: 22px 0; border-top: var(--border); }
-.account-fields dt { margin-bottom: 8px; }
-.account-fields dd { margin: 0; overflow-wrap: anywhere; }
-.account-body :deep(.ant-alert) { margin-bottom: 16px; }
-@media (max-width: 640px) {
-  .account-toolbar { padding: 12px 16px; }
-  .account-body { padding: 16px; }
-  .account-fields { grid-template-columns: minmax(0, 1fr); }
-}
+.accounts-page { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.personal-account .admin-toolbar h2 { font-size: var(--font-section); }
+.personal-account-body { padding: var(--detail-body-padding); }
+.personal-account-body > :deep(.ant-spin-nested-loading) { max-width: 720px; }
+.accounts-page :deep(.ant-alert) { margin-bottom: var(--space-4); }
+.profile-footer { display: flex; justify-content: flex-end; gap: var(--space-2); }
 </style>

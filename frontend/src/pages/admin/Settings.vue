@@ -1,14 +1,6 @@
 <script setup lang="ts">
-/**
- * 模型与系统配置（PDE工程师）。
- * 顶部水平分组：组织信息、大模型连接、通知渠道、安全策略；下方是该分组的表单。
- * 大模型连接：连接列表（新建 / 编辑抽屉 ?llm=new|LLM-01，密钥只在填写当次可见、之后只显示掩码；测试连接要确认，模拟返回延迟和模型版本）、
- * 每个用途的默认连接、数据出域策略（默认只发送字段名和口径；发送明细只允许私有化部署）。只在前端配置，不发网络请求。
- * 所有分组共用一份草稿：有修改时底部出现保存条（放弃修改 / 保存，保存前确认），离开页面受 useUnsavedGuard 保护；切换分组不丢修改。
- * 通知渠道的配置在抽屉里改（确定后写进草稿，仍需保存）；发送测试要确认。历史版本只读。
- * URL：?group=tenant|llm|notify|security&channel=email&llm=LLM-01
- */
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+/** 分类维护组织资料、模型用途配置和通知状态；各类保存范围及未保存内容独立保留。 */
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import InfoTip from '@/components/InfoTip.vue';
@@ -20,7 +12,7 @@ import { useAppStore } from '@/stores/app';
 import { usePreviewStore } from '@/stores/preview';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
 import { ADMIN_DEPTS } from '@/mock';
-import { isApiError } from '@/api/http';
+import { currentApiContext, isApiError } from '@/api/http';
 import { settingsApi, loadTenantSettings, saveTenantSettings, type TenantSettingsData } from '@/api/settings';
 import {
   SYSTEM_SETTINGS, NOTIFY_EVENTS, CHANNEL_ORDER, SETTINGS_UPDATED, LLM_USAGES, LLM_KINDS, EGRESS_OPTIONS, MASK_FIELDS,
@@ -41,12 +33,13 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 type GroupKey = 'tenant' | 'llm' | 'notify' | 'security';
 const GROUPS: { key: GroupKey; title: string; desc: string }[] = [
-  { key: 'tenant', title: '组织信息', desc: '仁谷科技与管理员账号' },
+  { key: 'tenant', title: '组织信息', desc: '组织名称与默认组织' },
   { key: 'llm', title: '大模型连接', desc: '模型接口、用途分配与数据出域' },
   { key: 'notify', title: '通知渠道', desc: '渠道配置与事件通知规则' },
   { key: 'security', title: '安全策略', desc: '密码、登录、会话与数据' },
 ];
-const group = computed<GroupKey>(() => GROUPS.some((g) => g.key === q('group')) ? q('group') as GroupKey : 'tenant');
+const visibleGroups = computed(() => realSettings ? GROUPS.filter(item => item.key !== 'security') : GROUPS);
+const group = computed<GroupKey>(() => visibleGroups.value.some((g) => g.key === q('group')) ? q('group') as GroupKey : 'tenant');
 
 // 草稿：所有分组共用
 const saved = ref<SystemSettings>(clone(SYSTEM_SETTINGS));
@@ -54,6 +47,8 @@ const draft = reactive<SystemSettings>(clone(SYSTEM_SETTINGS));
 const updated = reactive({ ...SETTINGS_UPDATED });
 const tenantBase = ref<TenantSettingsData | null>(null);
 const tenantState = reactive({ loading: realSettings, ready: false, saving: false, error: '' });
+let tenantRequest = 0, alive = true;
+const tenantContext = () => JSON.stringify(currentApiContext());
 const tenantKeys = ['name', 'shortName', 'defaultOrg'] as const;
 const orgOptions = computed(() => tenantBase.value?.orgOptions ?? []);
 if (realSettings) {
@@ -73,15 +68,33 @@ function applyTenant(data: TenantSettingsData) {
 }
 const errorText = (e: unknown) => isApiError(e) ? `${e.message}（${e.code}）` : String(e);
 async function loadTenant() {
+  const request = ++tenantRequest, context = tenantContext();
   tenantState.loading = true;
   tenantState.error = '';
-  try { applyTenant(await loadTenantSettings()); }
-  catch (e) { tenantState.error = `租户信息加载失败：${errorText(e)}`; }
-  finally { tenantState.loading = false; }
+  try {
+    const data = await loadTenantSettings();
+    if (alive && request === tenantRequest && context === tenantContext()) applyTenant(data);
+  } catch (e) {
+    if (alive && request === tenantRequest && context === tenantContext()) tenantState.error = `租户信息加载失败：${errorText(e)}`;
+  } finally {
+    if (alive && request === tenantRequest && context === tenantContext()) tenantState.loading = false;
+  }
 }
-onMounted(() => { if (realSettings) void loadTenant(); });
+watch(tenantContext, () => {
+  if (!realSettings) return;
+  tenantBase.value = null;
+  tenantState.ready = false;
+  tenantState.saving = false;
+  const empty = { name: '', shortName: '', tenantId: '', industry: '', defaultOrg: '' };
+  Object.assign(draft.tenant, empty);
+  Object.assign(saved.value.tenant, empty);
+  void loadTenant();
+}, { immediate: true, flush: 'sync' });
+onBeforeUnmount(() => { alive = false; tenantRequest++; });
 async function reloadTenant() {
+  const request = tenantRequest, context = tenantContext();
   if (dirty.value && !(await confirmDiscard())) return;
+  if (!alive || request !== tenantRequest || context !== tenantContext()) return;
   await loadTenant();
 }
 
@@ -217,23 +230,33 @@ async function saveTenant() {
   if (readonly.value || !tenantBase.value?.canManage || !tenantState.ready || tenantState.loading || tenantState.saving || !dirty.value) return;
   if (errors.value.length) { message.error(errors.value.join('；')); return; }
   const body = { name: draft.tenant.name, shortName: draft.tenant.shortName, defaultOrg: draft.tenant.defaultOrg, lockVersion: tenantBase.value!.lockVersion };
+  const request = tenantRequest, context = tenantContext();
   const ok = await confirm.ask({
     title: '保存租户基础信息', target: draft.tenant.shortName, okText: '保存',
     fields: changes.value.map((c) => ({ label: c.label, value: `${c.from} → ${c.to}` })),
     impact: '更新租户显示名称与顶栏兜底组织，并记入审计。保留当前有效组织选择；不改变用户归属或问数权限。',
   });
-  if (!ok) return;
+  if (!ok || !alive || request !== tenantRequest || context !== tenantContext() || readonly.value || !tenantBase.value?.canManage) return;
+  if (body.name !== draft.tenant.name || body.shortName !== draft.tenant.shortName || body.defaultOrg !== draft.tenant.defaultOrg || body.lockVersion !== tenantBase.value.lockVersion) {
+    tenantState.error = '组织资料已变化，请核对当前内容后重新保存。';
+    return;
+  }
   tenantState.saving = true;
   tenantState.error = '';
   try {
-    applyTenant(await saveTenantSettings(body));
+    const data = await saveTenantSettings(body);
+    if (!alive || request !== tenantRequest || context !== tenantContext()) return;
+    applyTenant(data);
     message.success('租户基础信息已保存');
   } catch (e) {
+    if (!alive || request !== tenantRequest || context !== tenantContext()) return;
     tenantState.error = isApiError(e) && e.code === 'VERSION_CONFLICT'
       ? '租户信息已被其他人修改，当前输入已保留。请重新加载最新配置后再编辑。'
       : `保存失败，当前输入已保留：${errorText(e)}`;
     message.error(tenantState.error);
-  } finally { tenantState.saving = false; }
+  } finally {
+    if (alive && request === tenantRequest && context === tenantContext()) tenantState.saving = false;
+  }
 }
 async function discard() {
   if (!(await confirmDiscard())) return;
@@ -470,37 +493,54 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
 </script>
 
 <template>
-  <div class="panel st-main">
+  <div class="panel st-main admin-workspace">
     <nav class="st-nav" aria-label="配置分类">
       <div class="st-nav-title t-12 c-3">配置分类</div>
-      <button v-for="g in GROUPS" :key="g.key" type="button" :class="{ selected: group === g.key }" :aria-current="group === g.key ? 'page' : undefined" @click="selectGroup(g.key)"><span>{{ g.title }}</span><span v-if="dirtyOf(g.key)" class="st-dirty" aria-label="有未保存修改" /></button>
+      <button v-for="g in visibleGroups" :key="g.key" type="button" :class="{ selected: group === g.key }" :aria-current="group === g.key ? 'page' : undefined" @click="selectGroup(g.key)"><span>{{ g.title }}</span><span v-if="dirtyOf(g.key) || (g.key === 'llm' && modelDirty)" class="st-dirty" aria-label="有未保存修改" /></button>
     </nav>
     <section class="st-content">
     <div class="st-tab-head">
-      <h2 class="t-20 fw-600 c-1">{{ GROUPS.find(g => g.key === group)?.title }}</h2>
+      <h2 class="t-20 fw-600 c-1">{{ visibleGroups.find(g => g.key === group)?.title }}</h2>
       <div class="st-head-meta t-12 c-3">
-        <span v-if="!realSettings || group === 'tenant'">{{ updated[group] ? `最近修改：${updated[group]}` : '尚未配置' }}</span>
+        <span v-if="(!realSettings || (group === 'tenant' && tenantState.ready)) && updated[group]">最近修改 {{ updated[group] }}</span>
         <span v-if="reason">（{{ reason }}）</span>
+        <a-button v-if="realSettings && group === 'tenant'" type="text" size="small" :loading="tenantState.loading" :disabled="tenantState.saving" @click="reloadTenant">刷新</a-button>
       </div>
     </div>
 
     <ModelSettings v-if="realSettings" v-show="group === 'llm'" :readonly="readonly" :reason="reason" @dirty="modelDirty = $event" />
     <NotificationSettings v-if="realSettings && group === 'notify'" />
-    <div v-if="realSettings && group === 'security'" class="st-body">
-      <section class="st-status-panel"><span class="t-14 fw-600 c-1">登录安全策略</span><span class="t-14 c-3">暂不可用</span></section>
-    </div>
-
     <!-- 租户信息 -->
-    <div v-else-if="group === 'tenant'" class="st-body">
+    <div v-if="group === 'tenant'" class="st-body">
       <div v-if="realSettings && tenantState.loading" class="t-12 c-3">正在读取租户信息…</div>
       <a-alert v-if="realSettings && tenantState.error" type="error" show-icon :message="tenantState.error">
         <template #action><a-button size="small" :disabled="tenantState.loading || tenantState.saving" @click="reloadTenant">重新加载</a-button></template>
       </a-alert>
-      <a-descriptions v-if="realSettings && tenantState.ready" :column="1" size="middle" class="st-organization">
-        <a-descriptions-item label="组织名称">{{ draft.tenant.name }}</a-descriptions-item>
-        <a-descriptions-item label="简称">{{ draft.tenant.shortName }}</a-descriptions-item>
-        <a-descriptions-item label="管理员">admin</a-descriptions-item>
-      </a-descriptions>
+      <div v-if="realSettings && tenantState.ready" class="st-tenant-content">
+        <a-form layout="vertical" :disabled="fieldDis" class="st-tenant-form">
+          <section class="st-setting-section">
+            <h3>组织资料</h3>
+            <div class="st-setting-fields">
+              <a-form-item label="组织名称" required :validate-status="draft.tenant.name.trim() ? '' : 'error'" :help="draft.tenant.name.trim() ? undefined : '请输入组织名称'">
+                <a-input v-model:value="draft.tenant.name" :maxlength="40" />
+              </a-form-item>
+              <a-form-item label="简称" required :validate-status="draft.tenant.shortName.trim() ? '' : 'error'" :help="draft.tenant.shortName.trim() ? undefined : '请输入组织简称'">
+                <a-input v-model:value="draft.tenant.shortName" :maxlength="12" />
+              </a-form-item>
+              <a-form-item label="默认组织" required>
+                <a-select v-model:value="draft.tenant.defaultOrg" :options="orgOptions" placeholder="选择默认组织" />
+              </a-form-item>
+            </div>
+          </section>
+        </a-form>
+        <section class="st-setting-section st-tenant-identifiers">
+          <h3>组织标识</h3>
+          <dl class="st-setting-fields">
+            <div><dt>租户编号</dt><dd class="num">{{ draft.tenant.tenantId || '—' }}</dd></div>
+            <div><dt>行业</dt><dd>{{ draft.tenant.industry || '—' }}</dd></div>
+          </dl>
+        </section>
+      </div>
       <a-form v-if="!realSettings" layout="horizontal" :label-col="{ style: { width: '128px' } }" :disabled="fieldDis" class="st-grid">
         <a-form-item label="租户全称" required :validate-status="draft.tenant.name.trim() ? '' : 'error'" :help="draft.tenant.name.trim() ? '' : '不能为空'"><a-input v-model:value="draft.tenant.name" :maxlength="40" /></a-form-item>
         <a-form-item label="简称" required extra="用于顶栏租户名称显示" :validate-status="draft.tenant.shortName.trim() ? '' : 'error'"><a-input v-model:value="draft.tenant.shortName" :maxlength="12" show-count /></a-form-item>
@@ -655,7 +695,7 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
       </a-form>
     </div>
 
-    <div v-if="dirty" class="st-savebar">
+    <div v-if="dirty && (!realSettings || group === 'tenant')" class="st-savebar admin-actions">
       <span class="t-14 c-1">
         有未保存的修改：<template v-for="(g, i) in GROUPS.filter((x) => dirtyOf(x.key))" :key="g.key">{{ i ? '，' : '' }}{{ g.title }} <span class="num">{{ dirtyOf(g.key) }}</span> 处</template>
         <span v-if="errors.length" class="t-12 tl-failed st-err">· {{ errors[0] }}<template v-if="errors.length > 1"> 等 {{ errors.length }} 项</template></span>
@@ -739,25 +779,29 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
 
 <style scoped>
 .st-main { flex: 1; min-width: 0; min-height: 0; flex-direction: row; }
-.st-nav { width: 208px; flex: none; border-right: var(--border); padding: 24px 12px; display: flex; flex-direction: column; gap: 8px; }
+.st-nav { width: 208px; flex: none; border-right: var(--border); padding: var(--space-4) var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
 .st-nav-title { padding: 0 12px 12px; }
-.st-nav button { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 12px; background: transparent; color: var(--g8); border: 0; border-radius: var(--radius); font: inherit; text-align: left; cursor: pointer; }
+.st-nav button { display: flex; align-items: center; gap: var(--space-3); min-height: 36px; padding: var(--space-2) var(--space-3); background: transparent; color: var(--g8); border: 0; border-radius: var(--radius); font: inherit; text-align: left; cursor: pointer; }
 .st-nav button:hover { background: var(--g2); color: var(--g10); }
 .st-nav button.selected { background: var(--brand-bg); color: var(--g10); font-weight: 600; }
 .st-nav button:focus-visible { outline: 2px solid var(--brand); }
 .st-dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
 .st-content { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
-.st-tab-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 84px; padding: 20px 32px; border-bottom: var(--border); flex-wrap: wrap; }
+.st-tab-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--detail-header-padding); border-bottom: var(--border); flex-wrap: wrap; }
 .st-tab-head h2 { margin: 0; }
 .st-head-meta { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 0; }
-.st-body { flex: 1; min-width: 0; min-height: 0; padding: 32px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
-.st-organization, .st-status-panel { width: 100%; max-width: 1040px; }
-.st-organization :deep(.ant-descriptions-item-label) { width: 144px; }
-.st-organization :deep(.ant-descriptions-row > td) { padding: 24px 0; border-bottom: var(--border); }
-.st-organization :deep(.ant-descriptions-item-content) { font-weight: 500; }
-.st-status-panel { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 24px; border: var(--border); border-radius: var(--radius); }
-.st-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 520px)); column-gap: 48px; }
-.st-sec { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.st-body { flex: 1; min-width: 0; min-height: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-4); overflow: auto; }
+.st-tenant-content { width: 100%; max-width: 920px; padding-top: var(--space-2); }
+.st-setting-section { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--space-6); }
+.st-setting-section h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 500; }
+.st-setting-fields { min-width: 0; max-width: 600px; }
+.st-setting-fields :deep(.ant-form-item:last-child) { margin-bottom: 0; }
+.st-tenant-identifiers { margin-top: var(--space-6); padding-top: var(--space-5); border-top: var(--border); }
+.st-tenant-identifiers dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin: 0; }
+.st-tenant-identifiers dt { color: var(--text-3); font-size: var(--font-caption); margin: 0 0 var(--space-1); }
+.st-tenant-identifiers dd { margin: 0; overflow-wrap: anywhere; }
+.st-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 520px)); column-gap: var(--space-6); }
+.st-sec { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .st-sect { min-width: 0; }
 .st-h { margin-bottom: 12px; }
 .st-rowhead { display: flex; align-items: baseline; gap: 12px; margin-top: 4px; }
@@ -773,7 +817,7 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
 .st-add { margin-left: auto; }
 .st-use { display: inline-block; margin: 2px 6px 2px 0; padding: 0 6px; line-height: 20px; border: var(--border); border-radius: 4px; color: var(--g8); }
 .st-use.def { border-color: var(--g7); color: var(--g9); font-weight: var(--fw-strong); }
-.st-llm2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; margin-top: 4px; }
+.st-llm2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6); margin-top: 4px; }
 .st-w360 { width: 360px; }
 .st-stale { margin-top: 12px; padding: 8px 12px; background: var(--g2); border-radius: var(--radius); }
 .st-ollama { margin: -8px 0 16px; }
@@ -785,7 +829,8 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
 .st-f2 { flex: 2; min-width: 0; }
 .st-wfull { width: 100%; }
 @media (max-width: 1000px) { .st-grid, .st-sec, .st-llm2 { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 760px) { .st-tab-head { padding: 0 16px; } .st-body { padding: 16px; } }
+@media (max-width: 1000px) { .st-setting-section { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); } }
+@media (max-width: 760px) { .st-tab-head, .st-body { padding: var(--space-4); } }
 @media (max-width: 1000px) { .st-nav { width: 172px; padding: 16px 8px; } }
 @media (max-width: 760px) { .st-main { flex-direction: column; } .st-nav { width: 100%; flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: var(--border); } .st-nav-title { display: none; } }
 .st-keyhint { margin-top: 4px; }

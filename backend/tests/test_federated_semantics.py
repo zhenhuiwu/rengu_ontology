@@ -3,7 +3,7 @@
 from copy import deepcopy
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -326,9 +326,82 @@ async def test_metadata_only_translation_shares_generation_budget_and_has_no_use
     assert model.generate_json.await_count == 1
 
 
+async def test_concept_prompt_keeps_all_semantics_without_execution_metadata():
+    from app.modules.qa.generation_budget import GenerationBudget
+
+    catalog = deepcopy(CATALOG)
+    catalog['objects']['Observation']['source']['cdc'] = {'runtime': 'RUNTIME_SENTINEL' * 400}
+    catalog['objects']['Observation']['fields']['temperature'].update(
+        operations=['read', 'filter', 'sum'], description='实测温度，摄氏度')
+    relation = {'schema': 1, 'root': {'alias': 'device', 'objectType': 'Device'}, 'joins': [],
+                'measures': [{'id': 'records', 'aggregation': 'count', 'expression': None,
+                              'grain': ['device'], 'allocation': 'exclusive'}],
+                'dimensions': [{'id': 'device', 'label': '设备编号', 'field': 'device.id'}]}
+    catalog['semanticMetrics'] = [{'id': 'records', 'name': '设备计数', 'synonyms': ['设备数'],
+        'unit': '台', 'desc': '按设备身份计数', 'formula': 'records',
+        'execDef': {'timeField': 'device.created_at', 'defaultFilter': 'device.enabled = true',
+                    'defaultRange': {'kind': 'rolling_days', 'days': 7}, 'relationPlan': relation,
+                    'ast': {'parsed': 'AST_SENTINEL' * 600}}}]
+    original = deepcopy(catalog)
+    old_prompt = json.dumps({'objects': {code: {key: obj[key] for key in ('id', 'name', 'fields', 'source')}
+                                        for code, obj in catalog['objects'].items()},
+                             'metrics': catalog['semanticMetrics']}, ensure_ascii=False)
+    model = SimpleNamespace(generate_json=AsyncMock(return_value=json.dumps({
+        'requirements': [requirement()], 'missing': []})))
+    budget = GenerationBudget()
+    result = await semantics.requested_concepts(model, catalog, '只展示ES温度', budget=budget)
+    assert result == [requirement()]
+    prompt = model.generate_json.await_args.args[0][1]['content']
+    payload = json.loads(prompt)
+    assert 'SENTINEL' in old_prompt and 'SENTINEL' not in prompt
+    assert len(prompt) < len(old_prompt) / 4
+    assert set(payload['objects']) == set(catalog['objects'])
+    for code, obj in catalog['objects'].items():
+        projected = payload['objects'][code]
+        assert projected['id'] == obj['id'] and projected['name'] == obj['name']
+        assert set(projected['fields']) == set(obj['fields'])
+        for field, prop in obj['fields'].items():
+            assert projected['fields'][field] == {key: value for key, value in prop.items()
+                if key in ('api', 'name', 'type', 'pk', 'title', 'semanticAliases', 'semanticEvidence')}
+        assert projected['source'] == {'sourceType': obj['source']['sourceType']}
+    metric = payload['metrics'][0]
+    assert metric['name'] == '设备计数' and metric['synonyms'] == ['设备数'] and metric['unit'] == '台'
+    assert metric['desc'] == '按设备身份计数' and metric['formula'] == 'records'
+    assert metric['execDef'] == {key: value for key, value in catalog['semanticMetrics'][0]['execDef'].items()
+                               if key != 'ast'}
+    assert catalog == original and budget.used == 1
+
+
+@pytest.mark.parametrize('execution', [
+    None, 'invalid', [], {'relationPlan': 'invalid'},
+    {'relationPlan': {'root': None, 'joins': [], 'measures': [], 'dimensions': []}},
+    {'relationPlan': {'root': {}, 'joins': None, 'measures': [], 'dimensions': []}},
+    {'relationPlan': {'root': {}, 'joins': ['invalid'], 'measures': [], 'dimensions': []}},
+])
+async def test_concept_prompt_handles_unset_or_malformed_metric_definitions(execution):
+    from app.modules.qa.generation_budget import GenerationBudget
+
+    catalog = deepcopy(CATALOG)
+    catalog['semanticMetrics'] = [{'id': 'metric', 'name': '合成指标', 'execDef': execution}]
+    model = SimpleNamespace(generate_json=AsyncMock(return_value=json.dumps({
+        'requirements': [requirement()], 'missing': []})))
+    budget = GenerationBudget()
+    if execution is None:  # Unconfigured execution is valid, and supplies no invented defaults.
+        assert await semantics.requested_concepts(model, catalog, '只展示ES温度', budget=budget)
+        payload = json.loads(model.generate_json.await_args.args[0][1]['content'])
+        assert payload['metrics'][0]['execDef'] == {}
+    else:
+        with pytest.raises(AppError) as error:
+            await semantics.requested_concepts(model, catalog, '只展示ES温度', budget=budget)
+        assert error.value.code == 'FEDERATED_SEMANTIC_UNSUPPORTED' and error.value.status_code == 422
+        assert budget.used == 0
+        model.generate_json.assert_not_awaited()
+
+
 async def test_original_missing_concept_clarifies_before_any_source_read(monkeypatch):
     from app.modules.qa import federated_query
-    executor = SimpleNamespace(query=AsyncMock(), summaries=lambda: [], validate_catalog=AsyncMock())
+    executor = SimpleNamespace(query=AsyncMock(), summaries=lambda: [],
+                               validate_catalog=AsyncMock(), close=Mock())
     monkeypatch.setattr(federated_query, 'Executor', lambda *args, **kwargs: executor)
     monkeypatch.setattr(semantics, 'requested_concepts', AsyncMock(side_effect=semantics.invalid('缺少ES评分定义')))
     plan = {'steps': [{'id': 'base', 'object': 'Device', 'sql': 'SELECT id FROM device', 'navigation': None, 'latest': None}],
@@ -341,7 +414,8 @@ async def test_original_missing_concept_clarifies_before_any_source_read(monkeyp
 
 async def test_bad_plan_label_clarifies_without_a_repair_or_read(monkeypatch):
     from app.modules.qa import federated_query
-    executor = SimpleNamespace(query=AsyncMock(), summaries=lambda: [], validate_catalog=AsyncMock())
+    executor = SimpleNamespace(query=AsyncMock(), summaries=lambda: [],
+                               validate_catalog=AsyncMock(), close=Mock())
     monkeypatch.setattr(federated_query, 'Executor', lambda *args, **kwargs: executor)
     monkeypatch.setattr(semantics, 'requested_concepts', AsyncMock(return_value=[requirement()]))
     plan = {'steps': [{'id': 'obs', 'object': 'Observation', 'sql': 'SELECT temperature FROM observation', 'navigation': None, 'latest': None}],
@@ -383,7 +457,8 @@ async def test_continuation_always_checks_current_concepts_despite_false_shape_f
         return await budget.run(generate)
 
     oracle, translations = AsyncMock(side_effect=concepts), AsyncMock()
-    executor = SimpleNamespace(query=AsyncMock(), summaries=lambda: [], validate_catalog=AsyncMock())
+    executor = SimpleNamespace(query=AsyncMock(), summaries=lambda: [],
+                               validate_catalog=AsyncMock(), close=Mock())
     monkeypatch.setattr(federated_query, 'Executor', lambda *args, **kwargs: executor)
     monkeypatch.setattr(semantics, 'requested_concepts', oracle)
     monkeypatch.setattr(semantics, 'field_translations', translations)

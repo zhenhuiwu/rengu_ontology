@@ -35,7 +35,17 @@ const posts = [];
 const head = () => ({ id: 'CR-1', title: 'Draft', owner: 'Owner', updatedAt: 'now', changes: 3, lockVersion: lock });
 const api = {
   isReal: () => true,
-  post: async (path, body) => { posts.push({ path, body }); if (path.endsWith('/targets:allocate')) { if (allocationFails) throw Error('allocation failed'); return { id: 'CR-1', target: { kind: body.kind, id: body.kind === 'link' ? 'L-0001' : 'K-027', isNew: true, name: body.name } }; } return head(); },
+  post: async (path, body) => {
+    posts.push({ path, body });
+    if (String(path).includes('model-changes:apply')) {
+      if (conflict) throw new Error('VERSION_CONFLICT');
+      assert.equal(body.lockVersion, lock);
+      lock += 1;
+      return { targetId: body.target?.id ?? 'type', ver: `v${lock}` };
+    }
+    if (path.endsWith('/targets:allocate')) { if (allocationFails) throw Error('allocation failed'); return { id: 'CR-1', target: { kind: body.kind, id: body.kind === 'link' ? 'L-0001' : 'K-027', isNew: true, name: body.name } }; }
+    return head();
+  },
   delete: async () => { if (deleteFailure) throw deleteFailure; },
   get: async (path) => {
     if (path.endsWith('/items')) { assert.ok(headRead, 'read the lock before starting the items request'); return oldRows; }
@@ -49,7 +59,9 @@ const api = {
   },
 };
 const http = { apiClient: () => api, currentApiContext: () => context, isApiError: (e) => Number.isInteger(e?.status) };
+const appStore = { ontologyVersion: '' };
 const staticApi = load('api/static.ts', {
+  '@/stores/app': { useAppStore: () => appStore },
   './http': http, '@/mock/releases': { DRAFTS: drafts }, '@/mock/links': { LINK_OBJECTS: [], LINKS: [], PATH_GROUPS: [] },
   '@/mock/objectProps': { OBJECT_PROPS: {} }, '@/mock/metricCatalog': { METRIC_LIST: [], METRIC_DEF: [], METRIC_DIMS: [], METRIC_VERSIONS: [], METRIC_REFS: [] },
   '@/mock/dimensions': { DIM_ITEMS: [] }, '@/mock/knowledge': { KNOWLEDGE: [] },
@@ -68,17 +80,19 @@ const writer = action.crWriter('event', () => ({ id: 'type', name: 'Type' }));
 const changes = [{ section: 'payload', rows: [{ key: 'x', op: 'add', after: { api: 'x' } }] }];
 await writer.save('CR-1', changes);
 await writer.save('CR-1', changes);
-assert.equal(puts[1].lockVersion, 8, 'each save must read the current lock');
-assert.equal(drafts[0].changes, 4);
+assert.equal(posts.filter(item => String(item.path).includes('model-changes:apply'))[1].body.lockVersion, 8, 'each save must read the current lock');
+assert.equal(drafts[0].changes, 3, 'applying a model change does not rewrite the draft counter');
 conflict = true;
 await assert.rejects(writer.save('CR-1', changes), /VERSION_CONFLICT/);
-assert.equal(action.crChanges['CR-1'], 4, 'failed writes must preserve saved changes');
+assert.equal(action.crChanges['CR-1'], 3, 'failed writes must preserve saved changes');
 deleteFailure = Object.assign(new Error('NOT_FOUND'), { status: 404 });
 await writer.discard('CR-1');
 assert.equal(action.crChanges['CR-1'], 3, 'already removed targets still allow local discard and reload');
+const writesBeforeDiscard = posts.length;
 deleteFailure = Object.assign(new Error('FORBIDDEN'), { status: 403 });
-await assert.rejects(writer.discard('CR-1'), /FORBIDDEN/);
-assert.equal(action.crChanges['CR-1'], 3, 'other discard failures preserve local state');
+await writer.discard('CR-1');
+assert.equal(posts.length, writesBeforeDiscard, 'discard does not send another draft write');
+assert.equal(action.crChanges['CR-1'], 3, 'discard leaves the last saved changes in place');
 conflict = false;
 oldRows = [{ key: 'new_prop', op: 'add', after: { api: 'new_prop' }, target: { kind: 'object', id: 'store' }, section: 'properties', updatedAt: 'now' }];
 await staticApi.crSave('CR-1', { kind: 'object', id: 'store' }, 'properties', [{ key: 'new_prop', op: 'delete' }]);

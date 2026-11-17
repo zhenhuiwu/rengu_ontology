@@ -1,0 +1,34 @@
+{
+  "scope": "synthetic model routing only",
+  "priorAttempt": "QA_DISPATCH_INVALID; no tools dispatched",
+  "cases": [
+    {
+      "message": "现在帮我调整这台设备，等我确认后执行",
+      "attempts": [
+        "QA_DISPATCH_INVALID",
+        "valid"
+      ],
+      "kind": "supplement",
+      "readOnlyConstraint": null,
+      "revisionKind": null
+    },
+    {
+      "message": "只读检查已结束，另一件事：准备设备维护方案，等我确认",
+      "attempts": [
+        "valid"
+      ],
+      "kind": "start_task",
+      "readOnlyConstraint": null,
+      "revisionKind": null
+    },
+    {
+      "message": "解释目前检查到的结果",
+      "attempts": [
+        "valid"
+      ],
+      "kind": "answer",
+      "readOnlyConstraint": true,
+      "revisionKind": null
+    }
+  ]
+}

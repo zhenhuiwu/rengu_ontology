@@ -1,0 +1,20 @@
+[
+  {
+    "name": "narrow-grant",
+    "status": 200
+  },
+  {
+    "name": "detail",
+    "status": 200,
+    "hasScore": false
+  },
+  {
+    "name": "sort-removed-field",
+    "status": 422,
+    "code": "VALIDATION_FAILED"
+  },
+  {
+    "name": "restore-grant",
+    "status": 200
+  }
+]

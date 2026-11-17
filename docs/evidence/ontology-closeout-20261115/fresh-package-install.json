@@ -1,0 +1,37 @@
+{
+  "workspace": {
+    "workersPaused": false,
+    "id": 24,
+    "code": "ontology-075e4a3db71e9d5b",
+    "name": "民用能力安装验收-1115",
+    "description": "本轮新能力包安装验收，使用空民用台账，不连接任何源库；验收后删除此临时空间。",
+    "domain": "asset-inventory",
+    "isDefault": false,
+    "role": "owner",
+    "lockVersion": 1
+  },
+  "response": {
+    "path": "/api/qa/v1/goals/civilian-capabilities:install",
+    "status": 200,
+    "at": "2026-11-14T16:45:13.318Z",
+    "body": {
+      "objects": {
+        "assets": "oa_0915c8f8",
+        "tickets": "ot_0915c8f8"
+      },
+      "relations": {
+        "ticketAsset": "L-OFFICE-0915c8f8"
+      },
+      "metrics": {
+        "faults": "M-0915c8f8-faults",
+        "missing_locations": "M-0915c8f8-missing_locations"
+      },
+      "function": "FN-001",
+      "automation": "AF-OFFICE-0915c8f8",
+      "interface": "if_office_0915c8f8",
+      "inventoryFunction": "FN-002",
+      "inventoryAutomation": "AF-INVENTORY-0915c8f8",
+      "asyncFunction": null
+    }
+  }
+}

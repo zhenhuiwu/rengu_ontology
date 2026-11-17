@@ -1,16 +1,16 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import ConfigDict, Field, model_validator
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.common.auth import CurrentUserDep
-from app.common.ontology import DEFAULT_ONTOLOGY_ID
 from app.common.pagination import PageParams
 from app.core.errors import Conflict, DuplicateKey, Forbidden, NotFound
 from app.core.schema import ApiModel
 from app.db.session import SessionDep
+from app.modules.admin.api_keys import require_api_scope
 from app.modules.admin.models import SysRole, SysUser, UserStatus
 from app.modules.ontology.models import OntologyMember, OntologyRoleBinding, OntologyWorkspace
 
@@ -34,6 +34,7 @@ def workspace_item(workspace: OntologyWorkspace, role: str) -> dict:
         "domain": workspace.domain,
         "isDefault": workspace.is_default,
         "role": role,
+        "lockVersion": workspace.lock_version,
     }
 
 
@@ -67,8 +68,6 @@ async def workspace_directory(
     selected = (
         int(raw)
         if raw and raw.isascii() and raw.isdecimal() and len(raw) <= 19 and 0 < int(raw) < 2**63
-        else DEFAULT_ONTOLOGY_ID
-        if raw is None
         else None
     )
     has_selected = await session.scalar(
@@ -84,7 +83,7 @@ async def workspace_directory(
         "page": params.page,
         "size": params.size if page is not None else total,
         "currentOntologyId": selected if has_selected is not None else None,
-        "canCreate": user.func.get("releases") == "manage",
+        "canCreate": user.api_scopes is None and not user.is_service_account,
     }
 
 
@@ -106,7 +105,7 @@ async def workspace_catalog(session: SessionDep, user: CurrentUserDep, request: 
 
 @router.get("/workspaces/deleted")
 async def deleted_workspaces(session: SessionDep, user: CurrentUserDep) -> dict:
-    if user.func.get("releases") != "manage" or user.ontology_ids is not None or user.is_service_account:
+    if user.ontology_ids is not None or user.is_service_account:
         raise Forbidden("只有工作空间所有者可以查看可恢复空间")
     rows = await session.execute(select(OntologyWorkspace).join(
         OntologyMember, OntologyMember.ontology_id == OntologyWorkspace.id
@@ -117,8 +116,8 @@ async def deleted_workspaces(session: SessionDep, user: CurrentUserDep) -> dict:
 
 @router.post("/workspaces", status_code=201)
 async def create_workspace(body: WorkspaceIn, session: SessionDep, user: CurrentUserDep) -> dict:
-    if user.func.get("releases") != "manage":
-        raise Forbidden("只有平台本体管理员可以创建工作空间")
+    if user.api_scopes is not None or user.is_service_account:
+        raise Forbidden("请登录账号后创建本体")
     if not body.name.strip():
         raise DuplicateKey("工作空间名称不能为空")
     workspace = OntologyWorkspace(**body.model_dump(), created_by=user.id)
@@ -137,12 +136,14 @@ async def create_workspace(body: WorkspaceIn, session: SessionDep, user: Current
     return workspace_item(workspace, "owner")
 
 
-@router.get("/workspaces/current")
+@router.get("/workspaces/current", dependencies=[Depends(require_api_scope("meta:read"))])
 async def current_workspace(session: SessionDep, user: CurrentUserDep) -> dict:
     from app.modules.static.permissions import direct_publish_enabled
 
     workspace = await session.get(OntologyWorkspace, user.ontology_id)
-    return {**workspace_item(workspace, user.ontology_role), "directPublishEnabled": direct_publish_enabled(user)}
+    platform = user.platform_func if user.api_scopes is None and user.platform_func is not None else user.func
+    return {**workspace_item(workspace, user.ontology_role), "directPublishEnabled": direct_publish_enabled(user),
+            "functionPermissions": user.func, "platformPermissions": platform}
 
 
 class MemberIn(ApiModel):
@@ -151,6 +152,8 @@ class MemberIn(ApiModel):
 
 
 async def require_owner(session, ontology_id: int, user, *, include_deleted: bool = False) -> None:
+    if user.api_scopes is not None or user.is_service_account:
+        raise Forbidden("请由本体所有者登录后管理")
     workspace = await session.get(OntologyWorkspace, ontology_id)
     if workspace is None or (workspace.deleted_at is not None and not include_deleted):
         raise NotFound("本体工作空间不存在")
@@ -160,8 +163,50 @@ async def require_owner(session, ontology_id: int, user, *, include_deleted: boo
             OntologyMember.user_id == await db_user_id(session, user.id),
         )
     )
-    if role != "owner" or user.func.get("releases") != "manage":
+    if role != "owner":
         raise Forbidden("只有本体工作空间所有者可以管理成员和对象权限绑定")
+
+
+class WorkspaceUpdateIn(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=128)
+    description: str = Field(max_length=1000)
+    domain: str = Field(max_length=64)
+    lock_version: int = Field(ge=1, strict=True)
+
+    @model_validator(mode="after")
+    def valid_name(self):
+        from app.modules.static.schemas import ItemIn
+
+        ItemIn.jsonb_text(self.model_dump())
+        self.name = self.name.strip()
+        if not self.name:
+            raise ValueError("工作空间名称不能为空")
+        return self
+
+
+@router.put("/workspaces/{ontology_id}")
+async def update_workspace(
+    ontology_id: int, body: WorkspaceUpdateIn, session: SessionDep, user: CurrentUserDep, request: Request
+):
+    from app.modules.admin.repo import insert_audit
+
+    if user.ontology_ids is not None or user.is_service_account:
+        raise Forbidden("工作空间资料由所有者登录后维护")
+    workspace = await session.scalar(select(OntologyWorkspace).where(
+        OntologyWorkspace.id == ontology_id, OntologyWorkspace.deleted_at.is_(None)
+    ).with_for_update().execution_options(populate_existing=True))
+    if workspace is None:
+        raise NotFound("本体工作空间不存在")
+    await require_owner(session, ontology_id, user)
+    if workspace.lock_version != body.lock_version:
+        raise Conflict("工作空间已在别处修改，请刷新后重新编辑", code="VERSION_CONFLICT")
+    workspace.name, workspace.description, workspace.domain = body.name, body.description, body.domain
+    await session.flush()
+    await insert_audit(session, actor=f"{user.name}（{user.id}）", action="编辑本体资料",
+                       target=f"{workspace.code} ({workspace.id})",
+                       ip=request.client.host if request.client else "", created_by=user.id)
+    return workspace_item(workspace, "owner")
 
 
 async def change_workspace_deleted(session, user, ontology_id: int, request: Request, *, restore: bool) -> dict:

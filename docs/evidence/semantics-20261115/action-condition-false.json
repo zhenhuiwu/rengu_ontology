@@ -1,0 +1,15 @@
+{
+  "path": "/api/ontology/v1/action-types/action_5bae14a8965c618a:dry-run",
+  "status": 200,
+  "at": "2026-11-15T06:24:10.985Z",
+  "body": {
+    "passed": false,
+    "checked": 1,
+    "failed": [
+      {
+        "name": "核验已发布业务条件",
+        "fail": "未满足：资产可盘点"
+      }
+    ]
+  }
+}

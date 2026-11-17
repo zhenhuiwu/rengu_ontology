@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "name": "referenced-shared-delete",
+      "status": 409,
+      "code": "SHARED_PROPERTY_IN_USE"
+    },
+    {
+      "name": "referenced-interface-delete",
+      "status": 409,
+      "code": "INTERFACE_IN_USE"
+    },
+    {
+      "name": "incompatible-shared-type",
+      "status": 422,
+      "code": "INTERFACE_CONTRACT_INVALID"
+    },
+    {
+      "name": "missing-required-mapping",
+      "status": 422,
+      "code": "INTERFACE_CONTRACT_INVALID"
+    },
+    {
+      "name": "stale-interface-lock",
+      "status": 409,
+      "code": "VERSION_CONFLICT"
+    },
+    {
+      "name": "history-data-read",
+      "status": 403,
+      "code": "READONLY"
+    },
+    {
+      "name": "managed-edit:ReliabilityDevice",
+      "status": 409,
+      "code": "INTERFACE_RULE_MANAGED"
+    },
+    {
+      "name": "managed-edit:ReliabilityDeviceView",
+      "status": 409,
+      "code": "INTERFACE_RULE_MANAGED"
+    },
+    {
+      "name": "managed-edit:MirrorDeviceObservation",
+      "status": 409,
+      "code": "INTERFACE_RULE_MANAGED"
+    }
+  ],
+  "backendTestsRun": false,
+  "unchangedAfterRejectedWrites": true,
+  "passed": true
+}

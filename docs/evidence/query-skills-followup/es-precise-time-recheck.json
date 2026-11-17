@@ -1,0 +1,197 @@
+{
+  "ontology": 13,
+  "session": "S0007",
+  "steps": [
+    {
+      "name": "exact-local-window",
+      "question": "开始新问题：查询MirrorDeviceObservation中observed_at在北京时间2026年11月6日16:00:00至17:00:00之间的记录，包含起点、不含终点，仅列record_id，按record_id升序。",
+      "elapsedMs": 3862,
+      "turn": {
+        "id": "S0007-T007",
+        "kind": "answer",
+        "time": "2026-11-07 02:23:58",
+        "question": "开始新问题：查询MirrorDeviceObservation中observed_at在北京时间2026年11月6日16:00:00至17:00:00之间的记录，包含起点、不含终点，仅列record_id，按record_id升序。",
+        "answer": {
+          "card": "table",
+          "text": "record_id：M1-OLD",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据直接查询 Elasticsearch，未复制到平台镜像。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": "M1-OLD"
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：查询MirrorDeviceObservatio",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "record_id",
+                "dataType": "text"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "native",
+              "index": "rengu-es-multisource-mw5485sf",
+              "readMode": "native",
+              "objectType": "MirrorDeviceObservation",
+              "sourceType": "Elasticsearch",
+              "datasourceId": "DS-001"
+            }
+          ]
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "extend-only-end",
+      "question": "只把结束时间延后到同一天18:00:00（北京时间），起点和其他要求不变。",
+      "elapsedMs": 3105,
+      "turn": {
+        "id": "S0007-T008",
+        "kind": "answer",
+        "time": "2026-11-07 02:24:01",
+        "question": "只把结束时间延后到同一天18:00:00（北京时间），起点和其他要求不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 3 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据直接查询 Elasticsearch，未复制到平台镜像。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": {
+                  "end": "2026-11-06T18:00:00+08:00",
+                  "field": "mirror_device_observation.observed_at",
+                  "start": "2026-11-06T16:00:00+08:00"
+                },
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [
+                  "mirror_device_observation.observed_at"
+                ],
+                "timeChanged": true,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0007-T007"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": "M1-NEW"
+              },
+              {
+                "c0": "M1-OLD"
+              },
+              {
+                "c0": "M2"
+              }
+            ],
+            "paged": false,
+            "title": "只把结束时间延后到同一天18:00:00（北京时间），起点和",
+            "total": 3,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "record_id",
+                "dataType": "text"
+              }
+            ],
+            "summary": "共 3 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "native",
+              "index": "rengu-es-multisource-mw5485sf",
+              "readMode": "native",
+              "objectType": "MirrorDeviceObservation",
+              "sourceType": "Elasticsearch",
+              "datasourceId": "DS-001"
+            }
+          ]
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    }
+  ],
+  "backendTestsRun": false,
+  "passed": true
+}

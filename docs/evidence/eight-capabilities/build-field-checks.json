@@ -1,0 +1,1681 @@
+{
+  "workspaceId": 20,
+  "recordedDate": "2026-11-09",
+  "runtimeAccess": "HTTP API",
+  "backendTestSuitesRun": false,
+  "checks": [
+    {
+      "sourceRecord": "03-edit-fields.json",
+      "target": "object",
+      "targetId": "CoverageAsset",
+      "planId": "BUILD-fb73c7ba91c04a3ba0d8e75f05726637",
+      "httpStatus": {
+        "base": 200,
+        "roundtrip": 422,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "desc",
+          "before": "",
+          "after": "合成验收：已审阅更新"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "domain",
+        "pk",
+        "properties",
+        "owner",
+        "conflict"
+      ],
+      "unselectedDigestBefore": "bd1545d077e0a238666697c644e9dda2dde079520a727dcd506ea9b982dcad5f",
+      "unselectedDigestAfter": "bd1545d077e0a238666697c644e9dda2dde079520a727dcd506ea9b982dcad5f",
+      "receipts": [
+        {
+          "targetId": "CoverageAsset",
+          "ver": "v2026.11.10",
+          "crId": "CR-0010",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "03-edit-fields.json",
+      "target": "relation",
+      "targetId": "CoverageRelation",
+      "planId": "BUILD-1af82bab332a4768819564381b09f93d",
+      "httpStatus": {
+        "base": 200,
+        "roundtrip": 201,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "desc",
+          "before": "",
+          "after": "合成验收：已审阅更新"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "from",
+        "to",
+        "card",
+        "fromProp",
+        "toProp",
+        "via",
+        "reverse",
+        "nullable"
+      ],
+      "unselectedDigestBefore": "f6cf7a3ff03fe3881157baba2d816e8fe261565a283739971633da245887a0f3",
+      "unselectedDigestAfter": "f6cf7a3ff03fe3881157baba2d816e8fe261565a283739971633da245887a0f3",
+      "receipts": [
+        {
+          "targetId": "CoverageRelation",
+          "ver": "v2026.11.11",
+          "crId": "CR-0011",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "03-edit-fields.json",
+      "target": "action",
+      "targetId": "coverage_review",
+      "planId": "BUILD-b1237341557a4c3fba3ba8a78a88c12a",
+      "httpStatus": {
+        "base": 200,
+        "roundtrip": 201,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "desc",
+          "before": "原始说明",
+          "after": "合成验收：已审阅更新"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "targetKind",
+        "owner",
+        "runners",
+        "approval",
+        "params",
+        "conds",
+        "edits",
+        "effects",
+        "config",
+        "policy"
+      ],
+      "unselectedDigestBefore": "4e56a1fa847f3aceb9e8300d7024434212b08c5b924c90cd94d2a2a926003d41",
+      "unselectedDigestAfter": "4e56a1fa847f3aceb9e8300d7024434212b08c5b924c90cd94d2a2a926003d41",
+      "receipts": [
+        {
+          "targetId": "coverage_review",
+          "ver": "v2026.11.12",
+          "crId": "CR-0012",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "03-edit-fields.json",
+      "target": "event",
+      "targetId": "CoverageSignal",
+      "planId": "BUILD-28404725f86d40c9936ad30c44f88907",
+      "httpStatus": {
+        "base": 200,
+        "roundtrip": 422,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "desc",
+          "before": "原始说明",
+          "after": "合成验收：已审阅更新"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "source",
+        "sourceRef",
+        "objKind",
+        "dedupKey",
+        "dedupWindow",
+        "retention",
+        "owner",
+        "ruleId",
+        "delivery",
+        "ordering",
+        "payload",
+        "subs"
+      ],
+      "unselectedDigestBefore": "9178972a1fd9d9e5a173808c23d7a5dceb86dc6db9984a2da7e1a6e36617411e",
+      "unselectedDigestAfter": "9178972a1fd9d9e5a173808c23d7a5dceb86dc6db9984a2da7e1a6e36617411e",
+      "receipts": [
+        {
+          "targetId": "CoverageSignal",
+          "ver": "v2026.11.13",
+          "crId": "CR-0013",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "03-edit-fields.json",
+      "target": "metric",
+      "targetId": "coverage_count",
+      "planId": "BUILD-0f3991252231466e8283e8cdafd28c86",
+      "httpStatus": {
+        "base": 200,
+        "roundtrip": 201,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "desc",
+          "before": "原始说明",
+          "after": "合成验收：已审阅更新"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "unit",
+        "formula",
+        "timeField",
+        "defaultFilter",
+        "relationPlan",
+        "owner",
+        "dims",
+        "variants",
+        "synonyms",
+        "defaultRange"
+      ],
+      "unselectedDigestBefore": "56609f935e94cfdd9e7ac5a2663b91f35f1eb7d9606c509278a5f5724948708d",
+      "unselectedDigestAfter": "56609f935e94cfdd9e7ac5a2663b91f35f1eb7d9606c509278a5f5724948708d",
+      "receipts": [
+        {
+          "targetId": "coverage_count",
+          "ver": "v2026.11.14",
+          "crId": "CR-0014",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "03-edit-fields.json",
+      "target": "dimension",
+      "targetId": "coverage_status",
+      "planId": "BUILD-73c58c9001e34cae9e5e6efd5c90ac58",
+      "httpStatus": {
+        "base": 200,
+        "roundtrip": 201,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "desc",
+          "before": "原始说明",
+          "after": "合成验收：已审阅更新"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "kind",
+        "object",
+        "attr",
+        "levels",
+        "owner",
+        "column",
+        "valueSrc",
+        "sync",
+        "values",
+        "mappings",
+        "qa"
+      ],
+      "unselectedDigestBefore": "4b616dd75cc27b328c5b0c852fb67ede471a8b38f58506ba83a470a6f6309b6c",
+      "unselectedDigestAfter": "4b616dd75cc27b328c5b0c852fb67ede471a8b38f58506ba83a470a6f6309b6c",
+      "receipts": [
+        {
+          "targetId": "coverage_status",
+          "ver": "v2026.11.15",
+          "crId": "CR-0015",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "03-edit-fields.json",
+      "target": "dictionary",
+      "targetId": "coverage_dict",
+      "planId": "BUILD-7a5ec663a4bb4f17aa58825ea2c1ef1b",
+      "httpStatus": {
+        "base": 200,
+        "roundtrip": 201,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "desc",
+          "before": "原始说明",
+          "after": "合成验收：已审阅更新"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "kind",
+        "levels",
+        "owner",
+        "column",
+        "valueSrc",
+        "sync",
+        "values",
+        "mappings",
+        "qa"
+      ],
+      "unselectedDigestBefore": "3ca4cf8d8782aefea785fd5174db619b80e9c37b192a2e087362cad42b4d9067",
+      "unselectedDigestAfter": "3ca4cf8d8782aefea785fd5174db619b80e9c37b192a2e087362cad42b4d9067",
+      "receipts": [
+        {
+          "targetId": "coverage_dict",
+          "ver": "v2026.11.16",
+          "crId": "CR-0016",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "03-edit-fields.json",
+      "target": "knowledge",
+      "targetId": "K-001",
+      "planId": "BUILD-dc2d15b5d6504b1e90707954f690629c",
+      "httpStatus": {
+        "base": 200,
+        "roundtrip": 201,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "definition",
+          "before": "原始说明",
+          "after": "合成验收：已审阅更新"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "type",
+        "calc",
+        "synonyms",
+        "period",
+        "owner",
+        "applies"
+      ],
+      "unselectedDigestBefore": "014f4f1da5f2561f41ccd3c6220c304c9ba88fd770b9a9c1ddaba25c585b5837",
+      "unselectedDigestAfter": "014f4f1da5f2561f41ccd3c6220c304c9ba88fd770b9a9c1ddaba25c585b5837",
+      "receipts": [
+        {
+          "targetId": "K-001",
+          "ver": "v2026.11.17",
+          "crId": "CR-0017",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "03-edit-fields.json",
+      "target": "function",
+      "targetId": "FN-001",
+      "planId": "BUILD-279a62608572443fab648548c43b414b",
+      "httpStatus": {
+        "base": 200,
+        "roundtrip": 201,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "desc",
+          "before": "原始说明",
+          "after": "合成验收：已审阅更新"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "title",
+        "timeoutS",
+        "code",
+        "runtimeMode",
+        "remote",
+        "jobTimeoutS"
+      ],
+      "unselectedDigestBefore": "7d4210af488e246074345d9dec44c62bfece451d0e3fe3db3e33ebef49e2420a",
+      "unselectedDigestAfter": "7d4210af488e246074345d9dec44c62bfece451d0e3fe3db3e33ebef49e2420a",
+      "receipts": [
+        {
+          "id": "FN-001",
+          "crId": "CR-0018",
+          "crLockVersion": 4,
+          "status": "已发布",
+          "ver": "v2026.11.18",
+          "targetId": "FN-001"
+        }
+      ]
+    },
+    {
+      "sourceRecord": "04-detail-fields.json",
+      "target": "object",
+      "targetId": "CoverageAsset",
+      "planId": "BUILD-3b6f0bf03cd44599814bf20905472694",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "group",
+          "before": "其他",
+          "after": "合成设备"
+        },
+        {
+          "field": "domain",
+          "before": null,
+          "after": "内部验收"
+        },
+        {
+          "field": "properties",
+          "before": [
+            {
+              "api": "id",
+              "name": "编号",
+              "type": "string",
+              "group": "其他",
+              "source": "",
+              "desc": "",
+              "visibility": "prominent",
+              "searchable": true,
+              "filterable": false,
+              "sortable": false,
+              "listed": true,
+              "listWidth": null,
+              "format": null,
+              "unit": null,
+              "order": 1,
+              "pk": true
+            },
+            {
+              "api": "status",
+              "name": "状态",
+              "type": "string",
+              "group": "其他",
+              "source": "",
+              "desc": "",
+              "visibility": "normal",
+              "searchable": false,
+              "filterable": false,
+              "sortable": false,
+              "listed": false,
+              "listWidth": null,
+              "format": null,
+              "unit": null,
+              "order": 2
+            },
+            {
+              "api": "score",
+              "name": "评分",
+              "type": "decimal",
+              "group": "其他",
+              "source": "",
+              "desc": "",
+              "visibility": "normal",
+              "searchable": false,
+              "filterable": false,
+              "sortable": true,
+              "listed": false,
+              "listWidth": null,
+              "format": null,
+              "unit": null,
+              "order": 3
+            }
+          ],
+          "after": [
+            {
+              "api": "id",
+              "name": "编号",
+              "type": "string",
+              "group": "其他",
+              "source": "",
+              "desc": "",
+              "visibility": "prominent",
+              "searchable": true,
+              "filterable": false,
+              "sortable": false,
+              "listed": true,
+              "listWidth": null,
+              "format": null,
+              "unit": null,
+              "order": 1,
+              "pk": true
+            },
+            {
+              "api": "status",
+              "name": "状态",
+              "type": "string",
+              "group": "其他",
+              "source": "",
+              "desc": "状态字段说明",
+              "visibility": "normal",
+              "searchable": false,
+              "filterable": false,
+              "sortable": false,
+              "listed": false,
+              "listWidth": null,
+              "format": null,
+              "unit": null,
+              "order": 2
+            },
+            {
+              "api": "score",
+              "name": "评分",
+              "type": "decimal",
+              "group": "其他",
+              "source": "",
+              "desc": "",
+              "visibility": "normal",
+              "searchable": false,
+              "filterable": false,
+              "sortable": true,
+              "listed": false,
+              "listWidth": null,
+              "format": null,
+              "unit": null,
+              "order": 3
+            }
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "desc",
+        "pk",
+        "owner",
+        "conflict"
+      ],
+      "unselectedDigestBefore": "12e78e9dc3bf1aacd8f931abdb14772dbbbd0682052179842e0403e62417e621",
+      "unselectedDigestAfter": "12e78e9dc3bf1aacd8f931abdb14772dbbbd0682052179842e0403e62417e621",
+      "receipts": [
+        {
+          "targetId": "CoverageAsset",
+          "ver": "v2026.11.19",
+          "crId": "CR-0019",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "04-detail-fields.json",
+      "target": "relation",
+      "targetId": "CoverageRelation",
+      "planId": "BUILD-a708ebc7b41b4354b8ac39bcf8d3c2d8",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "reverse",
+          "before": "",
+          "after": "被关联资产"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "from",
+        "to",
+        "card",
+        "fromProp",
+        "toProp",
+        "via",
+        "nullable",
+        "desc"
+      ],
+      "unselectedDigestBefore": "e858eb62422ed2acac7c598abe749eb6454780dcc67d367c59b78875e68ff816",
+      "unselectedDigestAfter": "e858eb62422ed2acac7c598abe749eb6454780dcc67d367c59b78875e68ff816",
+      "receipts": [
+        {
+          "targetId": "CoverageRelation",
+          "ver": "v2026.11.20",
+          "crId": "CR-0020",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "04-detail-fields.json",
+      "target": "action",
+      "targetId": "coverage_review",
+      "planId": "BUILD-7340f7f58d2c44edb88eeb5db75c4d58",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "runners",
+          "before": "",
+          "after": "验收人员"
+        },
+        {
+          "field": "params",
+          "before": [],
+          "after": [
+            {
+              "name": "备注",
+              "api": "note",
+              "type": "字符串",
+              "required": false,
+              "def": "",
+              "rule": ""
+            }
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "targetKind",
+        "desc",
+        "owner",
+        "approval",
+        "conds",
+        "edits",
+        "effects",
+        "config",
+        "policy"
+      ],
+      "unselectedDigestBefore": "cc9b589887125fd474b39f04ccde6d68706d86b8762c6451b5f6ab0765d4a207",
+      "unselectedDigestAfter": "cc9b589887125fd474b39f04ccde6d68706d86b8762c6451b5f6ab0765d4a207",
+      "receipts": [
+        {
+          "targetId": "coverage_review",
+          "ver": "v2026.11.21",
+          "crId": "CR-0021",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "04-detail-fields.json",
+      "target": "event",
+      "targetId": "CoverageSignal",
+      "planId": "BUILD-f5695341974a4bc9a49e9cf41a3638ed",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "ordering",
+          "before": "",
+          "after": "不保证"
+        },
+        {
+          "field": "payload",
+          "before": [],
+          "after": [
+            {
+              "name": "状态",
+              "api": "state",
+              "type": "字符串",
+              "required": false,
+              "desc": "事件状态",
+              "sample": "",
+              "schema": null
+            }
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "source",
+        "sourceRef",
+        "objKind",
+        "desc",
+        "dedupKey",
+        "dedupWindow",
+        "retention",
+        "owner",
+        "ruleId",
+        "delivery",
+        "subs"
+      ],
+      "unselectedDigestBefore": "af8382ff19a18de9cc0df1388024eef88995c8a8d17e3d207830b22f9d16db5f",
+      "unselectedDigestAfter": "af8382ff19a18de9cc0df1388024eef88995c8a8d17e3d207830b22f9d16db5f",
+      "receipts": [
+        {
+          "targetId": "CoverageSignal",
+          "ver": "v2026.11.22",
+          "crId": "CR-0022",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "04-detail-fields.json",
+      "target": "metric",
+      "targetId": "coverage_count",
+      "planId": "BUILD-aadf53c6c67244b0a69e493e089ee9b5",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "unit",
+          "before": "个",
+          "after": "台"
+        },
+        {
+          "field": "synonyms",
+          "before": [],
+          "after": [
+            "覆盖计数"
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "desc",
+        "formula",
+        "timeField",
+        "defaultFilter",
+        "relationPlan",
+        "owner",
+        "dims",
+        "variants",
+        "defaultRange"
+      ],
+      "unselectedDigestBefore": "f734cd8e41c1cf71501c0a141f17dc72631dabe9e1210ee024959587f1b2a222",
+      "unselectedDigestAfter": "f734cd8e41c1cf71501c0a141f17dc72631dabe9e1210ee024959587f1b2a222",
+      "receipts": [
+        {
+          "targetId": "coverage_count",
+          "ver": "v2026.11.23",
+          "crId": "CR-0023",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "04-detail-fields.json",
+      "target": "dimension",
+      "targetId": "coverage_status",
+      "planId": "BUILD-6fb005561568400494dd5c27f79765cc",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "values",
+          "before": [],
+          "after": [
+            {
+              "key": "状态:ready",
+              "code": "ready",
+              "name": "就绪",
+              "level": "状态",
+              "status": "启用",
+              "synonyms": []
+            }
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "desc",
+        "kind",
+        "object",
+        "attr",
+        "levels",
+        "owner",
+        "column",
+        "valueSrc",
+        "sync",
+        "mappings",
+        "qa"
+      ],
+      "unselectedDigestBefore": "840e07f4d4e80cd615ef32dc6bd2248f4016fdf951975f3dd6859d197d9b4b97",
+      "unselectedDigestAfter": "840e07f4d4e80cd615ef32dc6bd2248f4016fdf951975f3dd6859d197d9b4b97",
+      "receipts": [
+        {
+          "targetId": "coverage_status",
+          "ver": "v2026.11.24",
+          "crId": "CR-0024",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "04-detail-fields.json",
+      "target": "dictionary",
+      "targetId": "coverage_dict",
+      "planId": "BUILD-cb1ef701e07546518f971d5d8beb9d2c",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "values",
+          "before": [],
+          "after": [
+            {
+              "key": "状态:ready",
+              "code": "ready",
+              "name": "就绪",
+              "level": "状态",
+              "status": "启用",
+              "synonyms": []
+            }
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "desc",
+        "kind",
+        "levels",
+        "owner",
+        "column",
+        "valueSrc",
+        "sync",
+        "mappings",
+        "qa"
+      ],
+      "unselectedDigestBefore": "14b5dfcc189a5bc94997318df248e601b833cd5377a8a1d737e6d823eeb0e34a",
+      "unselectedDigestAfter": "14b5dfcc189a5bc94997318df248e601b833cd5377a8a1d737e6d823eeb0e34a",
+      "receipts": [
+        {
+          "targetId": "coverage_dict",
+          "ver": "v2026.11.25",
+          "crId": "CR-0025",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "04-detail-fields.json",
+      "target": "knowledge",
+      "targetId": "K-001",
+      "planId": "BUILD-373fa23dd63648ecbc4f5911cae98709",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "synonyms",
+          "before": [],
+          "after": [
+            "覆盖术语"
+          ]
+        },
+        {
+          "field": "period",
+          "before": "",
+          "after": "按需"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "type",
+        "definition",
+        "calc",
+        "owner",
+        "applies"
+      ],
+      "unselectedDigestBefore": "24340c601c1894dff562fdc87634e0b77f04432f127120141368f2e7a06fc384",
+      "unselectedDigestAfter": "24340c601c1894dff562fdc87634e0b77f04432f127120141368f2e7a06fc384",
+      "receipts": [
+        {
+          "targetId": "K-001",
+          "ver": "v2026.11.26",
+          "crId": "CR-0026",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "04-detail-fields.json",
+      "target": "function",
+      "targetId": "FN-001",
+      "planId": "BUILD-3d1fc950271340029574e9c2c08c7c48",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "title",
+          "before": "验收标签",
+          "after": "验收标签（更新）"
+        },
+        {
+          "field": "timeoutS",
+          "before": 1,
+          "after": 2
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "desc",
+        "code",
+        "runtimeMode",
+        "remote",
+        "jobTimeoutS"
+      ],
+      "unselectedDigestBefore": "fa0bfd0e567e67af2ca86ef605b80b612d1e6bd3552a30de46d4aaff32cdeade",
+      "unselectedDigestAfter": "fa0bfd0e567e67af2ca86ef605b80b612d1e6bd3552a30de46d4aaff32cdeade",
+      "receipts": [
+        {
+          "id": "FN-001",
+          "crId": "CR-0027",
+          "crLockVersion": 4,
+          "status": "已发布",
+          "ver": "v2026.11.27",
+          "targetId": "FN-001"
+        }
+      ]
+    },
+    {
+      "sourceRecord": "05-row-update.json",
+      "target": "action",
+      "targetId": "coverage_review",
+      "planId": "BUILD-fdd03f2b32ed4b03aa80728093e44d26",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "params",
+          "before": [
+            {
+              "name": "备注",
+              "api": "note",
+              "type": "字符串",
+              "required": false,
+              "def": "",
+              "rule": ""
+            }
+          ],
+          "after": [
+            {
+              "name": "处理备注",
+              "api": "note",
+              "type": "字符串",
+              "required": false,
+              "def": "",
+              "rule": ""
+            }
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "targetKind",
+        "desc",
+        "owner",
+        "runners",
+        "approval",
+        "conds",
+        "edits",
+        "effects",
+        "config",
+        "policy"
+      ],
+      "unselectedDigestBefore": "79b64b69396a6335a63413bacec6cc36abf16fbec687fb955a4dc841dd4c056f",
+      "unselectedDigestAfter": "79b64b69396a6335a63413bacec6cc36abf16fbec687fb955a4dc841dd4c056f",
+      "receipts": [
+        {
+          "targetId": "coverage_review",
+          "ver": "v2026.11.28",
+          "crId": "CR-0028",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "05-row-update.json",
+      "target": "event",
+      "targetId": "CoverageSignal",
+      "planId": "BUILD-ee38646b76d34f96896ddd456100aea3",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "payload",
+          "before": [
+            {
+              "name": "状态",
+              "api": "state",
+              "type": "字符串",
+              "required": false,
+              "desc": "事件状态",
+              "sample": "",
+              "schema": null
+            }
+          ],
+          "after": [
+            {
+              "name": "状态",
+              "api": "state",
+              "type": "字符串",
+              "required": false,
+              "desc": "更新后的事件状态",
+              "sample": "",
+              "schema": null
+            }
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "source",
+        "sourceRef",
+        "objKind",
+        "desc",
+        "dedupKey",
+        "dedupWindow",
+        "retention",
+        "owner",
+        "ruleId",
+        "delivery",
+        "ordering",
+        "subs"
+      ],
+      "unselectedDigestBefore": "730b25fd1609d79a3a21c805e1ad910414b40114f267206252f482f436d6c2f0",
+      "unselectedDigestAfter": "730b25fd1609d79a3a21c805e1ad910414b40114f267206252f482f436d6c2f0",
+      "receipts": [
+        {
+          "targetId": "CoverageSignal",
+          "ver": "v2026.11.29",
+          "crId": "CR-0029",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "05-row-update.json",
+      "target": "dimension",
+      "targetId": "coverage_status",
+      "planId": "BUILD-85603e468b3d4fe08cff2328aca626eb",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "values",
+          "before": [
+            {
+              "key": "状态:ready",
+              "code": "ready",
+              "name": "就绪",
+              "level": "状态",
+              "status": "启用",
+              "synonyms": []
+            }
+          ],
+          "after": [
+            {
+              "key": "状态:ready",
+              "code": "ready",
+              "name": "就绪中",
+              "level": "状态",
+              "status": "启用",
+              "synonyms": []
+            }
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "desc",
+        "kind",
+        "object",
+        "attr",
+        "levels",
+        "owner",
+        "column",
+        "valueSrc",
+        "sync",
+        "mappings",
+        "qa"
+      ],
+      "unselectedDigestBefore": "840e07f4d4e80cd615ef32dc6bd2248f4016fdf951975f3dd6859d197d9b4b97",
+      "unselectedDigestAfter": "840e07f4d4e80cd615ef32dc6bd2248f4016fdf951975f3dd6859d197d9b4b97",
+      "receipts": [
+        {
+          "targetId": "coverage_status",
+          "ver": "v2026.11.30",
+          "crId": "CR-0030",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "05-row-update.json",
+      "target": "dictionary",
+      "targetId": "coverage_dict",
+      "planId": "BUILD-2162f623132f4c8abf685013b625ff4c",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "values",
+          "before": [
+            {
+              "key": "状态:ready",
+              "code": "ready",
+              "name": "就绪",
+              "level": "状态",
+              "status": "启用",
+              "synonyms": []
+            }
+          ],
+          "after": [
+            {
+              "key": "状态:ready",
+              "code": "ready",
+              "name": "可用",
+              "level": "状态",
+              "status": "启用",
+              "synonyms": []
+            }
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "api",
+        "group",
+        "desc",
+        "kind",
+        "levels",
+        "owner",
+        "column",
+        "valueSrc",
+        "sync",
+        "mappings",
+        "qa"
+      ],
+      "unselectedDigestBefore": "14b5dfcc189a5bc94997318df248e601b833cd5377a8a1d737e6d823eeb0e34a",
+      "unselectedDigestAfter": "14b5dfcc189a5bc94997318df248e601b833cd5377a8a1d737e6d823eeb0e34a",
+      "receipts": [
+        {
+          "targetId": "coverage_dict",
+          "ver": "v2026.11.31",
+          "crId": "CR-0031",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "05-row-update.json",
+      "target": "knowledge",
+      "targetId": "K-001",
+      "planId": "BUILD-0621d62dd32b488b97c7574f225a3f3a",
+      "httpStatus": {
+        "base": 200,
+        "create": 201,
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "applies",
+          "before": [],
+          "after": [
+            {
+              "kind": "object-type",
+              "id": "CoverageAsset",
+              "name": "覆盖验收资产"
+            }
+          ]
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "type",
+        "definition",
+        "calc",
+        "synonyms",
+        "period",
+        "owner"
+      ],
+      "unselectedDigestBefore": "6912288dc151cdb58f1ad1e1eb5818fbd89559329735ff3e95a393a109aabdd5",
+      "unselectedDigestAfter": "6912288dc151cdb58f1ad1e1eb5818fbd89559329735ff3e95a393a109aabdd5",
+      "receipts": [
+        {
+          "targetId": "K-001",
+          "ver": "v2026.11.32",
+          "crId": "CR-0032",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "06-create-rule.json",
+      "target": "rule",
+      "targetId": "R-001",
+      "planId": "BUILD-b00b9d769ede4b13810030f8083934ff",
+      "httpStatus": {
+        "create": 201,
+        "review": 200,
+        "apply": 200
+      },
+      "patch": {
+        "name": "验收规则",
+        "objKind": "CoverageAsset",
+        "conds": [
+          {
+            "expression": "CoverageAsset.score",
+            "op": ">",
+            "value": "0"
+          }
+        ],
+        "logic": "且"
+      },
+      "receipts": [
+        {
+          "cr": "CR-0033",
+          "lockVersion": 4,
+          "crChanges": 15,
+          "draft": {
+            "id": "R-001",
+            "name": "验收规则",
+            "version": 1,
+            "status": "变更中",
+            "owner": "admin",
+            "core": false,
+            "objKind": "CoverageAsset",
+            "level": "中",
+            "output": "告警",
+            "weekly": 0,
+            "desc": "",
+            "conds": [
+              {
+                "op": ">",
+                "value": "0",
+                "expression": "CoverageAsset.score"
+              }
+            ],
+            "logic": "且",
+            "expr": "(CoverageAsset.score > 0.0)",
+            "dedupe": "",
+            "cooldown": "",
+            "trigger": {
+              "cron": "0 8 * * *",
+              "kind": "定时",
+              "text": "每天 08:00",
+              "enabled": false,
+              "timezone": "Asia/Shanghai",
+              "catchupMinutes": 0,
+              "runAsUserId": "U010001"
+            },
+            "actionTypeId": null,
+            "autoStage": {
+              "enabled": false,
+              "executionMode": "confirm",
+              "validitySeconds": 0,
+              "actionTypeId": "",
+              "confirmer": "",
+              "mapping": []
+            }
+          },
+          "message": "规则已保存并生效",
+          "ver": "v2026.11.33",
+          "targetId": "R-001"
+        }
+      ]
+    },
+    {
+      "sourceRecord": "07-create-null-object.json",
+      "target": "object",
+      "targetId": "CoverageNullAsset",
+      "planId": "BUILD-a4299c837397440493b7aa757ad2a7cf",
+      "httpStatus": {
+        "create": 201,
+        "review": 200,
+        "apply": 200
+      },
+      "patch": {
+        "api": "CoverageNullAsset",
+        "name": "可空字段对象",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "编号",
+            "type": "string",
+            "pk": true
+          }
+        ]
+      },
+      "receipts": [
+        {
+          "targetId": "CoverageNullAsset",
+          "ver": "v2026.11.34",
+          "crId": "CR-0034",
+          "created": true
+        }
+      ]
+    },
+    {
+      "sourceRecord": "08-rule-null-recheck.json",
+      "target": "rule",
+      "targetId": "R-001",
+      "planId": "BUILD-9cc135329c3e41a39742a8c7bcc1d38a",
+      "httpStatus": {
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "dedupe",
+          "before": "",
+          "after": "id"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "objKind",
+        "triggerKind",
+        "eventType",
+        "condition",
+        "actionType",
+        "executionMode",
+        "conds",
+        "logic",
+        "trigger",
+        "autoStage",
+        "cooldown",
+        "output"
+      ],
+      "unselectedDigestBefore": "a6a4b2ab4b8c468e805226e432a28c9be323aac2a68d006331ba5908d0dd07c7",
+      "unselectedDigestAfter": "a6a4b2ab4b8c468e805226e432a28c9be323aac2a68d006331ba5908d0dd07c7",
+      "receipts": [
+        {
+          "cr": "CR-0035",
+          "lockVersion": 4,
+          "crChanges": 1,
+          "draft": {
+            "id": "R-001",
+            "name": "验收规则",
+            "version": 2,
+            "status": "变更中",
+            "owner": "admin",
+            "core": false,
+            "objKind": "CoverageAsset",
+            "level": "中",
+            "output": "告警",
+            "weekly": 0,
+            "desc": "",
+            "conds": [
+              {
+                "op": ">",
+                "value": "0",
+                "expression": "CoverageAsset.score"
+              }
+            ],
+            "logic": "且",
+            "expr": "(CoverageAsset.score > 0.0)",
+            "dedupe": "id",
+            "cooldown": "",
+            "trigger": {
+              "cron": "0 8 * * *",
+              "kind": "定时",
+              "text": "每天 08:00",
+              "enabled": false,
+              "timezone": "Asia/Shanghai",
+              "runAsUserId": "U010001",
+              "catchupMinutes": 0
+            },
+            "actionTypeId": null,
+            "autoStage": {
+              "enabled": false,
+              "executionMode": "confirm",
+              "validitySeconds": 0,
+              "actionTypeId": "",
+              "confirmer": "",
+              "mapping": []
+            }
+          },
+          "message": "规则已保存并生效",
+          "ver": "v2026.11.35",
+          "targetId": "R-001"
+        }
+      ]
+    },
+    {
+      "sourceRecord": "09-rule-condition.json",
+      "target": "rule",
+      "targetId": "R-001",
+      "planId": "BUILD-df26f7c9e8974d23818ebf2b05f50c9a",
+      "httpStatus": {
+        "review": 200,
+        "apply": 200,
+        "after": 200
+      },
+      "changes": [
+        {
+          "field": "condition",
+          "before": "(CoverageAsset.score > 0.0)",
+          "after": "(CoverageAsset.score > 1.0)"
+        },
+        {
+          "field": "conds",
+          "before": [
+            {
+              "op": ">",
+              "value": "0",
+              "expression": "CoverageAsset.score"
+            }
+          ],
+          "after": [
+            {
+              "op": ">",
+              "value": "1",
+              "expression": "CoverageAsset.score"
+            }
+          ]
+        },
+        {
+          "field": "cooldown",
+          "before": "",
+          "after": "1 小时"
+        }
+      ],
+      "unselectedFields": [
+        "name",
+        "objKind",
+        "triggerKind",
+        "eventType",
+        "actionType",
+        "executionMode",
+        "logic",
+        "trigger",
+        "autoStage",
+        "dedupe",
+        "output"
+      ],
+      "unselectedDigestBefore": "39b5f2c522c616045153f45d007d8c47883d3c9818f6d951bd877bfc7d8431ed",
+      "unselectedDigestAfter": "39b5f2c522c616045153f45d007d8c47883d3c9818f6d951bd877bfc7d8431ed",
+      "receipts": [
+        {
+          "cr": "CR-0036",
+          "lockVersion": 5,
+          "crChanges": 3,
+          "draft": {
+            "id": "R-001",
+            "name": "验收规则",
+            "version": 3,
+            "status": "变更中",
+            "owner": "admin",
+            "core": false,
+            "objKind": "CoverageAsset",
+            "level": "中",
+            "output": "告警",
+            "weekly": 0,
+            "desc": "",
+            "conds": [
+              {
+                "op": ">",
+                "value": "1",
+                "expression": "CoverageAsset.score"
+              }
+            ],
+            "logic": "且",
+            "expr": "(CoverageAsset.score > 1.0)",
+            "dedupe": "id",
+            "cooldown": "1 小时",
+            "trigger": {
+              "cron": "0 8 * * *",
+              "kind": "定时",
+              "text": "每天 08:00",
+              "enabled": false,
+              "timezone": "Asia/Shanghai",
+              "runAsUserId": "U010001",
+              "catchupMinutes": 0
+            },
+            "actionTypeId": null,
+            "autoStage": {
+              "enabled": false,
+              "executionMode": "confirm",
+              "validitySeconds": 0,
+              "actionTypeId": "",
+              "confirmer": "",
+              "mapping": []
+            }
+          },
+          "message": "规则已保存并生效",
+          "ver": "v2026.11.36",
+          "targetId": "R-001"
+        }
+      ]
+    }
+  ],
+  "nullableRoundtripRecheck": {
+    "object": {
+      "baseHttpStatus": 200,
+      "planHttpStatus": 201,
+      "baseDigest": "5fed1f8b625d843d0af3442770fa16538759df2b56c95372db8014d9b971550f",
+      "base": {
+        "name": "可空字段对象",
+        "api": "CoverageNullAsset",
+        "group": "其他",
+        "domain": "",
+        "desc": "",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "编号",
+            "type": "string",
+            "group": "其他",
+            "source": "",
+            "desc": "",
+            "visibility": "prominent",
+            "searchable": true,
+            "filterable": false,
+            "sortable": false,
+            "listed": true,
+            "listWidth": null,
+            "format": null,
+            "unit": null,
+            "order": 1,
+            "pk": true
+          }
+        ],
+        "owner": "admin",
+        "conflict": "用户编辑优先"
+      }
+    },
+    "event": {
+      "baseHttpStatus": 200,
+      "planHttpStatus": 201,
+      "baseDigest": "7df0082f70b96f51a1781f58fc8f718b48e91786ea8e19475a18498352def8c9",
+      "base": {
+        "name": "验收事件",
+        "api": "CoverageSignal",
+        "source": "外部系统",
+        "sourceRef": "",
+        "objKind": "CoverageAsset",
+        "desc": "合成验收：已审阅更新",
+        "dedupKey": "",
+        "dedupWindow": "24 小时",
+        "retention": "180 天",
+        "owner": "",
+        "ruleId": "",
+        "delivery": "",
+        "ordering": "不保证",
+        "payload": [
+          {
+            "name": "状态",
+            "api": "state",
+            "type": "字符串",
+            "required": false,
+            "desc": "更新后的事件状态",
+            "sample": "",
+            "schema": null
+          }
+        ],
+        "subs": []
+      }
+    },
+    "rule": {
+      "baseHttpStatus": 200,
+      "planHttpStatus": 201,
+      "baseDigest": "2ccfa157d6d5f4d8c7695abd6481513354280a96f72ffc59e2bb81413d79959a",
+      "base": {
+        "name": "验收规则",
+        "objKind": "CoverageAsset",
+        "triggerKind": "定时",
+        "eventType": "",
+        "condition": "(CoverageAsset.score > 0.0)",
+        "actionType": "",
+        "executionMode": "confirm",
+        "conds": [
+          {
+            "op": ">",
+            "value": "0",
+            "expression": "CoverageAsset.score"
+          }
+        ],
+        "logic": "且",
+        "trigger": {
+          "cron": "0 8 * * *",
+          "kind": "定时",
+          "text": "每天 08:00",
+          "enabled": false,
+          "timezone": "Asia/Shanghai",
+          "runAsUserId": "U010001",
+          "catchupMinutes": 0
+        },
+        "autoStage": {
+          "enabled": false,
+          "mapping": [],
+          "confirmer": "",
+          "actionTypeId": "",
+          "executionMode": "confirm",
+          "validitySeconds": 0
+        },
+        "dedupe": "",
+        "cooldown": "",
+        "output": "告警"
+      }
+    }
+  },
+  "workersPaused": true
+}

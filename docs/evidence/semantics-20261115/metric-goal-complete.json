@@ -1,0 +1,830 @@
+{
+  "id": "QT-979f1515752f4c04b95494773aa646c7",
+  "version": 22,
+  "goal": "核验当前资产位置缺失指标已经归零，使用已发布的“资产位置缺失指标为零”固定条件独立验收并交付结果。",
+  "relationId": null,
+  "readMode": "current",
+  "inspectionType": "goal-agent-v1",
+  "taskType": "goal-agent-v1",
+  "goalRevision": 1,
+  "qualityGoal": null,
+  "officeGoal": null,
+  "goalRuntime": {
+    "done": {},
+    "goal": "核验当前资产位置缺失指标已经归零，使用已发布的“资产位置缺失指标为零”固定条件独立验收并交付结果。",
+    "mode": "plan",
+    "plan": {
+      "steps": [],
+      "summary": "目标条件 BC-51857f91e595b39cf76ff7de（资产位置缺失指标为零，version 1，metric M-795827e4-missing_locations，eq 0，snapshot 口径）已在当前观测中核验为真：事实值 0 台，complete=true，来源 office_business_assets（PostgreSQL，读取时间 2026-11-15 14:48:51），观测时点 2026-11-15T06:48:51Z，无缺口（gaps 为空），invalidated=false。requirementContract 已锁定且 requiredWork 为空，无需额外独立计算。由于业务事实已满足目标，提交空步骤方案交由验收器按固定条件做最终独立核验，不修改、不弱化原验收条件。",
+      "acceptance": {
+        "op": "eq",
+        "kind": "condition",
+        "field": null,
+        "match": {},
+        "query": {},
+        "metric": null,
+        "measure": "count",
+        "outcome": "closed",
+        "version": null,
+        "assetIds": [],
+        "assignee": null,
+        "children": [],
+        "expected": true,
+        "objectId": "OA-aa923ca52642414f214cf703",
+        "priority": "normal",
+        "objectType": null,
+        "conditionId": "BC-51857f91e595b39cf76ff7de",
+        "maxGapSeconds": 120,
+        "durationSeconds": 60,
+        "intervalSeconds": 60,
+        "conditionVersion": 1,
+        "freshnessSeconds": 300
+      }
+    },
+    "phase": "achieved",
+    "scope": [
+      {
+        "objectIds": [
+          "OA-aa923ca52642414f214cf703"
+        ],
+        "collection": null,
+        "objectType": "oa_795827e4"
+      }
+    ],
+    "world": {
+      "gaps": [],
+      "facts": [
+        {
+          "kind": "condition",
+          "path": "root",
+          "truth": "true",
+          "actual": true,
+          "reason": null,
+          "sources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 14:49:27",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            },
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 14:49:27",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "complete": true,
+          "expected": true,
+          "observedAt": "2026-11-15T06:49:27.813956+00:00",
+          "nextCheckAt": null,
+          "predicateId": "94c77cceb4c811da0e1d133969c5e5f2ddbe5e168216020d74ae9520d504d0dc"
+        }
+      ],
+      "status": "satisfied",
+      "stepId": "r1s006",
+      "changes": [],
+      "meaning": "事实仅对所读来源、权限范围和观测时点成立；未知不是否定，声明效果不是事实。",
+      "version": 1,
+      "observedAt": "2026-11-15T06:49:27.903280+00:00",
+      "invalidated": false,
+      "nextCheckAt": null,
+      "goalRevision": 1,
+      "eventRevision": 0
+    },
+    "domain": "office-maintenance",
+    "events": [],
+    "answers": [],
+    "version": 2,
+    "deadline": "2026-11-22T06:48:50.488650+00:00",
+    "planHash": "6c85cb0af557d89ae44de2bdc9eb36971c39421f801b859896a9d194d08b4496",
+    "acceptance": {
+      "op": "eq",
+      "kind": "condition",
+      "field": null,
+      "match": {},
+      "query": {},
+      "metric": null,
+      "measure": "count",
+      "outcome": "closed",
+      "version": null,
+      "assetIds": [],
+      "assignee": null,
+      "children": [],
+      "expected": true,
+      "objectId": "OA-aa923ca52642414f214cf703",
+      "priority": "normal",
+      "objectType": null,
+      "conditionId": "BC-51857f91e595b39cf76ff7de",
+      "maxGapSeconds": 120,
+      "durationSeconds": 60,
+      "intervalSeconds": 60,
+      "conditionVersion": 1,
+      "freshnessSeconds": 300
+    },
+    "waitChecks": 0,
+    "corrections": 0,
+    "deliverable": "business",
+    "dependencies": {
+      "objects:oa_795827e4": {
+        "id": "oa_795827e4",
+        "kind": "objects",
+        "fields": [
+          "code"
+        ],
+        "rowAccessHash": "6d9695b0f6f0de8c737c15a199b1658001af6e4ef0d756109efffbd0c69ad4c9",
+        "identityVersion": "70ee70c79e61fae91bc9120b3851f5cf73248b5d47c479e260db789b47dcc30c"
+      },
+      "conditions:BC-51857f91e595b39cf76ff7de": {
+        "id": "BC-51857f91e595b39cf76ff7de",
+        "kind": "conditions",
+        "version": "cae4e55f573374620ffa44b31ed2cde884d182899ade1edeaa5ae3688b94ab87"
+      }
+    },
+    "requiredWork": [],
+    "worldVersion": 2,
+    "officeTargets": {},
+    "lastAcceptance": {
+      "kind": "condition",
+      "state": {},
+      "actual": true,
+      "status": "satisfied",
+      "waitFor": [],
+      "evidence": {
+        "fact": {
+          "unit": "台",
+          "label": "办公资产位置缺失数量",
+          "query": {
+            "period": "none",
+            "snapshot": true
+          },
+          "scope": "当前调用身份与固定查询口径内的指标结果",
+          "value": "0",
+          "metric": "M-795827e4-missing_locations",
+          "status": "observed",
+          "sources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 14:49:27",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "complete": true,
+          "dataType": "decimal",
+          "observedAt": "2026-11-15T06:49:27.866674+00:00",
+          "metricVersion": "v1"
+        },
+        "kind": "metric",
+        "facts": {
+          "metric:18ced63024855886ba2d7cfba4861b6eecce1c03081ef2e8336ae3383eb10aba": {
+            "unit": "台",
+            "label": "办公资产位置缺失数量",
+            "query": {
+              "period": "none",
+              "snapshot": true
+            },
+            "scope": "当前调用身份与固定查询口径内的指标结果",
+            "value": "0",
+            "metric": "M-795827e4-missing_locations",
+            "status": "observed",
+            "sources": [
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-15 14:49:27",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "dataType": "decimal",
+            "observedAt": "2026-11-15T06:49:27.866674+00:00",
+            "metricVersion": "v1"
+          }
+        },
+        "field": null,
+        "truth": "true",
+        "reason": null,
+        "sources": [
+          {
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 14:49:27",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          },
+          {
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 14:49:27",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "version": 1,
+        "complete": true,
+        "expected": 0,
+        "objectId": "OA-aa923ca52642414f214cf703",
+        "operator": "eq",
+        "condition": "BC-51857f91e595b39cf76ff7de",
+        "objectType": "oa_795827e4",
+        "observedAt": "2026-11-15T06:49:27.813956+00:00",
+        "evidenceKey": "metric:18ced63024855886ba2d7cfba4861b6eecce1c03081ef2e8336ae3383eb10aba",
+        "conditionName": "资产位置缺失指标为零",
+        "observationId": "CO-164a3f69c6c446118a57e52c167d331e",
+        "conditionCodes": [
+          "BC-51857f91e595b39cf76ff7de"
+        ],
+        "semanticsVersion": 2,
+        "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+        "definitionVersions": [
+          {
+            "id": "BC-51857f91e595b39cf76ff7de",
+            "version": 1
+          }
+        ],
+        "globalDependencyObjectTypes": [
+          "oa_795827e4"
+        ]
+      },
+      "expected": true,
+      "operator": "eq",
+      "observedAt": "2026-11-15T06:49:27.753675+00:00"
+    },
+    "planGeneration": 1,
+    "acceptanceState": {},
+    "acceptanceLabels": {
+      "root": "资产位置缺失指标为零（版本 1）"
+    },
+    "approvalSnapshot": "39262564699b39526333643441b262bf70b70cb8849543cfaba00a32cb2c41b1",
+    "planVerification": [],
+    "remainingSeconds": 1763.713182,
+    "officeRequirement": null,
+    "requiredWorkState": [],
+    "requirementsLocked": true,
+    "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e",
+    "requirementContractVersion": 1
+  },
+  "olderStepsCursor": null,
+  "nextWakeAt": null,
+  "acceptance": null,
+  "origin": null,
+  "conversationId": null,
+  "allowActions": false,
+  "actionSuggestions": false,
+  "readOnlyConstraint": false,
+  "messages": [],
+  "revisions": [
+    {
+      "at": "2026-11-15 14:48:50",
+      "goal": "核验当前资产位置缺失指标已经归零，使用已发布的“资产位置缺失指标为零”固定条件独立验收并交付结果。",
+      "revision": 1
+    }
+  ],
+  "acceptedMessageIds": [],
+  "pendingAction": null,
+  "suggestedAction": null,
+  "actionRun": null,
+  "verificationOutcome": null,
+  "state": "completed",
+  "question": null,
+  "steps": [
+    {
+      "id": "r1s001",
+      "name": "goal_observe",
+      "operation": "goal_observe",
+      "params": {
+        "bootstrap": true
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "goal": {
+          "kind": "condition",
+          "state": {},
+          "actual": true,
+          "status": "satisfied",
+          "waitFor": [],
+          "evidence": {
+            "fact": {
+              "unit": "台",
+              "label": "办公资产位置缺失数量",
+              "query": {
+                "period": "none",
+                "snapshot": true
+              },
+              "scope": "当前调用身份与固定查询口径内的指标结果",
+              "value": "0",
+              "metric": "M-795827e4-missing_locations",
+              "status": "observed",
+              "sources": [
+                {
+                  "table": "office_business_assets",
+                  "readAt": "2026-11-15 14:48:51",
+                  "readMode": "sql",
+                  "objectType": "oa_795827e4",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "dataType": "decimal",
+              "observedAt": "2026-11-15T06:48:51.836683+00:00",
+              "metricVersion": "v1"
+            },
+            "kind": "metric",
+            "facts": {
+              "metric:18ced63024855886ba2d7cfba4861b6eecce1c03081ef2e8336ae3383eb10aba": {
+                "unit": "台",
+                "label": "办公资产位置缺失数量",
+                "query": {
+                  "period": "none",
+                  "snapshot": true
+                },
+                "scope": "当前调用身份与固定查询口径内的指标结果",
+                "value": "0",
+                "metric": "M-795827e4-missing_locations",
+                "status": "observed",
+                "sources": [
+                  {
+                    "table": "office_business_assets",
+                    "readAt": "2026-11-15 14:48:51",
+                    "readMode": "sql",
+                    "objectType": "oa_795827e4",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "complete": true,
+                "dataType": "decimal",
+                "observedAt": "2026-11-15T06:48:51.836683+00:00",
+                "metricVersion": "v1"
+              }
+            },
+            "field": null,
+            "truth": "true",
+            "reason": null,
+            "sources": [
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-15 14:48:51",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-15 14:48:51",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "version": 1,
+            "complete": true,
+            "expected": 0,
+            "objectId": "OA-aa923ca52642414f214cf703",
+            "operator": "eq",
+            "condition": "BC-51857f91e595b39cf76ff7de",
+            "objectType": "oa_795827e4",
+            "observedAt": "2026-11-15T06:48:51.780776+00:00",
+            "evidenceKey": "metric:18ced63024855886ba2d7cfba4861b6eecce1c03081ef2e8336ae3383eb10aba",
+            "conditionName": "资产位置缺失指标为零",
+            "observationId": "CO-e324dd2b5544407cb4406fa34b0e7ad4",
+            "conditionCodes": [
+              "BC-51857f91e595b39cf76ff7de"
+            ],
+            "semanticsVersion": 2,
+            "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+            "definitionVersions": [
+              {
+                "id": "BC-51857f91e595b39cf76ff7de",
+                "version": 1
+              }
+            ],
+            "globalDependencyObjectTypes": [
+              "oa_795827e4"
+            ]
+          },
+          "expected": true,
+          "operator": "eq",
+          "observedAt": "2026-11-15T06:48:51.661523+00:00"
+        },
+        "effects": null,
+        "eventRevision": 0
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s002",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "read_definition",
+          "arguments": {
+            "id": "BC-51857f91e595b39cf76ff7de",
+            "kind": "conditions",
+            "version": 1
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s003",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "read_definition",
+        "arguments": {
+          "id": "BC-51857f91e595b39cf76ff7de",
+          "kind": "conditions",
+          "version": 1
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "BC-51857f91e595b39cf76ff7de",
+          "kind": "conditions",
+          "version": 1
+        },
+        "operationKey": "97809f446697b4d120c68673b7d7b26f4e02d7c8a2e1629b67882b5e7f568391",
+        "eventRevision": 0,
+        "planningEpoch": 0
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "BC-51857f91e595b39cf76ff7de",
+        "data": {
+          "id": "BC-51857f91e595b39cf76ff7de",
+          "name": "资产位置缺失指标为零",
+          "effect": "read_only",
+          "version": 1,
+          "expression": {
+            "op": "eq",
+            "kind": "metric",
+            "field": null,
+            "match": {},
+            "query": {
+              "period": "none",
+              "snapshot": true
+            },
+            "value": 0,
+            "metric": "M-795827e4-missing_locations",
+            "measure": "count",
+            "version": null,
+            "children": [],
+            "relation": null,
+            "condition": null,
+            "metricVersion": "v1",
+            "resourceVersion": "fc71f1fe2f75f013b31c63c1b38225a2ec3d4161e299bc617927d89a638bf3a1"
+          },
+          "objectType": "oa_795827e4",
+          "description": "",
+          "resourceVersion": "cae4e55f573374620ffa44b31ed2cde884d182899ade1edeaa5ae3688b94ab87",
+          "freshnessSeconds": 300,
+          "semanticsVersion": 2
+        },
+        "path": [],
+        "total": 10,
+        "section": "conditions",
+        "nextOffset": null,
+        "fingerprint": "cae4e55f573374620ffa44b31ed2cde884d182899ade1edeaa5ae3688b94ab87",
+        "definitionVersion": 1
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s004",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "requirements",
+          "requiredWork": []
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s005",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "plan",
+          "plan": {
+            "steps": [],
+            "summary": "目标条件 BC-51857f91e595b39cf76ff7de（资产位置缺失指标为零，version 1，metric M-795827e4-missing_locations，eq 0，snapshot 口径）已在当前观测中核验为真：事实值 0 台，complete=true，来源 office_business_assets（PostgreSQL，读取时间 2026-11-15 14:48:51），观测时点 2026-11-15T06:48:51Z，无缺口（gaps 为空），invalidated=false。requirementContract 已锁定且 requiredWork 为空，无需额外独立计算。由于业务事实已满足目标，提交空步骤方案交由验收器按固定条件做最终独立核验，不修改、不弱化原验收条件。",
+            "acceptance": {
+              "op": "eq",
+              "kind": "condition",
+              "field": null,
+              "match": {},
+              "query": {},
+              "metric": null,
+              "measure": "count",
+              "outcome": "closed",
+              "version": null,
+              "assetIds": [],
+              "assignee": null,
+              "children": [],
+              "expected": true,
+              "objectId": "OA-aa923ca52642414f214cf703",
+              "priority": "normal",
+              "objectType": null,
+              "conditionId": "BC-51857f91e595b39cf76ff7de",
+              "maxGapSeconds": 120,
+              "durationSeconds": 60,
+              "intervalSeconds": 60,
+              "conditionVersion": 1,
+              "freshnessSeconds": 300
+            }
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": "39262564699b39526333643441b262bf70b70cb8849543cfaba00a32cb2c41b1"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s006",
+      "name": "goal_verify",
+      "operation": "goal_verify",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "kind": "condition",
+        "state": {},
+        "actual": true,
+        "status": "satisfied",
+        "waitFor": [],
+        "evidence": {
+          "fact": {
+            "unit": "台",
+            "label": "办公资产位置缺失数量",
+            "query": {
+              "period": "none",
+              "snapshot": true
+            },
+            "scope": "当前调用身份与固定查询口径内的指标结果",
+            "value": "0",
+            "metric": "M-795827e4-missing_locations",
+            "status": "observed",
+            "sources": [
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-15 14:49:27",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "dataType": "decimal",
+            "observedAt": "2026-11-15T06:49:27.866674+00:00",
+            "metricVersion": "v1"
+          },
+          "kind": "metric",
+          "facts": {
+            "metric:18ced63024855886ba2d7cfba4861b6eecce1c03081ef2e8336ae3383eb10aba": {
+              "unit": "台",
+              "label": "办公资产位置缺失数量",
+              "query": {
+                "period": "none",
+                "snapshot": true
+              },
+              "scope": "当前调用身份与固定查询口径内的指标结果",
+              "value": "0",
+              "metric": "M-795827e4-missing_locations",
+              "status": "observed",
+              "sources": [
+                {
+                  "table": "office_business_assets",
+                  "readAt": "2026-11-15 14:49:27",
+                  "readMode": "sql",
+                  "objectType": "oa_795827e4",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "dataType": "decimal",
+              "observedAt": "2026-11-15T06:49:27.866674+00:00",
+              "metricVersion": "v1"
+            }
+          },
+          "field": null,
+          "truth": "true",
+          "reason": null,
+          "sources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 14:49:27",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            },
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 14:49:27",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "version": 1,
+          "complete": true,
+          "expected": 0,
+          "objectId": "OA-aa923ca52642414f214cf703",
+          "operator": "eq",
+          "condition": "BC-51857f91e595b39cf76ff7de",
+          "objectType": "oa_795827e4",
+          "observedAt": "2026-11-15T06:49:27.813956+00:00",
+          "evidenceKey": "metric:18ced63024855886ba2d7cfba4861b6eecce1c03081ef2e8336ae3383eb10aba",
+          "conditionName": "资产位置缺失指标为零",
+          "observationId": "CO-164a3f69c6c446118a57e52c167d331e",
+          "conditionCodes": [
+            "BC-51857f91e595b39cf76ff7de"
+          ],
+          "semanticsVersion": 2,
+          "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+          "definitionVersions": [
+            {
+              "id": "BC-51857f91e595b39cf76ff7de",
+              "version": 1
+            }
+          ],
+          "globalDependencyObjectTypes": [
+            "oa_795827e4"
+          ]
+        },
+        "expected": true,
+        "operator": "eq",
+        "observedAt": "2026-11-15T06:49:27.753675+00:00"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    }
+  ],
+  "conclusion": {
+    "status": "goal_verified",
+    "acceptance": {
+      "kind": "condition",
+      "state": {},
+      "actual": true,
+      "status": "satisfied",
+      "waitFor": [],
+      "evidence": {
+        "fact": {
+          "unit": "台",
+          "label": "办公资产位置缺失数量",
+          "query": {
+            "period": "none",
+            "snapshot": true
+          },
+          "scope": "当前调用身份与固定查询口径内的指标结果",
+          "value": "0",
+          "metric": "M-795827e4-missing_locations",
+          "status": "observed",
+          "sources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-15 14:49:27",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "complete": true,
+          "dataType": "decimal",
+          "observedAt": "2026-11-15T06:49:27.866674+00:00",
+          "metricVersion": "v1"
+        },
+        "kind": "metric",
+        "facts": {
+          "metric:18ced63024855886ba2d7cfba4861b6eecce1c03081ef2e8336ae3383eb10aba": {
+            "unit": "台",
+            "label": "办公资产位置缺失数量",
+            "query": {
+              "period": "none",
+              "snapshot": true
+            },
+            "scope": "当前调用身份与固定查询口径内的指标结果",
+            "value": "0",
+            "metric": "M-795827e4-missing_locations",
+            "status": "observed",
+            "sources": [
+              {
+                "table": "office_business_assets",
+                "readAt": "2026-11-15 14:49:27",
+                "readMode": "sql",
+                "objectType": "oa_795827e4",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "dataType": "decimal",
+            "observedAt": "2026-11-15T06:49:27.866674+00:00",
+            "metricVersion": "v1"
+          }
+        },
+        "field": null,
+        "truth": "true",
+        "reason": null,
+        "sources": [
+          {
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 14:49:27",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          },
+          {
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 14:49:27",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "version": 1,
+        "complete": true,
+        "expected": 0,
+        "objectId": "OA-aa923ca52642414f214cf703",
+        "operator": "eq",
+        "condition": "BC-51857f91e595b39cf76ff7de",
+        "objectType": "oa_795827e4",
+        "observedAt": "2026-11-15T06:49:27.813956+00:00",
+        "evidenceKey": "metric:18ced63024855886ba2d7cfba4861b6eecce1c03081ef2e8336ae3383eb10aba",
+        "conditionName": "资产位置缺失指标为零",
+        "observationId": "CO-164a3f69c6c446118a57e52c167d331e",
+        "conditionCodes": [
+          "BC-51857f91e595b39cf76ff7de"
+        ],
+        "semanticsVersion": 2,
+        "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+        "definitionVersions": [
+          {
+            "id": "BC-51857f91e595b39cf76ff7de",
+            "version": 1
+          }
+        ],
+        "globalDependencyObjectTypes": [
+          "oa_795827e4"
+        ]
+      },
+      "expected": true,
+      "operator": "eq",
+      "observedAt": "2026-11-15T06:49:27.753675+00:00"
+    },
+    "goalRevision": 1,
+    "reportStatus": "delivered",
+    "aiExplanation": "已重新读取实际业务状态，全部固定验收条件满足。"
+  },
+  "budget": {
+    "limit": 512,
+    "used": 5,
+    "remaining": 507,
+    "expiresAt": null,
+    "durationMinutes": 30,
+    "modelLimit": 64,
+    "modelUsed": 3,
+    "modelRemaining": 61,
+    "toolLimit": 256,
+    "toolUsed": 1,
+    "toolRemaining": 255
+  },
+  "error": null,
+  "evidenceUnavailable": null,
+  "createdAt": "2026-11-15 14:48:50",
+  "updatedAt": "2026-11-15 14:49:27"
+}

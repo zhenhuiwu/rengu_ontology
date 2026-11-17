@@ -5,6 +5,7 @@ import json
 
 from sqlalchemy import select
 
+from app.common.ontology import uses_unscoped_identity
 from app.modules.automation.plan import Binding, Plan, resolve
 from app.modules.automation.service import definition, invalid, start, validate_targets
 
@@ -106,6 +107,8 @@ async def start_from_rule(session, user, rule, event, alert, *, origin):
 
     context["hitCode"] = alert.hit_code
     context["runAsActor"] = actor_of(user)
+    if origin.get("goalRuntime"):
+        context["goalRuntime"] = origin["goalRuntime"]
     context["ruleBinding"] = json.loads(json.dumps(config))
     current = rule_def(rule, None)
     context["ruleSnapshot"] = {
@@ -249,7 +252,7 @@ async def validate_rule_action(session, action, proof):
             raise rejected("RULE_ACTION_ORIGIN_INVALID", "原始事件固定发布定义不可用")
         bound = snapshot.get("rules", {}).get(rule.code)
         identity = f"{event.code}\0{rule.code}"
-        if event.ontology_id != 1:
+        if not uses_unscoped_identity(event.ontology_id):
             identity = f"{event.ontology_id}\0{identity}"
         expected_hit = "RH-" + hashlib.sha256(identity.encode()).hexdigest()[:60]
         fields = [FieldOut.model_validate(field) for field in event.definition_snapshot.get("payload", [])]

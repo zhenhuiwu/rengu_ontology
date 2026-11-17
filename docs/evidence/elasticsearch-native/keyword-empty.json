@@ -1,0 +1,35 @@
+{
+  "status": 200,
+  "data": {
+    "items": [],
+    "total": 0,
+    "page": 1,
+    "size": 5,
+    "titleProp": "name",
+    "bound": true,
+    "boundProps": [
+      "_id",
+      "__es__timestamp_0b6e6f63c2a6",
+      "active",
+      "detail",
+      "name",
+      "observed_at",
+      "region",
+      "score",
+      "status",
+      "tags"
+    ],
+    "facets": [],
+    "canExport": false,
+    "dataVersion": "current",
+    "mirrorCompleteness": null,
+    "dataSource": {
+      "mode": "native",
+      "readMode": "native",
+      "sourceType": "Elasticsearch",
+      "objectType": "EsAcceptanceDevice",
+      "datasourceId": "DS-001",
+      "index": "rengu-ontology-es-check-c5ac8ce4"
+    }
+  }
+}

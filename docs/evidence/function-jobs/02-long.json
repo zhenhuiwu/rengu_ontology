@@ -1,0 +1,132 @@
+{
+  "mode": "long",
+  "backendTestsRun": false,
+  "submit": {
+    "status": 201,
+    "body": {
+      "input": {
+        "delayS": 65,
+        "values": [
+          1,
+          2,
+          3
+        ],
+        "iterations": 100
+      },
+      "version": "v1.0.0",
+      "kind": "test"
+    },
+    "data": {
+      "id": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+      "jobId": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "queued",
+      "remoteJobId": null,
+      "invocationId": "FI-753f4ca8594a4271a0055e6020c2a8d2",
+      "progress": null,
+      "cancelRequested": false,
+      "result": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 16:49:24",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 16:52:24",
+      "allowedOperations": [
+        "query",
+        "cancel",
+        "resume"
+      ]
+    },
+    "elapsedMs": 314
+  },
+  "jobId": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+  "state": {
+    "status": 200,
+    "data": {
+      "id": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+      "jobId": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "running",
+      "remoteJobId": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+      "invocationId": "FI-753f4ca8594a4271a0055e6020c2a8d2",
+      "progress": null,
+      "cancelRequested": false,
+      "result": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 16:49:24",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 16:52:24",
+      "allowedOperations": [
+        "query",
+        "cancel"
+      ]
+    }
+  },
+  "awaitingRestart": false,
+  "final": {
+    "status": 200,
+    "data": {
+      "id": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+      "jobId": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "succeeded",
+      "remoteJobId": "FJ-b975042afd504e0cb67e8b028c4a23bc",
+      "invocationId": "FI-753f4ca8594a4271a0055e6020c2a8d2",
+      "progress": 99,
+      "cancelRequested": false,
+      "result": {
+        "iterations": 100,
+        "sumSquares": 1400
+      },
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 16:49:24",
+      "finishedAt": "2026-11-07 16:50:34",
+      "deadlineAt": "2026-11-07 16:52:24",
+      "allowedOperations": []
+    }
+  },
+  "evidence": {
+    "counters": {
+      "cancel/FJ-d1ee620573644d1c938ddfea7aa1a30b": 2,
+      "compute/FJ-6c7c44f96afb4d55a7a935e447dde668": 1,
+      "compute/FJ-7e5a65d4aef84b37893e90e2b24afdd7": 1,
+      "compute/FJ-b975042afd504e0cb67e8b028c4a23bc": 1,
+      "compute/FJ-d1ee620573644d1c938ddfea7aa1a30b": 1,
+      "compute/FJ-df429587cc7348558ccefe43c09f6a13": 1,
+      "submit/FJ-6c7c44f96afb4d55a7a935e447dde668": 1,
+      "submit/FJ-7e5a65d4aef84b37893e90e2b24afdd7": 1,
+      "submit/FJ-b975042afd504e0cb67e8b028c4a23bc": 1,
+      "submit/FJ-d1ee620573644d1c938ddfea7aa1a30b": 1,
+      "submit/FJ-df429587cc7348558ccefe43c09f6a13": 1
+    }
+  },
+  "restart": {
+    "oldListenerPid": 32372,
+    "newListenerPid": 68060,
+    "ordinaryConfig": true
+  },
+  "passed": true
+}

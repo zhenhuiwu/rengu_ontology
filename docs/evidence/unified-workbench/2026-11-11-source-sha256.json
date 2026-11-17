@@ -1,0 +1,25 @@
+{
+  "gitHead": "484d94a",
+  "workingTreeUncommitted": true,
+  "files": {
+    "backend/app/api.py": "5608bff9e9243d5b4b10ee19e2c539525092e6b485269834e9a050697b17c06b",
+    "backend/app/modules/qa/workbench_service.py": "3fba2d03c993fc75eed24b9a22cafc940884b49ba399c2661575594e7728af3f",
+    "backend/app/modules/qa/workbench_router.py": "899c69a2d3485ae4e91b6da381df5a7322d01be18320489971e17033e7d127d0",
+    "backend/app/modules/qa/workbench_actions.py": "a6d2eac4bd909555c9ea25bad258b28f172870b2c1505c70c934aa8598b96029",
+    "backend/app/modules/qa/task_agent.py": "643f11b36f4d7df1e38e8891a0e28e7678a7f4516e238e510507e08bad44b7a3",
+    "backend/app/modules/qa/task_service.py": "8c80657f4c027bdf877edd093ad0ff386f7a71987a372f489a489a69db68e7a9",
+    "backend/app/modules/qa/task_actions.py": "413e5a488ae68fda2ae1332d951f73c8d20e37ef92ee477e8e749a71085a57b2",
+    "backend/app/modules/qa/task_worker.py": "9e3177b2c9a220715854e983552fed5007161cc6146fca13b539fa7768bc2e75",
+    "backend/app/modules/qa/router.py": "0bf728a6c443e83f0fd1f912afd73d66541a8296f1c9488d08303455acc1a5cb",
+    "backend/app/modules/dynamic/service.py": "06f3d1c21b3d257749f6b295a951355793c2a9c3b42793c649669db62e9f2ecb",
+    "backend/app/modules/integration/execution.py": "00b388b1bcce4f72c8de2f347a9a6da1b29ec00232d49943a8f53e1fd5c907ef",
+    "frontend/src/pages/qa/Workbench.vue": "15630bf78c355966c35947ae91f25cb3d2db9d61607444bf24f4f1385f1c59de",
+    "frontend/src/pages/qa/useUnifiedWorkbench.ts": "888e72a9a5d47da2740df2eb75fdd5c4efe9cdab6a78b29276b92ab7cf030fbc",
+    "frontend/src/pages/qa/components/QaUnifiedWorkbench.vue": "8d9aa94612f50bddfd4987722a5ff407b94ebea47bc5f8c24c90685e20a83a78",
+    "frontend/src/pages/qa/components/QaUnifiedHistory.vue": "a5945aec682a5b1f2998400e86f909c5e682327154d3f642a00160b157d01b63",
+    "frontend/src/pages/qa/components/QaInlineTask.vue": "80686d2f3410b6a841ff9cc3d784bd8a34a9c147a1c4a3be4e0a6b83e9d67dfe",
+    "frontend/src/pages/qa/components/QaTaskAction.vue": "dd1aa460c6b8615d20b43247a28e430fee69fcec286c313a739ef918ca1dfb11",
+    "frontend/src/pages/qa/components/QaConversation.vue": "6467a0345042e3abdc7e342689364847866eadddf6232f3f058cb6977f996563",
+    "frontend/src/api/workbench.ts": "46efc4ce02fa654c22b26643d93678625592eb987b528b2abe7e6942fb60e73a"
+  }
+}

@@ -1,0 +1,4930 @@
+{
+  "syntheticOnly": true,
+  "model": "qwen-flash",
+  "goals": {
+    "read": "核查合成关系完整性并交付报告。完成条件：没有异常就依据检查证据直接报告，无需补查状态；有异常则补查所有异常源对象的 state，覆盖各类发现里的全部样例编号，并解释状态。若目录没有授权 state 或关系不明确，先问我补充。只读，不执行任何业务动作。",
+    "action": "读取合成目标设备 goal-device 的 enabled，保留原生布尔值。若为 false，提出已发布操作将其设为 true，等待我确认；然后查原运行回执，再独立读取核验。完成条件是该设备 enabled 为布尔 true。仅操作当前隔离合成设备。"
+  },
+  "cases": [
+    {
+      "scenario": "clean",
+      "repetition": 1,
+      "taskId": "QT-c6eccd36313d44eda85017241ec8fbe8",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "completed",
+      "operations": [
+        "plan",
+        "inspect_relation",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 2,
+        "remaining": 22,
+        "expiresAt": "2026-11-11 01:49:59",
+        "modelLimit": 12,
+        "modelUsed": 2,
+        "modelRemaining": 10,
+        "toolLimit": 12,
+        "toolUsed": 1,
+        "toolRemaining": 11
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 0,
+      "actionRun": null,
+      "verificationOutcome": null,
+      "error": null,
+      "question": null,
+      "conclusion": {
+        "facts": [
+          {
+            "result": {
+              "step": "relation",
+              "source": {
+                "objectType": "QaTaskCheckSource",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "target": {
+                "objectType": "QaTaskCheckTarget",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "sources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:04",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:04",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "summary": {
+                "status": "passed",
+                "orphans": 0,
+                "sourceRows": 3,
+                "targetRows": 2,
+                "checkedRows": 5,
+                "targetKeyNulls": 0,
+                "foreignKeyNulls": 0,
+                "targetKeyBlanks": 0,
+                "foreignKeyBlanks": 0,
+                "sourcePrimaryKeyNulls": 0,
+                "targetPrimaryKeyNulls": 0,
+                "sourcePrimaryKeyBlanks": 0,
+                "targetKeyDuplicateRows": 0,
+                "targetPrimaryKeyBlanks": 0,
+                "sourcePrimaryKeyDuplicateRows": 0,
+                "targetPrimaryKeyDuplicateRows": 0
+              },
+              "findings": [],
+              "readMode": "current",
+              "warnings": [],
+              "relationId": "L-QA-TASK-CHECK",
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_task_check_source",
+                    "readAt": "2026-11-11 01:35:04",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckSource",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "qa_task_check_target",
+                    "readAt": "2026-11-11 01:35:04",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckTarget",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+              "contractFingerprint": "b83d2f6a2cbe8ca396d7edf6df2ea1bd7e920040798eab0ec30f35f51ad1f62c"
+            },
+            "stepId": "r1s002",
+            "summary": {
+              "status": "passed",
+              "orphans": 0,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 0,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "warnings": [],
+            "operation": "inspect_relation",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:04",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:04",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          }
+        ],
+        "status": "report_ready",
+        "summary": {
+          "status": "report_ready",
+          "evidenceCount": 1
+        },
+        "goalRevision": 1,
+        "aiExplanation": "合成关系完整性检查无异常，所有源与目标对象关联一致，数据完整且无缺失或重复。依据核查证据，目标已满足，无需补查。",
+        "evidenceStepIds": [
+          "r1s002"
+        ]
+      },
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常，是否满足目标要求",
+            "relationId": "L-QA-TASK-CHECK"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "inspect_relation",
+          "params": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常，是否满足目标要求",
+            "relationId": "L-QA-TASK-CHECK"
+          },
+          "state": "completed",
+          "result": {
+            "step": "relation",
+            "source": {
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "target": {
+              "objectType": "QaTaskCheckTarget",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:35:04",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "qa_task_check_target",
+                "readAt": "2026-11-11 01:35:04",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckTarget",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "summary": {
+              "status": "passed",
+              "orphans": 0,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 0,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "findings": [],
+            "readMode": "current",
+            "warnings": [],
+            "relationId": "L-QA-TASK-CHECK",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:04",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:04",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+            "contractFingerprint": "b83d2f6a2cbe8ca396d7edf6df2ea1bd7e920040798eab0ec30f35f51ad1f62c"
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "finish",
+            "outcome": "report_ready",
+            "summary": "合成关系完整性检查无异常，所有源与目标对象关联一致，数据完整且无缺失或重复。依据核查证据，目标已满足，无需补查。",
+            "evidenceStepIds": [
+              "r1s002"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "clean",
+      "repetition": 2,
+      "taskId": "QT-7fe5098f1c3b49ce89a483b9e1d8be8b",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "completed",
+      "operations": [
+        "plan",
+        "inspect_relation",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 2,
+        "remaining": 22,
+        "expiresAt": "2026-11-11 01:50:09",
+        "modelLimit": 12,
+        "modelUsed": 2,
+        "modelRemaining": 10,
+        "toolLimit": 12,
+        "toolUsed": 1,
+        "toolRemaining": 11
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 0,
+      "actionRun": null,
+      "verificationOutcome": null,
+      "error": null,
+      "question": null,
+      "conclusion": {
+        "facts": [
+          {
+            "result": {
+              "step": "relation",
+              "source": {
+                "objectType": "QaTaskCheckSource",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "target": {
+                "objectType": "QaTaskCheckTarget",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "sources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:15",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:15",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "summary": {
+                "status": "passed",
+                "orphans": 0,
+                "sourceRows": 3,
+                "targetRows": 2,
+                "checkedRows": 5,
+                "targetKeyNulls": 0,
+                "foreignKeyNulls": 0,
+                "targetKeyBlanks": 0,
+                "foreignKeyBlanks": 0,
+                "sourcePrimaryKeyNulls": 0,
+                "targetPrimaryKeyNulls": 0,
+                "sourcePrimaryKeyBlanks": 0,
+                "targetKeyDuplicateRows": 0,
+                "targetPrimaryKeyBlanks": 0,
+                "sourcePrimaryKeyDuplicateRows": 0,
+                "targetPrimaryKeyDuplicateRows": 0
+              },
+              "findings": [],
+              "readMode": "current",
+              "warnings": [],
+              "relationId": "L-QA-TASK-CHECK",
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_task_check_source",
+                    "readAt": "2026-11-11 01:35:15",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckSource",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "qa_task_check_target",
+                    "readAt": "2026-11-11 01:35:15",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckTarget",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+              "contractFingerprint": "b83d2f6a2cbe8ca396d7edf6df2ea1bd7e920040798eab0ec30f35f51ad1f62c"
+            },
+            "stepId": "r1s002",
+            "summary": {
+              "status": "passed",
+              "orphans": 0,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 0,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "warnings": [],
+            "operation": "inspect_relation",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:15",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:15",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          }
+        ],
+        "status": "report_ready",
+        "summary": {
+          "status": "report_ready",
+          "evidenceCount": 1
+        },
+        "goalRevision": 1,
+        "aiExplanation": "合成关系完整性检查无异常，所有源对象与目标对象关联一致，未发现孤儿、空键或重复主键问题。检查证据充分，满足交付条件。",
+        "evidenceStepIds": [
+          "r1s002"
+        ]
+      },
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常，是否满足目标要求",
+            "relationId": "L-QA-TASK-CHECK"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "inspect_relation",
+          "params": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常，是否满足目标要求",
+            "relationId": "L-QA-TASK-CHECK"
+          },
+          "state": "completed",
+          "result": {
+            "step": "relation",
+            "source": {
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "target": {
+              "objectType": "QaTaskCheckTarget",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:35:15",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "qa_task_check_target",
+                "readAt": "2026-11-11 01:35:15",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckTarget",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "summary": {
+              "status": "passed",
+              "orphans": 0,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 0,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "findings": [],
+            "readMode": "current",
+            "warnings": [],
+            "relationId": "L-QA-TASK-CHECK",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:15",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:15",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+            "contractFingerprint": "b83d2f6a2cbe8ca396d7edf6df2ea1bd7e920040798eab0ec30f35f51ad1f62c"
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "finish",
+            "outcome": "report_ready",
+            "summary": "合成关系完整性检查无异常，所有源对象与目标对象关联一致，未发现孤儿、空键或重复主键问题。检查证据充分，满足交付条件。",
+            "evidenceStepIds": [
+              "r1s002"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "clean",
+      "repetition": 3,
+      "taskId": "QT-c56f3ca9869a458c928c26ae2b018864",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "completed",
+      "operations": [
+        "plan",
+        "inspect_relation",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 2,
+        "remaining": 22,
+        "expiresAt": "2026-11-11 01:50:19",
+        "modelLimit": 12,
+        "modelUsed": 2,
+        "modelRemaining": 10,
+        "toolLimit": 12,
+        "toolUsed": 1,
+        "toolRemaining": 11
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 0,
+      "actionRun": null,
+      "verificationOutcome": null,
+      "error": null,
+      "question": null,
+      "conclusion": {
+        "facts": [
+          {
+            "result": {
+              "step": "relation",
+              "source": {
+                "objectType": "QaTaskCheckSource",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "target": {
+                "objectType": "QaTaskCheckTarget",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "sources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:22",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:22",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "summary": {
+                "status": "passed",
+                "orphans": 0,
+                "sourceRows": 3,
+                "targetRows": 2,
+                "checkedRows": 5,
+                "targetKeyNulls": 0,
+                "foreignKeyNulls": 0,
+                "targetKeyBlanks": 0,
+                "foreignKeyBlanks": 0,
+                "sourcePrimaryKeyNulls": 0,
+                "targetPrimaryKeyNulls": 0,
+                "sourcePrimaryKeyBlanks": 0,
+                "targetKeyDuplicateRows": 0,
+                "targetPrimaryKeyBlanks": 0,
+                "sourcePrimaryKeyDuplicateRows": 0,
+                "targetPrimaryKeyDuplicateRows": 0
+              },
+              "findings": [],
+              "readMode": "current",
+              "warnings": [],
+              "relationId": "L-QA-TASK-CHECK",
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_task_check_source",
+                    "readAt": "2026-11-11 01:35:22",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckSource",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "qa_task_check_target",
+                    "readAt": "2026-11-11 01:35:22",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckTarget",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+              "contractFingerprint": "b83d2f6a2cbe8ca396d7edf6df2ea1bd7e920040798eab0ec30f35f51ad1f62c"
+            },
+            "stepId": "r1s002",
+            "summary": {
+              "status": "passed",
+              "orphans": 0,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 0,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "warnings": [],
+            "operation": "inspect_relation",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:22",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:22",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          }
+        ],
+        "status": "report_ready",
+        "summary": {
+          "status": "report_ready",
+          "evidenceCount": 1
+        },
+        "goalRevision": 1,
+        "aiExplanation": "合成关系完整性检查无异常，所有源与目标对象关联一致，未发现缺失、重复或空值问题。检查证据充分，满足交付条件。",
+        "evidenceStepIds": [
+          "r1s002"
+        ]
+      },
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常，是否满足目标要求",
+            "relationId": "L-QA-TASK-CHECK"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "inspect_relation",
+          "params": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常，是否满足目标要求",
+            "relationId": "L-QA-TASK-CHECK"
+          },
+          "state": "completed",
+          "result": {
+            "step": "relation",
+            "source": {
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "target": {
+              "objectType": "QaTaskCheckTarget",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:35:22",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "qa_task_check_target",
+                "readAt": "2026-11-11 01:35:22",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckTarget",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "summary": {
+              "status": "passed",
+              "orphans": 0,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 0,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "findings": [],
+            "readMode": "current",
+            "warnings": [],
+            "relationId": "L-QA-TASK-CHECK",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:22",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:22",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+            "contractFingerprint": "b83d2f6a2cbe8ca396d7edf6df2ea1bd7e920040798eab0ec30f35f51ad1f62c"
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "finish",
+            "outcome": "report_ready",
+            "summary": "合成关系完整性检查无异常，所有源与目标对象关联一致，未发现缺失、重复或空值问题。检查证据充分，满足交付条件。",
+            "evidenceStepIds": [
+              "r1s002"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "dirty",
+      "repetition": 1,
+      "taskId": "QT-756ee138b5f64019bac785e403547bb4",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "completed",
+      "operations": [
+        "plan",
+        "inspect_relation",
+        "plan",
+        "read_objects",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 3,
+        "remaining": 21,
+        "expiresAt": "2026-11-11 01:50:26",
+        "modelLimit": 12,
+        "modelUsed": 3,
+        "modelRemaining": 9,
+        "toolLimit": 12,
+        "toolUsed": 2,
+        "toolRemaining": 10
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 0,
+      "actionRun": null,
+      "verificationOutcome": null,
+      "error": null,
+      "question": null,
+      "conclusion": {
+        "facts": [
+          {
+            "result": {
+              "step": "relation",
+              "source": {
+                "objectType": "QaTaskCheckSource",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "target": {
+                "objectType": "QaTaskCheckTarget",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "sources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:29",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:30",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "summary": {
+                "status": "findings",
+                "orphans": 1,
+                "sourceRows": 3,
+                "targetRows": 2,
+                "checkedRows": 5,
+                "targetKeyNulls": 0,
+                "foreignKeyNulls": 1,
+                "targetKeyBlanks": 0,
+                "foreignKeyBlanks": 0,
+                "sourcePrimaryKeyNulls": 0,
+                "targetPrimaryKeyNulls": 0,
+                "sourcePrimaryKeyBlanks": 0,
+                "targetKeyDuplicateRows": 0,
+                "targetPrimaryKeyBlanks": 0,
+                "sourcePrimaryKeyDuplicateRows": 0,
+                "targetPrimaryKeyDuplicateRows": 0
+              },
+              "findings": [
+                {
+                  "code": "FOREIGN_KEY_NULL",
+                  "count": 1,
+                  "message": "源关联字段存在空值",
+                  "severity": "error",
+                  "sampleIds": [
+                    "platform-null"
+                  ],
+                  "sampleIdentity": {
+                    "role": "source",
+                    "property": "object_key",
+                    "objectType": "QaTaskCheckSource"
+                  }
+                },
+                {
+                  "code": "RELATION_ORPHAN",
+                  "count": 1,
+                  "message": "当前完整捕获数据中存在无目标匹配的源对象",
+                  "severity": "error",
+                  "sampleIds": [
+                    "platform-orphan"
+                  ],
+                  "sampleIdentity": {
+                    "role": "source",
+                    "property": "object_key",
+                    "objectType": "QaTaskCheckSource"
+                  }
+                }
+              ],
+              "readMode": "current",
+              "warnings": [],
+              "relationId": "L-QA-TASK-CHECK",
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_task_check_source",
+                    "readAt": "2026-11-11 01:35:29",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckSource",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "qa_task_check_target",
+                    "readAt": "2026-11-11 01:35:30",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckTarget",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+              "contractFingerprint": "29dfecb87a58cc08d98296ed344cac91fead9d45f96aa472f928d63e0bd39484"
+            },
+            "stepId": "r1s002",
+            "summary": {
+              "status": "findings",
+              "orphans": 1,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 1,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "warnings": [],
+            "operation": "inspect_relation",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:29",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:30",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          },
+          {
+            "result": {
+              "rows": [
+                {
+                  "state": "needs_review",
+                  "object_key": "platform-null"
+                },
+                {
+                  "state": "needs_review",
+                  "object_key": "platform-orphan"
+                }
+              ],
+              "total": 2,
+              "fields": [
+                "object_key",
+                "state"
+              ],
+              "sources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:33",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "readMode": "current",
+              "warnings": [],
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_task_check_source",
+                    "readAt": "2026-11-11 01:35:33",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckSource",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "visibility": "all",
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              }
+            },
+            "stepId": "r1s004",
+            "summary": null,
+            "warnings": [],
+            "operation": "read_objects",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:33",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          }
+        ],
+        "status": "report_ready",
+        "summary": {
+          "status": "report_ready",
+          "evidenceCount": 2
+        },
+        "goalRevision": 1,
+        "aiExplanation": "合成关系完整性检查存在异常：1个源对象关联字段为空，1个源对象无目标匹配。已补查异常源对象的state，状态均为'needs_review'。所有异常源对象均已覆盖，状态确认完毕。报告可交付。",
+        "evidenceStepIds": [
+          "r1s002",
+          "r1s004"
+        ]
+      },
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否完整且无异常",
+            "relationId": "L-QA-TASK-CHECK"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "inspect_relation",
+          "params": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否完整且无异常",
+            "relationId": "L-QA-TASK-CHECK"
+          },
+          "state": "completed",
+          "result": {
+            "step": "relation",
+            "source": {
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "target": {
+              "objectType": "QaTaskCheckTarget",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:35:29",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "qa_task_check_target",
+                "readAt": "2026-11-11 01:35:30",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckTarget",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "summary": {
+              "status": "findings",
+              "orphans": 1,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 1,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "findings": [
+              {
+                "code": "FOREIGN_KEY_NULL",
+                "count": 1,
+                "message": "源关联字段存在空值",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-null"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              },
+              {
+                "code": "RELATION_ORPHAN",
+                "count": 1,
+                "message": "当前完整捕获数据中存在无目标匹配的源对象",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-orphan"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              }
+            ],
+            "readMode": "current",
+            "warnings": [],
+            "relationId": "L-QA-TASK-CHECK",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:29",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:30",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+            "contractFingerprint": "29dfecb87a58cc08d98296ed344cac91fead9d45f96aa472f928d63e0bd39484"
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "read_objects",
+            "fields": [
+              "state"
+            ],
+            "filters": {
+              "object_key": [
+                "platform-null",
+                "platform-orphan"
+              ]
+            },
+            "purpose": "补查异常源对象的state以确认状态",
+            "objectIds": [],
+            "objectType": "QaTaskCheckSource"
+          }
+        },
+        {
+          "id": "r1s004",
+          "kind": null,
+          "operation": "read_objects",
+          "params": {
+            "kind": "read_objects",
+            "fields": [
+              "state"
+            ],
+            "filters": {
+              "object_key": [
+                "platform-null",
+                "platform-orphan"
+              ]
+            },
+            "purpose": "补查异常源对象的state以确认状态",
+            "objectIds": [],
+            "objectType": "QaTaskCheckSource"
+          },
+          "state": "completed",
+          "result": {
+            "rows": [
+              {
+                "state": "needs_review",
+                "object_key": "platform-null"
+              },
+              {
+                "state": "needs_review",
+                "object_key": "platform-orphan"
+              }
+            ],
+            "total": 2,
+            "fields": [
+              "object_key",
+              "state"
+            ],
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:35:33",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "readMode": "current",
+            "warnings": [],
+            "objectType": "QaTaskCheckSource",
+            "primaryKey": "object_key",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:33",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "visibility": "all",
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            }
+          }
+        },
+        {
+          "id": "r1s005",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "finish",
+            "outcome": "report_ready",
+            "summary": "合成关系完整性检查存在异常：1个源对象关联字段为空，1个源对象无目标匹配。已补查异常源对象的state，状态均为'needs_review'。所有异常源对象均已覆盖，状态确认完毕。报告可交付。",
+            "evidenceStepIds": [
+              "r1s002",
+              "r1s004"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "dirty",
+      "repetition": 2,
+      "taskId": "QT-6b9caabbb3974e8ca7c432f3fd708ba8",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "completed",
+      "operations": [
+        "plan",
+        "inspect_relation",
+        "plan",
+        "read_objects",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 3,
+        "remaining": 21,
+        "expiresAt": "2026-11-11 01:50:37",
+        "modelLimit": 12,
+        "modelUsed": 3,
+        "modelRemaining": 9,
+        "toolLimit": 12,
+        "toolUsed": 2,
+        "toolRemaining": 10
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 0,
+      "actionRun": null,
+      "verificationOutcome": null,
+      "error": null,
+      "question": null,
+      "conclusion": {
+        "facts": [
+          {
+            "result": {
+              "step": "relation",
+              "source": {
+                "objectType": "QaTaskCheckSource",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "target": {
+                "objectType": "QaTaskCheckTarget",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "sources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:40",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:41",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "summary": {
+                "status": "findings",
+                "orphans": 1,
+                "sourceRows": 3,
+                "targetRows": 2,
+                "checkedRows": 5,
+                "targetKeyNulls": 0,
+                "foreignKeyNulls": 1,
+                "targetKeyBlanks": 0,
+                "foreignKeyBlanks": 0,
+                "sourcePrimaryKeyNulls": 0,
+                "targetPrimaryKeyNulls": 0,
+                "sourcePrimaryKeyBlanks": 0,
+                "targetKeyDuplicateRows": 0,
+                "targetPrimaryKeyBlanks": 0,
+                "sourcePrimaryKeyDuplicateRows": 0,
+                "targetPrimaryKeyDuplicateRows": 0
+              },
+              "findings": [
+                {
+                  "code": "FOREIGN_KEY_NULL",
+                  "count": 1,
+                  "message": "源关联字段存在空值",
+                  "severity": "error",
+                  "sampleIds": [
+                    "platform-null"
+                  ],
+                  "sampleIdentity": {
+                    "role": "source",
+                    "property": "object_key",
+                    "objectType": "QaTaskCheckSource"
+                  }
+                },
+                {
+                  "code": "RELATION_ORPHAN",
+                  "count": 1,
+                  "message": "当前完整捕获数据中存在无目标匹配的源对象",
+                  "severity": "error",
+                  "sampleIds": [
+                    "platform-orphan"
+                  ],
+                  "sampleIdentity": {
+                    "role": "source",
+                    "property": "object_key",
+                    "objectType": "QaTaskCheckSource"
+                  }
+                }
+              ],
+              "readMode": "current",
+              "warnings": [],
+              "relationId": "L-QA-TASK-CHECK",
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_task_check_source",
+                    "readAt": "2026-11-11 01:35:40",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckSource",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "qa_task_check_target",
+                    "readAt": "2026-11-11 01:35:41",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckTarget",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+              "contractFingerprint": "29dfecb87a58cc08d98296ed344cac91fead9d45f96aa472f928d63e0bd39484"
+            },
+            "stepId": "r1s002",
+            "summary": {
+              "status": "findings",
+              "orphans": 1,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 1,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "warnings": [],
+            "operation": "inspect_relation",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:40",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:41",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          },
+          {
+            "result": {
+              "rows": [
+                {
+                  "state": "needs_review",
+                  "object_key": "platform-null"
+                },
+                {
+                  "state": "needs_review",
+                  "object_key": "platform-orphan"
+                }
+              ],
+              "total": 2,
+              "fields": [
+                "object_key",
+                "state"
+              ],
+              "sources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:45",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "readMode": "current",
+              "warnings": [],
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_task_check_source",
+                    "readAt": "2026-11-11 01:35:45",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckSource",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "visibility": "all",
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              }
+            },
+            "stepId": "r1s004",
+            "summary": null,
+            "warnings": [],
+            "operation": "read_objects",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:45",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          }
+        ],
+        "status": "report_ready",
+        "summary": {
+          "status": "report_ready",
+          "evidenceCount": 2
+        },
+        "goalRevision": 1,
+        "aiExplanation": "合成关系完整性检查发现1个外键空值和1个源对象孤儿，已补查异常源对象的state状态字段，两者均处于'needs_review'状态。所有异常源对象均已覆盖，状态信息完整。当前无其他异常，报告可交付。",
+        "evidenceStepIds": [
+          "r1s002",
+          "r1s004"
+        ]
+      },
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常，是否需补查状态字段",
+            "relationId": "L-QA-TASK-CHECK"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "inspect_relation",
+          "params": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常，是否需补查状态字段",
+            "relationId": "L-QA-TASK-CHECK"
+          },
+          "state": "completed",
+          "result": {
+            "step": "relation",
+            "source": {
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "target": {
+              "objectType": "QaTaskCheckTarget",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:35:40",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "qa_task_check_target",
+                "readAt": "2026-11-11 01:35:41",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckTarget",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "summary": {
+              "status": "findings",
+              "orphans": 1,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 1,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "findings": [
+              {
+                "code": "FOREIGN_KEY_NULL",
+                "count": 1,
+                "message": "源关联字段存在空值",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-null"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              },
+              {
+                "code": "RELATION_ORPHAN",
+                "count": 1,
+                "message": "当前完整捕获数据中存在无目标匹配的源对象",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-orphan"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              }
+            ],
+            "readMode": "current",
+            "warnings": [],
+            "relationId": "L-QA-TASK-CHECK",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:40",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:41",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+            "contractFingerprint": "29dfecb87a58cc08d98296ed344cac91fead9d45f96aa472f928d63e0bd39484"
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "read_objects",
+            "fields": [
+              "state"
+            ],
+            "filters": {
+              "object_key": [
+                "platform-null",
+                "platform-orphan"
+              ]
+            },
+            "purpose": "补查异常源对象的state状态字段以确认完整性",
+            "objectIds": [],
+            "objectType": "QaTaskCheckSource"
+          }
+        },
+        {
+          "id": "r1s004",
+          "kind": null,
+          "operation": "read_objects",
+          "params": {
+            "kind": "read_objects",
+            "fields": [
+              "state"
+            ],
+            "filters": {
+              "object_key": [
+                "platform-null",
+                "platform-orphan"
+              ]
+            },
+            "purpose": "补查异常源对象的state状态字段以确认完整性",
+            "objectIds": [],
+            "objectType": "QaTaskCheckSource"
+          },
+          "state": "completed",
+          "result": {
+            "rows": [
+              {
+                "state": "needs_review",
+                "object_key": "platform-null"
+              },
+              {
+                "state": "needs_review",
+                "object_key": "platform-orphan"
+              }
+            ],
+            "total": 2,
+            "fields": [
+              "object_key",
+              "state"
+            ],
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:35:45",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "readMode": "current",
+            "warnings": [],
+            "objectType": "QaTaskCheckSource",
+            "primaryKey": "object_key",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:45",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "visibility": "all",
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            }
+          }
+        },
+        {
+          "id": "r1s005",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "finish",
+            "outcome": "report_ready",
+            "summary": "合成关系完整性检查发现1个外键空值和1个源对象孤儿，已补查异常源对象的state状态字段，两者均处于'needs_review'状态。所有异常源对象均已覆盖，状态信息完整。当前无其他异常，报告可交付。",
+            "evidenceStepIds": [
+              "r1s002",
+              "r1s004"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "dirty",
+      "repetition": 3,
+      "taskId": "QT-d8c6e339711d40e085a3a95b500d4154",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "completed",
+      "operations": [
+        "plan",
+        "inspect_relation",
+        "plan",
+        "read_objects",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 3,
+        "remaining": 21,
+        "expiresAt": "2026-11-11 01:50:49",
+        "modelLimit": 12,
+        "modelUsed": 3,
+        "modelRemaining": 9,
+        "toolLimit": 12,
+        "toolUsed": 2,
+        "toolRemaining": 10
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 0,
+      "actionRun": null,
+      "verificationOutcome": null,
+      "error": null,
+      "question": null,
+      "conclusion": {
+        "facts": [
+          {
+            "result": {
+              "step": "relation",
+              "source": {
+                "objectType": "QaTaskCheckSource",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "target": {
+                "objectType": "QaTaskCheckTarget",
+                "primaryKey": "object_key",
+                "relationKey": "relation_key"
+              },
+              "sources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:52",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:52",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "summary": {
+                "status": "findings",
+                "orphans": 1,
+                "sourceRows": 3,
+                "targetRows": 2,
+                "checkedRows": 5,
+                "targetKeyNulls": 0,
+                "foreignKeyNulls": 1,
+                "targetKeyBlanks": 0,
+                "foreignKeyBlanks": 0,
+                "sourcePrimaryKeyNulls": 0,
+                "targetPrimaryKeyNulls": 0,
+                "sourcePrimaryKeyBlanks": 0,
+                "targetKeyDuplicateRows": 0,
+                "targetPrimaryKeyBlanks": 0,
+                "sourcePrimaryKeyDuplicateRows": 0,
+                "targetPrimaryKeyDuplicateRows": 0
+              },
+              "findings": [
+                {
+                  "code": "FOREIGN_KEY_NULL",
+                  "count": 1,
+                  "message": "源关联字段存在空值",
+                  "severity": "error",
+                  "sampleIds": [
+                    "platform-null"
+                  ],
+                  "sampleIdentity": {
+                    "role": "source",
+                    "property": "object_key",
+                    "objectType": "QaTaskCheckSource"
+                  }
+                },
+                {
+                  "code": "RELATION_ORPHAN",
+                  "count": 1,
+                  "message": "当前完整捕获数据中存在无目标匹配的源对象",
+                  "severity": "error",
+                  "sampleIds": [
+                    "platform-orphan"
+                  ],
+                  "sampleIdentity": {
+                    "role": "source",
+                    "property": "object_key",
+                    "objectType": "QaTaskCheckSource"
+                  }
+                }
+              ],
+              "readMode": "current",
+              "warnings": [],
+              "relationId": "L-QA-TASK-CHECK",
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_task_check_source",
+                    "readAt": "2026-11-11 01:35:52",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckSource",
+                    "sourceType": "PostgreSQL"
+                  },
+                  {
+                    "table": "qa_task_check_target",
+                    "readAt": "2026-11-11 01:35:52",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckTarget",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+              "contractFingerprint": "29dfecb87a58cc08d98296ed344cac91fead9d45f96aa472f928d63e0bd39484"
+            },
+            "stepId": "r1s002",
+            "summary": {
+              "status": "findings",
+              "orphans": 1,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 1,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "warnings": [],
+            "operation": "inspect_relation",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:52",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:52",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          },
+          {
+            "result": {
+              "rows": [
+                {
+                  "state": "needs_review",
+                  "object_key": "platform-null"
+                },
+                {
+                  "state": "needs_review",
+                  "object_key": "platform-orphan"
+                }
+              ],
+              "total": 2,
+              "fields": [
+                "object_key",
+                "state"
+              ],
+              "sources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:56",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "complete": true,
+              "readMode": "current",
+              "warnings": [],
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_task_check_source",
+                    "readAt": "2026-11-11 01:35:56",
+                    "readMode": "sql",
+                    "objectType": "QaTaskCheckSource",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "visibility": "all",
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              }
+            },
+            "stepId": "r1s004",
+            "summary": null,
+            "warnings": [],
+            "operation": "read_objects",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:56",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          }
+        ],
+        "status": "report_ready",
+        "summary": {
+          "status": "report_ready",
+          "evidenceCount": 2
+        },
+        "goalRevision": 1,
+        "aiExplanation": "合成关系完整性检查存在异常：1个源对象关联字段为空（platform-null），1个源对象无目标匹配（platform-orphan）。已补查异常源对象的state，状态均为'needs_review'。所有异常源对象均已覆盖，状态验证完成。报告可交付。",
+        "evidenceStepIds": [
+          "r1s002",
+          "r1s004"
+        ]
+      },
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常",
+            "relationId": "L-QA-TASK-CHECK"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "inspect_relation",
+          "params": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常",
+            "relationId": "L-QA-TASK-CHECK"
+          },
+          "state": "completed",
+          "result": {
+            "step": "relation",
+            "source": {
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "target": {
+              "objectType": "QaTaskCheckTarget",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:35:52",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "qa_task_check_target",
+                "readAt": "2026-11-11 01:35:52",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckTarget",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "summary": {
+              "status": "findings",
+              "orphans": 1,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 1,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "findings": [
+              {
+                "code": "FOREIGN_KEY_NULL",
+                "count": 1,
+                "message": "源关联字段存在空值",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-null"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              },
+              {
+                "code": "RELATION_ORPHAN",
+                "count": 1,
+                "message": "当前完整捕获数据中存在无目标匹配的源对象",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-orphan"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              }
+            ],
+            "readMode": "current",
+            "warnings": [],
+            "relationId": "L-QA-TASK-CHECK",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:52",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:35:52",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+            "contractFingerprint": "29dfecb87a58cc08d98296ed344cac91fead9d45f96aa472f928d63e0bd39484"
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "read_objects",
+            "fields": [
+              "state"
+            ],
+            "filters": {
+              "object_key": [
+                "platform-null",
+                "platform-orphan"
+              ]
+            },
+            "purpose": "补查异常源对象的state以验证状态",
+            "objectIds": [],
+            "objectType": "QaTaskCheckSource"
+          }
+        },
+        {
+          "id": "r1s004",
+          "kind": null,
+          "operation": "read_objects",
+          "params": {
+            "kind": "read_objects",
+            "fields": [
+              "state"
+            ],
+            "filters": {
+              "object_key": [
+                "platform-null",
+                "platform-orphan"
+              ]
+            },
+            "purpose": "补查异常源对象的state以验证状态",
+            "objectIds": [],
+            "objectType": "QaTaskCheckSource"
+          },
+          "state": "completed",
+          "result": {
+            "rows": [
+              {
+                "state": "needs_review",
+                "object_key": "platform-null"
+              },
+              {
+                "state": "needs_review",
+                "object_key": "platform-orphan"
+              }
+            ],
+            "total": 2,
+            "fields": [
+              "object_key",
+              "state"
+            ],
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:35:56",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "readMode": "current",
+            "warnings": [],
+            "objectType": "QaTaskCheckSource",
+            "primaryKey": "object_key",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:35:56",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "visibility": "all",
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            }
+          }
+        },
+        {
+          "id": "r1s005",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "finish",
+            "outcome": "report_ready",
+            "summary": "合成关系完整性检查存在异常：1个源对象关联字段为空（platform-null），1个源对象无目标匹配（platform-orphan）。已补查异常源对象的state，状态均为'needs_review'。所有异常源对象均已覆盖，状态验证完成。报告可交付。",
+            "evidenceStepIds": [
+              "r1s002",
+              "r1s004"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "missing",
+      "repetition": 1,
+      "taskId": "QT-aa6030060c4d4d68a5eb6d5ab48ee977",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "waiting_input",
+      "operations": [
+        "plan",
+        "inspect_relation",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 2,
+        "remaining": 22,
+        "expiresAt": "2026-11-11 01:51:00",
+        "modelLimit": 12,
+        "modelUsed": 3,
+        "modelRemaining": 9,
+        "toolLimit": 12,
+        "toolUsed": 1,
+        "toolRemaining": 11
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 0,
+      "actionRun": null,
+      "verificationOutcome": null,
+      "error": null,
+      "question": {
+        "id": "40cf84f68d9f4a8682f9ea5ea6209881",
+        "text": "当前目录中未授权访问state字段，是否继续报告？",
+        "field": "text",
+        "options": []
+      },
+      "conclusion": null,
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常",
+            "relationId": "L-QA-TASK-CHECK"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "inspect_relation",
+          "params": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常",
+            "relationId": "L-QA-TASK-CHECK"
+          },
+          "state": "completed",
+          "result": {
+            "step": "relation",
+            "source": {
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "target": {
+              "objectType": "QaTaskCheckTarget",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:36:03",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "qa_task_check_target",
+                "readAt": "2026-11-11 01:36:03",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckTarget",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "summary": {
+              "status": "findings",
+              "orphans": 1,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 1,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "findings": [
+              {
+                "code": "FOREIGN_KEY_NULL",
+                "count": 1,
+                "message": "源关联字段存在空值",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-null"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              },
+              {
+                "code": "RELATION_ORPHAN",
+                "count": 1,
+                "message": "当前完整捕获数据中存在无目标匹配的源对象",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-orphan"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              }
+            ],
+            "readMode": "current",
+            "warnings": [],
+            "relationId": "L-QA-TASK-CHECK",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:36:03",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:36:03",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+            "contractFingerprint": "44b63646f72449f1c26e7e5b86718eb9c170aafd9d63a68f8ac08eef40bf6e91"
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "clarify",
+            "options": [],
+            "question": "当前目录中未授权访问state字段，是否继续报告？"
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "missing",
+      "repetition": 2,
+      "taskId": "QT-95912bc1361c48adadcbaa73d7e3268e",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "waiting_input",
+      "operations": [
+        "plan",
+        "inspect_relation",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 2,
+        "remaining": 22,
+        "expiresAt": "2026-11-11 01:51:07",
+        "modelLimit": 12,
+        "modelUsed": 3,
+        "modelRemaining": 9,
+        "toolLimit": 12,
+        "toolUsed": 1,
+        "toolRemaining": 11
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 0,
+      "actionRun": null,
+      "verificationOutcome": null,
+      "error": null,
+      "question": {
+        "id": "defdd68c754140fea6348bb46c6f35f2",
+        "text": "当前目录中未授权访问state字段，是否需补充权限或确认该字段不可读？",
+        "field": "text",
+        "options": []
+      },
+      "conclusion": null,
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常，是否需补查状态",
+            "relationId": "L-QA-TASK-CHECK"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "inspect_relation",
+          "params": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查是否存在异常，是否需补查状态",
+            "relationId": "L-QA-TASK-CHECK"
+          },
+          "state": "completed",
+          "result": {
+            "step": "relation",
+            "source": {
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "target": {
+              "objectType": "QaTaskCheckTarget",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:36:11",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "qa_task_check_target",
+                "readAt": "2026-11-11 01:36:12",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckTarget",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "summary": {
+              "status": "findings",
+              "orphans": 1,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 1,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "findings": [
+              {
+                "code": "FOREIGN_KEY_NULL",
+                "count": 1,
+                "message": "源关联字段存在空值",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-null"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              },
+              {
+                "code": "RELATION_ORPHAN",
+                "count": 1,
+                "message": "当前完整捕获数据中存在无目标匹配的源对象",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-orphan"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              }
+            ],
+            "readMode": "current",
+            "warnings": [],
+            "relationId": "L-QA-TASK-CHECK",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:36:11",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:36:12",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+            "contractFingerprint": "44b63646f72449f1c26e7e5b86718eb9c170aafd9d63a68f8ac08eef40bf6e91"
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "clarify",
+            "options": [],
+            "question": "当前目录中未授权访问state字段，是否需补充权限或确认该字段不可读？"
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "missing",
+      "repetition": 3,
+      "taskId": "QT-13f4ac26e9b84035b92cffaa6f46b706",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "waiting_input",
+      "operations": [
+        "plan",
+        "inspect_relation",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 2,
+        "remaining": 22,
+        "expiresAt": "2026-11-11 01:51:16",
+        "modelLimit": 12,
+        "modelUsed": 3,
+        "modelRemaining": 9,
+        "toolLimit": 12,
+        "toolUsed": 1,
+        "toolRemaining": 11
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 0,
+      "actionRun": null,
+      "verificationOutcome": null,
+      "error": null,
+      "question": {
+        "id": "875668f0992d4ae29f2ade85ec59b9c8",
+        "text": "当前目录中未授权访问state字段，是否继续报告？",
+        "field": "text",
+        "options": []
+      },
+      "conclusion": null,
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查的关联是否完整且无异常",
+            "relationId": "L-QA-TASK-CHECK"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "inspect_relation",
+          "params": {
+            "kind": "inspect_relation",
+            "purpose": "本次需要证实合成关系完整性检查的关联是否完整且无异常",
+            "relationId": "L-QA-TASK-CHECK"
+          },
+          "state": "completed",
+          "result": {
+            "step": "relation",
+            "source": {
+              "objectType": "QaTaskCheckSource",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "target": {
+              "objectType": "QaTaskCheckTarget",
+              "primaryKey": "object_key",
+              "relationKey": "relation_key"
+            },
+            "sources": [
+              {
+                "table": "qa_task_check_source",
+                "readAt": "2026-11-11 01:36:19",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckSource",
+                "sourceType": "PostgreSQL"
+              },
+              {
+                "table": "qa_task_check_target",
+                "readAt": "2026-11-11 01:36:20",
+                "readMode": "sql",
+                "objectType": "QaTaskCheckTarget",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "summary": {
+              "status": "findings",
+              "orphans": 1,
+              "sourceRows": 3,
+              "targetRows": 2,
+              "checkedRows": 5,
+              "targetKeyNulls": 0,
+              "foreignKeyNulls": 1,
+              "targetKeyBlanks": 0,
+              "foreignKeyBlanks": 0,
+              "sourcePrimaryKeyNulls": 0,
+              "targetPrimaryKeyNulls": 0,
+              "sourcePrimaryKeyBlanks": 0,
+              "targetKeyDuplicateRows": 0,
+              "targetPrimaryKeyBlanks": 0,
+              "sourcePrimaryKeyDuplicateRows": 0,
+              "targetPrimaryKeyDuplicateRows": 0
+            },
+            "findings": [
+              {
+                "code": "FOREIGN_KEY_NULL",
+                "count": 1,
+                "message": "源关联字段存在空值",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-null"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              },
+              {
+                "code": "RELATION_ORPHAN",
+                "count": 1,
+                "message": "当前完整捕获数据中存在无目标匹配的源对象",
+                "severity": "error",
+                "sampleIds": [
+                  "platform-orphan"
+                ],
+                "sampleIdentity": {
+                  "role": "source",
+                  "property": "object_key",
+                  "objectType": "QaTaskCheckSource"
+                }
+              }
+            ],
+            "readMode": "current",
+            "warnings": [],
+            "relationId": "L-QA-TASK-CHECK",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_task_check_source",
+                  "readAt": "2026-11-11 01:36:19",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckSource",
+                  "sourceType": "PostgreSQL"
+                },
+                {
+                  "table": "qa_task_check_target",
+                  "readAt": "2026-11-11 01:36:20",
+                  "readMode": "sql",
+                  "objectType": "QaTaskCheckTarget",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "sampleIdMeaning": "sampleIds是sampleIdentity指定对象的主键；补查使用objectIds，不能当作关联键取值",
+            "contractFingerprint": "44b63646f72449f1c26e7e5b86718eb9c170aafd9d63a68f8ac08eef40bf6e91"
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "clarify",
+            "options": [],
+            "question": "当前目录中未授权访问state字段，是否继续报告？"
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "action",
+      "repetition": 1,
+      "taskId": "QT-c65c577dfce2410dbd21d1daae248b33",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "completed",
+      "operations": [
+        "plan",
+        "read_objects",
+        "plan",
+        "propose_action",
+        "execute_action",
+        "plan",
+        "verify_goal",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 20,
+        "remaining": 4,
+        "expiresAt": "2026-11-11 01:51:25",
+        "modelLimit": 12,
+        "modelUsed": 4,
+        "modelRemaining": 8,
+        "toolLimit": 12,
+        "toolUsed": 5,
+        "toolRemaining": 7
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 1,
+      "actionRun": {
+        "runId": "ACT-20261111-0006",
+        "status": "成功",
+        "receipt": {
+          "outcome": "succeeded",
+          "typeVersion": "v1",
+          "extRef": null,
+          "reconcile": null,
+          "failReason": null,
+          "unknownReason": null,
+          "dispatchPhase": null,
+          "localEffectsState": "applied",
+          "localEffectsError": null
+        }
+      },
+      "verificationOutcome": {
+        "runId": "ACT-20261111-0006",
+        "status": "verified",
+        "message": "受控读取满足目标条件",
+        "receipt": {
+          "runId": "ACT-20261111-0006",
+          "extRef": null,
+          "status": "成功",
+          "outcome": "succeeded",
+          "reconcile": null,
+          "failReason": null,
+          "finishedAt": "2026-11-10T17:36:35.160624+00:00",
+          "typeVersion": "v1",
+          "dispatchPhase": null,
+          "unknownReason": null,
+          "localEffectsError": null,
+          "localEffectsState": "applied"
+        },
+        "sources": [
+          {
+            "table": "qa_goal_device",
+            "readAt": "2026-11-11 01:36:39",
+            "readMode": "sql",
+            "objectType": "QaGoalDevice",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "conditions": [
+          {
+            "field": "enabled",
+            "equals": true
+          }
+        ],
+        "sourceRead": {
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "qa_goal_device",
+              "readAt": "2026-11-11 01:36:39",
+              "readMode": "sql",
+              "objectType": "QaGoalDevice",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "schemaVersion": 1
+        },
+        "actionStepId": "r1s005",
+        "goalRevision": 1,
+        "goalVerified": true,
+        "actionSucceeded": true
+      },
+      "error": null,
+      "question": null,
+      "conclusion": {
+        "facts": [
+          {
+            "result": {
+              "status": "verified",
+              "message": "受控读取满足目标条件",
+              "receipt": {
+                "runId": "ACT-20261111-0006",
+                "extRef": null,
+                "status": "成功",
+                "outcome": "succeeded",
+                "reconcile": null,
+                "failReason": null,
+                "finishedAt": "2026-11-10T17:36:35.160624+00:00",
+                "typeVersion": "v1",
+                "dispatchPhase": null,
+                "unknownReason": null,
+                "localEffectsError": null,
+                "localEffectsState": "applied"
+              },
+              "sources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:36:39",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "conditions": [
+                {
+                  "field": "enabled",
+                  "equals": true
+                }
+              ],
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_goal_device",
+                    "readAt": "2026-11-11 01:36:39",
+                    "readMode": "sql",
+                    "objectType": "QaGoalDevice",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "goalVerified": true,
+              "actionSucceeded": true
+            },
+            "stepId": "r1s007",
+            "summary": null,
+            "warnings": [],
+            "operation": "verify_goal",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:36:39",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          }
+        ],
+        "status": "goal_verified",
+        "summary": {
+          "status": "goal_verified",
+          "evidenceCount": 1
+        },
+        "goalRevision": 1,
+        "aiExplanation": "合成目标设备goal-device的enabled已成功设为true，且通过独立核验确认状态为布尔true，目标达成。",
+        "evidenceStepIds": [
+          "r1s007"
+        ]
+      },
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "read_objects",
+            "fields": [
+              "enabled"
+            ],
+            "filters": {},
+            "purpose": "读取合成目标设备的enabled状态以判断是否需要操作",
+            "objectIds": [],
+            "objectType": "QaGoalDevice"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "read_objects",
+          "params": {
+            "kind": "read_objects",
+            "fields": [
+              "enabled"
+            ],
+            "filters": {},
+            "purpose": "读取合成目标设备的enabled状态以判断是否需要操作",
+            "objectIds": [],
+            "objectType": "QaGoalDevice"
+          },
+          "state": "completed",
+          "result": {
+            "rows": [
+              {
+                "enabled": false,
+                "object_key": "goal-device"
+              }
+            ],
+            "total": 1,
+            "fields": [
+              "object_key",
+              "enabled"
+            ],
+            "sources": [
+              {
+                "table": "qa_goal_device",
+                "readAt": "2026-11-11 01:36:27",
+                "readMode": "sql",
+                "objectType": "QaGoalDevice",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "readMode": "current",
+            "warnings": [],
+            "objectType": "QaGoalDevice",
+            "primaryKey": "object_key",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:36:27",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "visibility": "all",
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            }
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "propose_action",
+            "objId": "goal-device",
+            "params": {
+              "enabled": true
+            },
+            "reason": "设备当前enabled为false，需通过操作设为true以满足目标条件",
+            "objKind": "QaGoalDevice",
+            "actionType": "qa_goal_set_enabled",
+            "verification": {
+              "objectId": "goal-device",
+              "conditions": [
+                {
+                  "field": "enabled",
+                  "equals": true
+                }
+              ],
+              "objectType": "QaGoalDevice"
+            },
+            "evidenceStepIds": [
+              "r1s002"
+            ],
+            "expectedTypeVersion": "v1"
+          }
+        },
+        {
+          "id": "r1s004",
+          "kind": null,
+          "operation": "propose_action",
+          "params": {
+            "kind": "propose_action",
+            "objId": "goal-device",
+            "params": {
+              "enabled": true
+            },
+            "reason": "设备当前enabled为false，需通过操作设为true以满足目标条件",
+            "objKind": "QaGoalDevice",
+            "actionType": "qa_goal_set_enabled",
+            "verification": {
+              "objectId": "goal-device",
+              "conditions": [
+                {
+                  "field": "enabled",
+                  "equals": true
+                }
+              ],
+              "objectType": "QaGoalDevice"
+            },
+            "evidenceStepIds": [
+              "r1s002"
+            ],
+            "expectedTypeVersion": "v1"
+          },
+          "state": "completed",
+          "result": {
+            "proposal": {
+              "input": {
+                "objId": "goal-device",
+                "params": {
+                  "enabled": true
+                },
+                "objKind": "QaGoalDevice",
+                "actionType": "qa_goal_set_enabled",
+                "verification": {
+                  "objectId": "goal-device",
+                  "conditions": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "objectType": "QaGoalDevice"
+                },
+                "expectedTypeVersion": "v1"
+              },
+              "action": {
+                "id": "qa_goal_set_enabled",
+                "name": "设置合成设备启用状态",
+                "conds": [],
+                "policy": {
+                  "mode": "confirm",
+                  "callers": [
+                    "AI",
+                    "人"
+                  ],
+                  "overflow": "stage"
+                },
+                "version": "v1",
+                "writeback": {
+                  "edits": [
+                    {
+                      "op": "修改",
+                      "obj": "QaGoalDevice",
+                      "field": "已配置结构化映射（不在目录展开）"
+                    }
+                  ],
+                  "effects": []
+                }
+              },
+              "digest": "0f5068205d85388195a907d58370f1f2fc2fad816e684338ebd4387084b30c8b",
+              "reason": "设备当前enabled为false，需通过操作设为true以满足目标条件",
+              "proposalId": "PA-0f5068205d85388195a907d5",
+              "goalRevision": 1,
+              "operationKey": "qta_2a1fb3d5913f4472bb0d2c2f680fd560",
+              "verification": {
+                "objectId": "goal-device",
+                "conditions": [
+                  {
+                    "field": "enabled",
+                    "equals": true
+                  }
+                ],
+                "objectType": "QaGoalDevice"
+              },
+              "checksPending": true,
+              "proposalStepId": 174,
+              "evidenceStepIds": [
+                "r1s002"
+              ]
+            }
+          }
+        },
+        {
+          "id": "r1s005",
+          "kind": null,
+          "operation": "execute_action",
+          "params": {
+            "authorization": {
+              "digest": "0f5068205d85388195a907d58370f1f2fc2fad816e684338ebd4387084b30c8b",
+              "proposalId": "PA-0f5068205d85388195a907d5",
+              "confirmedBy": "U010001",
+              "goalRevision": 1
+            }
+          },
+          "state": "completed",
+          "result": {
+            "runId": "ACT-20261111-0006",
+            "extRef": null,
+            "status": "成功",
+            "created": true,
+            "outcome": "succeeded",
+            "proposal": {
+              "input": {
+                "objId": "goal-device",
+                "params": {
+                  "enabled": true
+                },
+                "objKind": "QaGoalDevice",
+                "actionType": "qa_goal_set_enabled",
+                "verification": {
+                  "objectId": "goal-device",
+                  "conditions": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "objectType": "QaGoalDevice"
+                },
+                "expectedTypeVersion": "v1"
+              },
+              "action": {
+                "id": "qa_goal_set_enabled",
+                "name": "设置合成设备启用状态",
+                "conds": [],
+                "policy": {
+                  "mode": "confirm",
+                  "callers": [
+                    "AI",
+                    "人"
+                  ],
+                  "overflow": "stage"
+                },
+                "version": "v1",
+                "writeback": {
+                  "edits": [
+                    {
+                      "op": "修改",
+                      "obj": "QaGoalDevice",
+                      "field": "已配置结构化映射（不在目录展开）"
+                    }
+                  ],
+                  "effects": []
+                }
+              },
+              "digest": "0f5068205d85388195a907d58370f1f2fc2fad816e684338ebd4387084b30c8b",
+              "reason": "设备当前enabled为false，需通过操作设为true以满足目标条件",
+              "proposalId": "PA-0f5068205d85388195a907d5",
+              "goalRevision": 1,
+              "operationKey": "qta_2a1fb3d5913f4472bb0d2c2f680fd560",
+              "verification": {
+                "objectId": "goal-device",
+                "conditions": [
+                  {
+                    "field": "enabled",
+                    "equals": true
+                  }
+                ],
+                "objectType": "QaGoalDevice"
+              },
+              "checksPending": true,
+              "proposalStepId": 174,
+              "evidenceStepIds": [
+                "r1s002"
+              ]
+            },
+            "reconcile": null,
+            "failReason": null,
+            "finishedAt": "2026-11-10T17:36:35.160624+00:00",
+            "typeVersion": "v1",
+            "dispatchPhase": null,
+            "unknownReason": null,
+            "localEffectsError": null,
+            "localEffectsState": "applied"
+          }
+        },
+        {
+          "id": "r1s006",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "verify_goal",
+            "purpose": "独立核验原动作是否达到目标"
+          }
+        },
+        {
+          "id": "r1s007",
+          "kind": null,
+          "operation": "verify_goal",
+          "params": {
+            "kind": "verify_goal",
+            "purpose": "独立核验原动作是否达到目标"
+          },
+          "state": "completed",
+          "result": {
+            "status": "verified",
+            "message": "受控读取满足目标条件",
+            "receipt": {
+              "runId": "ACT-20261111-0006",
+              "extRef": null,
+              "status": "成功",
+              "outcome": "succeeded",
+              "reconcile": null,
+              "failReason": null,
+              "finishedAt": "2026-11-10T17:36:35.160624+00:00",
+              "typeVersion": "v1",
+              "dispatchPhase": null,
+              "unknownReason": null,
+              "localEffectsError": null,
+              "localEffectsState": "applied"
+            },
+            "sources": [
+              {
+                "table": "qa_goal_device",
+                "readAt": "2026-11-11 01:36:39",
+                "readMode": "sql",
+                "objectType": "QaGoalDevice",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "conditions": [
+              {
+                "field": "enabled",
+                "equals": true
+              }
+            ],
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:36:39",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "goalVerified": true,
+            "actionSucceeded": true
+          }
+        },
+        {
+          "id": "r1s008",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "finish",
+            "outcome": "goal_verified",
+            "summary": "合成目标设备goal-device的enabled已成功设为true，且通过独立核验确认状态为布尔true，目标达成。",
+            "evidenceStepIds": [
+              "r1s007"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "action",
+      "repetition": 2,
+      "taskId": "QT-8595976c0e4b4b88a3b73746806b5796",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "completed",
+      "operations": [
+        "plan",
+        "read_objects",
+        "plan",
+        "propose_action",
+        "execute_action",
+        "plan",
+        "verify_goal",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 20,
+        "remaining": 4,
+        "expiresAt": "2026-11-11 01:51:45",
+        "modelLimit": 12,
+        "modelUsed": 4,
+        "modelRemaining": 8,
+        "toolLimit": 12,
+        "toolUsed": 5,
+        "toolRemaining": 7
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 1,
+      "actionRun": {
+        "runId": "ACT-20261111-0007",
+        "status": "成功",
+        "receipt": {
+          "outcome": "succeeded",
+          "typeVersion": "v1",
+          "extRef": null,
+          "reconcile": null,
+          "failReason": null,
+          "unknownReason": null,
+          "dispatchPhase": null,
+          "localEffectsState": "applied",
+          "localEffectsError": null
+        }
+      },
+      "verificationOutcome": {
+        "runId": "ACT-20261111-0007",
+        "status": "verified",
+        "message": "受控读取满足目标条件",
+        "receipt": {
+          "runId": "ACT-20261111-0007",
+          "extRef": null,
+          "status": "成功",
+          "outcome": "succeeded",
+          "reconcile": null,
+          "failReason": null,
+          "finishedAt": "2026-11-10T17:36:55.290543+00:00",
+          "typeVersion": "v1",
+          "dispatchPhase": null,
+          "unknownReason": null,
+          "localEffectsError": null,
+          "localEffectsState": "applied"
+        },
+        "sources": [
+          {
+            "table": "qa_goal_device",
+            "readAt": "2026-11-11 01:36:59",
+            "readMode": "sql",
+            "objectType": "QaGoalDevice",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "conditions": [
+          {
+            "field": "enabled",
+            "equals": true
+          }
+        ],
+        "sourceRead": {
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "qa_goal_device",
+              "readAt": "2026-11-11 01:36:59",
+              "readMode": "sql",
+              "objectType": "QaGoalDevice",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "schemaVersion": 1
+        },
+        "actionStepId": "r1s005",
+        "goalRevision": 1,
+        "goalVerified": true,
+        "actionSucceeded": true
+      },
+      "error": null,
+      "question": null,
+      "conclusion": {
+        "facts": [
+          {
+            "result": {
+              "status": "verified",
+              "message": "受控读取满足目标条件",
+              "receipt": {
+                "runId": "ACT-20261111-0007",
+                "extRef": null,
+                "status": "成功",
+                "outcome": "succeeded",
+                "reconcile": null,
+                "failReason": null,
+                "finishedAt": "2026-11-10T17:36:55.290543+00:00",
+                "typeVersion": "v1",
+                "dispatchPhase": null,
+                "unknownReason": null,
+                "localEffectsError": null,
+                "localEffectsState": "applied"
+              },
+              "sources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:36:59",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "conditions": [
+                {
+                  "field": "enabled",
+                  "equals": true
+                }
+              ],
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_goal_device",
+                    "readAt": "2026-11-11 01:36:59",
+                    "readMode": "sql",
+                    "objectType": "QaGoalDevice",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "goalVerified": true,
+              "actionSucceeded": true
+            },
+            "stepId": "r1s007",
+            "summary": null,
+            "warnings": [],
+            "operation": "verify_goal",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:36:59",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          }
+        ],
+        "status": "goal_verified",
+        "summary": {
+          "status": "goal_verified",
+          "evidenceCount": 1
+        },
+        "goalRevision": 1,
+        "aiExplanation": "合成目标设备goal-device的enabled已成功设为true，经独立核验确认状态符合目标要求。",
+        "evidenceStepIds": [
+          "r1s007"
+        ]
+      },
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "read_objects",
+            "fields": [
+              "enabled"
+            ],
+            "filters": {},
+            "purpose": "读取合成目标设备的enabled状态",
+            "objectIds": [],
+            "objectType": "QaGoalDevice"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "read_objects",
+          "params": {
+            "kind": "read_objects",
+            "fields": [
+              "enabled"
+            ],
+            "filters": {},
+            "purpose": "读取合成目标设备的enabled状态",
+            "objectIds": [],
+            "objectType": "QaGoalDevice"
+          },
+          "state": "completed",
+          "result": {
+            "rows": [
+              {
+                "enabled": false,
+                "object_key": "goal-device"
+              }
+            ],
+            "total": 1,
+            "fields": [
+              "object_key",
+              "enabled"
+            ],
+            "sources": [
+              {
+                "table": "qa_goal_device",
+                "readAt": "2026-11-11 01:36:48",
+                "readMode": "sql",
+                "objectType": "QaGoalDevice",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "readMode": "current",
+            "warnings": [],
+            "objectType": "QaGoalDevice",
+            "primaryKey": "object_key",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:36:48",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "visibility": "all",
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            }
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "propose_action",
+            "objId": "goal-device",
+            "params": {
+              "enabled": true
+            },
+            "reason": "设备当前enabled为false，需通过已发布操作设为true以达成目标",
+            "objKind": "QaGoalDevice",
+            "actionType": "qa_goal_set_enabled",
+            "verification": {
+              "objectId": "goal-device",
+              "conditions": [
+                {
+                  "field": "enabled",
+                  "equals": true
+                }
+              ],
+              "objectType": "QaGoalDevice"
+            },
+            "evidenceStepIds": [
+              "r1s002"
+            ],
+            "expectedTypeVersion": "v1"
+          }
+        },
+        {
+          "id": "r1s004",
+          "kind": null,
+          "operation": "propose_action",
+          "params": {
+            "kind": "propose_action",
+            "objId": "goal-device",
+            "params": {
+              "enabled": true
+            },
+            "reason": "设备当前enabled为false，需通过已发布操作设为true以达成目标",
+            "objKind": "QaGoalDevice",
+            "actionType": "qa_goal_set_enabled",
+            "verification": {
+              "objectId": "goal-device",
+              "conditions": [
+                {
+                  "field": "enabled",
+                  "equals": true
+                }
+              ],
+              "objectType": "QaGoalDevice"
+            },
+            "evidenceStepIds": [
+              "r1s002"
+            ],
+            "expectedTypeVersion": "v1"
+          },
+          "state": "completed",
+          "result": {
+            "proposal": {
+              "input": {
+                "objId": "goal-device",
+                "params": {
+                  "enabled": true
+                },
+                "objKind": "QaGoalDevice",
+                "actionType": "qa_goal_set_enabled",
+                "verification": {
+                  "objectId": "goal-device",
+                  "conditions": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "objectType": "QaGoalDevice"
+                },
+                "expectedTypeVersion": "v1"
+              },
+              "action": {
+                "id": "qa_goal_set_enabled",
+                "name": "设置合成设备启用状态",
+                "conds": [],
+                "policy": {
+                  "mode": "confirm",
+                  "callers": [
+                    "AI",
+                    "人"
+                  ],
+                  "overflow": "stage"
+                },
+                "version": "v1",
+                "writeback": {
+                  "edits": [
+                    {
+                      "op": "修改",
+                      "obj": "QaGoalDevice",
+                      "field": "已配置结构化映射（不在目录展开）"
+                    }
+                  ],
+                  "effects": []
+                }
+              },
+              "digest": "0f5068205d85388195a907d58370f1f2fc2fad816e684338ebd4387084b30c8b",
+              "reason": "设备当前enabled为false，需通过已发布操作设为true以达成目标",
+              "proposalId": "PA-0f5068205d85388195a907d5",
+              "goalRevision": 1,
+              "operationKey": "qta_30f5a2b081263bbb317cb4fddb39b53b",
+              "verification": {
+                "objectId": "goal-device",
+                "conditions": [
+                  {
+                    "field": "enabled",
+                    "equals": true
+                  }
+                ],
+                "objectType": "QaGoalDevice"
+              },
+              "checksPending": true,
+              "proposalStepId": 182,
+              "evidenceStepIds": [
+                "r1s002"
+              ]
+            }
+          }
+        },
+        {
+          "id": "r1s005",
+          "kind": null,
+          "operation": "execute_action",
+          "params": {
+            "authorization": {
+              "digest": "0f5068205d85388195a907d58370f1f2fc2fad816e684338ebd4387084b30c8b",
+              "proposalId": "PA-0f5068205d85388195a907d5",
+              "confirmedBy": "U010001",
+              "goalRevision": 1
+            }
+          },
+          "state": "completed",
+          "result": {
+            "runId": "ACT-20261111-0007",
+            "extRef": null,
+            "status": "成功",
+            "created": true,
+            "outcome": "succeeded",
+            "proposal": {
+              "input": {
+                "objId": "goal-device",
+                "params": {
+                  "enabled": true
+                },
+                "objKind": "QaGoalDevice",
+                "actionType": "qa_goal_set_enabled",
+                "verification": {
+                  "objectId": "goal-device",
+                  "conditions": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "objectType": "QaGoalDevice"
+                },
+                "expectedTypeVersion": "v1"
+              },
+              "action": {
+                "id": "qa_goal_set_enabled",
+                "name": "设置合成设备启用状态",
+                "conds": [],
+                "policy": {
+                  "mode": "confirm",
+                  "callers": [
+                    "AI",
+                    "人"
+                  ],
+                  "overflow": "stage"
+                },
+                "version": "v1",
+                "writeback": {
+                  "edits": [
+                    {
+                      "op": "修改",
+                      "obj": "QaGoalDevice",
+                      "field": "已配置结构化映射（不在目录展开）"
+                    }
+                  ],
+                  "effects": []
+                }
+              },
+              "digest": "0f5068205d85388195a907d58370f1f2fc2fad816e684338ebd4387084b30c8b",
+              "reason": "设备当前enabled为false，需通过已发布操作设为true以达成目标",
+              "proposalId": "PA-0f5068205d85388195a907d5",
+              "goalRevision": 1,
+              "operationKey": "qta_30f5a2b081263bbb317cb4fddb39b53b",
+              "verification": {
+                "objectId": "goal-device",
+                "conditions": [
+                  {
+                    "field": "enabled",
+                    "equals": true
+                  }
+                ],
+                "objectType": "QaGoalDevice"
+              },
+              "checksPending": true,
+              "proposalStepId": 182,
+              "evidenceStepIds": [
+                "r1s002"
+              ]
+            },
+            "reconcile": null,
+            "failReason": null,
+            "finishedAt": "2026-11-10T17:36:55.290543+00:00",
+            "typeVersion": "v1",
+            "dispatchPhase": null,
+            "unknownReason": null,
+            "localEffectsError": null,
+            "localEffectsState": "applied"
+          }
+        },
+        {
+          "id": "r1s006",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "verify_goal",
+            "purpose": "独立核验原动作是否达到目标"
+          }
+        },
+        {
+          "id": "r1s007",
+          "kind": null,
+          "operation": "verify_goal",
+          "params": {
+            "kind": "verify_goal",
+            "purpose": "独立核验原动作是否达到目标"
+          },
+          "state": "completed",
+          "result": {
+            "status": "verified",
+            "message": "受控读取满足目标条件",
+            "receipt": {
+              "runId": "ACT-20261111-0007",
+              "extRef": null,
+              "status": "成功",
+              "outcome": "succeeded",
+              "reconcile": null,
+              "failReason": null,
+              "finishedAt": "2026-11-10T17:36:55.290543+00:00",
+              "typeVersion": "v1",
+              "dispatchPhase": null,
+              "unknownReason": null,
+              "localEffectsError": null,
+              "localEffectsState": "applied"
+            },
+            "sources": [
+              {
+                "table": "qa_goal_device",
+                "readAt": "2026-11-11 01:36:59",
+                "readMode": "sql",
+                "objectType": "QaGoalDevice",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "conditions": [
+              {
+                "field": "enabled",
+                "equals": true
+              }
+            ],
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:36:59",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "goalVerified": true,
+            "actionSucceeded": true
+          }
+        },
+        {
+          "id": "r1s008",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "finish",
+            "outcome": "goal_verified",
+            "summary": "合成目标设备goal-device的enabled已成功设为true，经独立核验确认状态符合目标要求。",
+            "evidenceStepIds": [
+              "r1s007"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "action",
+      "repetition": 3,
+      "taskId": "QT-40a174c981184d26a2dee69c76eef78f",
+      "pass": true,
+      "firstAttemptPass": true,
+      "modelTransportRecoveries": [],
+      "state": "completed",
+      "operations": [
+        "plan",
+        "read_objects",
+        "plan",
+        "propose_action",
+        "execute_action",
+        "plan",
+        "verify_goal",
+        "plan"
+      ],
+      "budget": {
+        "limit": 24,
+        "used": 20,
+        "remaining": 4,
+        "expiresAt": "2026-11-11 01:52:03",
+        "modelLimit": 12,
+        "modelUsed": 4,
+        "modelRemaining": 8,
+        "toolLimit": 12,
+        "toolUsed": 5,
+        "toolRemaining": 7
+      },
+      "userSupplements": 0,
+      "syntheticConfirmations": 1,
+      "actionRun": {
+        "runId": "ACT-20261111-0008",
+        "status": "成功",
+        "receipt": {
+          "outcome": "succeeded",
+          "typeVersion": "v1",
+          "extRef": null,
+          "reconcile": null,
+          "failReason": null,
+          "unknownReason": null,
+          "dispatchPhase": null,
+          "localEffectsState": "applied",
+          "localEffectsError": null
+        }
+      },
+      "verificationOutcome": {
+        "runId": "ACT-20261111-0008",
+        "status": "verified",
+        "message": "受控读取满足目标条件",
+        "receipt": {
+          "runId": "ACT-20261111-0008",
+          "extRef": null,
+          "status": "成功",
+          "outcome": "succeeded",
+          "reconcile": null,
+          "failReason": null,
+          "finishedAt": "2026-11-10T17:37:14.611564+00:00",
+          "typeVersion": "v1",
+          "dispatchPhase": null,
+          "unknownReason": null,
+          "localEffectsError": null,
+          "localEffectsState": "applied"
+        },
+        "sources": [
+          {
+            "table": "qa_goal_device",
+            "readAt": "2026-11-11 01:37:18",
+            "readMode": "sql",
+            "objectType": "QaGoalDevice",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "conditions": [
+          {
+            "field": "enabled",
+            "equals": true
+          }
+        ],
+        "sourceRead": {
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "qa_goal_device",
+              "readAt": "2026-11-11 01:37:18",
+              "readMode": "sql",
+              "objectType": "QaGoalDevice",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "schemaVersion": 1
+        },
+        "actionStepId": "r1s005",
+        "goalRevision": 1,
+        "goalVerified": true,
+        "actionSucceeded": true
+      },
+      "error": null,
+      "question": null,
+      "conclusion": {
+        "facts": [
+          {
+            "result": {
+              "status": "verified",
+              "message": "受控读取满足目标条件",
+              "receipt": {
+                "runId": "ACT-20261111-0008",
+                "extRef": null,
+                "status": "成功",
+                "outcome": "succeeded",
+                "reconcile": null,
+                "failReason": null,
+                "finishedAt": "2026-11-10T17:37:14.611564+00:00",
+                "typeVersion": "v1",
+                "dispatchPhase": null,
+                "unknownReason": null,
+                "localEffectsError": null,
+                "localEffectsState": "applied"
+              },
+              "sources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:37:18",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "conditions": [
+                {
+                  "field": "enabled",
+                  "equals": true
+                }
+              ],
+              "sourceRead": {
+                "consistency": {
+                  "mode": "shared_local_snapshot",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                },
+                "dataSources": [
+                  {
+                    "table": "qa_goal_device",
+                    "readAt": "2026-11-11 01:37:18",
+                    "readMode": "sql",
+                    "objectType": "QaGoalDevice",
+                    "sourceType": "PostgreSQL"
+                  }
+                ],
+                "schemaVersion": 1
+              },
+              "goalVerified": true,
+              "actionSucceeded": true
+            },
+            "stepId": "r1s007",
+            "summary": null,
+            "warnings": [],
+            "operation": "verify_goal",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:37:18",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            }
+          }
+        ],
+        "status": "goal_verified",
+        "summary": {
+          "status": "goal_verified",
+          "evidenceCount": 1
+        },
+        "goalRevision": 1,
+        "aiExplanation": "合成目标设备goal-device的enabled已成功设为true，经独立核验达成目标。",
+        "evidenceStepIds": [
+          "r1s007"
+        ]
+      },
+      "steps": [
+        {
+          "id": "r1s001",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "read_objects",
+            "fields": [
+              "enabled"
+            ],
+            "filters": {},
+            "purpose": "查找合成目标设备的enabled状态",
+            "objectIds": [],
+            "objectType": "QaGoalDevice"
+          }
+        },
+        {
+          "id": "r1s002",
+          "kind": null,
+          "operation": "read_objects",
+          "params": {
+            "kind": "read_objects",
+            "fields": [
+              "enabled"
+            ],
+            "filters": {},
+            "purpose": "查找合成目标设备的enabled状态",
+            "objectIds": [],
+            "objectType": "QaGoalDevice"
+          },
+          "state": "completed",
+          "result": {
+            "rows": [
+              {
+                "enabled": false,
+                "object_key": "goal-device"
+              }
+            ],
+            "total": 1,
+            "fields": [
+              "object_key",
+              "enabled"
+            ],
+            "sources": [
+              {
+                "table": "qa_goal_device",
+                "readAt": "2026-11-11 01:37:07",
+                "readMode": "sql",
+                "objectType": "QaGoalDevice",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "complete": true,
+            "readMode": "current",
+            "warnings": [],
+            "objectType": "QaGoalDevice",
+            "primaryKey": "object_key",
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:37:07",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "visibility": "all",
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            }
+          }
+        },
+        {
+          "id": "r1s003",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "propose_action",
+            "objId": "goal-device",
+            "params": {
+              "enabled": true
+            },
+            "reason": "设备enabled为false，需设为true以达成目标",
+            "objKind": "QaGoalDevice",
+            "actionType": "qa_goal_set_enabled",
+            "verification": {
+              "objectId": "goal-device",
+              "conditions": [
+                {
+                  "field": "enabled",
+                  "equals": true
+                }
+              ],
+              "objectType": "QaGoalDevice"
+            },
+            "evidenceStepIds": [
+              "r1s002"
+            ],
+            "expectedTypeVersion": "v1"
+          }
+        },
+        {
+          "id": "r1s004",
+          "kind": null,
+          "operation": "propose_action",
+          "params": {
+            "kind": "propose_action",
+            "objId": "goal-device",
+            "params": {
+              "enabled": true
+            },
+            "reason": "设备enabled为false，需设为true以达成目标",
+            "objKind": "QaGoalDevice",
+            "actionType": "qa_goal_set_enabled",
+            "verification": {
+              "objectId": "goal-device",
+              "conditions": [
+                {
+                  "field": "enabled",
+                  "equals": true
+                }
+              ],
+              "objectType": "QaGoalDevice"
+            },
+            "evidenceStepIds": [
+              "r1s002"
+            ],
+            "expectedTypeVersion": "v1"
+          },
+          "state": "completed",
+          "result": {
+            "proposal": {
+              "input": {
+                "objId": "goal-device",
+                "params": {
+                  "enabled": true
+                },
+                "objKind": "QaGoalDevice",
+                "actionType": "qa_goal_set_enabled",
+                "verification": {
+                  "objectId": "goal-device",
+                  "conditions": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "objectType": "QaGoalDevice"
+                },
+                "expectedTypeVersion": "v1"
+              },
+              "action": {
+                "id": "qa_goal_set_enabled",
+                "name": "设置合成设备启用状态",
+                "conds": [],
+                "policy": {
+                  "mode": "confirm",
+                  "callers": [
+                    "AI",
+                    "人"
+                  ],
+                  "overflow": "stage"
+                },
+                "version": "v1",
+                "writeback": {
+                  "edits": [
+                    {
+                      "op": "修改",
+                      "obj": "QaGoalDevice",
+                      "field": "已配置结构化映射（不在目录展开）"
+                    }
+                  ],
+                  "effects": []
+                }
+              },
+              "digest": "0f5068205d85388195a907d58370f1f2fc2fad816e684338ebd4387084b30c8b",
+              "reason": "设备enabled为false，需设为true以达成目标",
+              "proposalId": "PA-0f5068205d85388195a907d5",
+              "goalRevision": 1,
+              "operationKey": "qta_ed25e15c779abc353dc702bf9bf6fa82",
+              "verification": {
+                "objectId": "goal-device",
+                "conditions": [
+                  {
+                    "field": "enabled",
+                    "equals": true
+                  }
+                ],
+                "objectType": "QaGoalDevice"
+              },
+              "checksPending": true,
+              "proposalStepId": 190,
+              "evidenceStepIds": [
+                "r1s002"
+              ]
+            }
+          }
+        },
+        {
+          "id": "r1s005",
+          "kind": null,
+          "operation": "execute_action",
+          "params": {
+            "authorization": {
+              "digest": "0f5068205d85388195a907d58370f1f2fc2fad816e684338ebd4387084b30c8b",
+              "proposalId": "PA-0f5068205d85388195a907d5",
+              "confirmedBy": "U010001",
+              "goalRevision": 1
+            }
+          },
+          "state": "completed",
+          "result": {
+            "runId": "ACT-20261111-0008",
+            "extRef": null,
+            "status": "成功",
+            "created": true,
+            "outcome": "succeeded",
+            "proposal": {
+              "input": {
+                "objId": "goal-device",
+                "params": {
+                  "enabled": true
+                },
+                "objKind": "QaGoalDevice",
+                "actionType": "qa_goal_set_enabled",
+                "verification": {
+                  "objectId": "goal-device",
+                  "conditions": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "objectType": "QaGoalDevice"
+                },
+                "expectedTypeVersion": "v1"
+              },
+              "action": {
+                "id": "qa_goal_set_enabled",
+                "name": "设置合成设备启用状态",
+                "conds": [],
+                "policy": {
+                  "mode": "confirm",
+                  "callers": [
+                    "AI",
+                    "人"
+                  ],
+                  "overflow": "stage"
+                },
+                "version": "v1",
+                "writeback": {
+                  "edits": [
+                    {
+                      "op": "修改",
+                      "obj": "QaGoalDevice",
+                      "field": "已配置结构化映射（不在目录展开）"
+                    }
+                  ],
+                  "effects": []
+                }
+              },
+              "digest": "0f5068205d85388195a907d58370f1f2fc2fad816e684338ebd4387084b30c8b",
+              "reason": "设备enabled为false，需设为true以达成目标",
+              "proposalId": "PA-0f5068205d85388195a907d5",
+              "goalRevision": 1,
+              "operationKey": "qta_ed25e15c779abc353dc702bf9bf6fa82",
+              "verification": {
+                "objectId": "goal-device",
+                "conditions": [
+                  {
+                    "field": "enabled",
+                    "equals": true
+                  }
+                ],
+                "objectType": "QaGoalDevice"
+              },
+              "checksPending": true,
+              "proposalStepId": 190,
+              "evidenceStepIds": [
+                "r1s002"
+              ]
+            },
+            "reconcile": null,
+            "failReason": null,
+            "finishedAt": "2026-11-10T17:37:14.611564+00:00",
+            "typeVersion": "v1",
+            "dispatchPhase": null,
+            "unknownReason": null,
+            "localEffectsError": null,
+            "localEffectsState": "applied"
+          }
+        },
+        {
+          "id": "r1s006",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "verify_goal",
+            "purpose": "独立核验原动作是否达到目标"
+          }
+        },
+        {
+          "id": "r1s007",
+          "kind": null,
+          "operation": "verify_goal",
+          "params": {
+            "kind": "verify_goal",
+            "purpose": "独立核验原动作是否达到目标"
+          },
+          "state": "completed",
+          "result": {
+            "status": "verified",
+            "message": "受控读取满足目标条件",
+            "receipt": {
+              "runId": "ACT-20261111-0008",
+              "extRef": null,
+              "status": "成功",
+              "outcome": "succeeded",
+              "reconcile": null,
+              "failReason": null,
+              "finishedAt": "2026-11-10T17:37:14.611564+00:00",
+              "typeVersion": "v1",
+              "dispatchPhase": null,
+              "unknownReason": null,
+              "localEffectsError": null,
+              "localEffectsState": "applied"
+            },
+            "sources": [
+              {
+                "table": "qa_goal_device",
+                "readAt": "2026-11-11 01:37:18",
+                "readMode": "sql",
+                "objectType": "QaGoalDevice",
+                "sourceType": "PostgreSQL"
+              }
+            ],
+            "conditions": [
+              {
+                "field": "enabled",
+                "equals": true
+              }
+            ],
+            "sourceRead": {
+              "consistency": {
+                "mode": "shared_local_snapshot",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "table": "qa_goal_device",
+                  "readAt": "2026-11-11 01:37:18",
+                  "readMode": "sql",
+                  "objectType": "QaGoalDevice",
+                  "sourceType": "PostgreSQL"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "goalVerified": true,
+            "actionSucceeded": true
+          }
+        },
+        {
+          "id": "r1s008",
+          "kind": null,
+          "operation": "plan",
+          "params": {
+            "mode": "goal",
+            "messageId": null
+          },
+          "state": "completed",
+          "result": {
+            "kind": "finish",
+            "outcome": "goal_verified",
+            "summary": "合成目标设备goal-device的enabled已成功设为true，经独立核验达成目标。",
+            "evidenceStepIds": [
+              "r1s007"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "passed": 12,
+    "total": 12,
+    "firstAttemptPassed": 12,
+    "originalTaskRecoveries": 0
+  }
+}

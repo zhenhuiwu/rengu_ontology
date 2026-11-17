@@ -18,19 +18,22 @@ const source = ts.transpileModule(tree.statements.filter(s => !ts.isImportDeclar
 // Binding discovery precedes database-only status reads; drain both async stages before assertions.
 const settle = async () => { await nextTick(); await new Promise(setImmediate); await nextTick(); };
 
-function harness({ kind = 'table', enabled = false, version = 4, native = false } = {}) {
+function harness({ kind = 'table', enabled = false, version = 4, native = false, columnCount = 2 } = {}) {
   const props = reactive({ objectId: 'Device' }), open = ref(false), readonly = ref(false);
   const context = reactive({ ontologyId: '8', ver: '' }), calls = [], events = [], scope = effectScope(), cleanup = [];
   const statusReads = [], captureReads = [];
   const runtimeReads = [];
   let deferStatus = false;
+  let discard = true, discardRequests = 0;
   const status = (pending, value) => deferStatus ? new Promise(resolve => pending.push(resolve)) : Promise.resolve(value);
   const model = { version, datasourceId: 'DS-001', schema: 'MixedCase', table: 'DeviceRows',
     datasourceType: native ? 'Elasticsearch' : 'MySQL',
-    availableColumns: [native ? '_id' : 'ID', 'Score'], requiredColumn: native ? '_id' : 'ID', readColumns: [native ? '_id' : 'ID', 'Score'],
+    availableColumns: [native ? '_id' : 'ID', 'Score', ...Array.from({ length: columnCount - 2 }, (_, i) => `Field${i}`)], requiredColumn: native ? '_id' : 'ID', readColumns: [native ? '_id' : 'ID', 'Score'],
     sourceKind: kind, declaredUniqueKey: kind === 'view' ? 'ID' : null };
   const sandbox = {
     computed, ref, watch, JSON, Error, onScopeDispose: fn => cleanup.push(fn),
+    useAdaptivePageSize: () => ({ size: ref(5) }),
+    useUnsavedGuard: dirty => async action => { if (dirty()) { discardRequests++; if (!discard) return false; } action(); return true; },
     defineProps: () => props, defineModel: () => open,
     defineEmits: () => name => events.push(['emit', name]), currentApiContext: () => context,
     useReadonly: () => ({ readonly }), getObjectMirror: () => { runtimeReads.push('mirror'); return status(statusReads, { complete: true }); },
@@ -40,10 +43,27 @@ function harness({ kind = 'table', enabled = false, version = 4, native = false 
     message: { success: text => events.push(['success', text]), info: text => events.push(['info', text]) },
   };
   vm.createContext(sandbox);
-  scope.run(() => vm.runInContext(source + '\nthis.modal = { binding, columns, valid, hasChanges, error, busy, save, compositionSaved, mirror, cdc };', sandbox));
+  scope.run(() => vm.runInContext(source + '\nthis.modal = { binding, columns, valid, hasChanges, error, busy, save, close, compositionSaved, mirror, cdc, page, search, size, filtered, visibleColumns };', sandbox));
   return { ...sandbox.modal, open, props, readonly, context, calls, events,
     statusReads, captureReads, runtimeReads, deferStatus() { deferStatus = true; },
+    setDiscard(value) { discard = value; }, get discardRequests() { return discardRequests; },
     async start() { open.value = true; await settle(); }, dispose() { cleanup.forEach(fn => fn()); scope.stop(); } };
+}
+
+{
+  const h = harness({ native: true, columnCount: 82 }); await h.start();
+  h.page.value = 9;
+  assert.equal(h.visibleColumns.value.size, 5);
+  const selected = [...h.columns.value];
+  h.columns.value.push([...h.visibleColumns.value][0]);
+  h.search.value = 'Score'; await nextTick();
+  assert.equal(h.page.value, 1);
+  assert.equal(h.filtered.value.length, 1);
+  assert.ok(selected.every(column => h.columns.value.includes(column)), 'search and paging retain off-page selections');
+  h.setDiscard(false); await h.close(); assert.equal(h.open.value, true);
+  h.setDiscard(true); await h.close(); assert.equal(h.open.value, false);
+  assert.equal(h.discardRequests, 2); h.dispose();
+  assert.match(descriptor.template.content, /v-for="column in binding.availableColumns" v-show="visibleColumns.has\(column\)"/, 'all checkbox registrations survive page changes');
 }
 
 {

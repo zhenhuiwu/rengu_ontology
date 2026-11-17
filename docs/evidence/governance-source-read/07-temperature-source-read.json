@@ -1,0 +1,633 @@
+{
+  "backendTestsRun": false,
+  "08-real-temperature": {
+    "sessionId": "S0038",
+    "question": "以可靠性验收设备为主，沿已配置关系查询每台设备最新的ES state状态和temperature温度，按observed_at选择最新记录，保留没有ES记录的设备，不限制时间，只展示设备编号、设备名称、ES状态与温度",
+    "detail": {
+      "status": 200,
+      "data": {
+        "id": "S0038",
+        "title": "以可靠性验收设备为主，沿已配置关系查询每",
+        "date": "2026-11-07",
+        "scope": null,
+        "caliber": null,
+        "ownerId": "U010001",
+        "turns": [
+          {
+            "id": "S0038-T001",
+            "kind": "answer",
+            "time": "2026-11-07 19:50:39",
+            "question": "以可靠性验收设备为主，沿已配置关系查询每台设备最新的ES state状态和temperature温度，按observed_at选择最新记录，保留没有ES记录的设备，不限制时间，只展示设备编号、设备名称、ES状态与温度",
+            "answer": {
+              "card": "table",
+              "text": "查询返回 共 3 行。",
+              "basis": {
+                "perm": "各步骤均按当前字段与行级权限校验",
+                "notes": [
+                  "平台本地部分共享读取快照，外部来源按各自读取快照返回。"
+                ],
+                "scope": null,
+                "caliber": "按本体关系分步读取，由服务端关联与计算",
+                "sessionCaliber": null
+              },
+              "table": {
+                "id": "result",
+                "items": [
+                  {
+                    "c0": 1,
+                    "c1": "fixture-device-1",
+                    "c2": "warning",
+                    "c3": 20
+                  },
+                  {
+                    "c0": 2,
+                    "c1": "fixture-device-2",
+                    "c2": "ready",
+                    "c3": 20
+                  },
+                  {
+                    "c0": 3,
+                    "c1": "fixture-device-3",
+                    "c2": null,
+                    "c3": null
+                  }
+                ],
+                "paged": false,
+                "title": "以可靠性验收设备为主，沿已配置关系查询每台设备最新的ES s",
+                "total": 3,
+                "columns": [
+                  {
+                    "key": "c0",
+                    "title": "设备编号"
+                  },
+                  {
+                    "key": "c1",
+                    "title": "设备名称",
+                    "dataType": "text"
+                  },
+                  {
+                    "key": "c2",
+                    "title": "ES状态",
+                    "dataType": "text"
+                  },
+                  {
+                    "key": "c3",
+                    "title": "温度"
+                  }
+                ],
+                "summary": "共 3 行"
+              },
+              "canPin": false,
+              "dataAsOf": null,
+              "truncated": false,
+              "consistency": {
+                "mode": "independent_source_snapshots",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "mode": "mirror",
+                  "table": "reliability_device",
+                  "readAt": "2026-11-07 19:50:39",
+                  "scanId": 40,
+                  "status": "succeeded",
+                  "readMode": "mirror",
+                  "objectName": "可靠性验收设备",
+                  "objectType": "ReliabilityDevice",
+                  "sourceType": "MySQL",
+                  "dataVersion": 30,
+                  "mirrorRunId": 40,
+                  "datasourceId": "DS-001",
+                  "dataCheckedAt": "2026-11-07 17:02:36",
+                  "dataUpdatedAt": "2026-11-07 17:02:36",
+                  "bindingVersion": 1,
+                  "baselinePending": false,
+                  "dataPublishedAt": "2026-11-07 17:02:36",
+                  "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                  "deletionsAligned": true,
+                  "mirrorCompleteness": "full"
+                },
+                {
+                  "mode": "native",
+                  "index": "rengu-es-multisource-mw5485sf",
+                  "table": "mirror_device_observation",
+                  "readAt": "2026-11-07 19:50:39",
+                  "readMode": "native",
+                  "objectName": "镜像设备 ES 状态",
+                  "objectType": "MirrorDeviceObservation",
+                  "sourceType": "Elasticsearch",
+                  "datasourceId": "DS-002",
+                  "bindingVersion": 1
+                }
+              ],
+              "resultTotal": 3,
+              "queryExecution": {
+                "steps": [
+                  {
+                    "id": "base",
+                    "name": "可靠性验收设备",
+                    "rows": 3,
+                    "object": "ReliabilityDevice",
+                    "readAt": "2026-11-07 19:50:39",
+                    "reused": false,
+                    "source": {
+                      "mode": "mirror",
+                      "table": "reliability_device",
+                      "readAt": "2026-11-07 19:50:39",
+                      "scanId": 40,
+                      "status": "succeeded",
+                      "readMode": "mirror",
+                      "objectName": "可靠性验收设备",
+                      "objectType": "ReliabilityDevice",
+                      "sourceType": "MySQL",
+                      "dataVersion": 30,
+                      "mirrorRunId": 40,
+                      "datasourceId": "DS-001",
+                      "dataCheckedAt": "2026-11-07 17:02:36",
+                      "dataUpdatedAt": "2026-11-07 17:02:36",
+                      "bindingVersion": 1,
+                      "baselinePending": false,
+                      "dataPublishedAt": "2026-11-07 17:02:36",
+                      "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                      "deletionsAligned": true,
+                      "mirrorCompleteness": "full"
+                    },
+                    "complete": true,
+                    "elapsedMs": 16
+                  },
+                  {
+                    "id": "obs",
+                    "name": "镜像设备 ES 状态",
+                    "rows": 2,
+                    "object": "MirrorDeviceObservation",
+                    "readAt": "2026-11-07 19:50:39",
+                    "reused": false,
+                    "source": {
+                      "mode": "native",
+                      "index": "rengu-es-multisource-mw5485sf",
+                      "table": "mirror_device_observation",
+                      "readAt": "2026-11-07 19:50:39",
+                      "readMode": "native",
+                      "objectName": "镜像设备 ES 状态",
+                      "objectType": "MirrorDeviceObservation",
+                      "sourceType": "Elasticsearch",
+                      "datasourceId": "DS-002",
+                      "bindingVersion": 1
+                    },
+                    "complete": true,
+                    "elapsedMs": 125
+                  }
+                ],
+                "complete": true,
+                "relations": [
+                  {
+                    "id": "L-ES-MIRROR-001",
+                    "name": "镜像设备的ES观测"
+                  }
+                ],
+                "consistency": {
+                  "mode": "independent_source_snapshots",
+                  "localIsolation": "repeatable_read",
+                  "crossSourceSnapshot": false
+                }
+              }
+            },
+            "sourceRead": {
+              "consistency": {
+                "mode": "independent_source_snapshots",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              },
+              "dataSources": [
+                {
+                  "mode": "mirror",
+                  "readAt": "2026-11-07 19:50:39",
+                  "scanId": 40,
+                  "status": "succeeded",
+                  "objectType": "ReliabilityDevice",
+                  "dataVersion": 30,
+                  "mirrorRunId": 40,
+                  "dataCheckedAt": "2026-11-07 17:02:36",
+                  "dataUpdatedAt": "2026-11-07 17:02:36",
+                  "bindingVersion": 1,
+                  "baselinePending": false,
+                  "dataPublishedAt": "2026-11-07 17:02:36",
+                  "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                  "deletionsAligned": true,
+                  "mirrorCompleteness": "full"
+                },
+                {
+                  "mode": "native",
+                  "index": "rengu-es-multisource-mw5485sf",
+                  "readAt": "2026-11-07 19:50:39",
+                  "readMode": "native",
+                  "objectType": "MirrorDeviceObservation",
+                  "sourceType": "Elasticsearch",
+                  "datasourceId": "DS-002",
+                  "bindingVersion": 1
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "querySkills": [
+              {
+                "id": "ontology-semantics",
+                "revision": "cfa0605d8db90432"
+              },
+              {
+                "id": "query-continuation",
+                "revision": "43da5f08371a2af7"
+              },
+              {
+                "id": "sql-sources",
+                "revision": "dd6bb15cef831b84"
+              },
+              {
+                "id": "elasticsearch-native",
+                "revision": "cfe1652096f5b6f3"
+              },
+              {
+                "id": "federated-navigation",
+                "revision": "112971403713d6c5"
+              },
+              {
+                "id": "empty-result-grounding",
+                "revision": "a6cc6866ff7227d5"
+              }
+            ],
+            "pinnable": false
+          }
+        ]
+      }
+    },
+    "body": "仁谷科技\nRenGu Technology\n本体\n流程可靠性合成验收\n管理\nCtrl K\n白色\n海军蓝\n本体 未正式发布 \na\nadmin\n使用\n构建\n管理\n操作中心\n智能助手\n运行\n告警处理\n动作中心\n使用/\n操作中心/\n智能助手\n智能助手\n新建会话\n历史会话\n全部时间\n今天\n新会话\n以可靠性验收设备为主，沿已配置关系查询每\n以可靠性验收设备为主，沿已配置关系查询每\n建议将编号为1的可靠性验收设备名称改为“\n列出所有可靠性验收设备的编号、名称和评分\n列出ReliabilityDevice的\n开始新问题：严格使用已保存指标“关系明细\n开始新问题：查看“可读资产共享接口验收”\n开始新问题：查询ReliabilityD\n开始新问题：沿关系L-ES-MIRROR\n可用的验收高分设备有哪些？给我编号和分数\n可用的验收高分设备有哪些？给我编号和分数\n从ReliabilityDevice出发\n从ReliabilityDevice出发\n开始新问题：按照已发布的验收设备状态字典\n列出ReliabilityDevice的\n昨天\n请叫我林工。本轮验收代号是蓝桥42。回答\n本轮验收代号是什么？我之前希望你怎样称呼\n新会话\n新会话\n新会话\n为可靠性验收设备（Reliability\n列出ReliabilityDevice的\n请叫我阿谷，我希望你的回答简短。\n列出ReliabilityDevice全\n列出可靠性验收设备（Reliabilit\n列出可靠性验收设备（Reliabilit\n列出可靠性验收设备（Reliabilit\n列出可靠性验收设备（Reliabilit\n共 38 个会话\n1/2\n2026-11-07 19:50:39\n以可靠性验收设备为主，沿已配置关系查询每台设备最新的ES state状态和temperature温度，按observed_at选择最新记录，保留没有ES记录的设备，不限制时间，只展示设备编号、设备名称、ES状态与温度\na\n查询返回 共 3 行。\n设备编号\t设备名称\tES状态\t温度\n\n \n\t\n \n\t\n \n\t\n \n\n1\tfixture-device-1\twarning\t20\n2\tfixture-device-2\tready\t20\n3\tfixture-device-3\t\t\n数据来源与查询过程MySQL · Elasticsearch\n发送\n先输入问题"
+  },
+  "graph": {
+    "status": 200,
+    "data": {
+      "root": "[\"runtime\",\"query\",\"S0038-T001\"]",
+      "nodes": [
+        {
+          "id": "[\"runtime\",\"query\",\"S0038-T001\"]",
+          "kind": "query",
+          "code": "S0038-T001",
+          "name": "问数运行 S0038-T001",
+          "status": "done",
+          "version": "v2026.11.46",
+          "at": "2026-11-07 19:50:39",
+          "detail": {
+            "kind": "answer",
+            "elapsedMs": 8234,
+            "sourceEvidence": "已保存实际来源观察"
+          }
+        },
+        {
+          "id": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]:0:0ad716588f8123fd\"]",
+          "kind": "source_observation",
+          "code": "[\"runtime\",\"query\",\"S0038-T001\"]:0:0ad716588f8123fd",
+          "name": "ReliabilityDevice · 读取水位",
+          "status": "full",
+          "version": null,
+          "at": null,
+          "detail": {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "bindingVersion": 1,
+            "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+            "dataVersion": 30,
+            "scanId": 40,
+            "mirrorRunId": 40,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "baselinePending": false,
+            "readAt": "2026-11-07 19:50:39",
+            "dataUpdatedAt": "2026-11-07 17:02:36",
+            "dataCheckedAt": "2026-11-07 17:02:36",
+            "dataPublishedAt": "2026-11-07 17:02:36"
+          }
+        },
+        {
+          "id": "[\"runtime\",\"source_run\",\"mirror:40\"]",
+          "kind": "source_run",
+          "code": "mirror:40",
+          "name": "同步运行 #40",
+          "status": "succeeded",
+          "version": null,
+          "at": "2026-11-07 17:02:36",
+          "detail": {
+            "complete": true
+          }
+        },
+        {
+          "id": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]:1:17e1e10f12e98694\"]",
+          "kind": "source_observation",
+          "code": "[\"runtime\",\"query\",\"S0038-T001\"]:1:17e1e10f12e98694",
+          "name": "MirrorDeviceObservation · 读取水位",
+          "status": "observed",
+          "version": null,
+          "at": null,
+          "detail": {
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-002",
+            "index": "rengu-es-multisource-mw5485sf",
+            "bindingVersion": 1,
+            "readAt": "2026-11-07 19:50:39"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"query\\\\\\\",\\\\\\\"S0038-T001\\\\\\\"]:0:0ad716588f8123fd\\\"]\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]\",\"persisted dataSources watermark\"]",
+          "source": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]:0:0ad716588f8123fd\"]",
+          "target": "[\"runtime\",\"query\",\"S0038-T001\"]",
+          "kind": "reads",
+          "evidence": "persisted dataSources watermark"
+        },
+        {
+          "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_run\\\",\\\"mirror:40\\\"]\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"query\\\\\\\",\\\\\\\"S0038-T001\\\\\\\"]:0:0ad716588f8123fd\\\"]\",\"external_mirror_run.id = observed mirrorRunId\"]",
+          "source": "[\"runtime\",\"source_run\",\"mirror:40\"]",
+          "target": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]:0:0ad716588f8123fd\"]",
+          "kind": "observed",
+          "evidence": "external_mirror_run.id = observed mirrorRunId"
+        },
+        {
+          "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"query\\\\\\\",\\\\\\\"S0038-T001\\\\\\\"]:1:17e1e10f12e98694\\\"]\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]\",\"persisted dataSources watermark\"]",
+          "source": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0038-T001\\\"]:1:17e1e10f12e98694\"]",
+          "target": "[\"runtime\",\"query\",\"S0038-T001\"]",
+          "kind": "reads",
+          "evidence": "persisted dataSources watermark"
+        }
+      ],
+      "unresolved": [],
+      "scope": "runtime",
+      "notes": [
+        "状态来自真实运行记录，关联只说明已记录的发生关系。执行中、失败、结果未知均不代表业务成功。",
+        "来源水位取运行保存的快照；未保存的历史运行或指标试算不会推测补齐。最多显示100个节点。"
+      ]
+    }
+  },
+  "refreshed": {
+    "status": 200,
+    "data": {
+      "id": "S0038",
+      "title": "以可靠性验收设备为主，沿已配置关系查询每",
+      "date": "2026-11-07",
+      "scope": null,
+      "caliber": null,
+      "ownerId": "U010001",
+      "turns": [
+        {
+          "id": "S0038-T001",
+          "kind": "answer",
+          "time": "2026-11-07 19:50:39",
+          "question": "以可靠性验收设备为主，沿已配置关系查询每台设备最新的ES state状态和temperature温度，按observed_at选择最新记录，保留没有ES记录的设备，不限制时间，只展示设备编号、设备名称、ES状态与温度",
+          "answer": {
+            "card": "table",
+            "text": "查询返回 共 3 行。",
+            "basis": {
+              "perm": "各步骤均按当前字段与行级权限校验",
+              "notes": [
+                "平台本地部分共享读取快照，外部来源按各自读取快照返回。"
+              ],
+              "scope": null,
+              "caliber": "按本体关系分步读取，由服务端关联与计算",
+              "sessionCaliber": null
+            },
+            "table": {
+              "id": "result",
+              "items": [
+                {
+                  "c0": 1,
+                  "c1": "fixture-device-1",
+                  "c2": "warning",
+                  "c3": 20
+                },
+                {
+                  "c0": 2,
+                  "c1": "fixture-device-2",
+                  "c2": "ready",
+                  "c3": 20
+                },
+                {
+                  "c0": 3,
+                  "c1": "fixture-device-3",
+                  "c2": null,
+                  "c3": null
+                }
+              ],
+              "paged": false,
+              "title": "以可靠性验收设备为主，沿已配置关系查询每台设备最新的ES s",
+              "total": 3,
+              "columns": [
+                {
+                  "key": "c0",
+                  "title": "设备编号"
+                },
+                {
+                  "key": "c1",
+                  "title": "设备名称",
+                  "dataType": "text"
+                },
+                {
+                  "key": "c2",
+                  "title": "ES状态",
+                  "dataType": "text"
+                },
+                {
+                  "key": "c3",
+                  "title": "温度"
+                }
+              ],
+              "summary": "共 3 行"
+            },
+            "canPin": false,
+            "dataAsOf": null,
+            "truncated": false,
+            "consistency": {
+              "mode": "independent_source_snapshots",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "dataSources": [
+              {
+                "mode": "mirror",
+                "table": "reliability_device",
+                "readAt": "2026-11-07 19:50:39",
+                "scanId": 40,
+                "status": "succeeded",
+                "readMode": "mirror",
+                "objectName": "可靠性验收设备",
+                "objectType": "ReliabilityDevice",
+                "sourceType": "MySQL",
+                "dataVersion": 30,
+                "mirrorRunId": 40,
+                "datasourceId": "DS-001",
+                "dataCheckedAt": "2026-11-07 17:02:36",
+                "dataUpdatedAt": "2026-11-07 17:02:36",
+                "bindingVersion": 1,
+                "baselinePending": false,
+                "dataPublishedAt": "2026-11-07 17:02:36",
+                "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "table": "mirror_device_observation",
+                "readAt": "2026-11-07 19:50:39",
+                "readMode": "native",
+                "objectName": "镜像设备 ES 状态",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002",
+                "bindingVersion": 1
+              }
+            ],
+            "resultTotal": 3,
+            "queryExecution": {
+              "steps": [
+                {
+                  "id": "base",
+                  "name": "可靠性验收设备",
+                  "rows": 3,
+                  "object": "ReliabilityDevice",
+                  "readAt": "2026-11-07 19:50:39",
+                  "reused": false,
+                  "source": {
+                    "mode": "mirror",
+                    "table": "reliability_device",
+                    "readAt": "2026-11-07 19:50:39",
+                    "scanId": 40,
+                    "status": "succeeded",
+                    "readMode": "mirror",
+                    "objectName": "可靠性验收设备",
+                    "objectType": "ReliabilityDevice",
+                    "sourceType": "MySQL",
+                    "dataVersion": 30,
+                    "mirrorRunId": 40,
+                    "datasourceId": "DS-001",
+                    "dataCheckedAt": "2026-11-07 17:02:36",
+                    "dataUpdatedAt": "2026-11-07 17:02:36",
+                    "bindingVersion": 1,
+                    "baselinePending": false,
+                    "dataPublishedAt": "2026-11-07 17:02:36",
+                    "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                    "deletionsAligned": true,
+                    "mirrorCompleteness": "full"
+                  },
+                  "complete": true,
+                  "elapsedMs": 16
+                },
+                {
+                  "id": "obs",
+                  "name": "镜像设备 ES 状态",
+                  "rows": 2,
+                  "object": "MirrorDeviceObservation",
+                  "readAt": "2026-11-07 19:50:39",
+                  "reused": false,
+                  "source": {
+                    "mode": "native",
+                    "index": "rengu-es-multisource-mw5485sf",
+                    "table": "mirror_device_observation",
+                    "readAt": "2026-11-07 19:50:39",
+                    "readMode": "native",
+                    "objectName": "镜像设备 ES 状态",
+                    "objectType": "MirrorDeviceObservation",
+                    "sourceType": "Elasticsearch",
+                    "datasourceId": "DS-002",
+                    "bindingVersion": 1
+                  },
+                  "complete": true,
+                  "elapsedMs": 125
+                }
+              ],
+              "complete": true,
+              "relations": [
+                {
+                  "id": "L-ES-MIRROR-001",
+                  "name": "镜像设备的ES观测"
+                }
+              ],
+              "consistency": {
+                "mode": "independent_source_snapshots",
+                "localIsolation": "repeatable_read",
+                "crossSourceSnapshot": false
+              }
+            }
+          },
+          "sourceRead": {
+            "consistency": {
+              "mode": "independent_source_snapshots",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "dataSources": [
+              {
+                "mode": "mirror",
+                "readAt": "2026-11-07 19:50:39",
+                "scanId": 40,
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "dataVersion": 30,
+                "mirrorRunId": 40,
+                "dataCheckedAt": "2026-11-07 17:02:36",
+                "dataUpdatedAt": "2026-11-07 17:02:36",
+                "bindingVersion": 1,
+                "baselinePending": false,
+                "dataPublishedAt": "2026-11-07 17:02:36",
+                "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              },
+              {
+                "mode": "native",
+                "index": "rengu-es-multisource-mw5485sf",
+                "readAt": "2026-11-07 19:50:39",
+                "readMode": "native",
+                "objectType": "MirrorDeviceObservation",
+                "sourceType": "Elasticsearch",
+                "datasourceId": "DS-002",
+                "bindingVersion": 1
+              }
+            ],
+            "schemaVersion": 1
+          },
+          "querySkills": [
+            {
+              "id": "ontology-semantics",
+              "revision": "cfa0605d8db90432"
+            },
+            {
+              "id": "query-continuation",
+              "revision": "43da5f08371a2af7"
+            },
+            {
+              "id": "sql-sources",
+              "revision": "dd6bb15cef831b84"
+            },
+            {
+              "id": "elasticsearch-native",
+              "revision": "cfe1652096f5b6f3"
+            },
+            {
+              "id": "federated-navigation",
+              "revision": "112971403713d6c5"
+            },
+            {
+              "id": "empty-result-grounding",
+              "revision": "a6cc6866ff7227d5"
+            }
+          ],
+          "pinnable": false
+        }
+      ]
+    }
+  },
+  "passed": true
+}

@@ -1,0 +1,32 @@
+{
+  "kind": "real-frontend-and-http-business-evidence",
+  "mainScenarios": 18,
+  "finalAffectedRechecks": 5,
+  "count": 23,
+  "passed": [
+    "main:latest",
+    "main:score-less",
+    "main:latest-temperature",
+    "main:replace-after-refresh",
+    "main:remove-temperature",
+    "main:remove-score",
+    "main:history-count",
+    "main:new-total",
+    "main:utc-day",
+    "semantics:dictionary",
+    "semantics:knowledge-definition",
+    "semantics:knowledge-filter",
+    "affected:metric-after-explicit-reset",
+    "affected:unknown-value-is-real-empty",
+    "affected:shanghai-after-timezone-change",
+    "affected:single-es-native-only-skills",
+    "refresh-restores-result-and-skill-manifest",
+    "ontology-isolation-and-original-worker-state",
+    "final-recheck:initial",
+    "final-recheck:filter",
+    "final-recheck:shape",
+    "final-recheck:clear-filter",
+    "final-recheck:metric-new-without-keyword"
+  ],
+  "backendTestsRun": false
+}

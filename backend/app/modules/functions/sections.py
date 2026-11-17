@@ -32,6 +32,7 @@ async def publish_definition(ctx: Ctx, code: str, rows: list[CrItem]) -> set[str
             code=values["code"],
             runtime_mode=values.get("runtimeMode", "local"),
             remote=values.get("remote"),
+            llm=values.get("llm"),
             job_timeout_s=(values.get("remote") or {}).get("jobTimeoutS"),
         )
         execution = execution_fields(body, require_ontology_id(ctx.session))
@@ -100,15 +101,16 @@ async def publish_definition(ctx: Ctx, code: str, rows: list[CrItem]) -> set[str
         new_signature[("out", 0)] = (output["name"], output["type"])
         if used and old_signature != new_signature:
             raise writeback_error("函数被动作或规则引用，不能发布不兼容的签名变更", id=code)
-        if used and body.runtime_mode in ("remote_http", "remote_job"):
+        if used and body.runtime_mode in ("remote_http", "remote_job", "llm"):
             latest = await ctx.session.scalar(
                 select(FnVersion).where(FnVersion.function_id == fn.id)
                 .order_by(FnVersion.id.desc()).limit(1)
             )
-            old_remote = latest.snapshot.get("remote") if latest else None
-            if old_remote and any(old_remote.get(key) != execution["remote"][key]
-                                  for key in ("inputSchema", "outputSchema")):
-                raise writeback_error("函数被动作或规则引用，不能发布不兼容的远程合同", id=code)
+            contract_key = "llm" if body.runtime_mode == "llm" else "remote"
+            old_contract = latest.snapshot.get(contract_key) if latest else None
+            if old_contract and any(old_contract.get(key) != execution[contract_key][key]
+                                    for key in ("inputSchema", "outputSchema")):
+                raise writeback_error("函数被动作或规则引用，不能发布不兼容的结构化合同", id=code)
         fn.title, fn.timeout_s, fn.description, fn.code_text = (
             body.title,
             body.timeout_s,

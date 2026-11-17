@@ -1,0 +1,63 @@
+{
+  "database": "rengu_test_use_qa_20261027",
+  "scope": 2,
+  "before": {
+    "store": {
+      "rows": 95,
+      "sha256": "49d9b3309fa21fbaec773a91aa27d7a0991a9728d7008e5a3a18753f067a5c5c"
+    },
+    "order": {
+      "rows": 1286,
+      "sha256": "109bf21f7e5be7369fec441f454b86f183208b0f3ff3494fa44b10b95d80fc04"
+    }
+  },
+  "after": {
+    "store": {
+      "rows": 95,
+      "sha256": "49d9b3309fa21fbaec773a91aa27d7a0991a9728d7008e5a3a18753f067a5c5c"
+    },
+    "order": {
+      "rows": 1286,
+      "sha256": "109bf21f7e5be7369fec441f454b86f183208b0f3ff3494fa44b10b95d80fc04"
+    }
+  },
+  "unchanged": true,
+  "runs": [
+    {
+      "id": "ACT-20261028-0002",
+      "targetId": "184867",
+      "status": "succeeded",
+      "result": "INTERNAL",
+      "typeVersion": "v2"
+    },
+    {
+      "id": "ACT-20261028-0003",
+      "targetId": "185056",
+      "status": "succeeded",
+      "result": "INTERNAL",
+      "typeVersion": "v2"
+    }
+  ],
+  "standardEvents": 2,
+  "customEvents": [
+    {
+      "id": "effect:f35d9ac0fb48a65a838a9a4bb9b64022d3480a5b4a0fdf34a8ff2367",
+      "targetId": "184867",
+      "payload": {
+        "checked": true
+      },
+      "outcome": "pending",
+      "subscribers": 0
+    },
+    {
+      "id": "effect:28a29f9e5735a1d851bfd6e6fed4eb070df845f51db14689c5ec3773",
+      "targetId": "185056",
+      "payload": {
+        "checked": true
+      },
+      "outcome": "pending",
+      "subscribers": 0
+    }
+  ],
+  "writebackCalls": 0
+}

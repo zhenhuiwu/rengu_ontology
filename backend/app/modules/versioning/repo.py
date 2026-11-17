@@ -35,7 +35,9 @@ class ReleaseRepo(BaseRepository[OntologyRelease]):
         return await self.session.scalar(self._ordered().limit(1))
 
     async def formal(self) -> Sequence[OntologyRelease]:
-        return (await self.session.scalars(self._metadata().where(OntologyRelease.scope == "formal"))).all()
+        return (await self.session.scalars(
+            self._metadata().where(OntologyRelease.scope.in_(("formal", "working")))
+        )).all()
 
     def _metadata(self):
         return self._ordered().options(
@@ -53,11 +55,11 @@ class ReleaseRepo(BaseRepository[OntologyRelease]):
     async def latest_metadata(self, *, formal: bool = False) -> OntologyRelease | None:
         stmt = self._metadata()
         if formal:
-            stmt = stmt.where(OntologyRelease.scope == "formal")
+            stmt = stmt.where(OntologyRelease.scope.in_(("formal", "working")))
         return await self.session.scalar(stmt.limit(1))
 
     async def formal_page(self, page: PageParams, kw: str = "") -> tuple[Sequence[OntologyRelease], int]:
-        stmt = self._metadata().where(OntologyRelease.scope == "formal")
+        stmt = self._metadata().where(OntologyRelease.scope.in_(("formal", "working")))
         if kw.strip():
             stmt = stmt.where(or_(
                 OntologyRelease.ver.icontains(kw.strip(), autoescape=True),
@@ -67,7 +69,7 @@ class ReleaseRepo(BaseRepository[OntologyRelease]):
 
     async def latest_formal_ver(self) -> str | None:
         return await self.session.scalar(select(OntologyRelease.ver).where(
-            OntologyRelease.scope == "formal"
+            OntologyRelease.scope.in_(("formal", "working"))
         ).order_by(OntologyRelease.id.desc()).limit(1))
 
     async def page(self, page: PageParams) -> tuple[Sequence[OntologyRelease], int]:

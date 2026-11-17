@@ -1,0 +1,64 @@
+{
+  "run": {
+    "status": "done",
+    "runId": 1,
+    "alerts": 0,
+    "notifications": 3,
+    "deduped": 0,
+    "actions": 0,
+    "ranAt": "2026-11-08 22:42:38",
+    "candidates": 3,
+    "evaluated": 3,
+    "unknown": 0,
+    "would": 3
+  },
+  "inbox": {
+    "items": [
+      {
+        "id": "4",
+        "kind": "rule",
+        "objId": "R-002",
+        "hitId": "RH-aefb24971f42467da548f19a3618bea72dca5da450c626305439721fee30",
+        "title": "规则通知：定时站内通知验收",
+        "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+        "time": "2026-11-08 22:42:38",
+        "read": false
+      },
+      {
+        "id": "3",
+        "kind": "rule",
+        "objId": "R-002",
+        "hitId": "RH-8617e3c79b68485d544a6a1f78e3fa4e0941a0f62aa944e80c47d8c29c0b",
+        "title": "规则通知：定时站内通知验收",
+        "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+        "time": "2026-11-08 22:42:38",
+        "read": false
+      },
+      {
+        "id": "2",
+        "kind": "rule",
+        "objId": "R-002",
+        "hitId": "RH-a15419341baca851a0969688af8889f0867e6ac2201320816a11f8912950",
+        "title": "规则通知：定时站内通知验收",
+        "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+        "time": "2026-11-08 22:42:38",
+        "read": false
+      },
+      {
+        "id": "1",
+        "kind": "rule",
+        "objId": "R-001",
+        "hitId": "RH-892ee1e439abf09f1ef7ac152a320947306ff2f651f733e63a5e169cf1fe",
+        "title": "规则通知：观测指标通知验收",
+        "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+        "time": "2026-11-08 22:36:37",
+        "read": true
+      }
+    ],
+    "total": 4,
+    "page": 1,
+    "size": 10,
+    "unread": 3
+  },
+  "url": "http://localhost:5280/use/qa/workbench?ontology=16&session=S0001"
+}

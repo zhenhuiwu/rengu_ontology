@@ -292,6 +292,10 @@ class BoundFormula:
 
                 if binding is not None:
                     return func.count(binding.id_col)
+                projection = getattr(gov, "projection", None)
+                if (not gov.source_sql and getattr(gov, "storage_kind", "local") == "local"
+                        and projection is not None and "id" not in projection):
+                    return func.count()
                 return func.count(primary_column(self.object, gov)
                     if gov.source_sql or getattr(gov, "storage_kind", None) == "elasticsearch" else gov.table.c.id)
             arg = node.this
@@ -376,8 +380,11 @@ class BoundFormula:
             return self.predicate(node.this) | self.predicate(node.expression)
         if isinstance(node, exp.Not):
             return ~self.predicate(node.this)
+        if isinstance(node, exp.Is) and isinstance(node.expression, exp.Null):
+            col = self.column(node.this)
+            return col.is_not(None) if node.args.get("negate") else col.is_(None)
         if not isinstance(node, (exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE, exp.In)):
-            raise unavailable("默认过滤尚不能确定执行含义；支持显式属性与标量比较或有界IN列表")
+            raise unavailable("默认过滤尚不能确定执行含义；支持显式属性比较、IS NULL或有界IN列表")
         col = self.column(node.this)
         listed = isinstance(node, exp.In)
         values = node.expressions if listed else [node.expression]

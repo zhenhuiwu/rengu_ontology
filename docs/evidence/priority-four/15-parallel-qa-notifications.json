@@ -1,0 +1,2015 @@
+{
+  "ontology": 10,
+  "sessionId": "S0041",
+  "backendTestsRun": false,
+  "parallelReads": [
+    {
+      "route": "/api/ontology/v1/notifications?page=1&size=10",
+      "batch": 0,
+      "status": 200,
+      "elapsedMs": 231,
+      "completedAfterSendMs": 583
+    },
+    {
+      "route": "/api/ontology/v1/releases/current",
+      "batch": 0,
+      "status": 200,
+      "elapsedMs": 246,
+      "completedAfterSendMs": 598
+    },
+    {
+      "route": "/api/ontology/v1/notifications?page=1&size=10",
+      "batch": 1,
+      "status": 200,
+      "elapsedMs": 114,
+      "completedAfterSendMs": 1117
+    },
+    {
+      "route": "/api/ontology/v1/releases/current",
+      "batch": 1,
+      "status": 200,
+      "elapsedMs": 121,
+      "completedAfterSendMs": 1125
+    },
+    {
+      "route": "/api/ontology/v1/notifications?page=1&size=10",
+      "batch": 2,
+      "status": 200,
+      "elapsedMs": 90,
+      "completedAfterSendMs": 1625
+    },
+    {
+      "route": "/api/ontology/v1/releases/current",
+      "batch": 2,
+      "status": 200,
+      "elapsedMs": 98,
+      "completedAfterSendMs": 1633
+    }
+  ],
+  "priorTurn": "S0041-T003",
+  "turn": {
+    "id": "S0041-T004",
+    "kind": "answer",
+    "time": "2026-11-08 23:29:51",
+    "question": "设备编号改为2，其余要求不变",
+    "answer": {
+      "card": "table",
+      "text": "查询返回 共 1 行。",
+      "basis": {
+        "perm": "各步骤均按当前字段与行级权限校验",
+        "notes": [
+          "平台本地部分共享读取快照，外部来源按各自读取快照返回。"
+        ],
+        "scope": null,
+        "caliber": "按本体关系分步读取，由服务端关联与计算",
+        "context": {
+          "summary": "按本轮完整计划重新读取各来源，未复用先前结果",
+          "sourceTurnId": "S0041-T003"
+        },
+        "sessionCaliber": null
+      },
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": 2,
+            "c1": "fixture-device-2",
+            "c2": "ready",
+            "c3": 20
+          }
+        ],
+        "paged": false,
+        "title": "设备编号改为2，其余要求不变",
+        "total": 1,
+        "columns": [
+          {
+            "key": "c0",
+            "title": "设备编号"
+          },
+          {
+            "key": "c1",
+            "title": "设备名称",
+            "dataType": "text"
+          },
+          {
+            "key": "c2",
+            "title": "ES状态",
+            "dataType": "text"
+          },
+          {
+            "key": "c3",
+            "title": "温度"
+          }
+        ],
+        "summary": "共 1 行"
+      },
+      "canPin": false,
+      "dataAsOf": null,
+      "truncated": false,
+      "consistency": {
+        "mode": "independent_source_snapshots",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      },
+      "dataSources": [
+        {
+          "mode": "mirror",
+          "table": "reliability_device",
+          "readAt": "2026-11-08 23:29:50",
+          "scanId": 40,
+          "status": "succeeded",
+          "readMode": "mirror",
+          "objectName": "可靠性验收设备",
+          "objectType": "ReliabilityDevice",
+          "sourceType": "MySQL",
+          "dataVersion": 30,
+          "mirrorRunId": 40,
+          "datasourceId": "DS-001",
+          "dataCheckedAt": "2026-11-07 17:02:36",
+          "dataUpdatedAt": "2026-11-07 17:02:36",
+          "bindingVersion": 1,
+          "baselinePending": false,
+          "dataPublishedAt": "2026-11-07 17:02:36",
+          "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+          "deletionsAligned": true,
+          "mirrorCompleteness": "full"
+        },
+        {
+          "mode": "native",
+          "index": "rengu-es-multisource-mw5485sf",
+          "table": "mirror_device_observation",
+          "readAt": "2026-11-08 23:29:51",
+          "readMode": "native",
+          "objectName": "镜像设备 ES 状态",
+          "objectType": "MirrorDeviceObservation",
+          "sourceType": "Elasticsearch",
+          "datasourceId": "DS-002",
+          "bindingVersion": 1
+        }
+      ],
+      "resultTotal": 1,
+      "queryExecution": {
+        "steps": [
+          {
+            "id": "base",
+            "name": "可靠性验收设备",
+            "rows": 1,
+            "object": "ReliabilityDevice",
+            "readAt": "2026-11-08 23:29:50",
+            "reused": false,
+            "source": {
+              "mode": "mirror",
+              "table": "reliability_device",
+              "readAt": "2026-11-08 23:29:50",
+              "scanId": 40,
+              "status": "succeeded",
+              "readMode": "mirror",
+              "objectName": "可靠性验收设备",
+              "objectType": "ReliabilityDevice",
+              "sourceType": "MySQL",
+              "dataVersion": 30,
+              "mirrorRunId": 40,
+              "datasourceId": "DS-001",
+              "dataCheckedAt": "2026-11-07 17:02:36",
+              "dataUpdatedAt": "2026-11-07 17:02:36",
+              "bindingVersion": 1,
+              "baselinePending": false,
+              "dataPublishedAt": "2026-11-07 17:02:36",
+              "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            },
+            "complete": true,
+            "elapsedMs": 0
+          },
+          {
+            "id": "obs",
+            "name": "镜像设备 ES 状态",
+            "rows": 1,
+            "object": "MirrorDeviceObservation",
+            "readAt": "2026-11-08 23:29:51",
+            "reused": false,
+            "source": {
+              "mode": "native",
+              "index": "rengu-es-multisource-mw5485sf",
+              "table": "mirror_device_observation",
+              "readAt": "2026-11-08 23:29:51",
+              "readMode": "native",
+              "objectName": "镜像设备 ES 状态",
+              "objectType": "MirrorDeviceObservation",
+              "sourceType": "Elasticsearch",
+              "datasourceId": "DS-002",
+              "bindingVersion": 1
+            },
+            "complete": true,
+            "elapsedMs": 327
+          }
+        ],
+        "complete": true,
+        "relations": [
+          {
+            "id": "L-ES-MIRROR-001",
+            "name": "镜像设备的ES观测"
+          }
+        ],
+        "consistency": {
+          "mode": "independent_source_snapshots",
+          "localIsolation": "repeatable_read",
+          "crossSourceSnapshot": false
+        }
+      }
+    },
+    "sourceRead": {
+      "consistency": {
+        "mode": "independent_source_snapshots",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      },
+      "dataSources": [
+        {
+          "mode": "mirror",
+          "readAt": "2026-11-08 23:29:50",
+          "scanId": 40,
+          "status": "succeeded",
+          "objectType": "ReliabilityDevice",
+          "dataVersion": 30,
+          "mirrorRunId": 40,
+          "dataCheckedAt": "2026-11-07 17:02:36",
+          "dataUpdatedAt": "2026-11-07 17:02:36",
+          "bindingVersion": 1,
+          "baselinePending": false,
+          "dataPublishedAt": "2026-11-07 17:02:36",
+          "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+          "deletionsAligned": true,
+          "mirrorCompleteness": "full"
+        },
+        {
+          "mode": "native",
+          "index": "rengu-es-multisource-mw5485sf",
+          "readAt": "2026-11-08 23:29:51",
+          "readMode": "native",
+          "objectType": "MirrorDeviceObservation",
+          "sourceType": "Elasticsearch",
+          "datasourceId": "DS-002",
+          "bindingVersion": 1
+        }
+      ],
+      "schemaVersion": 1
+    },
+    "querySkills": [
+      {
+        "id": "ontology-semantics",
+        "revision": "cfa0605d8db90432"
+      },
+      {
+        "id": "query-continuation",
+        "revision": "43da5f08371a2af7"
+      },
+      {
+        "id": "sql-sources",
+        "revision": "dd6bb15cef831b84"
+      },
+      {
+        "id": "elasticsearch-native",
+        "revision": "cfe1652096f5b6f3"
+      },
+      {
+        "id": "federated-navigation",
+        "revision": "112971403713d6c5"
+      },
+      {
+        "id": "empty-result-grounding",
+        "revision": "a6cc6866ff7227d5"
+      }
+    ],
+    "memory": {
+      "summary": {
+        "decision": "not-requested"
+      }
+    },
+    "pinnable": false
+  },
+  "elapsedMs": 6544,
+  "operations": {
+    "status": 200,
+    "data": {
+      "observedAt": "2026-11-08 23:29:51",
+      "schemaReady": true,
+      "scope": "platform",
+      "degraded": [],
+      "canRecover": true,
+      "countWindowHours": 24,
+      "processes": [
+        {
+          "id": "ab79f3ea-8d24-4891-ab13-9b56f4354ee2",
+          "kind": "api",
+          "queues": [],
+          "concurrency": 0,
+          "startedAt": "2026-11-08 23:29:10",
+          "heartbeatAt": "2026-11-08 23:29:50",
+          "stoppedAt": null,
+          "live": true,
+          "metrics": {
+            "db": [
+              {
+                "name": "main/other",
+                "count": 120,
+                "maxMs": 15.05,
+                "errors": 0,
+                "meanMs": 0.68,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/mirror",
+                "count": 98,
+                "maxMs": 6.44,
+                "errors": 0,
+                "meanMs": 0.79,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/cdc",
+                "count": 1863,
+                "maxMs": 269.95,
+                "errors": 0,
+                "meanMs": 1.45,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/functions",
+                "count": 1600,
+                "maxMs": 53.21,
+                "errors": 0,
+                "meanMs": 0.37,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/cdc",
+                "count": 180,
+                "maxMs": 10.19,
+                "errors": 0,
+                "meanMs": 1,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/http",
+                "count": 2113,
+                "maxMs": 75.53,
+                "errors": 0,
+                "meanMs": 0.67,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/http",
+                "count": 21,
+                "maxMs": 5.21,
+                "errors": 0,
+                "meanMs": 0.68,
+                "p95UpperMs": 5
+              }
+            ],
+            "http": [
+              {
+                "dbMs": 7.61,
+                "name": "GET /api/auth/v1/session",
+                "count": 1,
+                "maxMs": 17.87,
+                "errors": 0,
+                "meanMs": 17.87,
+                "dbQueries": 3,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 17.2
+              },
+              {
+                "dbMs": 9.5,
+                "name": "GET /api/ontology/v1/workspaces/current",
+                "count": 1,
+                "maxMs": 61.91,
+                "errors": 0,
+                "meanMs": 61.91,
+                "dbQueries": 10,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 61.38
+              },
+              {
+                "dbMs": 21.17,
+                "name": "GET /api/ontology/v1/releases",
+                "count": 1,
+                "maxMs": 50.24,
+                "errors": 0,
+                "meanMs": 50.24,
+                "dbQueries": 10,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 49.8
+              },
+              {
+                "dbMs": 48.44,
+                "name": "GET /api/ontology/v1/releases/current",
+                "count": 4,
+                "maxMs": 234.83,
+                "errors": 0,
+                "meanMs": 125.46,
+                "dbQueries": 44,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 124.96
+              },
+              {
+                "dbMs": 4.44,
+                "name": "GET /api/ontology/v1/workspaces/catalog",
+                "count": 1,
+                "maxMs": 18.94,
+                "errors": 0,
+                "meanMs": 18.94,
+                "dbQueries": 7,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 18.37
+              },
+              {
+                "dbMs": 7.66,
+                "name": "GET /api/admin/v1/me",
+                "count": 1,
+                "maxMs": 31.18,
+                "errors": 0,
+                "meanMs": 31.18,
+                "dbQueries": 10,
+                "p95UpperMs": 50,
+                "meanFirstByteMs": 30.76
+              },
+              {
+                "dbMs": 17.26,
+                "name": "GET /api/admin/v1/governance/my-access",
+                "count": 1,
+                "maxMs": 1137.46,
+                "errors": 0,
+                "meanMs": 1137.46,
+                "dbQueries": 13,
+                "p95UpperMs": 2500,
+                "meanFirstByteMs": 1137.09
+              },
+              {
+                "dbMs": 14.22,
+                "name": "GET /api/ontology/v1/dimensions",
+                "count": 1,
+                "maxMs": 77.91,
+                "errors": 0,
+                "meanMs": 77.91,
+                "dbQueries": 12,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 77.21
+              },
+              {
+                "dbMs": 196.62,
+                "name": "GET /api/qa/v1/sessions",
+                "count": 3,
+                "maxMs": 205.8,
+                "errors": 0,
+                "meanMs": 163.41,
+                "dbQueries": 102,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 162.86
+              },
+              {
+                "dbMs": 99.47,
+                "name": "GET /api/ontology/v1/notifications/unread",
+                "count": 1,
+                "maxMs": 160.78,
+                "errors": 0,
+                "meanMs": 160.78,
+                "dbQueries": 36,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 160.38
+              },
+              {
+                "dbMs": 22.88,
+                "name": "GET /api/qa/v1/favorites",
+                "count": 1,
+                "maxMs": 176.36,
+                "errors": 0,
+                "meanMs": 176.36,
+                "dbQueries": 34,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 175.94
+              },
+              {
+                "dbMs": 35.6,
+                "name": "GET /api/qa/v1/session-options",
+                "count": 1,
+                "maxMs": 211.84,
+                "errors": 0,
+                "meanMs": 211.84,
+                "dbQueries": 36,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 211.41
+              },
+              {
+                "dbMs": 464.33,
+                "name": "GET /api/qa/v1/sessions/{sid}",
+                "count": 2,
+                "maxMs": 1169.38,
+                "errors": 0,
+                "meanMs": 859.7,
+                "dbQueries": 932,
+                "p95UpperMs": 2500,
+                "meanFirstByteMs": 858.97
+              },
+              {
+                "dbMs": 226.56,
+                "name": "GET /api/ontology/v1/notifications",
+                "count": 3,
+                "maxMs": 221.26,
+                "errors": 0,
+                "meanMs": 130.82,
+                "dbQueries": 270,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 130.18
+              }
+            ],
+            "inFlight": 2,
+            "uptimeSeconds": 40,
+            "windowSeconds": 300
+          },
+          "pools": {
+            "main": {
+              "capacity": 10,
+              "poolSize": 10,
+              "checkedOut": 4,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            },
+            "qa_readonly": {
+              "capacity": 5,
+              "poolSize": 5,
+              "checkedOut": 1,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            }
+          }
+        },
+        {
+          "id": "742d1dff-8d17-45ab-a967-c1dd875a179a",
+          "kind": "api",
+          "queues": [],
+          "concurrency": 0,
+          "startedAt": "2026-11-08 23:21:03",
+          "heartbeatAt": "2026-11-08 23:28:58",
+          "stoppedAt": null,
+          "live": true,
+          "metrics": {
+            "db": [
+              {
+                "name": "main/other",
+                "count": 108,
+                "maxMs": 8.12,
+                "errors": 0,
+                "meanMs": 0.87,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/mirror",
+                "count": 392,
+                "maxMs": 2.51,
+                "errors": 0,
+                "meanMs": 0.17,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/cdc",
+                "count": 11417,
+                "maxMs": 584.07,
+                "errors": 0,
+                "meanMs": 0.8,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/functions",
+                "count": 10200,
+                "maxMs": 6.03,
+                "errors": 0,
+                "meanMs": 0.15,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/cdc",
+                "count": 1098,
+                "maxMs": 6.04,
+                "errors": 0,
+                "meanMs": 0.48,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/http",
+                "count": 779,
+                "maxMs": 67484.44,
+                "errors": 0,
+                "meanMs": 87.07,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/http",
+                "count": 30,
+                "maxMs": 0.38,
+                "errors": 0,
+                "meanMs": 0.16,
+                "p95UpperMs": 5
+              }
+            ],
+            "http": [
+              {
+                "dbMs": 90.81,
+                "name": "GET /api/qa/v1/sessions",
+                "count": 6,
+                "maxMs": 1355.87,
+                "errors": 0,
+                "meanMs": 252.58,
+                "dbQueries": 204,
+                "p95UpperMs": 2500,
+                "meanFirstByteMs": 252.06
+              },
+              {
+                "dbMs": 3.27,
+                "name": "GET /api/ontology/v1/releases/current",
+                "count": 1,
+                "maxMs": 8.53,
+                "errors": 0,
+                "meanMs": 8.53,
+                "dbQueries": 11,
+                "p95UpperMs": 10,
+                "meanFirstByteMs": 8.16
+              },
+              {
+                "dbMs": 67562.78,
+                "name": "GET /api/qa/v1/sessions/{sid}",
+                "count": 1,
+                "maxMs": 67599.19,
+                "errors": 0,
+                "meanMs": 67599.19,
+                "dbQueries": 88,
+                "p95UpperMs": null,
+                "meanFirstByteMs": 67598.64
+              },
+              {
+                "dbMs": 280.28,
+                "name": "POST /api/qa/v1/sessions/{sid}/turns:stream",
+                "count": 1,
+                "maxMs": 67808.54,
+                "errors": 0,
+                "meanMs": 67808.54,
+                "dbQueries": 643,
+                "p95UpperMs": null,
+                "meanFirstByteMs": 32.38
+              },
+              {
+                "dbMs": 22.77,
+                "name": "GET /api/ontology/v1/notifications",
+                "count": 2,
+                "maxMs": 4994.15,
+                "errors": 1,
+                "meanMs": 2527.23,
+                "dbQueries": 90,
+                "p95UpperMs": 5000,
+                "meanFirstByteMs": 2526.62
+              },
+              {
+                "dbMs": 59.56,
+                "name": "GET /api/ontology/v1/rule-hits/{hit_id}",
+                "count": 1,
+                "maxMs": 105.09,
+                "errors": 0,
+                "meanMs": 105.09,
+                "dbQueries": 96,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 104.61
+              },
+              {
+                "dbMs": 28.02,
+                "name": "GET /api/ontology/v1/events/{event_id}/deliveries",
+                "count": 1,
+                "maxMs": 61.9,
+                "errors": 0,
+                "meanMs": 61.9,
+                "dbQueries": 89,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 61.5
+              }
+            ],
+            "inFlight": 0,
+            "uptimeSeconds": 476,
+            "windowSeconds": 300
+          },
+          "pools": {
+            "main": {
+              "capacity": 10,
+              "poolSize": 10,
+              "checkedOut": 2,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            },
+            "qa_readonly": {
+              "capacity": 5,
+              "poolSize": 5,
+              "checkedOut": 0,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            }
+          }
+        },
+        {
+          "id": "a8d6dbe8-5aa4-4959-b243-b7a710f4ceac",
+          "kind": "api",
+          "queues": [],
+          "concurrency": 0,
+          "startedAt": "2026-11-08 23:10:14",
+          "heartbeatAt": "2026-11-08 23:20:47",
+          "stoppedAt": null,
+          "live": false,
+          "metrics": {
+            "db": [
+              {
+                "name": "main/other",
+                "count": 126,
+                "maxMs": 8.37,
+                "errors": 0,
+                "meanMs": 0.64,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/mirror",
+                "count": 490,
+                "maxMs": 0.6,
+                "errors": 0,
+                "meanMs": 0.12,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/cdc",
+                "count": 11220,
+                "maxMs": 492.94,
+                "errors": 0,
+                "meanMs": 0.81,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/functions",
+                "count": 10800,
+                "maxMs": 6.19,
+                "errors": 0,
+                "meanMs": 0.14,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/cdc",
+                "count": 1080,
+                "maxMs": 4.54,
+                "errors": 0,
+                "meanMs": 0.43,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/http",
+                "count": 3003,
+                "maxMs": 10.15,
+                "errors": 0,
+                "meanMs": 0.36,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/http",
+                "count": 30,
+                "maxMs": 0.6,
+                "errors": 0,
+                "meanMs": 0.18,
+                "p95UpperMs": 5
+              }
+            ],
+            "http": [
+              {
+                "dbMs": 114.98,
+                "name": "GET /api/qa/v1/sessions",
+                "count": 7,
+                "maxMs": 50.88,
+                "errors": 0,
+                "meanMs": 33.32,
+                "dbQueries": 238,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 32.78
+              },
+              {
+                "dbMs": 1.9,
+                "name": "GET /api/auth/v1/session",
+                "count": 2,
+                "maxMs": 5.2,
+                "errors": 0,
+                "meanMs": 4.51,
+                "dbQueries": 6,
+                "p95UpperMs": 10,
+                "meanFirstByteMs": 3.76
+              },
+              {
+                "dbMs": 5.34,
+                "name": "GET /api/ontology/v1/workspaces/current",
+                "count": 2,
+                "maxMs": 24.26,
+                "errors": 0,
+                "meanMs": 15.61,
+                "dbQueries": 20,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 7.36
+              },
+              {
+                "dbMs": 8.23,
+                "name": "GET /api/ontology/v1/releases",
+                "count": 2,
+                "maxMs": 9.51,
+                "errors": 0,
+                "meanMs": 9.29,
+                "dbQueries": 20,
+                "p95UpperMs": 10,
+                "meanFirstByteMs": 8.81
+              },
+              {
+                "dbMs": 17.09,
+                "name": "GET /api/ontology/v1/releases/current",
+                "count": 4,
+                "maxMs": 10.34,
+                "errors": 0,
+                "meanMs": 8.81,
+                "dbQueries": 44,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 8.4
+              },
+              {
+                "dbMs": 8.21,
+                "name": "GET /api/ontology/v1/workspaces/catalog",
+                "count": 2,
+                "maxMs": 9.71,
+                "errors": 0,
+                "meanMs": 9.57,
+                "dbQueries": 14,
+                "p95UpperMs": 10,
+                "meanFirstByteMs": 9.09
+              },
+              {
+                "dbMs": 10.97,
+                "name": "GET /api/admin/v1/governance/my-access",
+                "count": 2,
+                "maxMs": 15.28,
+                "errors": 0,
+                "meanMs": 14.22,
+                "dbQueries": 26,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 13.82
+              },
+              {
+                "dbMs": 8.82,
+                "name": "GET /api/admin/v1/me",
+                "count": 3,
+                "maxMs": 18.05,
+                "errors": 0,
+                "meanMs": 13.42,
+                "dbQueries": 30,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 13.02
+              },
+              {
+                "dbMs": 8.33,
+                "name": "GET /api/ontology/v1/dimensions",
+                "count": 2,
+                "maxMs": 14.18,
+                "errors": 0,
+                "meanMs": 13.37,
+                "dbQueries": 24,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 12.94
+              },
+              {
+                "dbMs": 26.22,
+                "name": "GET /api/ontology/v1/notifications/unread",
+                "count": 2,
+                "maxMs": 42.99,
+                "errors": 0,
+                "meanMs": 40.82,
+                "dbQueries": 70,
+                "p95UpperMs": 50,
+                "meanFirstByteMs": 40.12
+              },
+              {
+                "dbMs": 473.22,
+                "name": "GET /api/qa/v1/sessions/{sid}",
+                "count": 3,
+                "maxMs": 488.25,
+                "errors": 0,
+                "meanMs": 441.83,
+                "dbQueries": 1398,
+                "p95UpperMs": 500,
+                "meanFirstByteMs": 441.28
+              },
+              {
+                "dbMs": 43.32,
+                "name": "GET /api/qa/v1/favorites",
+                "count": 2,
+                "maxMs": 53.6,
+                "errors": 0,
+                "meanMs": 50.11,
+                "dbQueries": 68,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 49.34
+              },
+              {
+                "dbMs": 45.4,
+                "name": "GET /api/qa/v1/session-options",
+                "count": 2,
+                "maxMs": 50.43,
+                "errors": 0,
+                "meanMs": 47.77,
+                "dbQueries": 72,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 46.99
+              },
+              {
+                "dbMs": 74.13,
+                "name": "GET /api/qa/v1/turns/{tid}/query-execution",
+                "count": 1,
+                "maxMs": 235.9,
+                "errors": 0,
+                "meanMs": 235.9,
+                "dbQueries": 334,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 235.4
+              },
+              {
+                "dbMs": 60.85,
+                "name": "GET /api/ontology/v1/meta/capabilities",
+                "count": 2,
+                "maxMs": 68.56,
+                "errors": 0,
+                "meanMs": 63.41,
+                "dbQueries": 220,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 62.79
+              },
+              {
+                "dbMs": 40.13,
+                "name": "POST /api/ontology/v1/change-requests",
+                "count": 1,
+                "maxMs": 63.39,
+                "errors": 0,
+                "meanMs": 63.39,
+                "dbQueries": 93,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 63.03
+              },
+              {
+                "dbMs": 60.48,
+                "name": "POST /api/ontology/v1/rules",
+                "count": 1,
+                "maxMs": 113.43,
+                "errors": 0,
+                "meanMs": 113.43,
+                "dbQueries": 122,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 112.92
+              },
+              {
+                "dbMs": 87.32,
+                "name": "PUT /api/ontology/v1/rules/{rule_id}:apply",
+                "count": 1,
+                "maxMs": 200.47,
+                "errors": 0,
+                "meanMs": 200.47,
+                "dbQueries": 234,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 200.08
+              }
+            ],
+            "inFlight": 0,
+            "uptimeSeconds": 633,
+            "windowSeconds": 300
+          },
+          "pools": {
+            "main": {
+              "capacity": 10,
+              "poolSize": 10,
+              "checkedOut": 8,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            },
+            "qa_readonly": {
+              "capacity": 5,
+              "poolSize": 5,
+              "checkedOut": 0,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            }
+          }
+        },
+        {
+          "id": "86d0660b-9970-4892-9102-2de9c86da555",
+          "kind": "api",
+          "queues": [],
+          "concurrency": 0,
+          "startedAt": "2026-11-08 22:58:28",
+          "heartbeatAt": "2026-11-08 23:10:09",
+          "stoppedAt": null,
+          "live": false,
+          "metrics": {
+            "db": [
+              {
+                "name": "main/other",
+                "count": 132,
+                "maxMs": 7.27,
+                "errors": 0,
+                "meanMs": 0.57,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/mirror",
+                "count": 490,
+                "maxMs": 0.52,
+                "errors": 0,
+                "meanMs": 0.11,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/cdc",
+                "count": 12123,
+                "maxMs": 355.56,
+                "errors": 0,
+                "meanMs": 0.62,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/functions",
+                "count": 11800,
+                "maxMs": 1.55,
+                "errors": 0,
+                "meanMs": 0.12,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/cdc",
+                "count": 1170,
+                "maxMs": 5.92,
+                "errors": 0,
+                "meanMs": 0.35,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/http",
+                "count": 132,
+                "maxMs": 22626.7,
+                "errors": 0,
+                "meanMs": 172.01,
+                "p95UpperMs": 5
+              }
+            ],
+            "http": [
+              {
+                "dbMs": 34.12,
+                "name": "GET /api/qa/v1/sessions",
+                "count": 2,
+                "maxMs": 43.99,
+                "errors": 0,
+                "meanMs": 34.07,
+                "dbQueries": 68,
+                "p95UpperMs": 50,
+                "meanFirstByteMs": 33.59
+              },
+              {
+                "dbMs": 22666.17,
+                "name": "GET /api/qa/v1/sessions/{sid}",
+                "count": 1,
+                "maxMs": 22697.17,
+                "errors": 0,
+                "meanMs": 22697.17,
+                "dbQueries": 70,
+                "p95UpperMs": 60000,
+                "meanFirstByteMs": 22696.37
+              },
+              {
+                "dbMs": 290.68,
+                "name": "POST /api/qa/v1/sessions/{sid}/turns:stream",
+                "count": 1,
+                "maxMs": 22959.98,
+                "errors": 0,
+                "meanMs": 22959.98,
+                "dbQueries": 625,
+                "p95UpperMs": 60000,
+                "meanFirstByteMs": 53.02
+              }
+            ],
+            "inFlight": 0,
+            "uptimeSeconds": 701,
+            "windowSeconds": 300
+          },
+          "pools": {
+            "main": {
+              "capacity": 10,
+              "poolSize": 10,
+              "checkedOut": 8,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            },
+            "qa_readonly": {
+              "capacity": 5,
+              "poolSize": 5,
+              "checkedOut": 0,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            }
+          }
+        },
+        {
+          "id": "8ab1bf82-91ab-45f2-89b5-1b97c2d6c24f",
+          "kind": "api",
+          "queues": [],
+          "concurrency": 0,
+          "startedAt": "2026-11-08 22:30:10",
+          "heartbeatAt": "2026-11-08 22:58:11",
+          "stoppedAt": null,
+          "live": false,
+          "metrics": {
+            "db": [
+              {
+                "name": "main/other",
+                "count": 132,
+                "maxMs": 3.58,
+                "errors": 0,
+                "meanMs": 0.46,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/mirror",
+                "count": 392,
+                "maxMs": 5.89,
+                "errors": 0,
+                "meanMs": 0.13,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/cdc",
+                "count": 11652,
+                "maxMs": 641.75,
+                "errors": 0,
+                "meanMs": 0.77,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/functions",
+                "count": 11800,
+                "maxMs": 9.05,
+                "errors": 0,
+                "meanMs": 0.12,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/cdc",
+                "count": 1116,
+                "maxMs": 16.59,
+                "errors": 0,
+                "meanMs": 0.39,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/http",
+                "count": 1001,
+                "maxMs": 7.17,
+                "errors": 0,
+                "meanMs": 0.33,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/http",
+                "count": 54,
+                "maxMs": 1.56,
+                "errors": 0,
+                "meanMs": 0.27,
+                "p95UpperMs": 5
+              }
+            ],
+            "http": [
+              {
+                "dbMs": 100.4,
+                "name": "GET /api/qa/v1/sessions",
+                "count": 4,
+                "maxMs": 60.25,
+                "errors": 0,
+                "meanMs": 46.01,
+                "dbQueries": 344,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 45.54
+              },
+              {
+                "dbMs": 7.66,
+                "name": "GET /api/ontology/v1/workspaces/current",
+                "count": 4,
+                "maxMs": 5.89,
+                "errors": 0,
+                "meanMs": 5.51,
+                "dbQueries": 40,
+                "p95UpperMs": 10,
+                "meanFirstByteMs": 5.08
+              },
+              {
+                "dbMs": 10.83,
+                "name": "GET /api/ontology/v1/releases",
+                "count": 4,
+                "maxMs": 12.33,
+                "errors": 0,
+                "meanMs": 8.38,
+                "dbQueries": 44,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 7.93
+              },
+              {
+                "dbMs": 26.87,
+                "name": "GET /api/ontology/v1/releases/current",
+                "count": 8,
+                "maxMs": 13.18,
+                "errors": 0,
+                "meanMs": 9.4,
+                "dbQueries": 88,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 8.87
+              },
+              {
+                "dbMs": 115.99,
+                "name": "POST /api/ontology/v1/releases:formal",
+                "count": 1,
+                "maxMs": 189.01,
+                "errors": 0,
+                "meanMs": 189.01,
+                "dbQueries": 201,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 188.56
+              },
+              {
+                "dbMs": 41.59,
+                "name": "GET /api/ontology/v1/releases/{ver}",
+                "count": 2,
+                "maxMs": 41.67,
+                "errors": 0,
+                "meanMs": 40.6,
+                "dbQueries": 168,
+                "p95UpperMs": 50,
+                "meanFirstByteMs": 40.17
+              },
+              {
+                "dbMs": 45.27,
+                "name": "GET /api/ontology/v1/releases/{ver}/snapshot",
+                "count": 2,
+                "maxMs": 46.72,
+                "errors": 0,
+                "meanMs": 42.6,
+                "dbQueries": 170,
+                "p95UpperMs": 50,
+                "meanFirstByteMs": 42.16
+              }
+            ],
+            "inFlight": 0,
+            "uptimeSeconds": 1682,
+            "windowSeconds": 300
+          },
+          "pools": {
+            "main": {
+              "capacity": 10,
+              "poolSize": 10,
+              "checkedOut": 2,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            },
+            "qa_readonly": {
+              "capacity": 5,
+              "poolSize": 5,
+              "checkedOut": 0,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            }
+          }
+        },
+        {
+          "id": "76837cac-6f00-43ef-80dc-420d2ead8a41",
+          "kind": "api",
+          "queues": [],
+          "concurrency": 0,
+          "startedAt": "2026-11-08 22:15:57",
+          "heartbeatAt": "2026-11-08 22:29:58",
+          "stoppedAt": null,
+          "live": false,
+          "metrics": {
+            "db": [
+              {
+                "name": "main/other",
+                "count": 144,
+                "maxMs": 8.11,
+                "errors": 0,
+                "meanMs": 0.6,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/cdc",
+                "count": 12102,
+                "maxMs": 404.65,
+                "errors": 0,
+                "meanMs": 0.81,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/mirror",
+                "count": 452,
+                "maxMs": 0.6,
+                "errors": 0,
+                "meanMs": 0.14,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/functions",
+                "count": 11200,
+                "maxMs": 9.53,
+                "errors": 0,
+                "meanMs": 0.14,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/cdc",
+                "count": 1152,
+                "maxMs": 2.87,
+                "errors": 0,
+                "meanMs": 0.5,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/http",
+                "count": 970,
+                "maxMs": 18.52,
+                "errors": 0,
+                "meanMs": 0.6,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/http",
+                "count": 46,
+                "maxMs": 7.9,
+                "errors": 0,
+                "meanMs": 0.55,
+                "p95UpperMs": 5
+              }
+            ],
+            "http": [
+              {
+                "dbMs": 6.5,
+                "name": "GET /api/ontology/v1/releases/current",
+                "count": 2,
+                "maxMs": 11.78,
+                "errors": 0,
+                "meanMs": 10.1,
+                "dbQueries": 22,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 9.5
+              },
+              {
+                "dbMs": 61.08,
+                "name": "GET /api/qa/v1/sessions",
+                "count": 4,
+                "maxMs": 40.4,
+                "errors": 0,
+                "meanMs": 33.75,
+                "dbQueries": 136,
+                "p95UpperMs": 50,
+                "meanFirstByteMs": 33.16
+              },
+              {
+                "dbMs": 28.31,
+                "name": "GET /api/ontology/v1/meta/capabilities",
+                "count": 1,
+                "maxMs": 60.56,
+                "errors": 0,
+                "meanMs": 60.56,
+                "dbQueries": 95,
+                "p95UpperMs": 100,
+                "meanFirstByteMs": 60.07
+              },
+              {
+                "dbMs": 109.45,
+                "name": "PUT /api/data/v1/governed-bindings/{code}",
+                "count": 2,
+                "maxMs": 126.26,
+                "errors": 0,
+                "meanMs": 95.38,
+                "dbQueries": 254,
+                "p95UpperMs": 250,
+                "meanFirstByteMs": 94.91
+              },
+              {
+                "dbMs": 399.07,
+                "name": "POST /api/ontology/v1/model-changes:apply",
+                "count": 2,
+                "maxMs": 402.79,
+                "errors": 0,
+                "meanMs": 325.77,
+                "dbQueries": 509,
+                "p95UpperMs": 500,
+                "meanFirstByteMs": 325.21
+              }
+            ],
+            "inFlight": 0,
+            "uptimeSeconds": 841,
+            "windowSeconds": 300
+          },
+          "pools": {
+            "main": {
+              "capacity": 10,
+              "poolSize": 10,
+              "checkedOut": 8,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            },
+            "qa_readonly": {
+              "capacity": 5,
+              "poolSize": 5,
+              "checkedOut": 0,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            }
+          }
+        },
+        {
+          "id": "d929a5e7-cfcb-4a39-995e-a7b46d9fbae6",
+          "kind": "api",
+          "queues": [],
+          "concurrency": 0,
+          "startedAt": "2026-11-07 21:39:07",
+          "heartbeatAt": "2026-11-08 18:29:21",
+          "stoppedAt": null,
+          "live": false,
+          "metrics": {
+            "db": [
+              {
+                "name": "main/other",
+                "count": 120,
+                "maxMs": 5.58,
+                "errors": 0,
+                "meanMs": 0.54,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/mirror",
+                "count": 392,
+                "maxMs": 0.82,
+                "errors": 0,
+                "meanMs": 0.17,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/cdc",
+                "count": 11379,
+                "maxMs": 355.09,
+                "errors": 0,
+                "meanMs": 0.73,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/functions",
+                "count": 9114,
+                "maxMs": 5.76,
+                "errors": 0,
+                "meanMs": 0.15,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/cdc",
+                "count": 1098,
+                "maxMs": 5.85,
+                "errors": 0,
+                "meanMs": 0.42,
+                "p95UpperMs": 5
+              }
+            ],
+            "http": [],
+            "inFlight": 0,
+            "uptimeSeconds": 75015,
+            "windowSeconds": 300
+          },
+          "pools": {
+            "main": {
+              "capacity": 10,
+              "poolSize": 10,
+              "checkedOut": 6,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            },
+            "qa_readonly": {
+              "capacity": 5,
+              "poolSize": 5,
+              "checkedOut": 0,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            }
+          }
+        },
+        {
+          "id": "719b163d-cb7d-4983-a6f2-badf4f3919af",
+          "kind": "api",
+          "queues": [],
+          "concurrency": 0,
+          "startedAt": "2026-11-07 21:14:33",
+          "heartbeatAt": "2026-11-07 21:38:54",
+          "stoppedAt": null,
+          "live": false,
+          "metrics": {
+            "db": [
+              {
+                "name": "main/other",
+                "count": 126,
+                "maxMs": 4.61,
+                "errors": 0,
+                "meanMs": 0.42,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/mirror",
+                "count": 490,
+                "maxMs": 0.73,
+                "errors": 0,
+                "meanMs": 0.13,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/cdc",
+                "count": 10586,
+                "maxMs": 364.36,
+                "errors": 0,
+                "meanMs": 0.68,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/functions",
+                "count": 10230,
+                "maxMs": 5.93,
+                "errors": 0,
+                "meanMs": 0.13,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/cdc",
+                "count": 1008,
+                "maxMs": 1.68,
+                "errors": 0,
+                "meanMs": 0.35,
+                "p95UpperMs": 5
+              }
+            ],
+            "http": [],
+            "inFlight": 0,
+            "uptimeSeconds": 1461,
+            "windowSeconds": 300
+          },
+          "pools": {
+            "main": {
+              "capacity": 10,
+              "poolSize": 10,
+              "checkedOut": 2,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            },
+            "qa_readonly": {
+              "capacity": 5,
+              "poolSize": 5,
+              "checkedOut": 0,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            }
+          }
+        },
+        {
+          "id": "a1393034-ebb9-4a56-a12c-19fdc0c9b647",
+          "kind": "api",
+          "queues": [],
+          "concurrency": 0,
+          "startedAt": "2026-11-07 20:56:25",
+          "heartbeatAt": "2026-11-07 21:14:25",
+          "stoppedAt": null,
+          "live": false,
+          "metrics": {
+            "db": [
+              {
+                "name": "main/other",
+                "count": 120,
+                "maxMs": 3.22,
+                "errors": 0,
+                "meanMs": 0.43,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/mirror",
+                "count": 392,
+                "maxMs": 0.86,
+                "errors": 0,
+                "meanMs": 0.14,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/cdc",
+                "count": 9770,
+                "maxMs": 338.88,
+                "errors": 0,
+                "meanMs": 0.76,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/functions",
+                "count": 22692,
+                "maxMs": 5.82,
+                "errors": 0,
+                "meanMs": 0.14,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly/cdc",
+                "count": 936,
+                "maxMs": 339.34,
+                "errors": 0,
+                "meanMs": 0.74,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "main/http",
+                "count": 4245,
+                "maxMs": 20.07,
+                "errors": 0,
+                "meanMs": 0.53,
+                "p95UpperMs": 5
+              }
+            ],
+            "http": [
+              {
+                "dbMs": 1.62,
+                "name": "GET /api/auth/v1/session",
+                "count": 2,
+                "maxMs": 4.56,
+                "errors": 0,
+                "meanMs": 4.29,
+                "dbQueries": 6,
+                "p95UpperMs": 5,
+                "meanFirstByteMs": 3.66
+              },
+              {
+                "dbMs": 4.38,
+                "name": "GET /api/ontology/v1/workspaces/current",
+                "count": 2,
+                "maxMs": 6.76,
+                "errors": 0,
+                "meanMs": 6.66,
+                "dbQueries": 20,
+                "p95UpperMs": 10,
+                "meanFirstByteMs": 6.12
+              },
+              {
+                "dbMs": 8.34,
+                "name": "GET /api/ontology/v1/releases",
+                "count": 2,
+                "maxMs": 9.57,
+                "errors": 0,
+                "meanMs": 8.27,
+                "dbQueries": 20,
+                "p95UpperMs": 10,
+                "meanFirstByteMs": 7.77
+              },
+              {
+                "dbMs": 53.84,
+                "name": "GET /api/ontology/v1/releases/current",
+                "count": 3,
+                "maxMs": 32.07,
+                "errors": 0,
+                "meanMs": 24.85,
+                "dbQueries": 33,
+                "p95UpperMs": 50,
+                "meanFirstByteMs": 24.28
+              },
+              {
+                "dbMs": 14.51,
+                "name": "GET /api/ontology/v1/workspaces/catalog",
+                "count": 2,
+                "maxMs": 15.89,
+                "errors": 0,
+                "meanMs": 15.49,
+                "dbQueries": 14,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 14.87
+              },
+              {
+                "dbMs": 14.38,
+                "name": "GET /api/admin/v1/settings/models",
+                "count": 2,
+                "maxMs": 23.22,
+                "errors": 0,
+                "meanMs": 18.36,
+                "dbQueries": 22,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 17.73
+              },
+              {
+                "dbMs": 18.33,
+                "name": "GET /api/admin/v1/me",
+                "count": 2,
+                "maxMs": 16.51,
+                "errors": 0,
+                "meanMs": 15.79,
+                "dbQueries": 20,
+                "p95UpperMs": 25,
+                "meanFirstByteMs": 15.38
+              },
+              {
+                "dbMs": 26.16,
+                "name": "GET /api/admin/v1/governance/my-access",
+                "count": 2,
+                "maxMs": 28.3,
+                "errors": 0,
+                "meanMs": 24.06,
+                "dbQueries": 26,
+                "p95UpperMs": 50,
+                "meanFirstByteMs": 23.58
+              },
+              {
+                "dbMs": 38.41,
+                "name": "GET /api/admin/v1/settings/tenant",
+                "count": 2,
+                "maxMs": 32.98,
+                "errors": 0,
+                "meanMs": 30.13,
+                "dbQueries": 22,
+                "p95UpperMs": 50,
+                "meanFirstByteMs": 29.47
+              },
+              {
+                "dbMs": 48.83,
+                "name": "GET /api/ontology/v1/notifications/unread",
+                "count": 2,
+                "maxMs": 41.32,
+                "errors": 0,
+                "meanMs": 38.27,
+                "dbQueries": 58,
+                "p95UpperMs": 50,
+                "meanFirstByteMs": 37.69
+              }
+            ],
+            "inFlight": 0,
+            "uptimeSeconds": 1081,
+            "windowSeconds": 300
+          },
+          "pools": {
+            "main": {
+              "capacity": 10,
+              "poolSize": 10,
+              "checkedOut": 3,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            },
+            "qa_readonly": {
+              "capacity": 5,
+              "poolSize": 5,
+              "checkedOut": 0,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            }
+          }
+        },
+        {
+          "id": "307feeca-8fff-4a29-a6b1-83f81508434e",
+          "kind": "api",
+          "queues": [],
+          "concurrency": 0,
+          "startedAt": "2026-11-07 20:49:29",
+          "heartbeatAt": "2026-11-07 20:56:09",
+          "stoppedAt": null,
+          "live": false,
+          "metrics": {
+            "db": [
+              {
+                "name": "main",
+                "count": 39453,
+                "maxMs": 333.5,
+                "errors": 0,
+                "meanMs": 0.32,
+                "p95UpperMs": 5
+              },
+              {
+                "name": "qa_readonly",
+                "count": 1170,
+                "maxMs": 3.49,
+                "errors": 0,
+                "meanMs": 0.37,
+                "p95UpperMs": 5
+              }
+            ],
+            "http": [],
+            "inFlight": 0,
+            "uptimeSeconds": 401,
+            "windowSeconds": 300
+          },
+          "pools": {
+            "main": {
+              "capacity": 10,
+              "poolSize": 10,
+              "checkedOut": 8,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            },
+            "qa_readonly": {
+              "capacity": 5,
+              "poolSize": 5,
+              "checkedOut": 0,
+              "initialized": true,
+              "maxOverflow": 0,
+              "timeoutSeconds": 5
+            }
+          }
+        }
+      ],
+      "queues": [
+        {
+          "queue": "qa-eval",
+          "pending": 0,
+          "running": 0,
+          "due": 0,
+          "stalled": 0,
+          "failed": 0,
+          "succeeded": 1,
+          "oldestPendingAt": null,
+          "oldestPendingSeconds": null,
+          "lastCompletedAt": "2026-11-08 15:17:55",
+          "countWindowHours": 24,
+          "liveWorkers": 0,
+          "workersObserved": true,
+          "health": "no_worker"
+        },
+        {
+          "queue": "qa_pages",
+          "pending": 0,
+          "running": 0,
+          "failed": 0,
+          "succeeded": 0,
+          "stalled": 0,
+          "due": 0,
+          "oldestPendingAt": null,
+          "oldestPendingSeconds": null,
+          "lastCompletedAt": null,
+          "countWindowHours": 24,
+          "liveWorkers": 0,
+          "workersObserved": true,
+          "health": "no_worker"
+        },
+        {
+          "queue": "reconcile",
+          "pending": 0,
+          "running": 0,
+          "due": 0,
+          "stalled": 0,
+          "failed": 0,
+          "succeeded": 3002,
+          "oldestPendingAt": null,
+          "oldestPendingSeconds": null,
+          "lastCompletedAt": "2026-11-08 23:29:00",
+          "countWindowHours": 24,
+          "liveWorkers": 0,
+          "workersObserved": true,
+          "health": "no_worker"
+        },
+        {
+          "queue": "rules",
+          "pending": 0,
+          "running": 0,
+          "failed": 0,
+          "succeeded": 0,
+          "stalled": 0,
+          "due": 0,
+          "oldestPendingAt": null,
+          "oldestPendingSeconds": null,
+          "lastCompletedAt": null,
+          "countWindowHours": 24,
+          "liveWorkers": 0,
+          "workersObserved": true,
+          "health": "no_worker"
+        }
+      ],
+      "currentWorkspace": {
+        "id": 16,
+        "name": "四项优先修复验收",
+        "workersPaused": true,
+        "counts": [
+          {
+            "kind": "event_delivery",
+            "state": "delivered",
+            "count": 2
+          },
+          {
+            "kind": "event_delivery",
+            "state": "failed",
+            "count": 1
+          },
+          {
+            "kind": "event_delivery",
+            "state": "pending",
+            "count": 2
+          },
+          {
+            "kind": "event_delivery",
+            "state": "skipped",
+            "count": 4
+          }
+        ],
+        "cdc": {
+          "stale": 0,
+          "restartRequired": 0,
+          "pending": 0,
+          "oldestPendingAt": null
+        }
+      },
+      "recovery": {
+        "automatic": true,
+        "staleSeconds": 120,
+        "intervalSeconds": 30,
+        "retentionDays": 7,
+        "heartbeatSeconds": 20,
+        "liveSeconds": 65,
+        "tasks": [
+          {
+            "queue": "event-delivery",
+            "task": "event.deliver"
+          },
+          {
+            "queue": "event-delivery",
+            "task": "outbox.dispatch"
+          },
+          {
+            "queue": "events",
+            "task": "event.redeliver_failed"
+          },
+          {
+            "queue": "functions",
+            "task": "function.jobs"
+          },
+          {
+            "queue": "maintenance",
+            "task": "admin.expire_api_keys"
+          },
+          {
+            "queue": "outbox",
+            "task": "outbox.dispatch"
+          },
+          {
+            "queue": "qa-eval",
+            "task": "qa.eval.daily"
+          },
+          {
+            "queue": "qa-eval",
+            "task": "qa.eval.generate"
+          },
+          {
+            "queue": "qa_pages",
+            "task": "qa.page.sweep"
+          },
+          {
+            "queue": "quality",
+            "task": "quality.sweep"
+          },
+          {
+            "queue": "reconcile",
+            "task": "action.dispatch"
+          },
+          {
+            "queue": "reconcile",
+            "task": "action.reconcile"
+          },
+          {
+            "queue": "reconcile",
+            "task": "automation.resume"
+          },
+          {
+            "queue": "rules",
+            "task": "rule.sweep"
+          }
+        ]
+      }
+    }
+  },
+  "passed": true
+}

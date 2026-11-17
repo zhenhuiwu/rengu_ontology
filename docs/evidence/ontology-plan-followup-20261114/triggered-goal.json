@@ -1,0 +1,125 @@
+{
+  "id": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+  "version": 13,
+  "goal": "核对本次变更设备的当前办公位置与变更顺序，明确指出读取时间和数据来源。只交付分析报告，不修改任何业务数据。",
+  "relationId": null,
+  "readMode": "current",
+  "inspectionType": "goal-agent-v1",
+  "taskType": "goal-agent-v1",
+  "goalRevision": 2,
+  "qualityGoal": null,
+  "officeGoal": null,
+  "goalRuntime": {
+    "done": {},
+    "goal": "核对本次变更设备的当前办公位置与变更顺序，明确指出读取时间和数据来源。只交付分析报告，不修改任何业务数据。",
+    "mode": "plan",
+    "phase": "cancelled",
+    "scope": [],
+    "domain": "office-maintenance",
+    "events": [],
+    "answers": [],
+    "version": 2,
+    "deadline": "2026-11-21T01:53:01.937471+00:00",
+    "lastIssue": {
+      "code": "QA_LLM_PAYMENT_REQUIRED",
+      "message": "模型服务拒绝计费请求，请管理员核对服务额度后继续原目标（HTTP 402）"
+    },
+    "acceptance": null,
+    "waitChecks": 0,
+    "deliverable": "report",
+    "dependencies": {},
+    "worldVersion": 2,
+    "officeTargets": {},
+    "planGeneration": 0,
+    "acceptanceState": {},
+    "cancelRequested": true,
+    "remainingSeconds": 1795.851072,
+    "officeRequirement": null,
+    "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e"
+  },
+  "olderStepsCursor": null,
+  "nextWakeAt": null,
+  "acceptance": null,
+  "origin": {
+    "kind": "event",
+    "eventId": "outbox:670",
+    "triggerId": "GT-9cf19a6c8d9ec66a02e1a3f5",
+    "businessKey": "OA-7225238146bb91c73adfec0e",
+    "triggerChain": [
+      "GT-9cf19a6c8d9ec66a02e1a3f5"
+    ],
+    "triggerVersion": 2
+  },
+  "conversationId": null,
+  "allowActions": false,
+  "actionSuggestions": false,
+  "readOnlyConstraint": false,
+  "messages": [],
+  "revisions": [
+    {
+      "at": "2026-11-14 09:53:01",
+      "goal": "核对本次变更设备的当前位置，并说明事件与当前台账是否一致。只交付分析报告，不修改任何业务数据。",
+      "revision": 1
+    },
+    {
+      "at": "2026-11-14T02:02:21.607903+00:00",
+      "goal": "核对本次变更设备的当前位置，并说明事件与当前台账是否一致。只交付分析报告，不修改任何业务数据。",
+      "outcome": "planning",
+      "revision": 1
+    }
+  ],
+  "acceptedMessageIds": [],
+  "pendingAction": null,
+  "suggestedAction": null,
+  "actionRun": null,
+  "verificationOutcome": null,
+  "state": "cancelled",
+  "question": null,
+  "steps": [
+    {
+      "id": "r1s001",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "cancelled",
+      "attempts": 1,
+      "result": null,
+      "errorCode": "QA_LLM_PAYMENT_REQUIRED",
+      "errorMessage": "模型服务拒绝计费请求，请管理员核对服务额度后继续原目标（HTTP 402）"
+    },
+    {
+      "id": "r2s002",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 2,
+      "state": "cancelled",
+      "attempts": 1,
+      "result": null,
+      "errorCode": "QA_LLM_PAYMENT_REQUIRED",
+      "errorMessage": "模型服务拒绝计费请求，请管理员核对服务额度后继续原目标（HTTP 402）"
+    }
+  ],
+  "conclusion": null,
+  "budget": {
+    "limit": 512,
+    "used": 0,
+    "remaining": 512,
+    "expiresAt": null,
+    "durationMinutes": 30,
+    "modelLimit": 64,
+    "modelUsed": 2,
+    "modelRemaining": 62,
+    "toolLimit": 256,
+    "toolUsed": 0,
+    "toolRemaining": 256
+  },
+  "error": {
+    "code": "QA_LLM_PAYMENT_REQUIRED",
+    "message": "模型服务拒绝计费请求，请管理员核对服务额度后继续原目标（HTTP 402）"
+  },
+  "evidenceUnavailable": null,
+  "createdAt": "2026-11-14 09:53:01",
+  "updatedAt": "2026-11-14 10:09:16"
+}

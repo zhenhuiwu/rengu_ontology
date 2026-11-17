@@ -5,6 +5,7 @@
  * 草稿差异不在这里写死：对象类型页按草稿单号从 src/mock/changes.ts 的 diffs 里取（见 draftPropDiff）。
  */
 import { crDetail } from './changes';
+import { DATASOURCES, DS_TYPES } from './datasources';
 
 export interface ObjProp { api: string; name: string; type: string; group: string; pk?: boolean; title?: boolean; dim?: boolean; sensitive?: boolean; enumName?: string; source: string; desc: string }
 
@@ -369,10 +370,12 @@ export function objectMeta(id: string, name: string, group: string): ObjMeta {
 }
 
 /** 数据源 → 数据库类型（数据源名与 quality.ts 的 Q_OBJECT_TYPES.source 一致） */
-const SOURCE_DB: Record<string, string> = {
-  'POS 交易库（华东）': 'Oracle 19c', 会员中心: 'MySQL 8.0', 门店主数据: '达梦 DM8 · Oracle 兼容模式', 商品主数据: '达梦 DM8 · Oracle 兼容模式',
-  促销引擎: 'MySQL 8.0', '供应链 WMS 库': 'SQL Server 2019', '用友 NC 采购': 'Oracle 19c', 物流运单: 'MySQL 8.0', 'HR 人事库': '达梦 DM8 · Oracle 兼容模式',
-};
+const SOURCE_DB: Record<string, string> = Object.fromEntries(DATASOURCES.map(source => {
+  const type = !DS_TYPES.includes(source.type) ? `${source.type}（当前未支持）`
+    : source.type === '达梦 DM8' && source.compatMode ? `${source.type} · ${source.compatMode} 兼容模式`
+    : source.type;
+  return [source.name, type];
+}));
 export const dbOf = (source?: string) => (source && SOURCE_DB[source]) || '--';
 
 /** 订单（order）字段映射页签里手工写全的行（原在 pages/ontology/ObjectTypes.vue 页内），按属性名覆盖自动生成的映射 */

@@ -9,7 +9,7 @@ function load(path, imports, expose = '') {
   if (path.endsWith('.vue')) source = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
   const { outputText } = ts.transpileModule(`${source}\n${expose}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const exports = {};
-  runInNewContext(outputText, { exports, console: { warn() {} }, require: (key) => {
+  runInNewContext(outputText, { exports, console: { warn() {} }, AbortController, require: (key) => {
     if (key in imports) return imports[key];
     if (key.endsWith('.vue')) return {};
     throw new Error(`Missing boundary: ${key}`);
@@ -29,24 +29,29 @@ const page = load('pages/Home.vue', {
   vue: { ...vue, watch() {} }, 'ant-design-vue': {},
   'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({}) }, '@/theme': { GRAY: {} },
   '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(15) }) },
+  '@/tableColumns': { fitColumns: columns => columns },
+  '@/composables/useDebouncedRef': { useDebouncedRef: value => vue.ref(value) },
+  '@/mock/format': { fmtInt: String },
+  '@/mock/paginate': { paginate: items => ({ items, total: items.length }) },
   '@/mock': { exTax: (v) => v / 1.13, ORDERS: [], STORES: [{ id: 'DEMO-STORE', name: 'Demo' }], METRICS: ['gmv', 'order_cnt', 'gross_margin', 'ship_ontime'].map((id) => ({ id })), DAILY_GMV_EX: [{ date: 'demo', value: 999 }], paginate: (items) => ({ items, total: items.length }) },
   '@/api/http': { currentApiContext: () => context, isBackendDown: () => false },
   '@/api/dashboard': { isDashboardReal: () => real.value, fetchSalesDaily: () => trendFailure ? Promise.reject(trendFailure) : request('trend'), fetchKpis: () => request('kpi'), fetchStoreRanking: () => request('rank') },
   '@/api/biz': { listOrderDtos: () => request('orders') },
-}, 'export { loadSummary, dataAsOf, kpiMetrics, ranking, realOrders, loadTrend, trend, trendPoints };');
+}, 'export { loadSummary, loadOrders, dataAsOf, kpiMetrics, ranking, realOrders, loadTrend, trend, trendPoints };');
 assert.equal(page.kpiMetrics.value.length, 0);
 assert.equal(page.ranking.value.length, 0, 'real mode must not initialize with demonstration stores');
 const old = page.loadSummary();
+void page.loadOrders();
 context.demoAs = 'viewer'; context.ver = 'v2';
 assert.equal(page.dataAsOf.value, '—');
 const current = page.loadSummary();
+void page.loadOrders();
 const result = (date, id) => ({ dataAsOf: date, items: [{ id }], total: 1 });
-pending.kpi[1](result('2026-10-24 22:00', 'new-kpi'));
-pending.rank[2](result('2026-10-24 21:00', 'new-page'));
-pending.rank[3](result('2026-10-24 21:00', 'new-rank'));
+pending.kpi.at(-1)(result('2026-10-24 22:00', 'new-kpi'));
+pending.rank.at(-1)(result('2026-10-24 21:00', 'new-rank'));
 await current;
 assert.equal(page.dataAsOf.value, '—', 'do not declare a shared cutoff until every source is available');
-pending.orders[1](result('2026-10-24 20:00', 'new-order'));
+pending.orders.at(-1)(result('2026-10-24 20:00', 'new-order'));
 await new Promise(setImmediate);
 assert.equal(page.dataAsOf.value, '2026-10-24 20:00', 'use the shared actual cutoff, not KPI update time');
 pending.kpi[0](result('2020-01-01 00:00', 'old-kpi'));
@@ -73,6 +78,6 @@ assert.match(page.trend.error, /403/);
 trendFailure = new Error('Network unavailable'); await page.loadTrend();
 assert.equal(page.trendPoints.value.length, 0, 'even connection failure must not return demo sales');
 real.value = false;
-assert.equal(page.trendPoints.value[0].value, 999);
+assert.equal(page.trendPoints.value.length, 0, 'a page opened on the real dashboard does not swap in demonstration sales');
 assert.equal(page.dataAsOf.value, '2026-10-24 23:00');
 console.log('Home cutoff checks passed (DTO metadata, common cutoff, late identities/versions, real sales trend/errors, explicit mock).');

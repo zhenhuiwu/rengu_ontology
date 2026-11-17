@@ -1,0 +1,88 @@
+{
+  "assets": [
+    {
+      "path": "/api/qa/v1/office/assets/OA-106bab868a22e02ea5d6ecd6",
+      "status": 200,
+      "at": "2026-11-15T11:43:52.775Z",
+      "body": {
+        "id": "OA-106bab868a22e02ea5d6ecd6",
+        "name": "界面交付验收打印机-1115-审批",
+        "kind": "printer",
+        "location": "界面交付验收区",
+        "health": "unknown",
+        "note": "本轮软件界面与执行链路验收，临时合成设备。",
+        "archived": true,
+        "version": 2
+      }
+    },
+    {
+      "path": "/api/qa/v1/office/assets/OA-daba6ff472d4175a7ca44025",
+      "status": 200,
+      "at": "2026-11-15T11:44:02.806Z",
+      "body": {
+        "id": "OA-daba6ff472d4175a7ca44025",
+        "name": "界面交付验收打印机-1115-自动",
+        "kind": "printer",
+        "location": "界面交付验收区",
+        "health": "unknown",
+        "note": "本轮自动模式软件验收，临时合成设备。",
+        "archived": true,
+        "version": 2
+      }
+    },
+    {
+      "path": "/api/qa/v1/office/assets/OA-589f323970e241590e45cc6e",
+      "status": 200,
+      "at": "2026-11-15T11:44:12.808Z",
+      "body": {
+        "id": "OA-589f323970e241590e45cc6e",
+        "name": "界面交付验收打印机-1115-待审批",
+        "kind": "printer",
+        "location": "界面交付验收区",
+        "health": "unknown",
+        "note": "本轮待审批取消验收，临时合成设备。",
+        "archived": true,
+        "version": 2
+      }
+    }
+  ],
+  "tickets": [
+    {
+      "id": "WO-cdd8ffa2f3a24bc6",
+      "assetId": "OA-daba6ff472d4175a7ca44025",
+      "title": "界面交付验收打印机-1115-自动维修",
+      "priority": "high",
+      "status": "cancelled",
+      "assignee": "U010001",
+      "repairReport": "",
+      "reportedBy": null,
+      "acceptedBy": null,
+      "acceptedAt": null,
+      "version": 3,
+      "assetName": "界面交付验收打印机-1115-自动",
+      "rejectionReason": null
+    },
+    {
+      "id": "WO-179db1a4892b4e3f",
+      "assetId": "OA-106bab868a22e02ea5d6ecd6",
+      "title": "界面交付验收打印机高优先级维修",
+      "priority": "high",
+      "status": "cancelled",
+      "assignee": "U010001",
+      "repairReport": "",
+      "reportedBy": null,
+      "acceptedBy": null,
+      "acceptedAt": null,
+      "version": 3,
+      "assetName": "界面交付验收打印机-1115-审批",
+      "rejectionReason": null
+    }
+  ],
+  "ticketRead": {
+    "path": "/api/qa/v1/office/tickets",
+    "total": 7,
+    "returned": 7
+  },
+  "cancelledGoal": "QT-39d2a0d45a574c7aa8c31953be780acb",
+  "remainingActiveTestAssets": 0
+}

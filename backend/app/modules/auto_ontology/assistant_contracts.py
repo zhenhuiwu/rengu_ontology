@@ -97,7 +97,7 @@ FIELDS = {
         "nullable": "bool",
         "desc": "str",
     },
-    "action": {"name": "str", "api": "str", "group": "str", "targetKind": "str", "desc": "str"},
+    "action": {"name": "str", "api": "str", "group": "str", "targetKind": "str", "desc": "str", "simulation": "simulation"},
     "metric": {
         "name": "str",
         "api": "str",
@@ -159,7 +159,7 @@ FIELDS = {
 }
 # These are the existing form/writeback contracts. Source bindings and credentials
 # stay outside the assistant contract, including when another field is edited.
-FIELDS["function"].update(runtimeMode="str", remote="object", jobTimeoutS="duration", inputDescriptions="rows", outputDescription="str", sampleIn="object", sampleOut="json")
+FIELDS["function"].update(runtimeMode="str", remote="object", llm="object", jobTimeoutS="duration", inputDescriptions="rows", outputDescription="str", sampleIn="object", sampleOut="json")
 FIELDS["object"].update(owner="str", conflict="str")
 FIELDS["action"].update(owner="str", runners="str", approval="str", params="rows", conds="rows", edits="rows", effects="rows", config="object", policy="object")
 FIELDS["event"].update(owner="str", ruleId="str", delivery="str", ordering="str", payload="rows", subs="rows")
@@ -196,6 +196,10 @@ def clean_draft(target: Target, draft: object) -> dict:
                 or "\x00" in value
             ):
                 raise ValueError("草稿文本无效")
+        elif kind == "simulation":
+            from app.modules.semantics.simulation_contract import parse
+            clean_json(value)
+            value = parse(value)
         elif kind in {"object", "rows", "json"}:
             if target == "function" and key == "inputDescriptions":
                 from app.modules.functions.schemas import InputDescriptionIn

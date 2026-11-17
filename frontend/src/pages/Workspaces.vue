@@ -1,52 +1,105 @@
 <script setup lang="ts">
-import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
+import { EditOutlined, DeleteOutlined, PauseCircleOutlined, PlayCircleOutlined } from '@ant-design/icons-vue';
 
-import { onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
-import { listWorkspaces, createWorkspace, deleteWorkspace, resumeWorkspaceWorkers, pauseWorkspaceWorkers, workspaceCatalog, type OntologyWorkspace } from '@/api/workspaces';
+import { listWorkspaces, createWorkspace, updateWorkspace, deleteWorkspace, resumeWorkspaceWorkers, pauseWorkspaceWorkers, workspaceCatalog, type OntologyWorkspace } from '@/api/workspaces';
 import { currentApiContext, invalidateWorkspaceRequests } from '@/api/http';
 import { useAppStore } from '@/stores/app';
 import { usePreviewStore } from '@/stores/preview';
 import { useConfirmStore } from '@/stores/confirm';
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { resetDraftEdits } from '@/pages/ontology/useDraftEdits';
 import { resetDraftState } from '@/pages/ontology/parts/useDraftView';
 import { RELEASES } from '@/api/releases';
-import { usePagedQuery } from '@/composables/usePagedQuery';
-import WorkspaceMembers from '@/components/WorkspaceMembers.vue';
+import { pauseQuerySync, resumeQuerySync, usePagedQuery } from '@/composables/usePagedQuery';
 import AppPagination from '@/components/AppPagination.vue';
-import { fitColumns } from '@/tableColumns';
 
 const app = useAppStore(), router = useRouter();
 const tableEl = ref<HTMLElement | null>(null);
-const pq = usePagedQuery({ defaultSize: 10, adaptive: { container: tableEl, rowHeight: 48, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 76, min: 5, max: 50 } });
+let keepPageQuery = true;
+const pq = usePagedQuery({ defaultSize: 10, allowQuerySync: () => keepPageQuery, adaptive: {
+  container: tableEl,
+  rowHeight: 38,
+  rowSelector: '.ant-table-tbody > tr.ant-table-row',
+  reserve: () => {
+    const elements = tableEl.value?.querySelectorAll<HTMLElement>('.ant-table-thead, .ws-pager, .ant-alert') ?? [];
+    return [...elements].reduce((height, element) => height + element.getBoundingClientRect().height, 2);
+  },
+  observe: () => [...(tableEl.value?.querySelectorAll('.ant-table-thead, .ws-pager, .ant-alert') ?? [])],
+  min: 1,
+  max: 50,
+} });
 const items = ref<OntologyWorkspace[]>([]), total = ref(0), loading = ref(false), error = ref(''), canCreate = ref(false);
-const managedWorkspace = ref<OntologyWorkspace | null>(null);
 const open = ref(false), creating = ref(false);
+const editing = ref<OntologyWorkspace | null>(null);
+let editRevision = 0;
+const editorIdentity = () => JSON.stringify([currentApiContext().demoAs, app.persona]);
 const form = reactive({ code: '', name: '', description: '', domain: '' });
+const initialForm = ref('');
+const formDirty = computed(() => open.value && JSON.stringify(form) !== initialForm.value);
+const guardForm = useUnsavedGuard(formDirty);
+function closeForm() {
+  const revision = editRevision;
+  if (!creating.value) void guardForm(() => { if (revision === editRevision) open.value = false; });
+}
 const target = ref<OntologyWorkspace | null>(null), confirmation = ref(''), lifecycleBusy = ref(false);
 const workerTarget = ref<OntologyWorkspace | null>(null);
 let seq = 0;
 let request: AbortController | undefined;
 let loadedIdentity = '';
-const roleLabel = { owner: '所有者', editor: '编辑者', viewer: '只读成员' };
 async function load() {
-  const my = ++seq, identity = currentApiContext().demoAs ?? '';
-  request?.abort(); request = new AbortController();
-  if (loadedIdentity !== identity) { loadedIdentity = identity; items.value = []; total.value = 0; canCreate.value = false; }
-  loading.value = true; error.value = '';
+  const my = ++seq;
+  const identity = editorIdentity();
+  request?.abort();
+  request = new AbortController();
+  // 账号或预览身份变了先清空，避免上一身份的列表在新请求返回前还显示。
+  if (loadedIdentity !== identity) {
+    loadedIdentity = identity;
+    items.value = [];
+    total.value = 0;
+    canCreate.value = false;
+  }
+  loading.value = true;
+  error.value = '';
   try {
     const result = await listWorkspaces(pq.page.value, pq.size.value, request.signal);
-    if (my !== seq || identity !== (currentApiContext().demoAs ?? '')) return;
-    items.value = result.items; total.value = result.total ?? result.items.length; canCreate.value = result.canCreate;
-  } catch (e) { if (my === seq && identity === (currentApiContext().demoAs ?? '') && (e as Error)?.name !== 'AbortError') { items.value = []; total.value = 0; error.value = e instanceof Error ? e.message : '本体工作空间加载失败'; } }
-  finally { if (my === seq) loading.value = false; }
+    // 序号或身份已变：这是过期回包，不能写进当前列表。
+    if (my !== seq || identity !== editorIdentity()) return;
+    items.value = result.items;
+    total.value = result.total ?? result.items.length;
+    canCreate.value = result.canCreate;
+  } catch (e) {
+    if (my === seq && identity === editorIdentity() && (e as Error)?.name !== 'AbortError') {
+      items.value = [];
+      total.value = 0;
+      error.value = e instanceof Error ? e.message : '本体工作空间加载失败';
+    }
+  } finally {
+    if (my === seq) loading.value = false;
+  }
 }
-watch([pq.page, pq.size, () => currentApiContext().demoAs], () => void load(), { immediate: true });
-onBeforeUnmount(() => { ++seq; request?.abort(); });
+watch([pq.page, pq.size, editorIdentity], () => void load(), { immediate: true });
+onBeforeUnmount(() => { ++seq; ++editRevision; request?.abort(); });
+// 身份切换时丢掉正在编辑的草稿，避免把上一身份的内容存进当前空间。
+watch(editorIdentity, () => {
+  ++editRevision;
+  open.value = false;
+  creating.value = false;
+  editing.value = null;
+});
 function enter(workspace: OntologyWorkspace) {
-  return router.push({ name: 'ontology-overview', query: { ontology: String(workspace.id) } });
+  keepPageQuery = false;
+  pauseQuerySync();
+  // 清掉未保存标记，离开确认不会拦住这次跳转。
+  initialForm.value = JSON.stringify(form);
+  const target = { name: 'ontology-overview' as const, query: { ontology: String(workspace.id) } };
+  // push 被取消时返回的是失败对象。立刻再推一次，否则会停在本体列表。
+  return router.push(target).then(result => (result ? router.push(target) : result)).finally(() => {
+    setTimeout(resumeQuerySync, 0);
+  });
 }
 async function removeWorkspace() {
   const workspace = target.value, identity = app.persona;
@@ -82,98 +135,118 @@ async function setWorkers(workspace: OntologyWorkspace, paused: boolean) {
   catch (e) { if (identity === app.persona) message.error(e instanceof Error ? e.message : '更新自动化状态失败'); }
   finally { lifecycleBusy.value = false; }
 }
-function startCreate() { Object.assign(form, { code: createDefinitionCode('ontology', '-'), name: '', description: '', domain: '' }); open.value = true; }
+function startCreate() {
+  editRevision++;
+  editing.value = null;
+  Object.assign(form, { code: createDefinitionCode('ontology', '-'), name: '', description: '', domain: '' });
+  initialForm.value = JSON.stringify(form);
+  open.value = true;
+}
+function startEdit(workspace: OntologyWorkspace) {
+  if (creating.value || workspace.role !== 'owner' || !workspace.lockVersion) return;
+  editRevision++;
+  editing.value = { ...workspace };
+  Object.assign(form, { code: workspace.code, name: workspace.name, description: workspace.description, domain: workspace.domain });
+  initialForm.value = JSON.stringify(form);
+  open.value = true;
+}
 async function create() {
-  if (!/^[a-z][a-z0-9-]{1,62}$/.test(form.code)) { message.error('标识需为2–63位小写字母、数字或连字符，以字母开头'); return; }
+  if (creating.value) return;
+  if (!editing.value && !/^[a-z][a-z0-9-]{1,62}$/.test(form.code)) { message.error('标识需为2–63位小写字母、数字或连字符，以字母开头'); return; }
   if (!form.name.trim()) { message.error('请输入本体名称'); return; }
-  const identity = currentApiContext().demoAs;
+  const identity = editorIdentity();
+  const revision = editRevision;
+  // 保存期间身份或表单代次变了，就不能再关弹窗或进入刚创建的本体。
+  const current = () => identity === editorIdentity() && revision === editRevision;
   creating.value = true;
   try {
-    const workspace = await createWorkspace({ ...form, name: form.name.trim() });
-    if (identity !== currentApiContext().demoAs) return;
-    open.value = false; message.success('本体工作空间已创建'); await enter(workspace);
-  } catch (e) { message.error(e instanceof Error ? e.message : '创建失败'); }
-  finally { creating.value = false; }
+    const original = editing.value;
+    const values = { name: form.name.trim(), description: form.description, domain: form.domain };
+    const workspace = original
+      ? await updateWorkspace(original.id, { ...values, lockVersion: original.lockVersion! })
+      : await createWorkspace({ ...values, code: form.code });
+    if (!current()) return;
+    if (!original) keepPageQuery = false;
+    open.value = false;
+    if (original) {
+      if (app.workspace?.id === workspace.id) app.workspace = { ...app.workspace, ...workspace };
+      app.workspaceEpoch++;
+      message.success('本体资料已保存');
+      await load();
+    } else {
+      message.success('本体工作空间已创建');
+      await enter(workspace);
+    }
+  } catch (e) {
+    if (current()) message.error(e instanceof Error ? e.message : '保存失败');
+  }
+  finally { if (current()) creating.value = false; }
 }
-const columns = fitColumns([
-  { title: '本体', key: 'name', width: 320 },
+const columns = [
+  { title: '本体', key: 'name', width: 260 },
   { title: '领域', dataIndex: 'domain', width: 130, ellipsis: true },
-  { title: '描述', dataIndex: 'description', width: 380, ellipsis: true },
-  { title: '自动化', key: 'workers', width: 130 },
-  { title: '我的权限', key: 'role', width: 110 },
-  { title: '操作', key: 'action', width: 160 },
-]);
+  { title: '描述', dataIndex: 'description', ellipsis: true },
+  { title: '自动化', key: 'workers', width: 110 },
+  { title: '操作', key: 'action', width: 230 },
+];
 </script>
 
 <template>
   <Teleport defer to="#page-extra">
     <a-button v-if="canCreate" type="primary" @click="startCreate"><PlusOutlined />新建本体</a-button>
   </Teleport>
+  <div ref="tableEl" class="ws-viewport">
   <section class="ws-page panel">
-    <div class="panel-head ws-toolbar"><span class="t-16 fw-600">全部本体 <span class="ws-total t-12 c-3 fw-400">{{ total }} 个</span></span><a-button :loading="loading" @click="load">刷新</a-button></div>
     <a-alert v-if="error" type="error" show-icon :message="error"><template #action><a-button size="small" @click="load">重试</a-button></template></a-alert>
-    <div ref="tableEl" class="ws-table scroll-area"><a-table :columns="columns" :data-source="items" :loading="loading" :pagination="false" row-key="id" size="middle" table-layout="fixed">
+    <div class="ws-table scroll-area"><a-table :columns="columns" :data-source="items" :loading="loading" :pagination="false" :scroll="{ x: 960 }" row-key="id" size="small" table-layout="fixed">
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'name'"><span class="ws-name"><button type="button" class="ui-text-btn ws-name-link fw-600" :title="record.name" @click="enter(record)">{{ record.name }}</button><a-tag v-if="String(record.id) === app.ontologyId && app.workspace" class="ws-current">当前</a-tag></span><span class="ws-code t-12 c-3" :title="record.code">{{ record.code }}</span></template>
+        <template v-if="column.key === 'name'"><button type="button" class="ui-text-btn ws-name-link" :title="record.name" @click="enter(record)">{{ record.name }}</button></template>
         <a-badge v-else-if="column.key === 'workers'" :status="record.workersPaused ? 'default' : 'success'" :text="record.workersPaused ? '已暂停' : '已启用'" />
-        <template v-else-if="column.key === 'role'">{{ roleLabel[record.role as keyof typeof roleLabel] }}</template>
         <template v-else-if="column.key === 'action'">
           <span class="ws-actions">
             <a-button type="link" size="small" @click="enter(record)">进入本体</a-button>
-            <a-dropdown v-if="record.role === 'owner' && canCreate" :trigger="['click']" placement="bottomRight">
-              <a-button type="text" size="small" :disabled="lifecycleBusy" :aria-label="`${record.name}的更多操作`">更多 <DownOutlined /></a-button>
-              <template #overlay><a-menu>
-                <a-menu-item key="members" @click="managedWorkspace = record">成员管理</a-menu-item>
-                <a-menu-item key="workers" @click="workerTarget = record">{{ record.workersPaused ? '启用自动化' : '暂停自动化' }}</a-menu-item>
-                <a-menu-divider />
-                <a-menu-item key="delete" danger @click="target = record; confirmation = ''">永久删除</a-menu-item>
-              </a-menu></template>
-            </a-dropdown>
+            <template v-if="record.role === 'owner' && canCreate">
+              <a-tooltip title="编辑资料"><a-button type="text" size="small" :disabled="lifecycleBusy || !record.lockVersion || creating" :aria-label="`编辑${record.name}`" @click="startEdit(record)"><EditOutlined /></a-button></a-tooltip>
+              <a-tooltip :title="record.workersPaused ? '启用自动化' : '暂停自动化'"><a-button type="text" size="small" :disabled="lifecycleBusy" :aria-label="`${record.workersPaused ? '启用' : '暂停'}${record.name}的自动化`" @click="workerTarget = record"><PlayCircleOutlined v-if="record.workersPaused" /><PauseCircleOutlined v-else /></a-button></a-tooltip>
+              <a-tooltip title="删除本体"><a-button type="text" danger size="small" :disabled="lifecycleBusy" :aria-label="`删除${record.name}`" @click="target = record; confirmation = ''"><DeleteOutlined /></a-button></a-tooltip>
+            </template>
           </span>
         </template>
-        <template v-else-if="column.dataIndex === 'domain' || column.dataIndex === 'description'">{{ record[column.dataIndex] || '—' }}</template>
+        <template v-else-if="column.dataIndex === 'domain'">{{ record.domain === 'retail' ? '零售经营' : record.domain || '—' }}</template>
+        <template v-else-if="column.dataIndex === 'description'">{{ record.description || '—' }}</template>
       </template>
     </a-table></div>
-    <AppPagination class="ws-pager" v-model:page="pq.page.value" v-model:size="pq.size.value" v-model:mode="pq.mode.value" :total="total" :empty="false" />
+    <div class="ws-pager"><AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" v-model:mode="pq.mode.value" :total="total" :empty="false" /></div>
     <a-modal :open="!!target" title="永久删除工作空间" :width="'min(520px, 94vw)'" ok-text="永久删除" :confirm-loading="lifecycleBusy" :closable="!lifecycleBusy" :mask-closable="!lifecycleBusy" :keyboard="!lifecycleBusy" :cancel-button-props="{ disabled: lifecycleBusy }" :ok-button-props="{ danger: true, disabled: !target || confirmation !== target.name }" @cancel="!lifecycleBusy && (target = null)" @ok="removeWorkspace"><p>删除后无法恢复；必要审计记录及源数据库原始数据会保留，已发送的请求无法撤回。请输入本体名称「{{ target?.name }}」确认。</p><a-input v-model:value="confirmation" /></a-modal>
-    <WorkspaceMembers v-if="managedWorkspace" :key="managedWorkspace.id" :workspace="managedWorkspace" @close="managedWorkspace = null" />
     <a-modal :open="!!workerTarget" :title="workerTarget?.workersPaused ? '启用自动化' : '暂停自动化'" :width="'min(480px, 94vw)'" ok-text="确认" cancel-text="取消" :confirm-loading="lifecycleBusy" :closable="!lifecycleBusy" :mask-closable="!lifecycleBusy" :keyboard="!lifecycleBusy" :cancel-button-props="{ disabled: lifecycleBusy }" @cancel="!lifecycleBusy && (workerTarget = null)" @ok="workerTarget && setWorkers(workerTarget, !workerTarget.workersPaused)">
       <p class="fw-600">{{ workerTarget?.name }}</p>
       <p>{{ workerTarget?.workersPaused ? '重新启用后可能处理恢复前积压的未发送任务。' : '暂停后不再发起新的后台任务；已发送的请求仍需核对结果。' }}</p>
     </a-modal>
-    <a-modal v-model:open="open" title="新建本体工作空间" :width="'min(520px, 94vw)'" :confirm-loading="creating" :closable="!creating" :mask-closable="!creating" :keyboard="!creating" :cancel-button-props="{ disabled: creating }" ok-text="创建并进入" cancel-text="取消" @ok="create">
-      <a-form layout="vertical" class="ws-form">
+    <a-modal :open="open" :title="editing ? '编辑本体资料' : '新建本体工作空间'" :width="'min(520px, 94vw)'" :confirm-loading="creating" :closable="!creating" :mask-closable="false" :keyboard="!creating" :cancel-button-props="{ disabled: creating }" :ok-text="editing ? '保存' : '创建并进入'" cancel-text="取消" @ok="create" @cancel="closeForm">
+      <a-form layout="vertical" class="ws-form" :disabled="creating">
         <a-form-item label="本体名称" required><a-input v-model:value="form.name" :maxlength="128" placeholder="输入本体名称" /></a-form-item>
-        <a-form-item label="系统编码"><DefinitionCodeInput v-model:value="form.code" :disabled="creating" :maxlength="63" /></a-form-item>
         <a-form-item label="领域"><a-input v-model:value="form.domain" :maxlength="64" placeholder="输入业务领域" /></a-form-item>
         <a-form-item label="描述"><a-textarea v-model:value="form.description" :maxlength="1000" :rows="3" placeholder="描述本体用途" /></a-form-item>
       </a-form>
     </a-modal>
   </section>
+  </div>
 </template>
 
 <style scoped>
-.ws-page { flex: 1; min-height: 0; min-width: 0; max-width: 100%; }
-.ws-table { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
-.ws-toolbar { padding: 12px 24px; }
-.ws-total { margin-left: 8px; }
+.ws-viewport { display: flex; align-items: flex-start; flex: 1; min-height: 0; min-width: 0; }
+.ws-page { flex: 0 1 auto; width: 100%; min-height: 0; min-width: 0; max-width: 100%; max-height: 100%; }
+.ws-table { flex: 0 1 auto; min-height: 0; min-width: 0; overflow: auto; }
 .ws-pager { flex: none; padding: 4px 16px; border-top: var(--border); }
 .ws-table :deep(.ant-table),
 .ws-table :deep(.ant-table-container),
 .ws-table :deep(.ant-table-content) { width: 100%; }
-.ws-table :deep(.ant-table-content > table) { width: 100% !important; table-layout: fixed; }
 .ws-table :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-table :deep(.ant-table-thead > tr > th) { position: sticky; top: 0; z-index: 2; }
-.ws-table :deep(.ant-table-tbody > tr > td) { padding-top: 14px; padding-bottom: 14px; }
-.ws-table :deep(.ant-table-cell:first-child) { padding-left: 24px; }
-.ws-name { display: flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; }
-.ws-name-link { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.ws-code { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-name :deep(.ant-tag) { flex: none; }
-.ws-current { margin-left: 0; }
+.ws-table :deep(.ant-table-cell:first-child) { padding-left: var(--detail-inline-padding); }
+.ws-name-link { display: block; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .ws-actions { display: inline-flex; flex-wrap: nowrap; align-items: center; white-space: nowrap; }
 .ws-actions :deep(.ant-btn-link) { padding-inline: 6px; }
 .ws-table :deep(td:last-child) { text-overflow: clip; white-space: nowrap; }
-.ws-form { margin-top: 24px; }
-@media (max-width: 1100px) { .ws-table :deep(.ant-table-content > table) { min-width: 960px; } }
+.ws-form { margin-top: var(--space-2); }
 </style>

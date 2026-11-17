@@ -58,6 +58,14 @@ function harness(overrides = {}) {
 }
 const a = action();
 const h = harness();
+const staleSource = harness();
+staleSource.session.activeId.value = 'session-2'; staleSource.session.detail.value = { id: 'session-2', turns: [] };
+await staleSource.runAction(undefined, action(), 'turn-1'); assert.equal(staleSource.calls.length, 0, 'a card removed by session selection must never stage under the new session');
+const staleParams = harness(); staleParams.session.detail.value.turns[0].answer.action.stage.objId = 'new-target';
+await staleParams.runAction(undefined, action(), 'turn-1'); assert.equal(staleParams.calls.length, 0, 'a detached old target cannot replace the canonical action card');
+const canonicalRun = harness({ getAction: async (...args) => { canonicalRun.calls.push(['get', ...args]); return run({ status: '结果未知', can: { confirm: false } }); } });
+canonicalRun.session.detail.value.turns[0].answer.action.runId = 'ACT-1';
+await canonicalRun.runAction(undefined, action(), 'turn-1'); assert.deepEqual(canonicalRun.calls.map(call => call[0]), ['get'], 'a stale detached card without runId must still reuse the canonical original run, including UNKNOWN');
 const sessionRoute = { query: { ontology: '16', sessQ: '设备' } };
 const selectedSession = vue.ref('S0002');
 runInNewContext(`${script.match(/const routeMatchesContext = .*;/)[0]}\n${script.match(/watch\(sess\.activeId, id => \{[\s\S]*?\}, \{ immediate: true \}\);/)[0]}`, {
@@ -148,11 +156,19 @@ for (const status of ['待确认', '成功']) {
 }
 const conversationSource = readFileSync(new URL('../src/pages/qa/components/QaConversation.vue', import.meta.url), 'utf8');
 const actionButtonDisabled = conversationSource.split('\n').find((line) => line.includes('确认并执行')).match(/:disabled="([^"]+)"/)[1];
-const buttonDisabled = (card, record) => runInNewContext(actionButtonDisabled, { t: { id: 'turn-1', answer: { action: card } }, actionRuns: { 'turn-1': record }, actionIssues: {}, readonly: false, actionBusy: false });
+const buttonDisabled = (card, record, operationReadOnly = false) => runInNewContext(actionButtonDisabled, { t: { id: 'turn-1', answer: { action: card } }, actionRuns: { 'turn-1': record }, actionIssues: {}, readonly: false, operationReadOnly, actionBusy: false });
 assert.equal(buttonDisabled(failedCard), true, 'failed new card disables confirmation');
 assert.equal(buttonDisabled({ ...failedCard, runId: 'ACT-1' }), false, 'unread run still offers viewing its state');
 assert.equal(buttonDisabled({ ...failedCard, runId: 'ACT-1' }, run()), true, 'failed pending card disables confirmation');
 assert.equal(buttonDisabled(action()), false, 'passed new card can proceed');
+assert.equal(buttonDisabled(action(), undefined, true), true, 'a read-only conversation cannot stage a new QA action');
+assert.equal(buttonDisabled({ ...action(), runId: 'ACT-1' }, run(), true), true, 'a pending original run still cannot be newly confirmed under the conversation constraint');
+for (const [label, record] of [['查询幂等回执', run()], ['恢复本体后续处理', run({ can: { restoreLocalEffects: true } })]]) {
+  const disabled = conversationSource.split('\n').find(line => line.includes(label)).match(/:disabled="([^"]+)"/)[1];
+  const context = { t: { id: 'turn-1' }, actionRuns: { 'turn-1': record }, readonly: false, actionBusy: false, operationReadOnly: true };
+  assert.equal(runInNewContext(disabled, context), false, `${label} remains available for already issued operations`);
+  assert.equal(runInNewContext(disabled, { ...context, readonly: true }), true, 'existing historical readonly behavior stays intact');
+}
 
 const retry = harness({ confirmAction: async () => { throw new Error('network lost after accept'); }, getAction: async () => run({ status: '执行中', can: { confirm: false } }) });
 await retry.runAction(undefined, action(), 'turn-1');
@@ -229,12 +245,14 @@ const ruleSession = { activeId: vue.ref('S1'), detail: vue.ref({ id: 'S1', turns
 const ruleEvents = [], ruleRuns = [];
 Object.assign(ruleSession, { pendingQuestion: vue.ref(''), detailError: vue.ref(''), needsSync: vue.ref(false) });
 const conversation = parse(readFileSync(new URL('../src/pages/qa/components/QaConversation.vue', import.meta.url), 'utf8'));
-const conversationJs = ts.transpileModule(`${conversation.descriptor.scriptSetup.content}\nexports.openRule = openRule; exports.loadRuleEvents = loadRuleEvents; exports.confirmRule = confirmRule; exports.ruleDialog = ruleDialog; exports.ruleBusy = ruleBusy; exports.ruleLoading = ruleLoading; exports.ruleRunning = ruleRunning; exports.ruleChoices = ruleChoices; exports.selectedEvent = selectedEvent; exports.scheduledRule = scheduledRule; exports.ruleTurn = ruleTurn;`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+const conversationJs = ts.transpileModule(`${conversation.descriptor.scriptSetup.content}\nexports.openRule = openRule; exports.loadRuleEvents = loadRuleEvents; exports.confirmRule = confirmRule; exports.ruleDialog = ruleDialog; exports.ruleBusy = ruleBusy; exports.ruleLoading = ruleLoading; exports.ruleRunning = ruleRunning; exports.ruleChoices = ruleChoices; exports.selectedEvent = selectedEvent; exports.scheduledRule = scheduledRule; exports.ruleTurn = ruleTurn; exports.suggestAction = suggestAction;`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const conversationExports = {};
+const conversationProps = vue.reactive({ applied: false, tips: [], actionRuns: {}, actionIssues: {}, actionBusy: false });
+const conversationEvents = [], historyReadonly = vue.ref(false);
 vue.effectScope().run(() => runInNewContext(conversationJs, {
   exports: conversationExports, AbortController, document: { getElementById: () => null },
-  defineProps: () => vue.reactive({ applied: false, tips: [], actionRuns: {}, actionIssues: {}, actionBusy: false }),
-  defineEmits: () => () => {},
+  defineProps: () => conversationProps,
+  defineEmits: () => (...event) => conversationEvents.push(event),
   require: (name) => {
     const deps = {
       vue: { ...vue, onMounted() {}, onBeforeUnmount() {} },
@@ -246,9 +264,11 @@ vue.effectScope().run(() => runInNewContext(conversationJs, {
       },
       '@/api/http': { currentApiContext: () => ruleContext },
       '@/mock': { QA_DEMO_TURNS: [], QA_DEMO_CANNED: { text: '', meta: '' } },
-      '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
+      '@/composables/useReadonly': { useReadonly: () => ({ readonly: historyReadonly, reason: vue.ref('') }) },
       '../useQaSession': { useQaSession: () => ruleSession, chartRequests: vue.ref({}) },
       '@/stores/app': { useAppStore: () => ({ user: { name: '测' } }) },
+      '@/stores/auth': { useAuthStore: () => ({ user: { code: 'user', name: '测' } }) },
+      '@/api/autoOntologyPlans': { buildFromAnswer: async () => ({}) },
       '@/pages/ops/localEffects': { actionDispatching: () => false, actionPhaseText: () => '', canQueryReceipt: () => false, localEffectsPending: () => false, localEffectsText: () => '' },
     };
     if (name in deps) return deps[name];
@@ -304,6 +324,25 @@ const timed = conversationExports.confirmRule();
 assert.equal(ruleRuns.at(-1).eventId, undefined, 'a scheduled rule does not require an event');
 ruleRuns.at(-1).resolve({ status: 'scheduled' }); await timed; await tick();
 assert.equal(ruleSession.detail.value.turns[1].answer.rule.result.status, 'scheduled');
+const ruleRunsBeforeReadonly = ruleRuns.length, eventReadsBeforeReadonly = ruleEvents.length;
+conversationProps.operationReadOnly = true;
+await conversationExports.openRule('rule-2', '定时');
+conversationExports.ruleTurn.value = 'rule-2'; conversationExports.scheduledRule.value = true;
+await conversationExports.confirmRule();
+assert.equal(ruleRuns.length, ruleRunsBeforeReadonly, 'a direct handler invocation cannot run a rule in a read-only conversation');
+assert.equal(ruleEvents.length, eventReadsBeforeReadonly, 'the blocked rule opener does not create a new event-selection flow');
+const unsent = { id: 'readonly-action', kind: 'answer', answer: { card: 'action', action: action() } };
+ruleSession.detail.value.turns.push(unsent);
+conversationExports.suggestAction(unsent); assert.equal(conversationEvents.length, 0, 'a template bypass cannot stage an unsent action');
+unsent.answer.action.runId = 'ACT-original'; conversationExports.suggestAction(unsent);
+assert.deepEqual(conversationEvents.at(-1), ['refresh-action', 'readonly-action'], 'the original run is refreshed without reopening human confirmation');
+conversationProps.operationReadOnly = false; historyReadonly.value = true;
+await conversationExports.openRule('rule-2', '定时'); await conversationExports.confirmRule();
+assert.equal(ruleRuns.length, ruleRunsBeforeReadonly, 'historical readonly remains a handler fence');
+historyReadonly.value = false;
+conversationProps.view = { detail: ruleSession.detail.value, busy: false, loading: false };
+await conversationExports.openRule('removed-rule', '定时');
+assert.equal(ruleRuns.length, ruleRunsBeforeReadonly); assert.equal(conversationExports.ruleTurn.value, 'rule-2', 'a controlled stale rule card cannot be rebound to a different session turn');
 for (const file of ['Workbench.vue', 'components/QaConversation.vue']) {
   const filename = `src/pages/qa/${file}`;
   const { descriptor, errors } = parse(readFileSync(new URL(`../${filename}`, import.meta.url), 'utf8'), { filename });

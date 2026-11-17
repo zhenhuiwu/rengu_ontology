@@ -1,0 +1,74 @@
+{
+  "n": 1,
+  "question": "按region分组，统计各区ES验收设备数量，不限制时间，保留所有状态。",
+  "elapsedMs": 7023,
+  "url": "http://localhost:5280/use/qa/workbench?ontology=11&session=S0001",
+  "turn": {
+    "id": "S0001-T004",
+    "kind": "answer",
+    "time": "2026-11-06 16:46:32",
+    "question": "按region分组，统计各区ES验收设备数量，不限制时间，保留所有状态。",
+    "answer": {
+      "card": "table",
+      "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+      "basis": {
+        "perm": "已按行级权限过滤",
+        "notes": [
+          "已按同会话结构约束延续筛选，并应用本轮明确变更",
+          "数据直接查询 Elasticsearch，未复制到平台镜像。"
+        ],
+        "scope": "",
+        "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+        "timeRange": "未限定",
+        "sessionCaliber": null
+      },
+      "table": {
+        "id": "result",
+        "items": [
+          {
+            "c0": "北区",
+            "c1": 3341
+          },
+          {
+            "c0": "南区",
+            "c1": 6683
+          }
+        ],
+        "paged": false,
+        "title": "按region分组，统计各区ES验收设备数量，不限制时间，保",
+        "total": 2,
+        "columns": [
+          {
+            "key": "c0",
+            "title": "region",
+            "dataType": "text"
+          },
+          {
+            "key": "c1",
+            "align": "right",
+            "title": "设备数量"
+          }
+        ],
+        "summary": "共 2 行"
+      },
+      "dataAsOf": null,
+      "dataSources": [
+        {
+          "mode": "native",
+          "index": "rengu-ontology-es-check-c5ac8ce4",
+          "readMode": "native",
+          "objectType": "EsAcceptanceDevice",
+          "sourceType": "Elasticsearch",
+          "datasourceId": "DS-001"
+        }
+      ]
+    },
+    "memory": {
+      "summary": {
+        "decision": "not-requested"
+      }
+    },
+    "pinnable": true
+  },
+  "text": "使用/\n操作中心/\n智能助手\n智能助手\n新建会话\n历史会话1\n全部时间\n今天\nES验收设备一共有多少台？不限制时间，不\n2026-11-06 16:32:58\nES验收设备一共有多少台？不限制时间，不添加状态或其他过滤。\na\n数量：10024 时间范围：未限定，按当前口径及权限范围查询。\n2026-11-06 16:34:39\n只看status等于ready的设备，统计设备数和score总和，不限制时间。\na\n查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。\n设备数\tscore总和\n\n \n\t\n \n\n5012\t246154\n2026-11-06 16:43:48\n查询ES验收设备中得分最高的一台，显示文档编号、name、score，不限制时间，不添加状态过滤。\na\n查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。\n文档编号\tname\tscore\n\n \n\t\n \n\t\n \n\nES-00002\tES验收设备2\t1000\n2026-11-06 16:46:32\n按region分组，统计各区ES验收设备数量，不限制时间，保留所有状态。\na\n查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。\n表格\n柱状图\n折线图\n共 2 行\nregion\t设备数量\n\n \n\t\n \n\n北区\t3341\n南区\t6683\n发送"
+}

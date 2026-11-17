@@ -136,7 +136,7 @@ def _export_metric(
     if getattr(bound.governed, "binding", None) is not None or getattr(bound, "native_calculation", None) is not None or any(
         isinstance(n, (exp.Case, exp.Distinct, exp.Coalesce, exp.Round, exp.Abs)) for n in tree.walk()
     ) or any(not isinstance(n.this, exp.Column) for n in tree.find_all(*AGG)) or any(
-        isinstance(n, (exp.In, exp.Or, exp.Not)) for expression in (tree, default_filter)
+        isinstance(n, (exp.In, exp.Or, exp.Not, exp.Is)) for expression in (tree, default_filter)
         if expression is not None for n in expression.walk()
     ):
         return [{"name": row.api_name, "type": "program", "label": row.display_name,

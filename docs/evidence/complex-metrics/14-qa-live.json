@@ -1,0 +1,430 @@
+{
+  "steps": [
+    {
+      "name": "v1",
+      "elapsedMs": 4599,
+      "turn": {
+        "id": "S0032-T001",
+        "kind": "answer",
+        "time": "2026-11-07 14:53:49",
+        "question": "开始新问题：严格使用已保存指标“关系明细计算验收”（metric_relation_verify）的v1口径，按设备状态state分组，不限时间。请通过已保存指标计算，保留版本和数据来源。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "固定版本指标组合 · 受控确定性执行",
+            "dataMode": "current",
+            "timeRange": "未限定",
+            "sessionCaliber": null,
+            "definitionVersions": [
+              {
+                "id": "metric_relation_verify",
+                "version": "v1",
+                "dataMode": "current",
+                "executionContractDigest": "e4f5dee3fa2cf92176440f37bec3c0a4b52c95d285b9724774ea6b6f617d92c8"
+              }
+            ]
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": "ready",
+                "c1": 850
+              },
+              {
+                "c0": "standby",
+                "c1": 2025
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：严格使用已保存指标“关系明细计算验收”（metr",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "设备状态",
+                "dataType": "text"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "关系明细计算验收"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            },
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDeviceView",
+              "mirrorRunId": 37,
+              "dataCheckedAt": "2026-11-06 04:55:22",
+              "dataUpdatedAt": "2026-11-06 04:55:22",
+              "dataPublishedAt": "2026-11-06 04:55:22",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "metricQuery": {
+            "context": {
+              "mode": "new",
+              "sourceTurnId": null
+            },
+            "filters": [],
+            "metrics": [
+              "metric_relation_verify"
+            ],
+            "versions": {
+              "metric_relation_verify": "v1"
+            },
+            "dimensions": [
+              "state"
+            ]
+          },
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "e1df2e4d39e9cfd4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "v2",
+      "elapsedMs": 4257,
+      "turn": {
+        "id": "S0032-T002",
+        "kind": "answer",
+        "time": "2026-11-07 14:53:53",
+        "question": "开始新问题：使用已保存指标“关系明细计算验收”（metric_relation_verify）的v2口径，按设备状态state分组，不限时间。请通过已保存指标计算，保留版本和数据来源。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "固定版本指标组合 · 受控确定性执行",
+            "dataMode": "current",
+            "timeRange": "未限定",
+            "sessionCaliber": null,
+            "definitionVersions": [
+              {
+                "id": "metric_relation_verify",
+                "version": "v2",
+                "dataMode": "current",
+                "executionContractDigest": "4ffe550412987a06360d09bc876e636db05449e612a28cf11cd460522bce6249"
+              }
+            ]
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": "ready",
+                "c1": 1700
+              },
+              {
+                "c0": "standby",
+                "c1": 2025
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：使用已保存指标“关系明细计算验收”（metric",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "设备状态",
+                "dataType": "text"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "关系明细计算验收"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            },
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDeviceView",
+              "mirrorRunId": 37,
+              "dataCheckedAt": "2026-11-06 04:55:22",
+              "dataUpdatedAt": "2026-11-06 04:55:22",
+              "dataPublishedAt": "2026-11-06 04:55:22",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "metricQuery": {
+            "context": {
+              "mode": "new",
+              "sourceTurnId": null
+            },
+            "metrics": [
+              "metric_relation_verify"
+            ],
+            "versions": {
+              "metric_relation_verify": "v2"
+            },
+            "dimensions": [
+              "state"
+            ]
+          },
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "e1df2e4d39e9cfd4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "two-pinned",
+      "elapsedMs": 4594,
+      "turn": {
+        "id": "S0032-T003",
+        "kind": "answer",
+        "time": "2026-11-07 14:53:57",
+        "question": "开始新问题：查询已保存指标“同指标双版本计算验收”（metric_two_versions_verify），按设备状态state分组，不限时间，通过该指标的固定版本依赖计算。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "固定版本指标组合 · 受控确定性执行",
+            "dataMode": "current",
+            "timeRange": "未限定",
+            "sessionCaliber": null,
+            "definitionVersions": [
+              {
+                "id": "metric_two_versions_verify",
+                "version": "v1",
+                "dataMode": "current",
+                "executionContractDigest": "291865314e1e4647047b0e2a140d99a0a7b6ae247482d76ad6d9835e7e8f73e4"
+              }
+            ]
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": "ready",
+                "c1": 850
+              },
+              {
+                "c0": "standby",
+                "c1": 0
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：查询已保存指标“同指标双版本计算验收”（metr",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "设备状态",
+                "dataType": "text"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "同指标双版本计算验收"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            },
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDeviceView",
+              "mirrorRunId": 37,
+              "dataCheckedAt": "2026-11-06 04:55:22",
+              "dataUpdatedAt": "2026-11-06 04:55:22",
+              "dataPublishedAt": "2026-11-06 04:55:22",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            },
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            },
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDeviceView",
+              "mirrorRunId": 37,
+              "dataCheckedAt": "2026-11-06 04:55:22",
+              "dataUpdatedAt": "2026-11-06 04:55:22",
+              "dataPublishedAt": "2026-11-06 04:55:22",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "metricQuery": {
+            "context": {
+              "mode": "new",
+              "sourceTurnId": null
+            },
+            "metrics": [
+              "metric_two_versions_verify"
+            ],
+            "dimensions": [
+              "state"
+            ]
+          },
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "e1df2e4d39e9cfd4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    }
+  ],
+  "backendTestsRun": false,
+  "session": "S0032",
+  "passed": true
+}

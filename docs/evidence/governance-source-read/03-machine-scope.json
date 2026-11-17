@@ -1,0 +1,578 @@
+{
+  "backendTestsRun": false,
+  "paths": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "objType": "可靠性验收设备",
+          "objectTypeCode": "ReliabilityDevice",
+          "prop": "L-ES-BASE-VIEW.name",
+          "values": [],
+          "path": true,
+          "displayName": "L-ES-BASE-VIEW → name",
+          "dataType": "string"
+        },
+        {
+          "objType": "可靠性验收设备",
+          "objectTypeCode": "ReliabilityDevice",
+          "prop": "L-ES-BASE-VIEW.status",
+          "values": [],
+          "path": true,
+          "displayName": "L-ES-BASE-VIEW → status",
+          "dataType": "string"
+        }
+      ]
+    }
+  },
+  "candidates": {
+    "status": 200,
+    "data": {
+      "items": [
+        "ready",
+        "standby"
+      ],
+      "hasMore": false
+    }
+  },
+  "roleId": "R-11",
+  "accountId": "SA-0002",
+  "keyId": "AK-fccea8040953bcf02ce4f910",
+  "before": {
+    "status": 200,
+    "data": {
+      "objectType": "ReliabilityDevice",
+      "items": [
+        {
+          "id": "1",
+          "title": "fixture-device-1",
+          "values": {
+            "id": 1,
+            "name": "fixture-device-1",
+            "status": "ready",
+            "score": 10
+          }
+        },
+        {
+          "id": "2",
+          "title": "fixture-device-2",
+          "values": {
+            "id": 2,
+            "name": "fixture-device-2",
+            "status": "ready",
+            "score": 40
+          }
+        },
+        {
+          "id": "3",
+          "title": "fixture-device-3",
+          "values": {
+            "id": 3,
+            "name": "fixture-device-3",
+            "status": "standby",
+            "score": 45
+          }
+        }
+      ],
+      "total": 3,
+      "page": 1,
+      "size": 20,
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "id",
+        "name",
+        "status",
+        "score"
+      ],
+      "facets": [],
+      "dataSource": {
+        "objectType": "ReliabilityDevice",
+        "mode": "mirror",
+        "status": "succeeded",
+        "bindingVersion": 1,
+        "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+        "dataVersion": 30,
+        "scanId": 40,
+        "mirrorRunId": 40,
+        "mirrorCompleteness": "full",
+        "deletionsAligned": true,
+        "baselinePending": false,
+        "readAt": "2026-11-07 18:11:02",
+        "dataUpdatedAt": "2026-11-07 17:02:36",
+        "dataCheckedAt": "2026-11-07 17:02:36",
+        "dataPublishedAt": "2026-11-07 17:02:36"
+      },
+      "mirrorCompleteness": "full",
+      "consistency": {
+        "mode": "shared_local_snapshot",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      }
+    }
+  },
+  "broad": {
+    "status": 200,
+    "data": {
+      "objectType": "ReliabilityDevice",
+      "items": [
+        {
+          "id": "1",
+          "title": "fixture-device-1",
+          "values": {
+            "id": 1,
+            "name": "fixture-device-1",
+            "status": "ready",
+            "score": 10
+          }
+        },
+        {
+          "id": "2",
+          "title": "fixture-device-2",
+          "values": {
+            "id": 2,
+            "name": "fixture-device-2",
+            "status": "ready",
+            "score": 40
+          }
+        },
+        {
+          "id": "3",
+          "title": "fixture-device-3",
+          "values": {
+            "id": 3,
+            "name": "fixture-device-3",
+            "status": "standby",
+            "score": 45
+          }
+        }
+      ],
+      "total": 3,
+      "page": 1,
+      "size": 20,
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "id",
+        "name",
+        "status",
+        "score"
+      ],
+      "facets": [],
+      "dataSource": {
+        "objectType": "ReliabilityDevice",
+        "mode": "mirror",
+        "status": "succeeded",
+        "bindingVersion": 1,
+        "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+        "dataVersion": 30,
+        "scanId": 40,
+        "mirrorRunId": 40,
+        "mirrorCompleteness": "full",
+        "deletionsAligned": true,
+        "baselinePending": false,
+        "readAt": "2026-11-07 18:11:03",
+        "dataUpdatedAt": "2026-11-07 17:02:36",
+        "dataCheckedAt": "2026-11-07 17:02:36",
+        "dataPublishedAt": "2026-11-07 17:02:36"
+      },
+      "mirrorCompleteness": "full",
+      "consistency": {
+        "mode": "shared_local_snapshot",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      }
+    }
+  },
+  "narrowed": {
+    "status": 200,
+    "data": {
+      "objectType": "ReliabilityDevice",
+      "items": [
+        {
+          "id": "1",
+          "title": "fixture-device-1",
+          "values": {
+            "id": 1,
+            "name": "fixture-device-1",
+            "status": "ready",
+            "score": 10
+          }
+        },
+        {
+          "id": "2",
+          "title": "fixture-device-2",
+          "values": {
+            "id": 2,
+            "name": "fixture-device-2",
+            "status": "ready",
+            "score": 40
+          }
+        }
+      ],
+      "total": 2,
+      "page": 1,
+      "size": 20,
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "id",
+        "name",
+        "status",
+        "score"
+      ],
+      "facets": [],
+      "dataSource": {
+        "objectType": "ReliabilityDevice",
+        "mode": "mirror",
+        "status": "succeeded",
+        "bindingVersion": 1,
+        "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+        "dataVersion": 30,
+        "scanId": 40,
+        "mirrorRunId": 40,
+        "mirrorCompleteness": "full",
+        "deletionsAligned": true,
+        "baselinePending": false,
+        "readAt": "2026-11-07 18:11:03",
+        "dataUpdatedAt": "2026-11-07 17:02:36",
+        "dataCheckedAt": "2026-11-07 17:02:36",
+        "dataPublishedAt": "2026-11-07 17:02:36"
+      },
+      "mirrorCompleteness": "full",
+      "consistency": {
+        "mode": "shared_local_snapshot",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      }
+    }
+  },
+  "objectRevoked": {
+    "status": 200,
+    "data": {
+      "id": "R-11",
+      "name": "关系权限验收-mw68tnib",
+      "desc": "测试后撤权并保留审计",
+      "builtIn": false,
+      "updatedAt": "2026-11-07 18:11:03",
+      "updatedBy": "admin",
+      "func": {
+        "qa-workbench": "none",
+        "qa-pages": "none",
+        "object-search": "view",
+        "object-detail": "view",
+        "alerts": "none",
+        "action-center": "none",
+        "scenarios": "none",
+        "connections": "none",
+        "external-systems": "none",
+        "data-quality": "none",
+        "ontology-overview": "none",
+        "object-types": "view",
+        "link-types": "none",
+        "action-types": "none",
+        "functions": "none",
+        "metrics": "none",
+        "dimensions": "none",
+        "glossary": "none",
+        "event-types": "none",
+        "rules": "none",
+        "qa-tuning": "none",
+        "releases": "none",
+        "users": "none",
+        "roles": "none",
+        "audit": "none",
+        "api-keys": "none",
+        "settings": "none"
+      },
+      "objs": [
+        {
+          "objType": "可靠性验收设备",
+          "api": "ReliabilityDevice",
+          "view": false,
+          "export": false,
+          "actions": []
+        },
+        {
+          "objType": "可靠性验收设备视图",
+          "api": "ReliabilityDeviceView",
+          "view": true,
+          "export": false,
+          "actions": []
+        },
+        {
+          "objType": "镜像设备 ES 状态",
+          "api": "MirrorDeviceObservation",
+          "view": false,
+          "export": false,
+          "actions": []
+        }
+      ],
+      "scopes": [
+        {
+          "id": "S-2",
+          "objType": "可靠性验收设备",
+          "objectTypeCode": "ReliabilityDevice",
+          "prop": "L-ES-BASE-VIEW.status",
+          "op": "∈",
+          "values": [
+            "ready"
+          ]
+        }
+      ],
+      "defaultDeny": false,
+      "memberCount": 0,
+      "lockVersion": 6
+    }
+  },
+  "afterObjectRevoke": {
+    "status": 200,
+    "data": {
+      "objectType": "ReliabilityDevice",
+      "items": [],
+      "total": 0,
+      "page": 1,
+      "size": 20,
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "id",
+        "name",
+        "status",
+        "score"
+      ],
+      "facets": [],
+      "dataSource": {
+        "objectType": "ReliabilityDevice",
+        "mode": "mirror",
+        "status": "succeeded",
+        "bindingVersion": 1,
+        "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+        "dataVersion": 30,
+        "scanId": 40,
+        "mirrorRunId": 40,
+        "mirrorCompleteness": "full",
+        "deletionsAligned": true,
+        "baselinePending": false,
+        "readAt": "2026-11-07 18:11:03",
+        "dataUpdatedAt": "2026-11-07 17:02:36",
+        "dataCheckedAt": "2026-11-07 17:02:36",
+        "dataPublishedAt": "2026-11-07 17:02:36"
+      },
+      "mirrorCompleteness": "full",
+      "consistency": {
+        "mode": "shared_local_snapshot",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      }
+    }
+  },
+  "unbound": {
+    "status": 200,
+    "data": {
+      "roleCodes": []
+    }
+  },
+  "afterUnbind": {
+    "status": 403,
+    "data": {
+      "code": "NO_PERMISSION",
+      "message": "没有此本体工作空间的访问权限",
+      "details": null,
+      "requestId": "c5e98cc0fcef468ca24e3d5ab2058c43"
+    }
+  },
+  "revoked": {
+    "status": 200,
+    "data": {
+      "id": "AK-fccea8040953bcf02ce4f910",
+      "name": "scope-key-mw68tns7",
+      "env": "测试",
+      "prefix": "rg_test__g3y",
+      "last4": "R9Ko",
+      "ontologyIds": [
+        10
+      ],
+      "principalKind": "service",
+      "scopes": [
+        "meta:read",
+        "objects:read"
+      ],
+      "binding": {
+        "kind": "服务账号",
+        "serviceAccountId": "SA-0002",
+        "serviceAccountName": "scope-check-mw68tnq2",
+        "roleId": "R-11",
+        "roleName": "关系权限验收-mw68tnib",
+        "scope": "服务角色当前权限与密钥授权范围的交集"
+      },
+      "actionTypes": null,
+      "eventTypes": null,
+      "functionTypes": null,
+      "ratePerMinute": 120,
+      "quotaPerDay": 100,
+      "usage": {
+        "minute": 4,
+        "day": 4
+      },
+      "creator": "admin（U010001）",
+      "createdAt": "2026-11-07 18:11:02",
+      "expiresAt": "2026-11-07 18:26:02",
+      "lastUsed": "2026-11-07 18:11:03",
+      "lastIp": "127.0.0.1",
+      "status": "已吊销",
+      "calls7d": 5,
+      "ipAllow": [],
+      "note": "",
+      "version": 3,
+      "revokedAt": "2026-11-07 18:11:03",
+      "revokedBy": "admin（U010001）"
+    }
+  },
+  "afterKeyRevoke": {
+    "status": 401,
+    "data": {
+      "code": "UNAUTHORIZED",
+      "message": "API 密钥已吊销或已过期",
+      "details": null,
+      "requestId": "4bc97f14ce39404080d643d821312757"
+    }
+  },
+  "passed": true,
+  "cleanupKey": {
+    "status": 200,
+    "data": {
+      "id": "AK-fccea8040953bcf02ce4f910",
+      "name": "scope-key-mw68tns7",
+      "env": "测试",
+      "prefix": "rg_test__g3y",
+      "last4": "R9Ko",
+      "ontologyIds": [
+        10
+      ],
+      "principalKind": "service",
+      "scopes": [
+        "meta:read",
+        "objects:read"
+      ],
+      "binding": {
+        "kind": "服务账号",
+        "serviceAccountId": "SA-0002",
+        "serviceAccountName": "scope-check-mw68tnq2",
+        "roleId": "R-11",
+        "roleName": "关系权限验收-mw68tnib",
+        "scope": "服务角色当前权限与密钥授权范围的交集"
+      },
+      "actionTypes": null,
+      "eventTypes": null,
+      "functionTypes": null,
+      "ratePerMinute": 120,
+      "quotaPerDay": 100,
+      "usage": {
+        "minute": 4,
+        "day": 4
+      },
+      "creator": "admin（U010001）",
+      "createdAt": "2026-11-07 18:11:02",
+      "expiresAt": "2026-11-07 18:26:02",
+      "lastUsed": "2026-11-07 18:11:03",
+      "lastIp": "127.0.0.1",
+      "status": "已吊销",
+      "calls7d": 6,
+      "ipAllow": [],
+      "note": "",
+      "version": 3,
+      "revokedAt": "2026-11-07 18:11:03",
+      "revokedBy": "admin（U010001）"
+    }
+  },
+  "cleanupAccount": {
+    "status": 200,
+    "data": {
+      "id": "SA-0002",
+      "name": "scope-check-mw68tnq2",
+      "description": "短时关系权限验收",
+      "roleId": "R-11",
+      "roleName": "关系权限验收-mw68tnib",
+      "status": "已吊销",
+      "activeKeys": 0,
+      "creator": "admin（U010001）",
+      "createdAt": "2026-11-07 18:11:02",
+      "revokedAt": "2026-11-07 18:11:03",
+      "revokedBy": "admin（U010001）"
+    }
+  },
+  "cleanupBinding": {
+    "status": 200,
+    "data": {
+      "roleCodes": []
+    }
+  },
+  "cleanupPermissions": {
+    "status": 200,
+    "data": {
+      "id": "R-11",
+      "name": "关系权限验收-mw68tnib",
+      "desc": "测试后撤权并保留审计",
+      "builtIn": false,
+      "updatedAt": "2026-11-07 18:11:04",
+      "updatedBy": "admin",
+      "func": {
+        "qa-workbench": "none",
+        "qa-pages": "none",
+        "object-search": "none",
+        "object-detail": "none",
+        "alerts": "none",
+        "action-center": "none",
+        "scenarios": "none",
+        "connections": "none",
+        "external-systems": "none",
+        "data-quality": "none",
+        "ontology-overview": "none",
+        "object-types": "none",
+        "link-types": "none",
+        "action-types": "none",
+        "functions": "none",
+        "metrics": "none",
+        "dimensions": "none",
+        "glossary": "none",
+        "event-types": "none",
+        "rules": "none",
+        "qa-tuning": "none",
+        "releases": "none",
+        "users": "none",
+        "roles": "none",
+        "audit": "none",
+        "api-keys": "none",
+        "settings": "none"
+      },
+      "objs": [
+        {
+          "objType": "可靠性验收设备",
+          "api": "ReliabilityDevice",
+          "view": false,
+          "export": false,
+          "actions": []
+        },
+        {
+          "objType": "可靠性验收设备视图",
+          "api": "ReliabilityDeviceView",
+          "view": false,
+          "export": false,
+          "actions": []
+        },
+        {
+          "objType": "镜像设备 ES 状态",
+          "api": "MirrorDeviceObservation",
+          "view": false,
+          "export": false,
+          "actions": []
+        }
+      ],
+      "scopes": [],
+      "defaultDeny": false,
+      "memberCount": 0,
+      "lockVersion": 8
+    }
+  }
+}

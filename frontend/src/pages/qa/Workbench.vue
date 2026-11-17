@@ -3,7 +3,7 @@ import { reviewFields } from '@/pages/ops/actionReview';
 import { actionDispatching, actionPhaseText, canQueryReceipt } from '@/pages/ops/localEffects';
 /**
  * 智能助手（/use/qa/workbench）。
- * 布局：会话列表 | 对话（唯一滚动区）+ 输入框 | 当前对象与可执行动作。
+ * 真接口：统一历史 | 对话（含内联任务、唯一滚动区）+ 自然语言输入框；演示仍保留原组件。
  * 抽屉用公共 DetailDrawer：?drawer=region:REG-EC；确认卡用公共 ConfirmActionModal，打开时 URL 带 ?confirm=1，可直接复现截图。
  * 其余可复现状态：?panel=favorites 常用问题抽屉；?apply=1 申请权限抽屉。
  * 答案里的动作在当前页确认，真实执行状态回显到原对话；右栏仅展示演示动作。
@@ -29,6 +29,7 @@ import QaComposer from './components/QaComposer.vue';
 import QaObjectPanel from './components/QaObjectPanel.vue';
 import QaListDrawer from './components/QaListDrawer.vue';
 import QaApplyDrawer from './components/QaApplyDrawer.vue';
+import QaUnifiedWorkbench from './components/QaUnifiedWorkbench.vue';
 
 const ACTION = '发放复购召回优惠券';
 const route = useRoute();
@@ -57,6 +58,31 @@ const scope = ref('');
 const caliber = ref('');
 const tips = ref<string[]>([]);
 const sess = useQaSession();
+const unifiedWorkbench = ref<{ refresh: () => Promise<void> }>();
+const sessionListOpen = ref(true), compactQa = ref(false);
+const sessionListTrigger = ref<{ focus: () => void }>();
+let returnSessionFocus = false;
+function closeSessionList() { if (compactQa.value && sessionListOpen.value) returnSessionFocus = true; sessionListOpen.value = false; }
+function toggleSessionList() { if (sessionListOpen.value) closeSessionList(); else { returnSessionFocus = false; sessionListOpen.value = true; } }
+function afterSessionListChange(open: boolean) {
+  if (open || !returnSessionFocus) return;
+  returnSessionFocus = false;
+  if (!sessionListOpen.value) sessionListTrigger.value?.focus();
+}
+function updateQaLayout() {
+  if (typeof window === 'undefined') return;
+  const next = window.innerWidth < 1000;
+  if (next && !compactQa.value) sessionListOpen.value = false;
+  compactQa.value = next;
+}
+onMounted(() => { updateQaLayout(); if (typeof window !== 'undefined') window.addEventListener('resize', updateQaLayout); });
+onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventListener('resize', updateQaLayout); });
+watch(() => sess.activeId.value, () => { if (compactQa.value) closeSessionList(); });
+function acceptUnifiedSession(value: qaApi.QaSessionDetail) {
+  const context = `${metaContextKey()}|${value.id}`;
+  if (actionContext !== context) { actionContext = context; actionRuns.value = {}; actionIssues.value = {}; }
+  sess.activeId.value = value.id; sess.detail.value = value;
+}
 const actionRuns = ref<Record<string, qaApi.QaActionRun>>({});
 const actionIssues = ref<Record<string, string>>({});
 let actionContext = '';
@@ -188,6 +214,7 @@ async function onApplied(v: { scope: string; object: string; reason: string; dur
     apply.value = ''; applyTurn.value = '';
     message.success('申请已提交，当前权限尚未变更');
     if (d) await sess.loadDetail(d.id);
+    await unifiedWorkbench.value?.refresh();
   } catch (e) { if (key === metaContextKey()) message.error(`提交申请失败：${errText(e)}`); } finally { applying.value = false; }
 }
 
@@ -237,6 +264,17 @@ function matchesAction(run: qaApi.QaActionRun, action: qaApi.QaActionSuggest) {
 /** stage 只保存待确认记录；人工确认后，confirm 按已发布策略提交执行，不另发执行请求。 */
 async function runAction(reuseId?: string, suggest?: qaApi.QaActionSuggest, turnId?: string) {
   if (readonly.value || actionBusy.value) return;
+  if (sess.real && suggest) {
+    const current = sess.detail.value?.turns.find(turn => turn.id === turnId);
+    const withoutRun = (value: qaApi.QaActionSuggest) => { const { runId: _runId, ...card } = value; return normalizedParams(JSON.stringify(card)); };
+    if (!current || current.kind !== 'answer' || current.answer.card !== 'action'
+      || withoutRun(current.answer.action) !== withoutRun(suggest)
+      || current.answer.action.runId && suggest.runId && current.answer.action.runId !== suggest.runId) {
+      message.warning('动作卡已不属于当前会话或内容已有更新，请从当前对话重新核对。'); return;
+    }
+    // A detached old click cannot stage again after the canonical card acquired its original run.
+    if (current.answer.action.runId) suggest = { ...suggest, runId: current.answer.action.runId };
+  }
   const context = `${metaContextKey()}|${sess.activeId.value}`;
   if (sess.real && !reuseId && !suggest) { message.warning('问答动作尚未绑定真实目标，请在动作中心操作'); return; }
   if (suggest && (suggest.canStage === false || !turnId)) { message.warning('该动作执行策略只给建议，不能从问数发起'); return; }
@@ -313,15 +351,17 @@ async function runAction(reuseId?: string, suggest?: qaApi.QaActionSuggest, turn
 }
 
 onMounted(() => {
-  if (route.query.confirm !== '1') return;
+  if (route.query.task || route.query.confirm !== '1') return;
   const r = route.query.run;
   runAction(typeof r === 'string' && r ? r : undefined);
 });
 </script>
 
 <template>
-  <div class="qa-wb">
-    <QaSessionPanel @panel="(v) => (panel = v)" />
+  <Teleport v-if="!sess.real" defer to="#page-extra"><a-button ref="sessionListTrigger" size="small" :aria-expanded="sessionListOpen" @click="toggleSessionList">{{ sessionListOpen && !compactQa ? '收起会话列表' : '会话列表' }}</a-button></Teleport>
+  <QaUnifiedWorkbench v-if="sess.real" ref="unifiedWorkbench" :applied="applied" :action-runs="actionRuns" :action-issues="actionIssues" :action-busy="actionBusy" @session="acceptUnifiedSession" @refresh-action="(tid: string) => refreshAction(tid)" @query-action="queryActionResult" @restore-local-effects="restoreActionLocalEffects" @suggest="(a?: qaApi.QaActionSuggest, tid?: string) => runAction(undefined, a, tid)" @apply="openApply" />
+  <div v-else class="qa-wb">
+    <QaSessionPanel v-if="sessionListOpen && !compactQa" @panel="(v) => (panel = v)" />
     <section class="panel qa-center" :aria-busy="sess.creating.value || sess.loading.value" :inert="sess.loading.value">
       <div v-if="pv.active.value" class="qa-pv t-12 c-2">{{ pv.userName.value }} 的数据范围：{{ pvText }}。回答只含范围内的数据，预览中不能追问和发起动作。</div>
       <div v-if="sess.creating.value" class="qa-session-pending" role="status"><a-spin /><span class="t-12 c-2">正在新建会话…</span></div>
@@ -332,7 +372,8 @@ onMounted(() => {
     </section>
     <QaObjectPanel v-if="!sess.real" :pending="pending" :submitted="submitted" :run="submittedRun" :highlight="highlight" @run="runAction()" @detail="drawer.open('region', REGION_EC.id)" />
   </div>
-  <QaListDrawer :panel="panel" @close="panel = ''" @ask="panel = ''" />
+  <a-drawer v-if="compactQa && !sess.real" :open="sessionListOpen" title="会话列表" width="320" :force-render="true" :body-style="{ padding: 0, display: 'flex', minHeight: 0 }" @close="closeSessionList" @after-open-change="afterSessionListChange"><QaSessionPanel @panel="panel = $event; closeSessionList()" /></a-drawer>
+  <QaListDrawer v-if="!sess.real" :panel="panel" @close="panel = ''" @ask="panel = ''" />
   <QaApplyDrawer :open="apply === '1'" :submitting="applying" :readonly="readonly" @close="apply = ''" @submit="onApplied" />
 </template>
 

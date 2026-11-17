@@ -18,7 +18,7 @@ def native_contract():
     table = Table("native_index_source", MetaData(), Column("_id", String), Column("reading", Float))
     mapping = SimpleNamespace(table=table, object_type="Observation", inherit=None,
         row_identity="_id", columns=dict(table.c.items()), projection=frozenset(table.c.keys()),
-        source_sql=None, storage_kind="elasticsearch")
+        source_sql=None, source_metadata={}, storage_kind="elasticsearch")
     primary = SimpleNamespace(api_name="document_id", source_column="_id", backing_column=None,
         is_pk=True, is_title=False, is_sensitive=False, visibility="normal", transform="")
     obj = SimpleNamespace(code="Observation", api_name="Observation", pk_property="document_id", properties=[primary])

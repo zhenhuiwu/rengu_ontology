@@ -1,0 +1,22 @@
+{
+  "maintenanceCatalogOnly": true,
+  "businessOrTaskRowsRead": false,
+  "tables": {
+    "qa_task": {
+      "rowSecurity": true,
+      "forceRowSecurity": true
+    },
+    "qa_task_step": {
+      "rowSecurity": true,
+      "forceRowSecurity": true
+    }
+  },
+  "runtimeRoleSuperuser": false,
+  "runtimeRoleBypassRls": false,
+  "taskChecks": {
+    "ck_qa_task_qa_task_models": "CHECK (((model_calls_used >= 0) AND (model_calls_used <= 12)))",
+    "ck_qa_task_qa_task_tools": "CHECK (((tool_calls_used >= 0) AND (tool_calls_used <= 12)))",
+    "ck_qa_task_qa_task_reads": "CHECK (((((task_type)::text = 'relationship-integrity-v1'::text) AND ((reads_used >= 0) AND (reads_used <= 8))) OR (((task_type)::text = 'goal-agent-v1'::text) AND ((reads_used >= 0) AND (reads_used <= 24)))))",
+    "ck_qa_task_qa_task_state": "CHECK (((state)::text = ANY ((ARRAY['queued'::character varying, 'running'::character varying, 'waiting_input'::character varying, 'blocked'::character varying, 'budget_exhausted'::character varying, 'completed'::character varying, 'failed'::character varying, 'cancelled'::character varying, 'paused'::character varying, 'waiting_confirmation'::character varying, 'waiting_action'::character varying, 'unknown'::character varying])::text[])))"
+  }
+}

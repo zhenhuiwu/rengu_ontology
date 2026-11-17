@@ -6,12 +6,12 @@ import pytest
 from sqlalchemy import func, select, update
 
 from app.core.errors import AppError
-from app.modules.admin.models import SysUser
+from app.modules.admin.models import SysUser, UserStatus
 from app.modules.ontology.models import OntologyMember
 from app.modules.qa.models import QaPermissionRequest, QaTurn
 from tests import qa_page_test_support
 from tests.function_access_support import grant_fixture_roles
-from tests.qa_access_support import seed_qa_access
+from tests.qa_access_support import seed_qa_access, use_transaction_local_reader
 
 qa_workspace = qa_page_test_support.qa_workspace
 users = qa_page_test_support.users
@@ -82,8 +82,10 @@ async def test_settled_read_locks_before_loading_fresh_history(monkeypatch):
 
 
 @pytest.fixture
-async def qa(users, client):
+async def qa(users, client, monkeypatch):
     await seed_qa_access(users)
+    use_transaction_local_reader(monkeypatch, users)
+    await users.execute(update(SysUser).where(SysUser.code == "U010006").values(status=UserStatus.active))
     await grant_fixture_roles(users, {"U010001": "R-01", "U010006": "R-05"})
     # 用空间可写身份验证资源所有权，不能先被空间 viewer 的写入禁令短路。
     await users.execute(
@@ -102,10 +104,10 @@ async def test_create_session_then_listed_first(qa):
     r = await qa.post(f"{B}/sessions", json={"scope": "华东", "caliber": "不含税"})
     assert r.status_code == 201, r.text
     s = r.json()
-    assert s["title"] == "新会话" and s["turns"] == [] and s["caliber"] == "不含税"
+    assert s["title"] == "新对话" and s["turns"] == [] and s["caliber"] == "不含税"
     assert s["id"] == "S0104" and s["ownerId"] == "U010001"
-    first = (await qa.get(f"{B}/sessions", params={"q": "新会话"})).json()["items"][0]
-    assert first["id"] == s["id"] and first["title"] == "新会话"
+    first = (await qa.get(f"{B}/sessions", params={"q": "新对话"})).json()["items"][0]
+    assert first["id"] == s["id"] and first["title"] == "新对话"
 
 
 def test_follow_up_uses_one_matching_query_and_never_result_rows():
@@ -146,9 +148,9 @@ def test_follow_up_uses_one_matching_query_and_never_result_rows():
     source.sem_plan["conversation"] = query_context.session_context(2, 4, None, None)
     assert query_context.previous_query(conversation, release, 2, 4) is None
     conversation.caliber = None
-    conversation.turns.append(SimpleNamespace(kind="system"))
+    conversation.turns.append(SimpleNamespace(kind="system", sem_plan=None))
     assert query_context.previous_query(conversation, release, 2, 4) is None
-    conversation.turns = [source, *[SimpleNamespace(kind="denied") for _ in range(8)]]
+    conversation.turns = [source, *[SimpleNamespace(kind="denied", sem_plan=None) for _ in range(8)]]
     assert query_context.previous_query(conversation, release, 2, 4) is None
     tree = chain.assert_single_select("SELECT id, name FROM vehicle WHERE status = 'standby' AND score >= 5")
     notes = chain.sqlfix.strip_unasked_enum(tree, {"status": {"ready": "ready", "standby": "standby"}},

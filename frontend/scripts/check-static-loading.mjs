@@ -23,6 +23,7 @@ let postFails = false;
 const requests = [], posts = [];
 const links = { LINKS: [{ id: 'demo' }], LINK_OBJECTS: [], PATH_GROUPS: [] };
 const api = load('api/static.ts', {
+  '@/stores/app': { useAppStore: () => ({ ontologyVersion: '' }) },
   './http': { currentApiContext: () => context, apiClient: () => ({ isReal: () => real, post: async (path, body, options) => { posts.push({path,body,options}); if (postFails) throw Error('publish failed'); return { ver: 'new', crId:'CR-ROLLBACK', lockVersion:8 }; }, get: (path, options) => {
     const pending = defer(); requests.push({ path, options, ...pending }); return pending.promise;
   } }) },

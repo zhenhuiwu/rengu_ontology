@@ -9,7 +9,7 @@
  * 真接口（开关 qa 且后台可用，qaLive）：列表 P1、详情 P3、新建 P2、重命名 P4、删除 P5、刷新 P6、模板库 P11（src/api/qaPages.ts）；
  * 后台判定未启动后读接口整页回退演示数据；写操作不回退：开关为真时一律调真接口，失败只报错、不改演示数据（qaWriteReal / qaWriteFail，见 qaFallback.ts）。
  */
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import { fitColumns } from '@/tableColumns';
@@ -17,6 +17,7 @@ import AppPagination from '@/components/AppPagination.vue';
 import { usePagedQuery } from '@/composables/usePagedQuery';
 import { useReadonly } from '@/composables/useReadonly';
 import { usePreview } from '@/composables/usePreview';
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useConfirmStore } from '@/stores/confirm';
 import { paginate } from '@/mock';
 import { MY_PAGES, OTHER_PAGES, OWNER_DEPT, PAGE_TEMPLATES, PAGES_CUTOFF, PAGE_SCOPES, freqLabel, type QaPageFull, type QaTemplate, type TplCreate, type RefreshPlan } from '@/mock/qa-pages';
@@ -278,7 +279,13 @@ async function loadTpls() {
   const my = ++tseq;
   live.tpls = null;
   if (!qaWriteReal.value || tab.value !== 'templates') return;
-  try { const r = await pagesApi.listTemplates({ kw: tkw.value || undefined, scene: sceneF.value, page: tq.page.value, size: tq.size.value }); if (my === tseq) live.tpls = r; } catch (e) { if (my === tseq && !qaFallBackIfDown(e)) message.error(`模板库加载失败：${errText(e)}`); }
+  try {
+    const result = await pagesApi.listTemplates({ kw: tkw.value || undefined, scene: sceneF.value, page: tq.page.value, size: tq.size.value });
+    if (my !== tseq) return;
+    const lastPage = Math.max(1, Math.ceil(result.total / tq.size.value));
+    if (tq.page.value > lastPage) { tq.page.value = lastPage; return; }
+    live.tpls = result;
+  } catch (e) { if (my === tseq && !qaFallBackIfDown(e)) message.error(`模板库加载失败：${errText(e)}`); }
 }
 watch([qaWriteReal, tab, tkw, sceneF, tq.page, tq.size, pageContextKey], loadTpls, { immediate: true });
 const tcols = fitColumns([
@@ -289,9 +296,74 @@ const tcols = fitColumns([
   { title: '提供方', key: 'provider', width: 150 },
   { title: '使用次数', key: 'uses', width: 96, align: 'right' },
   { title: '更新时间', key: 'updatedAt', width: 110 },
-  { title: '操作', key: 'op', width: 170 },
+  { title: '操作', key: 'op', width: 260 },
 ]);
 const tplCur = computed(() => qaWriteReal.value ? live.tpls?.items.find((t) => t.id === q('tpl')) : PAGE_TEMPLATES.find((t) => t.id === q('tpl')));
+const templateEditing = ref<QaTemplate | null>(null), templateBusy = ref(false), templateError = ref('');
+const templateForm = reactive({ name: '', scene: '', desc: '', cards: [] as { key: string; title: string }[] });
+const templateDirty = computed(() => {
+  const item = templateEditing.value;
+  return !!item && JSON.stringify(templateForm) !== JSON.stringify({ name: item.name, scene: item.scene, desc: item.desc,
+    cards: item.cards.map(card => ({ key: card.key, title: card.title })) });
+});
+useUnsavedGuard(templateDirty);
+let templateContext = '';
+let templateRevision = 0;
+function editTemplate(item: QaTemplate) {
+  if (readonly.value || templateBusy.value || !pagesApi.templateAccess(item).canManage) return;
+  templateRevision++;
+  templateEditing.value = item; templateContext = pageContextKey(); templateError.value = '';
+  Object.assign(templateForm, { name: item.name, scene: item.scene, desc: item.desc,
+    cards: item.cards.map(card => ({ key: card.key, title: card.title })) });
+}
+function moveTemplateCard(index: number, direction: number) {
+  const next = index + direction;
+  if (readonly.value || templateBusy.value || next < 0 || next >= templateForm.cards.length) return;
+  [templateForm.cards[index], templateForm.cards[next]] = [templateForm.cards[next], templateForm.cards[index]];
+}
+async function cancelTemplate() {
+  const item = templateEditing.value, key = templateContext, revision = templateRevision;
+  if (!item || templateBusy.value) return;
+  if (templateDirty.value && !await confirmDiscardDraft()) return;
+  if (key === pageContextKey() && revision === templateRevision) templateEditing.value = null;
+}
+async function saveTemplate() {
+  const item = templateEditing.value, key = templateContext, revision = templateRevision;
+  const current = () => key === pageContextKey() && revision === templateRevision;
+  if (!item || readonly.value || templateBusy.value || key !== pageContextKey()) return;
+  const version = pagesApi.templateAccess(item).lockVersion;
+  if (!version) { templateError.value = '请刷新模板后重新编辑'; return; }
+  templateBusy.value = true; templateError.value = '';
+  try {
+    const cardsChanged = JSON.stringify(templateForm.cards) !== JSON.stringify(item.cards.map(card => ({ key: card.key, title: card.title })));
+    await pagesApi.updateTemplate(item.id, { name: templateForm.name.trim(), scene: templateForm.scene.trim(), desc: templateForm.desc,
+      lockVersion: version, ...(cardsChanged ? { cards: templateForm.cards.map(card => ({ ...card })) } : {}) });
+    if (!current()) return;
+    templateEditing.value = null; message.success('模板已保存'); await loadTpls();
+  } catch (cause) { if (current()) templateError.value = errText(cause); }
+  finally { if (current()) templateBusy.value = false; }
+}
+async function removeTemplate(item: QaTemplate) {
+  const key = pageContextKey(), revision = templateRevision, access = pagesApi.templateAccess(item);
+  const current = () => key === pageContextKey() && revision === templateRevision;
+  if (readonly.value || templateBusy.value || !access.canManage || !access.lockVersion) return;
+  const ok = await confirm.ask({ title: '删除模板', target: item.name, danger: true, okText: '删除', impact: '删除后无法恢复。已生成的页面继续保留自己的卡片。' });
+  if (!ok || !current() || readonly.value || templateBusy.value) return;
+  templateBusy.value = true;
+  try {
+    await pagesApi.deleteTemplate(item.id, access.lockVersion);
+    if (!current()) return;
+    if (q('tpl') === item.id) await setQuery({ tpl: undefined });
+    if (!current()) return;
+    const lastPage = Math.max(1, Math.ceil((tpaged.value.total - 1) / tq.size.value));
+    if (tq.page.value > lastPage) tq.page.value = lastPage;
+    else await loadTpls();
+    if (current()) message.success('模板已删除');
+  } catch (cause) { if (current()) message.error(`删除失败：${errText(cause)}`); }
+  finally { if (current()) templateBusy.value = false; }
+}
+watch(pageContextKey, () => { templateRevision++; templateEditing.value = null; templateBusy.value = false; templateError.value = ''; }, { flush: 'sync' });
+onBeforeUnmount(() => { templateRevision++; tseq++; lseq++; cseq++; });
 const openTpl = (t: QaTemplate) => setQuery({ tpl: t.id, page_id: undefined, ptab: undefined });
 async function templateCreated(id: string) { setQuery({ tab: undefined, tpl: undefined, page_id: id, ptab: 'preview' }); await loadList(); await loadTpls(); }
 async function fromTemplate(e: TplCreate) {
@@ -389,6 +461,8 @@ const cutoff = computed(() => {
             <span v-else-if="column.key === 'op'" class="mp-ops" @click.stop>
               <a-button type="link" size="small" @click="openTpl(record)">预览</a-button>
               <UseTemplatePop :tpl="record" :disabled="readonly" :reason="reason" @create="fromTemplate" @created="templateCreated" />
+              <a-button v-if="qaWriteReal && pagesApi.templateAccess(record).canManage" type="link" size="small" :disabled="readonly || templateBusy" @click="editTemplate(record)">编辑</a-button>
+              <a-button v-if="qaWriteReal && pagesApi.templateAccess(record).canManage" type="link" danger size="small" :disabled="readonly || templateBusy" @click="removeTemplate(record)">删除</a-button>
             </span>
           </template>
         </a-table>
@@ -399,6 +473,22 @@ const cutoff = computed(() => {
 
   <PageDrawer :page="current" v-model:tab="ptab" :readonly="readonly" :reason="reason" @close="closePage" @refresh="refresh" @rename="rename" @remove="remove" @changed="() => { loadList(); loadCur(); loadTpls(); }" />
   <TemplateDrawer :tpl="tplCur" :readonly="readonly" :reason="reason" @close="setQuery({ tpl: undefined })" @create="fromTemplate" @created="templateCreated" />
+  <a-modal :open="!!templateEditing" title="编辑模板" ok-text="保存" cancel-text="取消" :width="'min(640px, 94vw)'" :confirm-loading="templateBusy" :closable="!templateBusy" :mask-closable="false" :keyboard="!templateBusy" :cancel-button-props="{ disabled: templateBusy }" :ok-button-props="{ disabled: readonly || templateBusy || !templateForm.name.trim() || !templateForm.scene.trim() || templateForm.cards.some(card => !card.title.trim()) }" @ok="saveTemplate" @cancel="cancelTemplate">
+    <a-alert v-if="templateError" type="error" :message="templateError" show-icon />
+    <a-form layout="vertical">
+      <a-form-item label="模板名称" required><a-input v-model:value="templateForm.name" :disabled="readonly || templateBusy" :maxlength="60" /></a-form-item>
+      <a-form-item label="场景" required><a-input v-model:value="templateForm.scene" :disabled="readonly || templateBusy" :maxlength="32" /></a-form-item>
+      <a-form-item label="说明"><a-textarea v-model:value="templateForm.desc" :disabled="readonly || templateBusy" :maxlength="5000" /></a-form-item>
+      <a-form-item label="卡片标题和顺序">
+        <div v-for="(card, index) in templateForm.cards" :key="card.key" class="template-card-edit">
+          <a-input v-model:value="card.title" :aria-label="`卡片${index + 1}标题`" :maxlength="60" :disabled="readonly || templateBusy" />
+          <a-button :disabled="readonly || templateBusy || index === 0" @click="moveTemplateCard(index, -1)">上移</a-button>
+          <a-button :disabled="readonly || templateBusy || index === templateForm.cards.length - 1" @click="moveTemplateCard(index, 1)">下移</a-button>
+          <a-button danger :disabled="readonly || templateBusy" @click="templateForm.cards.splice(index, 1)">移除</a-button>
+        </div>
+      </a-form-item>
+    </a-form>
+  </a-modal>
   <a-modal
     :open="newOpen"
     :title="q('source_session') ? '把会话整理成页面' : '新建空白页面'"
@@ -459,6 +549,8 @@ const cutoff = computed(() => {
 .mp-table :deep(.mp-row-on > td) { background: var(--brand-bg) !important; }
 .mp-pager { padding: 6px 16px 8px; }
 .mp-ops { display: inline-flex; }
+.template-card-edit { display: flex; gap: 8px; margin-bottom: 8px; }
+.template-card-edit :deep(.ant-input) { flex: 1; min-width: 0; }
 .mp-ops :deep(.ant-btn-link) { padding: 0 4px; }
 
 </style>

@@ -1,0 +1,102 @@
+[
+  {
+    "n": 0,
+    "question": "列出ReliabilityDevice全部记录的id、name、status和score，不限时间，按id升序。",
+    "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+    "expected": 3,
+    "actual": 3,
+    "elapsedMs": 2872,
+    "checked": true,
+    "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\t10\n2\tfixture-device-2\tready\t40\n3\tfixture-device-3\tstandby\t45"
+  },
+  {
+    "n": 1,
+    "question": "只看status不为ready的设备。",
+    "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+    "expected": 1,
+    "actual": 1,
+    "elapsedMs": 2806,
+    "checked": true,
+    "text": "查询返回 共 1 行。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n3\tfixture-device-3\tstandby\t45"
+  },
+  {
+    "n": 2,
+    "question": "只看status!=ready的设备。",
+    "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+    "expected": 1,
+    "actual": 1,
+    "elapsedMs": 2668,
+    "checked": true,
+    "text": "查询返回 共 1 行。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n3\tfixture-device-3\tstandby\t45"
+  },
+  {
+    "n": 3,
+    "question": "只看status<>ready的设备。",
+    "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+    "expected": 1,
+    "actual": 1,
+    "elapsedMs": 3744,
+    "checked": true,
+    "text": "查询返回 共 1 行。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n3\tfixture-device-3\tstandby\t45"
+  },
+  {
+    "n": 4,
+    "question": "只看除了ready以外的设备。",
+    "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+    "expected": 1,
+    "actual": 1,
+    "elapsedMs": 2991,
+    "checked": true,
+    "text": "查询返回 共 1 行。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n3\tfixture-device-3\tstandby\t45"
+  },
+  {
+    "n": 5,
+    "question": "只看status为ready的设备，因为standby设备暂时不需要处理。",
+    "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+    "expected": 2,
+    "actual": 2,
+    "elapsedMs": 2597,
+    "checked": true,
+    "text": "查询返回 共 2 行。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\t10\n2\tfixture-device-2\tready\t40"
+  },
+  {
+    "n": 6,
+    "question": "因为standby设备暂时不需要处理，所以只看status为ready的设备。",
+    "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+    "expected": 2,
+    "actual": 2,
+    "elapsedMs": 2755,
+    "checked": true,
+    "text": "查询返回 共 2 行。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\t10\n2\tfixture-device-2\tready\t40"
+  },
+  {
+    "n": 7,
+    "question": "只看status为ready的设备，因为standby暂时不需要处理，另外还要score大于20，显示id、name、status和score。",
+    "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+    "expected": 1,
+    "actual": 1,
+    "elapsedMs": 3605,
+    "checked": true,
+    "text": "查询返回 共 1 行。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n2\tfixture-device-2\tready\t40"
+  },
+  {
+    "n": 8,
+    "question": "把score这一条反过来，小于20；状态不动。",
+    "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+    "expected": 1,
+    "actual": 1,
+    "elapsedMs": 2746,
+    "checked": true,
+    "text": "查询返回 共 1 行。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\t10"
+  },
+  {
+    "n": 9,
+    "question": "列出ReliabilityDevice的id、name和status，只看status为ready的设备，因为standby暂时不需要处理，不限时间，按id升序。",
+    "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0017",
+    "expected": 2,
+    "actual": 2,
+    "elapsedMs": 3742,
+    "checked": true,
+    "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\tName\tStatus\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready"
+  }
+]

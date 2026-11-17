@@ -1,0 +1,85 @@
+{
+  "results": [
+    {
+      "label": "edit",
+      "question": "将当前选中知识的定义修改为“AI契约暂态验收定义”，其他都别动；只给待采用建议，不保存。",
+      "reply": {
+        "target": "knowledge",
+        "message": "已按你的要求，仅针对当前选中的知识「巡检合格」（K-001）生成待采用草稿：将其 definition 改为「AI契约暂态验收定义」，其余字段（type、calc、synonyms、period、owner）均保持不变。该内容仅为建议草稿，尚未保存。",
+        "draft": {
+          "definition": "AI契约暂态验收定义"
+        },
+        "warnings": [
+          "此修改会把该术语的原业务定义文字替换为一个看似内部标识的短语，可能造成术语含义不明，请确认是否确为期望内容。",
+          "名称仍为「巡检合格」，修改后定义与名称语义可能不一致。"
+        ],
+        "intent": "edit_selected",
+        "fields": [
+          "definition"
+        ],
+        "dropFields": [],
+        "edit": {
+          "targetId": "K-001",
+          "version": "v2026.11.16",
+          "lockVersion": 387,
+          "baseDigest": "f613a0fff815669ade5889429cab4a8d59fcf99a3fd19641a9800bdb6a4351e4"
+        },
+        "editBase": {
+          "target": "knowledge",
+          "name": "巡检合格",
+          "base": {
+            "name": "巡检合格",
+            "type": "术语",
+            "definition": "办公设备巡检评分达到90分即为合格；低于90分需维护。本术语只解释业务含义，计算使用巡检状态判定函数。",
+            "calc": "",
+            "synonyms": [
+              "检查通过",
+              "巡检通过"
+            ],
+            "period": "",
+            "owner": "admin"
+          },
+          "targetId": "K-001",
+          "version": "v2026.11.16",
+          "lockVersion": 387,
+          "baseDigest": "f613a0fff815669ade5889429cab4a8d59fcf99a3fd19641a9800bdb6a4351e4"
+        }
+      },
+      "preview": "建议预览 · 修改 巡检合格（v2026.11.16）\n待确认\n\n已按你的要求，仅针对当前选中的知识「巡检合格」（K-001）生成待采用草稿：将其 definition 改为「AI契约暂态验收定义」，其余字段（type、calc、synonyms、period、owner）均保持不变。该内容仅为建议草稿，尚未保存。\n\n业务定义\n原值：办公设备巡检评分达到90分即为合格；低于90分需维护。本术语只解释业务含义，计算使用巡检状态判定函数。\n建议：AI契约暂态验收定义\n此修改会把该术语的原业务定义文字替换为一个看似内部标识的短语，可能造成术语含义不明，请确认是否确为期望内容。\n名称仍为「巡检合格」，修改后定义与名称语义可能不一致。\n\n仅保存勾选字段；原定义版本变化时会拒绝保存。\n\n采用所选修改并保存",
+      "error": []
+    },
+    {
+      "label": "drop",
+      "question": "撤销刚才对定义的改动，定义保留原内容；只把知识类型改成业务规则。其他都别改，仍不保存。",
+      "reply": {
+        "target": "knowledge",
+        "message": "已按你的要求处理当前待采用草稿：撤销上一步对 definition 的补丁，定义恢复为原文「办公设备巡检评分达到90分即为合格；低于90分需维护。本术语只解释业务含义，计算使用巡检状态判定函数。」；同时将 type 由「术语」改为「业务规则」。name、calc、synonyms、period、owner 均未改动，仍未保存。",
+        "draft": {
+          "type": "业务规则"
+        },
+        "warnings": [
+          "本次同时包含一个撤销（definition）与一个新修改（type），二者不涉及同一字段；若你的系统要求撤销与修改分两步提交，请告知我拆分为两次草稿。",
+          "改为「业务规则」后，原 definition 文字仍是术语式表述且未给出可解析条件表达式，可能与该知识类型要求不匹配，建议后续补充 condition/口径说明。"
+        ],
+        "intent": "revise_draft",
+        "fields": [
+          "type"
+        ],
+        "dropFields": [
+          "definition"
+        ],
+        "edit": {
+          "targetId": "K-001",
+          "version": "v2026.11.16",
+          "lockVersion": 387,
+          "baseDigest": "f613a0fff815669ade5889429cab4a8d59fcf99a3fd19641a9800bdb6a4351e4"
+        }
+      },
+      "preview": "建议预览 · 修改 巡检合格（v2026.11.16）\n待确认\n\n已按你的要求处理当前待采用草稿：撤销上一步对 definition 的补丁，定义恢复为原文「办公设备巡检评分达到90分即为合格；低于90分需维护。本术语只解释业务含义，计算使用巡检状态判定函数。」；同时将 type 由「术语」改为「业务规则」。name、calc、synonyms、period、owner 均未改动，仍未保存。\n\n知识类型\n原值：术语\n建议：业务规则\n本次同时包含一个撤销（definition）与一个新修改（type），二者不涉及同一字段；若你的系统要求撤销与修改分两步提交，请告知我拆分为两次草稿。\n改为「业务规则」后，原 definition 文字仍是术语式表述且未给出可解析条件表达式，可能与该知识类型要求不匹配，建议后续补充 condition/口径说明。\n\n仅保存勾选字段；原定义版本变化时会拒绝保存。\n\n采用所选修改并保存",
+      "error": []
+    }
+  ],
+  "checked": true,
+  "moduleIsolated": true,
+  "writes": []
+}

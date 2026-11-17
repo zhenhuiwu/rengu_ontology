@@ -75,7 +75,7 @@ const contextKey = () => JSON.stringify(currentApiContext());
 watch(contextKey, () => { authorization.value = null; authorizationSystem.value = ''; });
 const systemPage = ref(1), systemTotal = ref(0), systemsContext = ref('');
 const systemViewport = ref<HTMLElement | null>(null);
-const { size: systemSize, mode: systemSizeMode } = useAdaptivePageSize({ container: systemViewport, rowHeight: 66, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40 });
+const { size: systemSize, mode: systemSizeMode } = useAdaptivePageSize({ container: systemViewport, rowHeight: 56, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40 });
 const systemKeyword = ref(''), systemSearch = ref(''), systemsLoading = ref(false), systemsError = ref('');
 const errorText = (e: unknown) => isApiError(e) ? `${e.message}（${e.code}）` : e instanceof Error ? e.message : String(e);
 const isDbEndpoint = (endpoint?: string) => !!endpoint?.startsWith('database://');
@@ -121,6 +121,9 @@ if (real) watch([selectedId, contextKey], ([id]) => loadLinked(id ?? ''), { imme
 const linked = computed<{ id: string; name: string }[]>(() => (live.value
   ? (realLinked.value?.key === contextKey() && realLinked.value.sysId === selected.value.id ? realLinked.value.items : [])
   : ACTION_TYPES.filter((a) => a.sysId === selected.value.id)));
+const linkedViewport = ref<HTMLElement | null>(null), linkedPage = ref(1);
+const { size: linkedSize } = useAdaptivePageSize({ container: linkedViewport, rowHeight: 38, rowSelector: '.ex-action-link', reserve: 0, min: 1, max: 30 });
+watch([selectedId, linkedSize], () => { linkedPage.value = 1; });
 const opsOf = (sys: ExtSystem): ExtOp[] => {
   const acts = ACTION_TYPES.filter((a) => a.sysId === sys.id);
   // 草稿动作没有执行过，不产生调用记录
@@ -195,7 +198,7 @@ const cols = fitColumns([
   { title: '尝试', key: 'attempt', width: 50, align: 'right' as const },
   { title: '响应', key: 'http', width: 60, align: 'right' as const },
   { title: '结果', key: 'result', width: 150 },
-  { title: '操作', key: 'op', width: 60 },
+  { title: '操作', key: 'op', width: 100 },
 ]);
 const systemColumns = fitColumns([
   { title: '系统名称 / 编号', key: 'name', width: 196, ellipsis: true },
@@ -313,7 +316,7 @@ const endpointPurpose = ref<'' | HttpEndpoint['purpose']>('');
 const endpointLoading = ref(false), endpointError = ref(''), endpointConflict = ref(false);
 const endpointScope = ref('');
 const endpointViewport = ref<HTMLElement | null>(null);
-const { size: endpointSize, mode: endpointSizeMode } = useAdaptivePageSize({ container: endpointViewport, rowHeight: 66, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40 });
+const { size: endpointSize, mode: endpointSizeMode } = useAdaptivePageSize({ container: endpointViewport, rowHeight: 56, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40 });
 function searchEndpoints() { endpointKeyword.value = endpointSearch.value.trim(); endpointPage.value = 1; }
 watch([selectedId, endpointKeyword, endpointPurpose, endpointSize], () => { endpointPage.value = 1; });
 const endpointEdit = ref<HttpEndpoint | null>(null);
@@ -514,7 +517,6 @@ const deletion = useDefinitionDelete('external', {
   <div class="ex">
     <section v-if="!selectedId" class="panel ex-list" aria-label="外部系统列表">
       <div class="ex-section-head">
-        <h2>外部系统</h2>
         <a-input-search v-model:value="systemSearch" class="ex-search" placeholder="搜索系统名称、编号或供应商" allow-clear @search="searchSystems" @change="!systemSearch && searchSystems()" />
       </div>
       <a-alert v-if="systemsError" type="error" :message="systemsError" show-icon class="ex-alert"><template #action><a-button size="small" @click="loadSystems">重试</a-button></template></a-alert>
@@ -547,23 +549,24 @@ const deletion = useDefinitionDelete('external', {
           <div class="ex-overview-grid">
             <section class="ex-info-card">
               <div class="ex-card-head"><h3>基本资料</h3><a-button :disabled="readonly" @click="openEdit(selected.id)">编辑信息</a-button></div>
-              <dl class="ex-facts"><div><dt>系统名称</dt><dd>{{ selected.name }}</dd></div><div><dt>系统编号</dt><dd class="num">{{ selected.id }}</dd></div><div><dt>类别</dt><dd>{{ selected.category }}</dd></div><div><dt>供应商 / 产品</dt><dd>{{ selected.vendor }}</dd></div><div><dt>运行环境</dt><dd>{{ selected.env }}</dd></div><div><dt>负责人</dt><dd>{{ selected.owner || '—' }}</dd></div></dl>
+              <dl class="ex-facts"><div><dt>系统名称</dt><dd :title="String(selected.name)">{{ selected.name }}</dd></div><div><dt>系统编号</dt><dd class="num" :title="String(selected.id)">{{ selected.id }}</dd></div><div><dt>类别</dt><dd :title="String(selected.category)">{{ selected.category }}</dd></div><div><dt>供应商 / 产品</dt><dd :title="String(selected.vendor)">{{ selected.vendor }}</dd></div><div><dt>运行环境</dt><dd :title="String(selected.env)">{{ selected.env }}</dd></div><div><dt>负责人</dt><dd :title="String(selected.owner || '—')">{{ selected.owner || '—' }}</dd></div></dl>
             </section>
             <section class="ex-info-card">
               <div class="ex-card-head"><h3>连接与认证</h3><a-button v-if="real && !selected.endpoint.startsWith('database://')" :disabled="readonly" @click="openAuthorization">动作授权</a-button><a-button v-if="real && selected.endpoint.startsWith('database://')" :disabled="readonly" @click="databaseBindingOpen = true">数据库写回授权</a-button></div>
-              <dl class="ex-facts ex-facts-wide"><div><dt>系统基础地址</dt><dd class="num">{{ selected.endpoint }}</dd></div><div><dt>认证方式</dt><dd>{{ selected.auth }}</dd></div><div v-if="selected.auth !== '无需授权'"><dt>凭证说明</dt><dd>{{ selected.authDetail || '—' }}</dd></div></dl>
+              <dl class="ex-facts ex-facts-wide"><div><dt>系统基础地址</dt><dd class="num" :title="String(selected.endpoint)">{{ selected.endpoint }}</dd></div><div><dt>认证方式</dt><dd :title="String(selected.auth)">{{ selected.auth }}</dd></div><div v-if="selected.auth !== '无需授权'"><dt>凭证说明</dt><dd :title="String(selected.authDetail || '—')">{{ selected.authDetail || '—' }}</dd></div></dl>
               <p v-if="selected.endpoint.startsWith('database://')" class="ex-note">数据库写回使用独立授权的写账号、固定动作版本和字段映射。</p>
               <div v-else class="ex-probe-tools"><a-button v-if="real" :disabled="readonly" :loading="probeBusy" @click="openProbe">探测配置</a-button><a-tooltip :title="readonly ? reason : !real ? testUnavailable : undefined"><a-button :disabled="!real || readonly || selected.status === '停用'" :loading="testing" @click="testCall">测试调用</a-button></a-tooltip></div>
             </section>
             <section class="ex-info-card">
               <div class="ex-card-head"><h3>调用策略</h3></div>
-              <dl class="ex-facts"><div><dt>幂等支持</dt><dd>{{ selected.idempotent ? '支持' : '不支持' }}</dd></div><div><dt>幂等键</dt><dd class="num">{{ selected.idempotent ? selected.idemKey : '—' }}</dd></div><div><dt>请求超时</dt><dd class="num">{{ selected.timeoutMs / 1000 }} 秒</dd></div><div><dt>限流</dt><dd>{{ selected.rateLimit || '—' }}</dd></div><div class="ex-fact-full"><dt>重试策略</dt><dd>{{ selected.retry || retryText(selected) }}</dd></div></dl>
+              <dl class="ex-facts"><div><dt>幂等支持</dt><dd :title="String(selected.idempotent ? '支持' : '不支持')">{{ selected.idempotent ? '支持' : '不支持' }}</dd></div><div><dt>幂等键</dt><dd class="num" :title="String(selected.idempotent ? selected.idemKey : '—')">{{ selected.idempotent ? selected.idemKey : '—' }}</dd></div><div><dt>请求超时</dt><dd class="num">{{ selected.timeoutMs / 1000 }} 秒</dd></div><div><dt>限流</dt><dd :title="String(selected.rateLimit || '—')">{{ selected.rateLimit || '—' }}</dd></div><div class="ex-fact-full"><dt>重试策略</dt><dd :title="String(selected.retry || retryText(selected))">{{ selected.retry || retryText(selected) }}</dd></div></dl>
               <p class="ex-note">结果未知不重试，先核实再对账。</p>
             </section>
             <section class="ex-info-card">
               <div class="ex-card-head"><h3>关联动作</h3><span class="c-3">{{ linked.length }} 个动作</span></div>
-              <div v-if="linked.length" class="ex-linked"><router-link v-for="a in linked" :key="a.id" :to="{ path: '/build/ontology/action-types', query: { action: a.id } }" class="ex-action-link"><span>{{ a.name }}</span><span class="num c-3">{{ a.id }} ↗</span></router-link></div>
-              <p v-else class="ex-note ex-no-actions">{{ selected.usage?.text || '暂无关联动作类型' }}</p>
+              <div ref="linkedViewport" class="ex-linked"><router-link v-for="a in linked.slice((linkedPage - 1) * linkedSize, linkedPage * linkedSize)" :key="a.id" :title="`${a.name} · ${a.id}`" :to="{ path: '/build/ontology/action-types', query: { action: a.id } }" class="ex-action-link"><span>{{ a.name }}</span><span class="num c-3">{{ a.id }} ↗</span></router-link></div>
+              <p v-if="!linked.length" class="ex-note ex-no-actions">{{ selected.usage?.text || '暂无关联动作类型' }}</p>
+              <AppPagination v-model:page="linkedPage" :size="linkedSize" :total="linked.length" variant="simple" unit="个动作" :empty="false" />
             </section>
           </div>
           <div v-if="real" class="ex-danger-zone"><strong>删除系统</strong><a-tooltip :title="readonly ? reason : deletion.error.value"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除系统</a-button></a-tooltip></div>
@@ -587,7 +590,7 @@ const deletion = useDefinitionDelete('external', {
           <div class="ex-toolbar"><span class="c-2">调用结果</span><a-radio-group v-model:value="result" button-style="solid"><a-radio-button v-for="k in ['全部', '成功', '失败', '结果未知']" :key="k" :value="k">{{ k }}</a-radio-button></a-radio-group><span class="ex-spacer" /><a-button :loading="callsLoading" @click="loadCalls">刷新</a-button></div>
           <a-alert v-if="callsError" type="error" :message="callsError" show-icon class="ex-alert"><template #action><a-button size="small" @click="loadCalls">重试</a-button></template></a-alert>
           <div ref="callsViewport" class="ex-table paged-scroll"><a-table size="small" table-layout="fixed" row-key="id" :columns="cols" :loading="callsLoading" :data-source="paged.items" :pagination="false" class="ex-calls-table" :locale="{ emptyText: callsError ? '加载失败，请重试' : result === '全部' ? '暂无调用记录' : '暂无该结果的调用记录' }">
-            <template #bodyCell="{ column, record }"><span v-if="column.key === 'time'" class="num">{{ record.time }}</span><span v-else-if="column.key === 'target'" class="num">{{ record.target }}</span><span v-else-if="column.key === 'idemKey'" class="num c-3">{{ record.idemKey ?? EMPTY }}</span><span v-else-if="column.key === 'ms'" class="num">{{ record.ms }} ms</span><span v-else-if="column.key === 'attempt'" class="num c-2">{{ record.attempt }}</span><span v-else-if="column.key === 'http'" class="num" :class="record.http && record.http !== 200 ? 'tl-failed' : ''">{{ record.http ?? EMPTY }}</span><a-tooltip v-else-if="column.key === 'actor'" :title="record.actor" placement="topLeft"><span class="ex-ell">{{ record.actor }}</span></a-tooltip><span v-else-if="column.key === 'result'" class="ex-res" :class="tl(record.result)"><QuestionCircleOutlined v-if="record.result === '结果未知'" /><span v-else class="ex-dot" aria-hidden="true" />{{ resultText(record.result) }}</span><a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" @click="openCall(record.id)">详情</a-button></template>
+            <template #bodyCell="{ column, record }"><span v-if="column.key === 'time'" class="num ex-ell" :title="record.time">{{ record.time }}</span><span v-else-if="column.key === 'target'" class="num ex-ell" :title="record.target">{{ record.target }}</span><span v-else-if="column.key === 'idemKey'" class="num c-3 ex-ell" :title="record.idemKey">{{ record.idemKey ?? EMPTY }}</span><span v-else-if="column.key === 'ms'" class="num">{{ record.ms }} ms</span><span v-else-if="column.key === 'attempt'" class="num c-2">{{ record.attempt }}</span><span v-else-if="column.key === 'http'" class="num" :class="record.http && record.http !== 200 ? 'tl-failed' : ''">{{ record.http ?? EMPTY }}</span><a-tooltip v-else-if="column.key === 'actor'" :title="record.actor" placement="topLeft"><span class="ex-ell">{{ record.actor }}</span></a-tooltip><span v-else-if="column.key === 'result'" class="ex-res" :class="tl(record.result)"><QuestionCircleOutlined v-if="record.result === '结果未知'" /><span v-else class="ex-dot" aria-hidden="true" />{{ resultText(record.result) }}</span><a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" @click="openCall(record.id)">详情</a-button></template>
           </a-table></div>
           <AppPagination v-model:page="page" v-model:size="callsSize" v-model:mode="callsSizeMode" :total="callTotal" :empty="false" unit="次调用" class="ex-pager" />
         </template>
@@ -632,7 +635,7 @@ const deletion = useDefinitionDelete('external', {
   </a-drawer>
 
   <a-drawer :open="!!editKey" :width="'min(640px, 100vw)'" :title="editing ? `编辑外部系统 · ${editing.name}` : '新建外部系统'" :closable="!savingEdit" :mask-closable="!savingEdit" :keyboard="!savingEdit" @close="closeEdit">
-    <a-form layout="vertical" class="ex-form">
+    <a-form layout="vertical" class="ex-form" :disabled="readonly || savingEdit">
       <h3 class="ui-form-section">基本信息</h3>
       <div class="ex-row">
         <a-form-item label="系统名称" required class="ex-f2"><a-input v-model:value="form.name" placeholder="例如：仓储 WMS" :maxlength="20" /></a-form-item>
@@ -674,7 +677,7 @@ const deletion = useDefinitionDelete('external', {
     </template>
   </a-drawer>
   <a-modal :open="!!endpointEdit" title="配置系统接口" :width="'min(720px, 94vw)'" :body-style="{ maxHeight: '65vh', overflowY: 'auto' }" ok-text="保存" :confirm-loading="endpointBusy" :ok-button-props="{ disabled: readonly || endpointConflict }" :cancel-button-props="{ disabled: endpointBusy }" :closable="!endpointBusy" :mask-closable="!endpointBusy" :keyboard="!endpointBusy" @cancel="!endpointBusy && (endpointEdit = null)" @ok="persistEndpoint()">
-    <a-form v-if="endpointEdit" layout="vertical">
+    <a-form v-if="endpointEdit" layout="vertical" :disabled="readonly || endpointBusy || endpointConflict">
       <a-alert v-if="endpointConflict" type="warning" message="接口目录已被其他人修改。当前输入已保留，请复制需要保留的内容，关闭后重新打开以读取最新版本。" show-icon class="ui-mb-16" />
       <div class="ex-row"><a-form-item class="ex-f1" label="接口名称" required><a-input v-model:value="endpointEdit.name" :maxlength="64" /></a-form-item><a-form-item class="ex-f1" label="系统编码"><DefinitionCodeInput v-model:value="endpointEdit.id" :disabled="!!endpointOldId || endpointBusy || readonly" /></a-form-item></div>
       <div class="ex-row"><a-form-item class="ex-f1" label="用途"><a-select v-model:value="endpointEdit.purpose" :options="[{value:'probe',label:'只读探测'}, {value:'action',label:'业务执行'}]" @change="endpointEdit.method = endpointEdit.purpose === 'probe' ? 'GET' : 'POST'" /></a-form-item><a-form-item class="ex-f1" label="方法"><a-select v-model:value="endpointEdit.method" :options="(endpointEdit.purpose === 'probe' ? ['GET'] : ['POST','PUT','PATCH']).map(v => ({value:v,label:v}))" /></a-form-item><a-form-item class="ex-f2" label="相对路径" required extra="附加到系统基础路径，例如基础地址 /api 加上 /health 得到 /api/health"><a-input v-model:value="endpointEdit.path" placeholder="例如 /health" /></a-form-item></div>
@@ -685,10 +688,10 @@ const deletion = useDefinitionDelete('external', {
     </a-form>
   </a-modal>
   <a-modal :open="!!probe" title="只读探测配置" :width="'min(520px, 94vw)'" ok-text="保存" :ok-button-props="{ disabled: readonly }" :cancel-button-props="{ disabled: probeBusy }" :confirm-loading="probeBusy" :closable="!probeBusy" :mask-closable="!probeBusy" :keyboard="!probeBusy" @cancel="!probeBusy && (probe = null)" @ok="saveProbe">
-    <template v-if="probe"><p class="t-12 c-3">系统基础地址：{{ probe.endpoint }}</p><a-form-item label="探测路径" extra="可留空以关闭探测；路径附加在系统基础地址之后。探测需部署网络授权，业务动作授权另行配置。"><a-input v-model:value="probe.probePath" placeholder="例如 /health" /></a-form-item></template>
+    <template v-if="probe"><p class="t-12 c-3">系统基础地址：{{ probe.endpoint }}</p><a-form-item label="探测路径" extra="可留空以关闭探测；路径附加在系统基础地址之后。探测需部署网络授权，业务动作授权另行配置。"><a-input v-model:value="probe.probePath" :disabled="readonly || probeBusy" placeholder="例如 /health" /></a-form-item></template>
   </a-modal>
   <a-modal :open="!!authorization" title="动作授权" :width="'min(640px, 94vw)'" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }" ok-text="保存授权" :confirm-loading="authorizationBusy" :ok-button-props="{ disabled: readonly }" :cancel-button-props="{ disabled: authorizationBusy }" :closable="!authorizationBusy" :mask-closable="!authorizationBusy" :keyboard="!authorizationBusy" @cancel="!authorizationBusy && (authorization = null)" @ok="saveAuthorization">
-    <template v-if="authorization">
+    <a-form v-if="authorization" layout="vertical" :disabled="readonly || authorizationBusy">
       <p>请选择已发布动作及部署允许的目标路径。动作发布新版本后需重新确认授权。</p>
       <div v-for="a in authorization.actions" :key="a.id" class="ex-auth-row">
         <a-checkbox :checked="authorization.selected.some(s => s.id === a.id)" @change="toggleAuthorization(a, $event.target.checked)">{{ a.name }} · {{ a.id }} · {{ a.version }}</a-checkbox>
@@ -696,7 +699,7 @@ const deletion = useDefinitionDelete('external', {
         <a-select v-if="authorization.selected.find(s => s.id === a.id)" :value="authorization.selected.find(s => s.id === a.id)?.path" :options="authorization.paths.map(path => ({ label: path, value: path }))" class="ex-auth-select" @change="(path: string) => { const row = authorization!.selected.find(s => s.id === a.id); if (row) row.path = path; }" />
       </div>
       <p v-if="authorization.selected.some(s => !authorization!.actions.some(a => a.id === s.id))">部分原授权的动作已不再发布，保存时将移除。</p>
-    </template>
+    </a-form>
   </a-modal>
   <SourceDatabaseBindingModal v-if="selected.id && selected.endpoint.startsWith('database://')" v-model:open="databaseBindingOpen" :system-id="selected.id" />
 </template>
@@ -705,15 +708,12 @@ const deletion = useDefinitionDelete('external', {
 .ex { flex: 1; min-height: 0; min-width: 0; display: flex; }
 .ex-list, .ex-detail { flex: 1; min-width: 0; overflow: hidden; }
 .ex h2, .ex h3, .ex p { margin: 0; }
-.ex h2 { font-size: var(--fs-20); font-weight: var(--fw-strong); line-height: 28px; color: var(--g10); }
-.ex h3 { font-size: var(--fs-16); font-weight: var(--fw-strong); line-height: 24px; }
-.ex-section-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 24px; flex: none; }
+.ex h2 { font-size: var(--font-page); font-weight: var(--fw-strong); line-height: 26px; color: var(--g10); }
+.ex h3 { font-size: var(--font-section); font-weight: var(--fw-strong); line-height: 22px; }
+.ex-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--detail-header-padding); flex: none; }
 .ex-search { width: 340px; max-width: 100%; flex: 0 1 340px; }
 .ex-name { height: auto; padding: 0; text-align: left; max-width: 100%; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-strong); }
 .ex-row-link { height: auto; padding: 0; }
-.ex-systems-table :deep(.ant-table) { min-width: 868px; }
-.ex-endpoints-table :deep(.ant-table) { min-width: 1000px; }
-.ex-calls-table :deep(.ant-table) { min-width: 1180px; }
 .ex-cell-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-12); line-height: 18px; margin-top: 4px; }
 .ex-cell-id { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-proto-tag { flex: none; margin: 0; font-size: var(--fs-12); line-height: 18px; padding-inline: 5px; }
@@ -721,50 +721,49 @@ const deletion = useDefinitionDelete('external', {
 .ex-auth-select { min-width: 200px; flex: 1; }
 .ex-status { display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; font-size: var(--fs-14); color: var(--g8); }
 .ex-status.tl-failed { color: var(--error); }
-.ex-table { flex: 1; min-height: 0; min-width: 0; padding: 0 24px; }
-.ex-list .ex-table :deep(.ant-table-tbody > tr.ant-table-row > td), .ex-detail .ex-table :deep(.ant-table-tbody > tr.ant-table-row > td) { padding-top: 13px; padding-bottom: 13px; }
+.ex-table { flex: 1; min-height: 0; min-width: 0; padding: 0 var(--space-5); }
 .ex-table :deep(.ant-table-thead > tr > th) { font-size: var(--fs-12); font-weight: var(--fw-strong); color: var(--g8); background: var(--g2); }
 .ex-table :deep(.ant-table-tbody > tr > td) { font-size: var(--fs-14); }
 .ex-systems-table :deep(.ant-table-placeholder .ant-table-cell) { color: var(--g9); }
 /* Keep pagination clear of the fixed build-assistant launcher. */
-.ex-pager { flex: none; padding: 10px 24px 14px; border-top: var(--border); }
-.ex-alert { margin: 0 24px 16px; flex: none; }
-.ex-detail-head { flex: none; padding: 16px 24px 0; }
-.ex-back { padding: 0; margin-bottom: 14px; height: 24px; color: var(--g8); }
+.ex-pager { flex: none; padding: var(--space-2) var(--space-5); border-top: var(--border); }
+.ex-alert { margin: 0 var(--space-5) var(--space-4); flex: none; }
+.ex-detail-head { flex: none; padding: var(--space-4) var(--space-5) 0; }
+.ex-back { padding: 0; margin-bottom: var(--space-2); height: 24px; color: var(--g8); }
 .ex-title { display: flex; align-items: center; gap: 14px; min-width: 0; flex-wrap: wrap; }
 .ex-title h2 { overflow-wrap: anywhere; }
 .ex-title :deep(.ant-tag) { margin: 0; }
 .ex-detail-meta { margin-top: 7px; font-size: var(--fs-12); line-height: 20px; overflow-wrap: anywhere; }
-.ex-tabs { flex: none; padding: 0 24px; margin-top: 12px; }
+.ex-tabs { flex: none; padding: 0 var(--detail-inline-padding); margin-top: var(--space-3); }
 .ex-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
 .ex-tabs :deep(.ant-tabs-content-holder) { display: none; }
-.ex-detail-loading { padding: 32px 24px; overflow: auto; }
-.ex-overview { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 24px; background: var(--g2); }
-.ex-overview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.ex-info-card { min-width: 0; background: var(--g1); border: var(--border); border-radius: var(--radius); padding: 20px 22px; }
-.ex-card-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; min-height: 32px; margin-bottom: 18px; }
+.ex-detail-loading { padding: var(--detail-body-padding); overflow: auto; }
+.ex-overview { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; padding: var(--detail-body-padding); background: var(--g2); }
+.ex-overview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: var(--space-3); flex: 1; min-height: 0; }
+.ex-info-card { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--g1); border: var(--border); border-radius: var(--radius); padding: var(--space-3); }
+.ex-card-head { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; min-height: 32px; margin-bottom: var(--space-3); }
 .ex-card-head > h3 { flex: 1; min-width: 0; }
 .ex-card-head > :deep(.ant-btn) { flex: none; }
-.ex-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 24px; margin: 0; }
-.ex-facts > div { min-width: 0; }
-.ex-facts dt { color: var(--g8); font-size: var(--fs-12); line-height: 18px; margin-bottom: 5px; }
-.ex-facts dd { margin: 0; color: var(--g10); font-size: var(--fs-14); line-height: 21px; overflow-wrap: anywhere; }
+.ex-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; }
+.ex-facts > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--space-2); align-items: baseline; min-width: 0; }
+.ex-facts dt { color: var(--g8); font-size: var(--font-caption); line-height: 20px; }
+.ex-facts dd { margin: 0; color: var(--g10); font-size: var(--font-body); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-facts-wide, .ex-facts .ex-fact-full { grid-column: 1 / -1; }
 .ex-facts-wide { grid-template-columns: minmax(0, 1fr); }
-.ex-probe-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 20px; padding-top: 16px; border-top: var(--border); }
-.ex p.ex-note { color: var(--g8); font-size: var(--fs-12); line-height: 21px; margin-top: 18px; }
+.ex-probe-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: var(--space-3); padding-top: var(--space-2); border-top: var(--border); }
+.ex p.ex-note { color: var(--g8); font-size: var(--font-caption); line-height: 20px; margin-top: var(--space-3); }
 .ex p.ex-no-actions { padding: 16px 0 24px; margin-top: 0; }
-.ex-linked { display: flex; flex-direction: column; gap: 0; }
-.ex-action-link { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: var(--border); font-size: var(--fs-14); }
+.ex-linked { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 0; }
+.ex-action-link { display: flex; flex: none; justify-content: space-between; align-items: center; gap: 16px; min-height: 38px; padding: 8px 0; border-bottom: var(--border); font-size: var(--fs-14); }
 .ex-action-link:last-child { border-bottom: 0; }
-.ex-action-link > span { min-width: 0; overflow-wrap: anywhere; }
+.ex-action-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-action-link > span + span { flex: none; font-size: var(--fs-12); }
-.ex-danger-zone { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-top: 20px; padding: 20px 22px; border: var(--border); border-radius: var(--radius); background: var(--g1); font-size: var(--fs-14); }
+.ex-danger-zone { display: flex; flex: none; justify-content: space-between; align-items: center; gap: var(--space-4); margin-top: var(--space-3); padding: var(--space-3); border: var(--border); border-radius: var(--radius); background: var(--g1); font-size: var(--font-body); }
 .ex-overview > :deep(.ant-alert) { margin-top: 16px; }
-.ex-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 20px 24px; }
+.ex-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-5); }
 .ex-purpose { width: 140px; }
 .ex-spacer { flex: 1; }
-.ex-tab-empty { flex: 1; overflow: auto; padding: 32px 24px; }
+.ex-tab-empty { flex: 1; overflow: auto; padding: var(--detail-body-padding); }
 .ex-tab-empty p { margin: 12px 0 20px; max-width: 720px; line-height: 24px; }
 .ex-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ex-res { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -784,10 +783,9 @@ const deletion = useDefinitionDelete('external', {
 .ex-f2 { flex: 2; min-width: 0; }
 .ex-w { width: 100%; }
 .ex-used { margin-top: 6px; }
-.ex-form :deep(.ant-form-item) { margin-bottom: 20px; }
+.ex-form :deep(.ant-form-item) { margin-bottom: var(--space-4); }
 .ex-section { padding-top: 20px; border-top: var(--border); }
 @media (max-width: 1050px) {
-  .ex-overview-grid { grid-template-columns: minmax(0, 1fr); }
   .ex-section-head { flex-wrap: wrap; gap: 16px; }
   .ex-section-head .ex-search { flex: 1 1 300px; }
 }

@@ -146,6 +146,9 @@ async def start(session, user, code, version, inputs, key, *, origin=None):
         raise invalid("发起流程必须提供有效的 Idempotency-Key")
     oid = require_ontology_id(session)
     origin = origin or {"kind": "manual"}
+    if origin.get("goalRuntime"):
+        from app.modules.qa.goal_runtime import workflow_admission
+        await workflow_admission(session,user,origin,code,version)
     owner = actor_of(user)
     request_key = hashlib.sha256(f"{oid}:{owner}:{key}".encode()).hexdigest()
     from app.db.dialects import get_adapter
@@ -214,6 +217,9 @@ async def execution_actor(session, run):
     require_workspace_writer(user)
     session.info["governance_user"] = user
     session.info["data_purpose"] = run.data_purpose
+    if run.origin.get("goalRuntime"):
+        from app.modules.qa.goal_runtime import workflow_admission
+        await workflow_admission(session,user,run.origin,run.definition["code"],run.version)
     if run.origin.get("parentRunId"):
         from app.modules.automation.groups import authorize_parent
         await authorize_parent(session, run, user)
@@ -448,8 +454,11 @@ async def authorize_read(session, user, raw, *, origin=None, ancestors=()):
 
     if not isinstance(origin, dict):
         raise Forbidden("流程来源上下文不可核验", code="ACTION_REFERENCE_UNAVAILABLE")
-    if origin.get("kind") not in {"manual", "event", "schedule"}:
+    if origin.get("kind") not in {"manual", "event", "schedule", "goal"}:
         raise Forbidden("流程来源类型不可核验", code="ACTION_REFERENCE_UNAVAILABLE")
+    if origin.get("kind") == "goal":
+        from app.modules.qa.goal_runtime import authorize_origin_read
+        await authorize_origin_read(session, user, origin.get("goalRuntime"))
     for key in ("ruleId", "eventId", "alertId"):
         if key in origin and (not isinstance(origin[key], str) or not origin[key] or len(origin[key]) > 64):
             raise Forbidden("流程来源标识不可核验", code="ACTION_REFERENCE_UNAVAILABLE")

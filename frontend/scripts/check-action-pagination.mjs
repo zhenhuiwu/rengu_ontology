@@ -11,11 +11,11 @@ function load(file,deps,names=''){
  let source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
  if(file.endsWith('.vue')){const {descriptor,errors}=parse(source);assert.equal(errors.length,0);assert.equal(compileTemplate({source:descriptor.template.content,filename:file,id:file}).errors.length,0);source=descriptor.scriptSetup.content;}
  const js=ts.transpileModule(source+`\nexport {${names}};`,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
- const exports={};runInNewContext(js,{exports,console,require:name=>name.endsWith('.vue')?{}:name in deps?deps[name]:(()=>{throw Error('Missing '+name);})()});return exports;
+ const exports={};runInNewContext(js,{exports,console,AbortController,require:name=>name.endsWith('.vue')?{}:name in deps?deps[name]:(()=>{throw Error('Missing '+name);})()});return exports;
 }
 for(const kind of ['action','event']){
  const ctx=vue.reactive({demoAs:'admin',ver:'',previewAs:''}),key=()=>JSON.stringify(ctx),route=vue.reactive({query:{tab:kind==='action'?'params':'payload'}}),scope=vue.effectScope(),calls=[],errors=[];
- const isDraft=vue.ref(false),draft=vue.ref(undefined),detailReady=vue.ref(false);
+ const isDraft=vue.ref(false),draft=vue.ref(undefined),detailReady=vue.ref(false),readonly=vue.computed(()=>!isDraft.value);
  const head={id:'TYPE-1',name:'Database type',api:'DbType',version:'v1',group:'Group',usedBy:[],specific:[],objKind:'order',owner:'DB'};
  let detailRead=async()=>{detailReady.value=true;},pageRead=async(page,size)=>({items:[{api:'field'+page,name:'Field',envelope:false}],total:25,page:Math.min(page,3),size}),runRead=async q=>({items:[{id:'run'+q.page}],total:50,page:Math.min(q.page,5)}),listRead=async q=>({items:[head],total:30,page:Math.min(q.page,3),groups:[],sources:[]});
  const baseline=vue.ref([{api:'a',name:'A'}]);
@@ -28,9 +28,16 @@ for(const kind of ['action','event']){
  };
  const deps={vue,'vue-router':{useRoute:()=>route,useRouter:()=>({replace:({query})=>{route.query=query;return Promise.resolve();}})},'ant-design-vue':{message:{error:e=>errors.push(String(e)),success(){},warning(){}}},'@ant-design/icons-vue':{},'@/api/action':api,'@/api/http':{currentApiContext:()=>ctx,isApiError:()=>false},
  '@/composables/useDrawer':{useDrawer:()=>({})},'@/composables/usePagedQuery':{usePagedQuery:({defaultSize})=>({page:vue.ref(1),size:vue.ref(defaultSize),defaultSize})},'@/composables/useUnsavedGuard':{useUnsavedGuard:()=>f=>f()},'@/stores/confirm':{useConfirmStore:()=>({})},
+ '@/composables/useAdaptivePageSize':{useAdaptivePageSize:()=>({size:vue.ref(10),mode:vue.ref('auto'),ready:vue.ref(true)})},'@/tableColumns':{fitColumns:columns=>columns},
  './parts/useStaticCr': { draftFields: () => ({}), useStaticCr: () => ({ items: vue.ref([]), loading: vue.ref(false), error: vue.ref(''), head: vue.ref(null) }) },
- './parts/useDraftView':{useDraftView:()=>({draft,isDraft,readonly:vue.ref(false),editTip:vue.ref(''),reason:vue.ref('')})},
- '@/mock/paginate':{paginate:(rows,{page,size})=>({items:rows.slice((page-1)*size,page*size),total:rows.length})},'@/mock/actionEvent':{ACTION_TYPES:[],EVENT_TYPES:[],withSystem:x=>x},'@/mock/changes':{},'@/mock/dynamic':{},'@/mock/extsys':{},'@/mock/format':{},'@/theme':{},'@/mock/releases':{},
+ './parts/useDraftView':{useDraftView:()=>({draft,isDraft,readonly,editTip:vue.ref(''),reason:vue.ref('')}),draftOf:()=>undefined,forgetTarget(){}},
+ '@/mock/paginate':{paginate:(rows,{page,size})=>({items:rows.slice((page-1)*size,page*size),total:rows.length})},'@/mock/actionEvent':{ACTION_TYPES:[],EVENT_TYPES:[],withSystem:x=>x},'@/mock/changes':{},'@/mock/dynamic':{},'@/mock/extsys':{extSystemById:()=>undefined},'@/mock/format':{fmtPct:()=>'',fmtInt:()=>''},'@/theme':{GRAY:new Proxy({},{get:()=>'#888'}),STATUS:new Proxy({},{get:()=>'#888'})},'@/mock/releases':{},
+ '@/utils/definitionCode':{createDefinitionCode:(prefix,separator='_')=>`${prefix}${separator}${'0'.repeat(16)}`,isGeneratedCode:value=>/^[a-z]+[_-][0-9a-f]{16}$/.test(String(value)),functionCodeName:()=>undefined},
+ '@/composables/useDefinitionDelete':{useDefinitionDelete:()=>({allowed:vue.ref(false),busy:vue.ref(false),error:vue.ref(''),run(){}})},
+ '@/composables/useAssistantDraft':{useAssistantDraft(){},useAssistantCurrentDefinition(){}},
+ '@/composables/useDebouncedRef':{useDebouncedRef:value=>value},
+ '@/stores/app':{useAppStore:()=>({workspace:{role:'owner'}})},
+ '@/utils/eventOutcome':{eventOutcomeText:()=>''},
  };
  deps['./useDraftEdits']=load('pages/ontology/useDraftEdits.ts',{vue,'@/api/http':deps['@/api/http'],'ant-design-vue':deps['ant-design-vue'],'vue-router':deps['vue-router'],'@/composables/useUnsavedGuard':deps['@/composables/useUnsavedGuard'],'@/stores/confirm':deps['@/stores/confirm']});
  const names=kind==='action'?'ready,cur,LPAGE,lpage,listTotal,params,pq,runs,rq,stats,paramSec,canEdit':'ready,cur,LPAGE,lpage,listTotal,fields,fq,ready,canEdit';
@@ -41,7 +48,8 @@ for(const kind of ['action','event']){
  pageRead=async()=>({items:[{api:'last',envelope:false}],total:25,page:3});q.page.value=99;await tick();assert.equal(q.page.value,3);
  const listHeld=defer();listRead=()=>listHeld.promise;page.lpage.value=2;assert.equal(page.listTotal.value,30);assert.equal(page.cur.value.id,'TYPE-1');listHeld.resolve({items:[],total:30,page:2});await tick();assert.equal(page.cur.value.id,'TYPE-1');
  if(kind==='action'){
-  route.query.tab='runs';await tick();assert.equal(page.stats.value.total,1000,'summary is backend aggregate, not page count');assert.equal(page.runs.value.total,50);
+  route.query.tab='monitor';await tick();assert.equal(page.stats.value.total,1000,'summary is backend aggregate, not page count');
+  route.query.tab='runs';await tick();assert.equal(page.runs.value.total,50);
   const delayed=defer();runRead=()=>delayed.promise;page.rq.page.value=2;assert.equal(page.runs.value.total,50);delayed.resolve({items:[{id:'run2'}],total:50,page:2});await tick();assert.equal(page.runs.value.items[0].id,'run2');
   detailReady.value=false;const editDetail=defer();detailRead=async()=>{await editDetail.promise;detailReady.value=true;};draft.value={id:'CR-1'};isDraft.value=true;assert.equal(page.ready.value,false);assert.equal(page.canEdit.value,false,'incomplete edit baseline cannot be edited');editDetail.resolve();await tick();assert.equal(page.canEdit.value,true);
   page.paramSec.update('a',{api:'a',name:'Unsaved'});const before=page.paramSec.rows.value;q.page.value=2;await tick();assert.equal(page.paramSec.rows.value,before,'paging retains draft working buffer');assert.equal(page.paramSec.rows.value[0].data.name,'Unsaved');

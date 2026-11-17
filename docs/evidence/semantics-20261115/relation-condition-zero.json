@@ -1,0 +1,122 @@
+{
+  "path": "/api/ontology/v1/business-conditions/BC-b2938aae534f2dcc654f07d3/evaluate",
+  "status": 200,
+  "at": "2026-11-15T06:45:03.465Z",
+  "body": {
+    "kind": "relation",
+    "field": null,
+    "evidenceKey": "relation:329c8e38a4381876f654040e2e63e276423bf6e2678271610d008572d9a1d454",
+    "operator": "gte",
+    "expected": 1,
+    "truth": "false",
+    "reason": null,
+    "fact": {
+      "status": "observed",
+      "value": 0,
+      "dataType": "integer",
+      "label": "工单所属设备",
+      "relation": "L-0001",
+      "measure": "count",
+      "rangeTotal": 0,
+      "matched": 0,
+      "pages": 1,
+      "match": {},
+      "observedAt": "2026-11-15T06:45:03.456147+00:00",
+      "sources": [
+        {
+          "objectType": "oa_795827e4",
+          "readMode": "sql",
+          "sourceType": "PostgreSQL",
+          "table": "office_business_assets",
+          "readAt": "2026-11-15 14:45:03"
+        },
+        {
+          "objectType": "ot_795827e4",
+          "readMode": "sql",
+          "sourceType": "PostgreSQL",
+          "table": "office_business_tickets",
+          "readAt": "2026-11-15 14:45:03"
+        }
+      ],
+      "complete": true
+    },
+    "condition": "BC-b2938aae534f2dcc654f07d3",
+    "conditionName": "资产已有维修工单",
+    "version": 1,
+    "objectType": "oa_795827e4",
+    "objectId": "OA-aa923ca52642414f214cf703",
+    "observedAt": "2026-11-15T06:45:03.419749+00:00",
+    "sources": [
+      {
+        "objectType": "oa_795827e4",
+        "readMode": "sql",
+        "sourceType": "PostgreSQL",
+        "table": "office_business_assets",
+        "readAt": "2026-11-15 14:45:03"
+      },
+      {
+        "objectType": "oa_795827e4",
+        "readMode": "sql",
+        "sourceType": "PostgreSQL",
+        "table": "office_business_assets",
+        "readAt": "2026-11-15 14:45:03"
+      },
+      {
+        "objectType": "ot_795827e4",
+        "readMode": "sql",
+        "sourceType": "PostgreSQL",
+        "table": "office_business_tickets",
+        "readAt": "2026-11-15 14:45:03"
+      }
+    ],
+    "facts": {
+      "relation:329c8e38a4381876f654040e2e63e276423bf6e2678271610d008572d9a1d454": {
+        "status": "observed",
+        "value": 0,
+        "dataType": "integer",
+        "label": "工单所属设备",
+        "relation": "L-0001",
+        "measure": "count",
+        "rangeTotal": 0,
+        "matched": 0,
+        "pages": 1,
+        "match": {},
+        "observedAt": "2026-11-15T06:45:03.456147+00:00",
+        "sources": [
+          {
+            "objectType": "oa_795827e4",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "office_business_assets",
+            "readAt": "2026-11-15 14:45:03"
+          },
+          {
+            "objectType": "ot_795827e4",
+            "readMode": "sql",
+            "sourceType": "PostgreSQL",
+            "table": "office_business_tickets",
+            "readAt": "2026-11-15 14:45:03"
+          }
+        ],
+        "complete": true
+      }
+    },
+    "complete": true,
+    "globalDependencyObjectTypes": [
+      "oa_795827e4",
+      "ot_795827e4"
+    ],
+    "conditionCodes": [
+      "BC-b2938aae534f2dcc654f07d3"
+    ],
+    "definitionVersions": [
+      {
+        "id": "BC-b2938aae534f2dcc654f07d3",
+        "version": 1
+      }
+    ],
+    "sourceDefinition": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+    "semanticsVersion": 2,
+    "observationId": "CO-3bace45dad6d4b52bc2c261820705cdc"
+  }
+}

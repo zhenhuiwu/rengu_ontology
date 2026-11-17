@@ -92,6 +92,8 @@ class AdminUserOut(ApiModel):
     last_login: DateTimeMin | None = Field(None, validation_alias=AliasChoices("last_login_at", "lastLogin"))
     created_at: DisplayDate | None = Field(None, validation_alias=AliasChoices("joined_on", "createdAt"))
     pending_approvals: int = 0
+    login_enabled: bool | None = None
+    must_change_password: bool | None = None
     lock_version: int
 
 

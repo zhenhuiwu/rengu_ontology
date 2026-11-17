@@ -2,16 +2,18 @@
 
 import json
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select, text
 
+from app.core import clock
 from app.db.session import get_session
 from app.main import app
-from app.modules.qa import chain, intent, stream
+from app.modules.qa import chain, dynamic_ctx, intent, stream
 from app.modules.qa.llm import FakeLLM, get_llm
 from app.modules.qa.models import QaTurn, QaTurnEvent
-from tests.qa_access_support import seed_qa_access
+from tests.qa_access_support import seed_qa_access, use_transaction_local_reader
 
 SID = "S0001"
 SQL = "```sql\nselect count(*) as \"门店数\" from store s where s.big_region = '华东';\n```"
@@ -33,8 +35,9 @@ def parse_sse(raw: str) -> list[dict]:
 
 
 @pytest.fixture
-async def qa(users, client, session):
+async def qa(users, client, session, monkeypatch):
     await seed_qa_access(users)
+    use_transaction_local_reader(monkeypatch, session)
     # 403 只读问题：本测试内把空间 1 的成员提成 editor（只在测试事务里，结束回滚）
     await users.execute(
         text("UPDATE ontology_member SET role='editor' WHERE ontology_id=1 AND role='viewer'")
@@ -56,7 +59,9 @@ async def qa(users, client, session):
     app.dependency_overrides[get_session] = _plain
     app.dependency_overrides[chain.get_qa_conn] = _conn
     app.dependency_overrides[chain.qa_conn_opener] = lambda: _open
-    yield client
+    # New answers must postdate the fixture metadata, even with the test clock frozen.
+    with clock.frozen(clock.now() + timedelta(seconds=1)):
+        yield client
     for k in (chain.get_qa_conn, chain.qa_conn_opener, get_llm):
         app.dependency_overrides.pop(k, None)
 
@@ -292,7 +297,7 @@ async def test_action_catalog_comes_from_capabilities(users, session, monkeypatc
 
 async def _action_turn(qa, monkeypatch, mode: str) -> str:
     async def fake_catalog(_s, _u, _r=None):  # 卡片策略来自能力目录
-        return [{**CATALOG[0], "policy": {"mode": mode, "aiAllowed": True}}]
+        return [{**CATALOG[0], "version": "v1", "policy": {"mode": mode, "aiAllowed": True}}]
 
     async def fake_dry(_s, _u, a):
         return {"passed": True, "checked": 1, "failed": []}
@@ -300,14 +305,19 @@ async def _action_turn(qa, monkeypatch, mode: str) -> str:
     async def fake_policy(_s, _code):
         return {"mode": mode, "aiAllowed": True}
 
+    async def fake_target(_s, _u, _question, proposal, _catalog):
+        # These tests isolate staging HTTP; governed target resolution has separate S5 coverage.
+        return {**proposal, "objId": "S1", "objLabel": "上海一店"}, None
+
     monkeypatch.setattr(intent, "action_catalog", fake_catalog)
     monkeypatch.setattr(intent, "dry_run", fake_dry)
     monkeypatch.setattr(intent, "action_policy", fake_policy)
+    monkeypatch.setattr(dynamic_ctx, "resolve_action_target", fake_target)
     use_llm(
-        '```json\n{"action": {"type": "ACT01", "objId": "S1", "objLabel": "一店", '
-        '"params": {"amount": 5}}}\n```'
+        '```json\n{"action": {"type": "ACT01", "target": {"by": "id", "value": "S1", '
+        '"quote": "编号S1的上海一店"}, "params": {"amount": 5}, "reason": "测试暂存"}}\n```'
     )
-    r = await qa.post(f"/api/qa/v1/sessions/{SID}/turns", json={"question": "给上海一店发放优惠券"})
+    r = await qa.post(f"/api/qa/v1/sessions/{SID}/turns", json={"question": "给编号S1的上海一店发放优惠券"})
     assert r.status_code == 202, r.text
     return r.json()["turn"]["id"]
 
@@ -323,7 +333,11 @@ async def test_stage_turn_action_never_auto_executes(qa, monkeypatch):
 
     async def fake_stage(self, body):
         seen.append(body)
-        return _Run(), True
+        run = _Run()
+        run.action_type_code = body.type_id
+        run.obj_kind, run.obj_id = body.obj_kind, body.obj_id
+        run.params_text, run.alert_id = body.params, None
+        return run, True
 
     async def fake_detail(self, run):
         return {"id": run.code, "status": "待确认"}

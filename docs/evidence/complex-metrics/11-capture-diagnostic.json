@@ -1,0 +1,39 @@
+{
+  "status": 200,
+  "data": {
+    "items": [
+      {
+        "at": "2026-11-07 14:44:00",
+        "by": "admin",
+        "cr": "CR-0021",
+        "ver": "v2",
+        "change": "保存：关系粒度与扇出验收",
+        "release": "v2026.11.3",
+        "executionUnavailable": {
+          "code": "METRIC_VERSION_UNAVAILABLE",
+          "message": "指标字段没有当前公开的受控映射"
+        },
+        "status": "生效中",
+        "canRollback": false,
+        "rollbackUnavailable": "当前生效版本"
+      },
+      {
+        "at": "2026-11-07 14:30:00",
+        "by": "admin",
+        "cr": "CR-0020",
+        "ver": "v1",
+        "change": "保存：关系粒度与扇出验收",
+        "release": "v2026.11.2",
+        "executionUnavailable": {
+          "code": "METRIC_VERSION_UNAVAILABLE",
+          "message": "指标字段没有当前公开的受控映射"
+        },
+        "status": "已替代",
+        "canRollback": true
+      }
+    ],
+    "total": 2,
+    "page": 1,
+    "size": 20
+  }
+}

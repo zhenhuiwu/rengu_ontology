@@ -1,0 +1,111 @@
+{
+  "items": [
+    {
+      "id": "GT-6beaafdbb12dbf3de1dfcbdf",
+      "name": "办公位置变更分析验收-1115",
+      "owner": "U010001",
+      "eventType": "office.asset.changed",
+      "enabled": false,
+      "version": 3,
+      "definition": {
+        "name": "办公位置变更分析验收-1115",
+        "enabled": false,
+        "filters": {
+          "object.name": {
+            "op": "eq",
+            "value": "双账号维修验收打印机-1115"
+          }
+        },
+        "template": {
+          "goal": "核对本次变更设备的当前位置和版本，使用实际办公资产记录核实事件，报告数据来源与读取时间。只查询并交付分析报告，不修改任何业务数据。",
+          "mode": "plan",
+          "scope": [],
+          "deadline": null,
+          "acceptance": null,
+          "deliverable": "report",
+          "requiredWork": null,
+          "officeRequirement": null
+        },
+        "eventType": "office.asset.changed",
+        "businessKey": "objectId",
+        "watchFields": [
+          "location"
+        ],
+        "windowSeconds": 600,
+        "maxStartsPerWindow": 100
+      },
+      "retired": false,
+      "lastError": null
+    },
+    {
+      "id": "GT-533d61e5a9be591f1f08cd4f",
+      "name": "办公故障持续跟进 · 实际链路验收",
+      "owner": "U010001",
+      "eventType": "office.asset.changed",
+      "enabled": true,
+      "version": 2,
+      "definition": {
+        "name": "办公故障持续跟进 · 实际链路验收",
+        "enabled": true,
+        "filters": {
+          "object.health": {
+            "op": "eq",
+            "value": "fault"
+          }
+        },
+        "template": {
+          "goal": "为发生故障的这台办公设备持续推进维修：先计算已发布的办公设备故障数量和位置缺失数量指标，调用办公台账异常评估函数，再启动办公异常核查流程；根据实际结果建立工单并指派可办理人员，等待真实维修反馈和人工验收，返修后继续原目标，验收通过后关单。",
+          "mode": "auto",
+          "scope": [
+            {
+              "objectIds": [
+                "${objectId}"
+              ],
+              "collection": null,
+              "objectType": "office.asset"
+            }
+          ],
+          "deadline": null,
+          "acceptance": {
+            "op": "eq",
+            "kind": "office_ticket",
+            "field": null,
+            "match": {},
+            "query": {},
+            "metric": null,
+            "measure": "count",
+            "outcome": "closed",
+            "version": null,
+            "assetIds": [
+              "${objectId}"
+            ],
+            "assignee": null,
+            "children": [],
+            "expected": null,
+            "objectId": null,
+            "priority": "normal",
+            "objectType": null,
+            "maxGapSeconds": 120,
+            "durationSeconds": 60,
+            "intervalSeconds": 60,
+            "freshnessSeconds": 300
+          },
+          "deliverable": "business",
+          "officeRequirement": null
+        },
+        "eventType": "office.asset.changed",
+        "businessKey": "objectId",
+        "watchFields": [
+          "health"
+        ],
+        "windowSeconds": 600,
+        "maxStartsPerWindow": 100
+      },
+      "retired": false,
+      "lastError": null
+    }
+  ],
+  "total": 2,
+  "page": 1,
+  "size": 20
+}

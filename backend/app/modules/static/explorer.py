@@ -14,8 +14,6 @@ import json
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum as PyEnum
-from functools import lru_cache
-from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -48,45 +46,22 @@ DISPLAY_FIELDS = {
     "order": "seq",
 }
 
-SEED_FILE = Path(__file__).parent / "seeds" / "explorer_meta.json"
-
-
-# ---------------------------------------------------------------- seed：属性标记 / 口径变体
-
-
-def _seed_props() -> dict[str, dict[str, Obj]]:
-    return json.loads(SEED_FILE.read_text("utf-8"))["properties"]
-
-
 def default_flags(obj: str, p: Obj, ontology_id: int | None = None) -> Obj:
-    """一条属性的标记初始值（p 是 OBJECT_PROPS 的一行）。
-
-    通用默认：主键 / 标题 prominent 且可搜索；数值和日期可排序（设计稿 §4）；整数 format=int。
-    seed 文件里登记过的对象类型只按文件开 filterable / list_visible（和前端现有分面、列一致）；
-    没登记的类型给一套能用的默认：枚举 / 布尔可筛选，主键 + 维度属性列表展示。
-    """
-    seeded = _seed_props() if ontology_id == 1 else {}
+    """通用显示默认值，显式属性定义优先。"""
     typ = p["type"]
     key_prop = bool(p.get("pk") or p.get("title"))
     out: Obj = {
         "visibility": "prominent" if key_prop else "normal",
         "searchable": key_prop,
-        "filterable": False,
+        "filterable": typ in {"enum", "boolean"},
         "sortable": typ in RANGE_TYPES,
-        "list_visible": False,
+        "list_visible": bool(p.get("pk") or p.get("dim")),
         "list_width": None,
         "format": "int" if typ == "integer" else None,
         "unit": None,
         "backing_column": None,
     }
-    if obj in seeded:
-        over = dict(seeded[obj].get(p["api"], {}))
-        if "backing" in over:
-            out["backing_column"] = over.pop("backing")
-        out.update(over)
-    else:
-        out["filterable"] = typ in {"enum", "boolean"}
-        out["list_visible"] = bool(p.get("pk") or p.get("dim"))
+    out.update({col: p[key] for key, col in DISPLAY_FIELDS.items() if key in p})
     if out["visibility"] == "hidden":  # 设计稿 §4 约束：hidden 时这三项无效
         out.update(filterable=False, sortable=False, list_visible=False)
     if p.get("sensitive"):  # 敏感属性不做分面（取值会泄露明文），PDE 定
@@ -96,20 +71,9 @@ def default_flags(obj: str, p: Obj, ontology_id: int | None = None) -> Obj:
     return out
 
 
-@lru_cache
-def _seed_orders(path: Path) -> dict[str, dict[str, int]]:
-    props = json.loads(path.read_text("utf-8")) if path.is_file() else {}
-    return {obj: {p["api"]: n for n, p in enumerate(rows)} for obj, rows in props.items()}
-
-
 def snapshot_flags(obj: str, p: Obj, order: int, ontology_id: int | None = None) -> Obj:
-    """旧快照缺少显示标记时只用初始定义补齐，不能借用当前表的标记。"""
-    initial_order = (
-        _seed_orders(get_settings().seeds_json_dir / "static" / "OBJECT_PROPS.json")
-        if ontology_id == 1
-        else {}
-    )
-    out = {**default_flags(obj, p, ontology_id), "seq": initial_order.get(obj, {}).get(p["api"], order)}
+    """旧快照缺少显示标记时使用通用默认值及快照顺序。"""
+    out = {**default_flags(obj, p, ontology_id), "seq": order}
     out.update({col: p[key] for key, col in DISPLAY_FIELDS.items() if key in p})
     if out["visibility"] == "hidden":
         out.update(filterable=False, sortable=False, list_visible=False)

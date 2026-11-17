@@ -154,8 +154,9 @@ async function remove() {
 .composition-sources { display:grid; gap:16px; }
 .composition-source-grid { display:grid; grid-template-columns: 1fr 2fr 1fr; gap:0 16px; }
 .composition-source-grid :deep(.ant-form-item) { margin-bottom:12px; }
-.composition-fields { overflow:auto; }
-.composition-field { display:grid; grid-template-columns: 170px minmax(170px,1fr) 126px 160px 56px; align-items:center; gap:12px; padding:8px 0; min-width:790px; border-bottom:var(--border); }
+.composition-fields { min-width:0; }
+.composition-field { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1fr) 48px; align-items:center; gap:8px; padding:8px 0; min-width:0; border-bottom:var(--border); }
+.composition-field > * { min-width:0; }
 .composition-field small { display:block; font-size:var(--fs-12); }
 .composition-field-head { color:var(--g8); font-size:var(--fs-12); }
 .composition-table-input { width:calc(100% - 82px); }

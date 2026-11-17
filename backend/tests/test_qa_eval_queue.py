@@ -241,7 +241,7 @@ async def test_recovery_fails_orphan_and_queue_job_without_losing_progress(durab
             await s.commit()
         assert await job.recover_interrupted_runs() == 1
         assert await job.recover_interrupted_runs() == 0
-        await job._background(response.id)  # 迟到交付不能把失败改回运行中或完成。
+        await job._background(response.id, ontology_id=actor.ontology_id)  # 迟到交付不能把失败改回运行中或完成。
         async with factory() as s:
             run = await s.scalar(select(QaEvalRun).where(QaEvalRun.code == response.id))
             assert run.status == RunStatus.failed and run.passed == 1

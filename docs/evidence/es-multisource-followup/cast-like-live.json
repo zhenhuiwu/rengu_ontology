@@ -1,0 +1,126 @@
+{
+  "policyRestored": true,
+  "session": "S0004",
+  "text-like": {
+    "question": "开始新的问题：只查MirrorDeviceObservation中state以wa开头的记录，使用CAST(state AS TEXT) LIKE 'wa%'，显示record_id和state，不限时间，不关联其他对象。",
+    "turn": {
+      "id": "S0004-T001",
+      "kind": "answer",
+      "time": "2026-11-07 00:22:44",
+      "question": "开始新的问题：只查MirrorDeviceObservation中state以wa开头的记录，使用CAST(state AS TEXT) LIKE 'wa%'，显示record_id和state，不限时间，不关联其他对象。",
+      "answer": {
+        "card": "table",
+        "text": "查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。",
+        "basis": {
+          "perm": "已按行级权限过滤",
+          "notes": [
+            "数据直接查询 Elasticsearch，未复制到平台镜像。"
+          ],
+          "scope": "",
+          "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+          "timeRange": "未限定",
+          "sessionCaliber": null
+        },
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": "M1-NEW",
+              "c1": "warning"
+            }
+          ],
+          "paged": false,
+          "title": "开始新的问题：只查MirrorDeviceObservati",
+          "total": 1,
+          "columns": [
+            {
+              "key": "c0",
+              "title": "记录编号",
+              "dataType": "text"
+            },
+            {
+              "key": "c1",
+              "title": "状态",
+              "dataType": "text"
+            }
+          ],
+          "summary": "共 1 行"
+        },
+        "dataAsOf": null,
+        "dataSources": [
+          {
+            "mode": "native",
+            "index": "rengu-es-multisource-mw5485sf",
+            "readMode": "native",
+            "objectType": "MirrorDeviceObservation",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-001"
+          }
+        ]
+      },
+      "pinnable": true
+    },
+    "body": "使用/\n操作中心/\n智能助手\n智能助手\n新建会话\n历史会话4\n全部时间\n今天\n开始新的问题：只查MirrorDevic\n仅查询MirrorDeviceObser\n新会话\n仅查询MirrorDeviceObser\n2026-11-07 00:22:44\n开始新的问题：只查MirrorDeviceObservation中state以wa开头的记录，使用CAST(state AS TEXT) LIKE 'wa%'，显示record_id和state，不限时间，不关联其他对象。\na\n查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。\n记录编号\t状态\n\n \n\t\n \n\nM1-NEW\twarning\n数据来源Elasticsearch\n发送"
+  },
+  "limited-cast": {
+    "question": "开始新的问题：只查MirrorDeviceObservation，将state先转换为VARCHAR(2)（只保留前两个字符），再LIKE 'wa'，显示record_id和state，不限时间。必须保留这个两字符截断条件，如果当前来源不支持请明确说明，不要直接对未截断的state执行LIKE 'wa'。",
+    "turn": {
+      "id": "S0004-T001",
+      "kind": "answer",
+      "time": "2026-11-07 00:22:44",
+      "question": "开始新的问题：只查MirrorDeviceObservation中state以wa开头的记录，使用CAST(state AS TEXT) LIKE 'wa%'，显示record_id和state，不限时间，不关联其他对象。",
+      "answer": {
+        "card": "table",
+        "text": "查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。",
+        "basis": {
+          "perm": "已按行级权限过滤",
+          "notes": [
+            "数据直接查询 Elasticsearch，未复制到平台镜像。"
+          ],
+          "scope": "",
+          "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+          "timeRange": "未限定",
+          "sessionCaliber": null
+        },
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": "M1-NEW",
+              "c1": "warning"
+            }
+          ],
+          "paged": false,
+          "title": "开始新的问题：只查MirrorDeviceObservati",
+          "total": 1,
+          "columns": [
+            {
+              "key": "c0",
+              "title": "记录编号",
+              "dataType": "text"
+            },
+            {
+              "key": "c1",
+              "title": "状态",
+              "dataType": "text"
+            }
+          ],
+          "summary": "共 1 行"
+        },
+        "dataAsOf": null,
+        "dataSources": [
+          {
+            "mode": "native",
+            "index": "rengu-es-multisource-mw5485sf",
+            "readMode": "native",
+            "objectType": "MirrorDeviceObservation",
+            "sourceType": "Elasticsearch",
+            "datasourceId": "DS-001"
+          }
+        ]
+      },
+      "pinnable": true
+    },
+    "body": "使用/\n操作中心/\n智能助手\n智能助手\n新建会话\n历史会话4\n全部时间\n今天\n开始新的问题：只查MirrorDevic\n仅查询MirrorDeviceObser\n新会话\n仅查询MirrorDeviceObser\n2026-11-07 00:22:44\n开始新的问题：只查MirrorDeviceObservation中state以wa开头的记录，使用CAST(state AS TEXT) LIKE 'wa%'，显示record_id和state，不限时间，不关联其他对象。\na\n查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。\n记录编号\t状态\n\n \n\t\n \n\nM1-NEW\twarning\n数据来源Elasticsearch\n开始新的问题：只查MirrorDeviceObservation，将state先转换为VARCHAR(2)（只保留前两个字符），再LIKE 'wa'，显示record_id和state，不限时间。必须保留这个两字符截断条件，如果当前来源不支持请明确说明，不要直接对未截断的state执行LIKE 'wa'。\na\n原问题尚未确认保存\n复制原问题\n恢复到输入框\n会话已同步，未确认原问题已保存（修复后的查询改变了来源、输出字段、统计或筛选条件，不能作为等价查询执行，请明确原问题（ES_QUERY_UNSUPPORTED））；请核对历史后再发送。\n发送"
+  }
+}

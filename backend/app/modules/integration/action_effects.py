@@ -12,6 +12,7 @@ import time
 import httpx
 from sqlalchemy import or_, select
 
+from app.common.ontology import uses_unscoped_identity
 from app.common.outbox import OutboxEvent, emit
 from app.core import clock
 from app.core.errors import AppError
@@ -156,7 +157,7 @@ async def retain_effects(session, user, run, definition, event_type):
         if data is None or data["when"] != event_type:
             continue
         source = f"{run.code}:{run.type_version}:{index}"
-        if run.ontology_id != 1:
+        if not uses_unscoped_identity(run.ontology_id):
             source = f"{run.ontology_id}:{source}"
         identity = "effect:" + hashlib.sha256(source.encode()).hexdigest()[:56]
         if effect["kind"] == "事件":

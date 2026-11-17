@@ -1,6 +1,6 @@
 import { API_BASE, ApiError, parseError } from './http';
 
-export interface AuthUser { code: string; name: string; account: string }
+export interface AuthUser { code: string; name: string; account: string; role?: string; mustChangePassword?: boolean; functionPermissions?: Record<string, string> }
 export interface AuthSession { authenticated: true; user: AuthUser }
 
 async function authRequest<T>(path: string, body?: unknown): Promise<T> {
@@ -44,7 +44,7 @@ export function clearSessionStorage() {
     try {
       const storage = getStorage();
       for (const key of Object.keys(storage)) {
-        if (key !== 'ui-vue:chrome' && /^(ui-vue:|ontology:assistant|obj-search:last:)/.test(key)) storage.removeItem(key);
+        if (key !== 'ui-vue:chrome' && /^(ui-vue:|ontology:assistant|ontology:build-conversation:|obj-search:last:)/.test(key)) storage.removeItem(key);
       }
     } catch { /* Storage can be unavailable in privacy mode. */ }
   }

@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import ConfigDict, Field, field_validator
 from sqlalchemy import and_, exists, func, or_, select
 
+from app.common.ontology import uses_unscoped_identity
 from app.common.auth import check_func, resolve_user, row_filter
 from app.common.context import check_writable
 from app.common.object_identity import identity_rows, row_identity_column, row_source, source_columns
@@ -402,7 +403,7 @@ async def validate_requeue(session, user, event, row):
             from app.modules.dynamic.rules_models import RuleHit
 
             source = f"{event.code}\0{route['rule_code']}"
-            if event.ontology_id != 1:
+            if not uses_unscoped_identity(event.ontology_id):
                 source = f"{event.ontology_id}\0{source}"
             hit_code = "RH-" + hashlib.sha256(source.encode()).hexdigest()[:60]
             existing = await session.scalar(select(RuleHit.id).where(RuleHit.code == hit_code))
@@ -410,7 +411,7 @@ async def validate_requeue(session, user, event, row):
             from app.modules.dynamic.models import ActionRun
 
             identity = [event.code, route["action_type"]]
-            if event.ontology_id != 1:
+            if not uses_unscoped_identity(event.ontology_id):
                 identity.insert(0, event.ontology_id)
             key = "evt-" + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
             existing = await session.scalar(select(ActionRun.id).where(ActionRun.idem_key == key))

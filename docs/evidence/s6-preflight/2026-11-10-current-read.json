@@ -1,0 +1,290 @@
+{
+  "revision": 1,
+  "checkedAt": "2026-11-10T14:38:09.157Z",
+  "selectedPilot": {
+    "ontologyId": 6,
+    "name": "平台—装备已发布快照关联完整性",
+    "formalRelease": "v2026.11.47",
+    "relation": {
+      "id": "L-0001",
+      "from": "PltPlatform",
+      "to": "EqpEquipment",
+      "fromProp": "equip_id",
+      "toProp": "equip_id",
+      "nullable": false,
+      "card": "N : 1"
+    },
+    "inputMode": "current",
+    "historicalReadingIncluded": false,
+    "registeredFunctionsRequired": [],
+    "budget": {
+      "logicalReads": 8,
+      "maxRowsPerRead": 200,
+      "deadlineMinutesFromFirstClaim": 15
+    }
+  },
+  "verified": {
+    "integrity": {
+      "ontologyId": 6,
+      "relationId": "L-0001",
+      "currentCapturedOnly": true,
+      "historicalReadingIncluded": false,
+      "source": {
+        "objectType": "PltPlatform",
+        "total": 59,
+        "loaded": 59,
+        "primaryKey": "platform_id",
+        "missingPrimaryKey": 0
+      },
+      "target": {
+        "objectType": "EqpEquipment",
+        "total": 9,
+        "loaded": 9,
+        "primaryKey": "equip_id",
+        "missingPrimaryKey": 0,
+        "duplicateRelationKeys": 0
+      },
+      "relation": {
+        "nullable": false,
+        "missingForeignKeys": 0,
+        "unmatchedForeignKeys": 0
+      },
+      "evidence": [
+        {
+          "objectType": "PltPlatform",
+          "readMode": "sql",
+          "sourceType": "PostgreSQL",
+          "table": "sim_plt_platform",
+          "readAt": "2026-11-10 22:21:03"
+        },
+        {
+          "objectType": "EqpEquipment",
+          "mode": "cdc",
+          "status": "succeeded",
+          "bindingVersion": 1,
+          "bindingSignature": "301b4932a7ecfd62d5d7e7f991fb6ec5de9dd4a0c330d00e3107607ac0013afd",
+          "dataVersion": 12270,
+          "scanId": 22,
+          "mirrorRunId": 22,
+          "mirrorCompleteness": "full",
+          "deletionsAligned": true,
+          "baselinePending": false,
+          "readAt": "2026-11-10 22:21:03",
+          "dataUpdatedAt": "2026-11-06 08:38:07",
+          "dataCheckedAt": "2026-11-06 08:38:07",
+          "dataPublishedAt": "2026-11-06 08:38:07",
+          "cdc": {
+            "mode": "cdc",
+            "phase": "reconnecting",
+            "captureMode": "trigger",
+            "enabled": true,
+            "generation": "25877bd9f3734e0fa0795f5f49ae986a",
+            "lastSourceEventAt": "2026-11-05 19:46:17",
+            "lastObservedAt": "2026-11-10 22:20:19",
+            "lastAppliedAt": "2026-11-06 08:38:07",
+            "heartbeatAt": "2026-11-10 22:20:21",
+            "pendingCount": 0,
+            "pendingAckCount": 0,
+            "restartRequired": false,
+            "lastObservedEventId": 920,
+            "appliedCount": 902
+          }
+        }
+      ],
+      "consistency": [
+        {
+          "mode": "shared_local_snapshot",
+          "localIsolation": "repeatable_read",
+          "crossSourceSnapshot": false
+        },
+        {
+          "mode": "shared_local_snapshot",
+          "localIsolation": "repeatable_read",
+          "crossSourceSnapshot": false
+        }
+      ]
+    },
+    "functionManifestAudit": [
+      {
+        "id": "FN-1030-001",
+        "version": "v1.0.3",
+        "requiredByPilot": false,
+        "executed": false,
+        "sourceValid": true,
+        "codeSha256": "f405f73d314637974b71acba42f3bed5cdf7b9bc967939d0c9aa849399c06a35",
+        "inputs": [
+          {
+            "name": "bearing_mdeg",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          },
+          {
+            "name": "sensor_lon_udeg",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          },
+          {
+            "name": "sensor_lat_udeg",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          },
+          {
+            "name": "range_m",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          },
+          {
+            "name": "passive_cep_dm",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          }
+        ],
+        "defaults": [],
+        "outputSchema": {},
+        "outputAnnotation": "Any"
+      },
+      {
+        "id": "FN-1030-002",
+        "version": "v1.0.0",
+        "requiredByPilot": false,
+        "executed": false,
+        "sourceValid": true,
+        "codeSha256": "edfd4149a74e9eacb0001d2928537afc1dc107e9e9c07a56a4d4f68950c4958c",
+        "inputs": [
+          {
+            "name": "carrier_range_m",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          },
+          {
+            "name": "carrier_on_patrol",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          },
+          {
+            "name": "uav_energy_pct",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          }
+        ],
+        "defaults": [],
+        "outputSchema": {},
+        "outputAnnotation": "Any"
+      },
+      {
+        "id": "FN-1030-003",
+        "version": "v1.0.0",
+        "requiredByPilot": false,
+        "executed": false,
+        "sourceValid": true,
+        "codeSha256": "22b222d0e6355ed9dfcb16dbdc08113e3a7354905bc231caee11d256e1fa5e9b",
+        "inputs": [
+          {
+            "name": "distance_m",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          },
+          {
+            "name": "speed_kn_x10",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          }
+        ],
+        "defaults": [],
+        "outputSchema": {},
+        "outputAnnotation": "Any"
+      },
+      {
+        "id": "FN-1030-004",
+        "version": "v1.0.1",
+        "requiredByPilot": false,
+        "executed": false,
+        "sourceValid": true,
+        "codeSha256": "fe0df930098c4cadf67ddc392e490b2a02738268960fbd3c0085407dd55a547b",
+        "inputs": [
+          {
+            "name": "depth_m_x100",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          },
+          {
+            "name": "scan_range_m",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          },
+          {
+            "name": "acoustic_confidence_pct",
+            "annotation": "Any",
+            "schema": {},
+            "required": true
+          }
+        ],
+        "defaults": [],
+        "outputSchema": {},
+        "outputAnnotation": "Any"
+      }
+    ],
+    "formalRelationMatchedCurrent": true
+  },
+  "limits": {
+    "crossRequestAtomicSnapshot": false,
+    "sourceFreshness": "装备CDC处于reconnecting，仅核验已发布捕获数据；不证明源库实时健康",
+    "returnValuesExecuted": false
+  },
+  "deploymentBlocks": [
+    {
+      "path": "/api/ontology/v1/workspaces/current",
+      "bearerStatus": 403
+    },
+    {
+      "path": "/api/ontology/v1/releases/current",
+      "bearerStatus": 403
+    },
+    {
+      "path": "/api/ontology/v1/functions",
+      "bearerStatus": 403
+    },
+    {
+      "path": "/api/ontology/v1/machine/objects:query",
+      "objectType": "FederatedDeviceSituation",
+      "status": 422,
+      "code": "ES_QUERY_UNSUPPORTED",
+      "reason": "默认或追加_id排序被拒"
+    },
+    {
+      "path": "/api/qa/v1/mcp",
+      "tool": "qa_ask",
+      "status": 500,
+      "requestId": "7a2dc8aa7e6f47d4ad5f56044425a839",
+      "reason": "当前运行服务内部错误，未在本轮重启或部署"
+    }
+  ],
+  "credentials": {
+    "secretStoredInEvidence": false,
+    "temporaryKeysRevoked": true,
+    "revocationChecks": [
+      {
+        "ontologyId": 12,
+        "revokedCredentialHttpStatus": 401
+      },
+      {
+        "ontologyId": 6,
+        "revokedCredentialHttpStatus": 401
+      }
+    ],
+    "functionsAllowlistEmpty": true,
+    "ownAdminSessionLoggedOut": true
+  }
+}

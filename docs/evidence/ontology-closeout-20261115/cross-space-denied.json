@@ -1,0 +1,13 @@
+[
+  {
+    "path": "/api/ontology/v1/workspaces/current",
+    "status": 404,
+    "at": "2026-11-14T16:31:10.294Z",
+    "body": {
+      "code": "NOT_FOUND",
+      "message": "本体工作空间不存在",
+      "details": null,
+      "requestId": "02242241ee7a47b69a1e8851def43bb7"
+    }
+  }
+]

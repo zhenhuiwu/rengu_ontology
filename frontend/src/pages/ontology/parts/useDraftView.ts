@@ -6,7 +6,7 @@
  *       useDraftView('dimension', () => cur.value.id)；维度和码表共用 'dimension'，id 不重复（如 format、order_status）。
  *       useDraftView('knowledge', () => cur.value.id)；draftOf('knowledge', 'K-018') 取业务知识条目所在草稿单。
  * 规则：已发布版只读；改定义只有“发起变更”一个入口，进入变更草稿后编辑按钮才可用；
- * 有草稿的对象默认看已发布版（问数用的就是这一版），?view=draft 切到草稿。
+ * 定义管理默认呈现待处理修改，版本参数继续兼容原链接和完成操作后的跳转。
  */
 import { computed, reactive, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
@@ -93,10 +93,10 @@ export function useDraftView(kind: TargetKind, targetId: () => string) {
   const draft = computed(() => draftOf(kind, targetId()));
   const { readonly, reason } = useReadonly();
   // 查看历史版本时整页只读：不进草稿，编辑和发起变更都置灰
-  const isDraft = computed(() => !readonly.value && !!draft.value && route.query.view === 'draft');
+  const isDraft = computed(() => !readonly.value && !!draft.value && route.query.view !== 'published');
   const canEdit = computed(() => isDraft.value);
   const editTip = computed(() => (readonly.value ? reason.value : isDraft.value ? '' : '已发布版本只读，请先发起变更'));
-  const setView = (v: 'published' | 'draft') => router.replace({ query: { ...route.query, view: v === 'draft' ? 'draft' : undefined } });
+  const setView = (v: 'published' | 'draft') => router.replace({ query: { ...route.query, view: v } });
 
   /**
    * 新建变更单或加入已有变更单，然后切到草稿视图；返回变更单号。

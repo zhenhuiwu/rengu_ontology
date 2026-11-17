@@ -1,0 +1,52 @@
+{
+  "backendTestsRun": false,
+  "policies": [
+    {
+      "ontology": 10,
+      "revision": 12,
+      "resources": 0
+    },
+    {
+      "ontology": 14,
+      "revision": 9,
+      "resources": 0
+    },
+    {
+      "ontology": 15,
+      "revision": 4,
+      "resources": 0
+    }
+  ],
+  "workers": [
+    {
+      "ontology": 1,
+      "workersPaused": true
+    },
+    {
+      "ontology": 8,
+      "workersPaused": true
+    },
+    {
+      "ontology": 10,
+      "workersPaused": true
+    }
+  ],
+  "removedEmptySessions": [
+    "S0001",
+    "S0002",
+    "S0003"
+  ],
+  "sourceObject": {
+    "id": "1",
+    "name": "fixture-device-1",
+    "score": 10
+  },
+  "machineCleanup": {
+    "keyRevoked": true,
+    "accountRevoked": true,
+    "bindingRemoved": true,
+    "scopeCount": 0,
+    "grantedObjects": 0
+  },
+  "passed": true
+}

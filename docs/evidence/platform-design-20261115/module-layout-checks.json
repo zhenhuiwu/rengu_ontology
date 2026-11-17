@@ -1,0 +1,168 @@
+[
+  {
+    "key": "objects",
+    "path": "/build/ontology/object-types",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "对象类型"
+  },
+  {
+    "key": "functions",
+    "path": "/build/ontology/functions",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "函数"
+  },
+  {
+    "key": "users",
+    "path": "/admin/system/users",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "账号信息",
+    "afterWorkspaceRebuild": true
+  },
+  {
+    "key": "metrics",
+    "path": "/build/ontology/metrics",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "指标口径"
+  },
+  {
+    "key": "connections",
+    "path": "/build/data/connections",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "数据连接"
+  },
+  {
+    "key": "rules",
+    "path": "/build/ontology/rules",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "规则与自动化"
+  },
+  {
+    "key": "actions",
+    "path": "/use/ops/actions",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "动作中心"
+  },
+  {
+    "key": "releases",
+    "path": "/build/ontology/releases",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "变更与发布"
+  },
+  {
+    "key": "governance",
+    "path": "/admin/system/governance",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "数据治理"
+  },
+  {
+    "key": "audit",
+    "path": "/admin/system/audit",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "审计日志"
+  },
+  {
+    "key": "knowledge",
+    "path": "/build/ontology/glossary",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "业务知识"
+  },
+  {
+    "key": "relations",
+    "path": "/build/ontology/link-types",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "关系类型"
+  },
+  {
+    "key": "events",
+    "path": "/build/ontology/event-types",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "事件类型"
+  },
+  {
+    "key": "roles",
+    "path": "/admin/system/roles",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "角色与权限"
+  },
+  {
+    "key": "interfaces",
+    "path": "/build/ontology/interfaces",
+    "errors": [],
+    "viewport": 1600,
+    "scroll": 1600,
+    "height": 1000,
+    "viewportHeight": 1000,
+    "bodyFont": "13px",
+    "heading": "对象接口"
+  }
+]

@@ -6,6 +6,10 @@ import ts from 'typescript';
 import { parse, compileScript } from '@vue/compiler-sfc';
 
 const source = readFileSync(new URL('../src/pages/admin/apiKeyCopy.ts', import.meta.url), 'utf8');
+const keyPage = readFileSync(new URL('../src/pages/admin/ApiKeys.vue', import.meta.url), 'utf8');
+assert.match(keyPage, /aria-label="按密钥状态筛选"/);
+assert.match(keyPage, /@click="statusF = status"/);
+assert.match(keyPage, /<details class="ak-advanced"/);
 const exports = {};
 runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports });
 const { canCopyKeyWorkspace } = exports;

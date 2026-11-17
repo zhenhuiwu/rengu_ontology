@@ -30,7 +30,7 @@ from app.modules.data.schemas import (
 from app.modules.data.secrets import decrypt_password, encrypt_password
 
 # 常量与 mock datasources.ts 一致（tests 校验和 seeds/json/system/*.json 相同）
-DS_TYPES = [t.value for t in DsType]
+DS_TYPES = [t.value for t in DsType if connector.supports(t.value)]
 DS_DEFAULT_PORT: dict[str, int] = {
     DsType.postgresql.value: 5432,
     DsType.dm8.value: 5236,
@@ -44,10 +44,10 @@ KB_MODES = ["oracle", "pg", "mysql"]
 ERP_SYSTEMS = ["用友 NC Cloud", "金蝶云·星空", "SAP S/4HANA"]
 META = DsMeta(
     types=DS_TYPES,
-    default_port=DS_DEFAULT_PORT,
+    default_port={kind: port for kind, port in DS_DEFAULT_PORT.items() if connector.supports(kind)},
     dm_compat=DM_COMPAT,
-    kb_modes=KB_MODES,
-    erp_systems=ERP_SYSTEMS,
+    kb_modes=[],
+    erp_systems=[],
 )
 
 
@@ -63,15 +63,19 @@ class IntrospectFailed(AppError):
     status_code, code, message = 502, "INTROSPECT_FAILED", "连接源库失败"
 
 
+def require_supported(kind: DsType) -> None:
+    if not connector.supports(kind.value):
+        raise RealConnectUnavailable(
+            f"当前尚未适配 {kind.value}，请选择已支持的数据源类型",
+            details={"reason": "unsupported", "type": kind.value},
+        )
+
+
 def _require_real(kind: DsType, config: dict[str, Any]) -> None:
+    require_supported(kind)
     if not connector.permitted(kind.value, config):
         message = "数据源主机未列入允许访问的地址，或无法安全解析；请联系管理员检查连接配置" if connector.real_connect_enabled() else "真实数据源连接已关闭，请联系管理员启用后重试"
         raise RealConnectUnavailable(message, details={"reason": "not_allowed" if connector.real_connect_enabled() else "disabled"})
-    if not connector.supports(kind.value):
-        raise RealConnectUnavailable(
-            f"暂不支持真实连接 {kind.value}（缺驱动），未执行测试",
-            details={"reason": "unsupported", "type": kind.value},
-        )
 
 
 def to_out(d: Datasource, runs=None) -> DatasourceOut:
@@ -98,7 +102,7 @@ def to_out(d: Datasource, runs=None) -> DatasourceOut:
             cron_text=d.sync_cron_text,
             window=d.sync_window,
             cursor_field=d.sync_cursor_field,
-            next_run=d.sync_next_run if d.type not in (DsType.dm8, DsType.mysql) or d.mirror_schedule_actor else None,
+            next_run=d.sync_next_run if d.type in (DsType.dm8, DsType.mysql) and d.mirror_schedule_actor else None,
             mirror_schedule_enabled=bool(d.type in (DsType.dm8, DsType.mysql) and d.mirror_schedule_actor and d.sync_next_run),
         ),
         runs=[
@@ -137,6 +141,42 @@ def _type_fields(body: DatasourceCreate | DatasourceUpdate | DsTestIn) -> dict[s
     }
 
 
+def _legacy_metadata_values(ds: Datasource, body: DatasourceUpdate) -> dict[str, Any]:
+    fields = {
+        "host": "host", "port": "port", "database": "database", "user": "username", "ssl": "ssl",
+        "compat_mode": "compat_mode", "database_mode": "database_mode", "erp_system": "erp_system",
+        "app_id": "app_id", "mode": "sync_mode", "cron": "sync_cron",
+    }
+    changed = body.password or any(
+        field in body.model_fields_set
+        and (getattr(body, field) if field != "port" or body.port is not None else ds.port)
+        != getattr(ds, attribute)
+        for field, attribute in fields.items()
+    )
+    if changed:
+        raise RealConnectUnavailable(
+            "此历史连接类型尚未适配，只能维护名称和负责人，或改为已支持的类型",
+            details={"reason": "unsupported", "type": ds.type.value},
+        )
+    return {"name": body.name, "owner": body.owner if "owner" in body.model_fields_set else ds.owner}
+
+
+def _sync_values(ds: Datasource, body: DatasourceUpdate) -> tuple[DsSyncMode, str]:
+    retyped = body.type != ds.type
+    mode = body.mode if "mode" in body.model_fields_set else ds.sync_mode
+    if retyped and "mode" not in body.model_fields_set:
+        mode = DsSyncMode.manual
+    cron = body.cron if retyped or "cron" in body.model_fields_set else ds.sync_cron
+    if body.type in (DsType.postgresql, DsType.elasticsearch):
+        if mode == DsSyncMode.manual:
+            if retyped or {"mode", "cron"} & body.model_fields_set:
+                return mode, "-"
+            return mode, cron
+        if retyped or (mode, cron) != (ds.sync_mode, ds.sync_cron):
+            raise AppError("该数据源不支持同步计划或 CDC", code="MIRROR_SCHEDULE_INVALID", status_code=422)
+    return mode, cron
+
+
 async def run_test(kind: DsType, config: dict[str, Any]) -> ConnectionTestResult:
     _require_real(kind, config)
     return await connector.test_real(kind.value, config)
@@ -163,8 +203,14 @@ class DatasourceService:
         return await self.tables.page_for(ds.id, kw, page, schema=ds.database.strip() if ds.type in (DsType.dm8, DsType.mysql) and ds.database.strip() else None)
 
     async def create(self, body: DatasourceCreate, *, actor: str) -> Datasource:
+        from app.modules.data.managed_storage import is_local_platform_pg
         from app.modules.data.mirror_scheduler import next_slot
-        next_run = next_slot(body.mode, body.cron) if body.type in (DsType.dm8, DsType.mysql) else None
+        require_supported(body.type)
+        port_val = body.port or DS_DEFAULT_PORT[body.type.value]
+        mirrorable = body.type in (DsType.dm8, DsType.mysql) or (
+            body.type == DsType.postgresql and not is_local_platform_pg(body.host, port_val, body.database)
+        )
+        next_run = next_slot(body.mode, body.cron) if mirrorable else None
         code = f"DS-{await self.repo.max_code_no() + 1:03d}"
         ds = Datasource(
             code=code,
@@ -198,13 +244,23 @@ class DatasourceService:
     async def update(self, code: str, body: DatasourceUpdate, *, actor: str) -> Datasource:
         from app.modules.data.mirror_scheduler import next_slot
         ds = await self.get(code)
+        legacy = not connector.supports(body.type.value)
+        metadata = None
+        if legacy:
+            if body.type != ds.type:
+                require_supported(body.type)
+            metadata = _legacy_metadata_values(ds, body)
+        else:
+            if body.type != ds.type and not body.password:
+                raise PasswordRequired()
+            mode, cron = _sync_values(ds, body)
         # Changing connection settings never implicitly starts or broadens a CDC subscription.
         # Lock subscriptions before the source row, matching the consumer's lock order.
         from sqlalchemy import select
         from app.modules.data.external_cdc import schema_ready, publish_metadata, now
         from app.modules.data.models import ExternalCdcSubscription
         cdc_subs = []
-        if await schema_ready(self.session):
+        if not legacy and await schema_ready(self.session):
             codes = list(await self.session.scalars(select(ExternalCdcSubscription.object_code).where(
                 ExternalCdcSubscription.datasource_code == code).order_by(ExternalCdcSubscription.object_code)))
             from app.db.dialects import get_adapter
@@ -226,6 +282,8 @@ class DatasourceService:
                 raise AppError(
                     "旧名称映射尚在使用，请先通过变更单将来源改为连接编号", code="DS_IN_USE", status_code=409
                 )
+        if metadata is not None:
+            return await self.repo.update(ds, metadata)
         values: dict[str, Any] = {
             "name": body.name,
             "type": body.type,
@@ -235,15 +293,23 @@ class DatasourceService:
             "username": body.user,
             "ssl": body.ssl if "ssl" in body.model_fields_set else ds.ssl,
             "owner": body.owner,
-            "sync_mode": body.mode,
-            "sync_cron": body.cron,  # 前端编辑只改 sync.mode / sync.cron，cronText 等保持
+            "sync_mode": mode,
+            "sync_cron": cron,
             **_type_fields(body),
         }
-        if body.type in (DsType.dm8, DsType.mysql):
-            next_run = next_slot(body.mode, body.cron)
-            values.update(sync_next_run=next_run, mirror_schedule_actor=actor if next_run else None)
+        from app.modules.data.managed_storage import is_local_platform_pg
+        mirrorable = body.type in (DsType.dm8, DsType.mysql) or (
+            body.type == DsType.postgresql and not is_local_platform_pg(values["host"], values["port"], values["database"])
+        )
+        if mirrorable:
+            unchanged_incremental = mode == DsSyncMode.incremental and body.type == ds.type and (mode, cron) == (ds.sync_mode, ds.sync_cron)
+            if not unchanged_incremental:
+                next_run = next_slot(mode, cron)
+                values.update(sync_next_run=next_run, mirror_schedule_actor=actor if next_run else None)
         else:
             values.update(mirror_schedule_actor=None)
+            if mode == DsSyncMode.manual:
+                values["sync_next_run"] = None
         moved = (ds.type, ds.host, ds.port, ds.username) != (
             values["type"], values["host"], values["port"], values["username"]
         )
@@ -251,7 +317,10 @@ class DatasourceService:
             values["password_enc"] = encrypt_password(body.password)
         elif moved and ds.password_enc:  # 改了地址 / 账号还沿用旧密码，会把密码发到新地址
             raise PasswordRequired()
-        if body.mode != DsSyncMode.cdc:
+        changed_connection = moved or ds.database != values["database"] or ds.ssl != values["ssl"] or body.password
+        if changed_connection:
+            values.update(status=DsStatus.untested, last_test=None)
+        if mode != DsSyncMode.cdc:
             for sub in cdc_subs:
                 sub.enabled, sub.phase, sub.updated_at = False, 'paused', now()
                 sub.lease_owner, sub.lease_until = None, None
@@ -272,6 +341,7 @@ class DatasourceService:
     async def test_saved(self, code: str) -> DsTest:
         """用已保存的配置测试，更新 status / lastTest（前端 testConn：失败不改状态，成功 → 正常）。"""
         ds = await self.get(code)
+        require_supported(ds.type)
         config: dict[str, Any] = {
             "host": ds.host,
             "port": ds.port,
@@ -312,12 +382,13 @@ class DatasourceService:
         返回内省到的表数。
         """
         ds = await self.get(code)
+        require_supported(ds.type)
         if ds.type == DsType.dm8 and not schemas:
             raise AppError("请先选择需要刷新表目录的 schema", code="VALIDATION_FAILED", status_code=422)
         if ds.type == DsType.mysql and not schemas and ds.database.strip():
             schemas = [ds.database.strip()]
-        if ds.type not in (DsType.dm8, DsType.mysql) and schemas is not None:
-            raise AppError("当前仅达梦或 MySQL 数据源支持选择 schema 刷新", code="VALIDATION_FAILED", status_code=422)
+        if ds.type not in (DsType.dm8, DsType.mysql, DsType.postgresql) and schemas is not None:
+            raise AppError("当前仅 PostgreSQL、达梦或 MySQL 数据源支持选择 schema 刷新", code="VALIDATION_FAILED", status_code=422)
         if config is None:
             config = {
                 "host": ds.host,
@@ -383,10 +454,11 @@ class DatasourceService:
 
     async def list_schemas(self, code: str) -> list[str]:
         ds = await self.get(code)
+        require_supported(ds.type)
         if ds.type == DsType.mysql and ds.database.strip():
             return [ds.database.strip()]
-        if ds.type not in (DsType.dm8, DsType.elasticsearch):
-            raise AppError("当前仅达梦或 MySQL 数据源支持选择 schema", code="VALIDATION_FAILED", status_code=422)
+        if ds.type not in (DsType.dm8, DsType.elasticsearch, DsType.postgresql):
+            raise AppError("当前仅 PostgreSQL、达梦、MySQL 或 Elasticsearch 数据源支持选择 schema", code="VALIDATION_FAILED", status_code=422)
         config = {"host": ds.host, "port": ds.port, "database": ds.database, "user": ds.username,
                   "ssl": ds.ssl, "password": decrypt_password(ds.password_enc)}
         _require_real(ds.type, config)
@@ -398,6 +470,7 @@ class DatasourceService:
             raise IntrospectFailed(f"读取 schema 失败：{connector.err_text(error, config['password'])}") from None
 
     async def test_unsaved(self, body: DsTestIn) -> DsTest:
+        require_supported(body.type)
         config: dict[str, Any] = {
             "host": body.host,
             "port": body.port or DS_DEFAULT_PORT[body.type.value],

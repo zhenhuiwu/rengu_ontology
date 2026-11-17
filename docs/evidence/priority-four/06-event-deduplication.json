@@ -1,0 +1,98 @@
+{
+  "hits": {
+    "items": [
+      {
+        "id": "RH-eb363b768f05d2e4745a364c4125598f72a8257f1a766d41c25b707a9d82",
+        "ruleId": "R-001",
+        "at": "2026-11-08 22:40:08",
+        "objKind": "priority4_device_20261108",
+        "objId": "2",
+        "objLabel": "2",
+        "dims": [],
+        "value": "priority_device_amount v1 day/value：20 · priority_device_amount v1 day/prev：10 · priority_device_amount v1 day/wow：1",
+        "threshold": "(metric_value(\"priority_device_amount\", 1, \"day\", \"value\") >= 10.0) AND (metric_value(\"priority_device_amount\", 1, \"day\", \"prev\") >= 5.0) AND (metric_value(\"priority_device_amount\", 1, \"day\", \"wow\") >",
+        "alertId": null,
+        "result": "已去重"
+      },
+      {
+        "id": "RH-892ee1e439abf09f1ef7ac152a320947306ff2f651f733e63a5e169cf1fe",
+        "ruleId": "R-001",
+        "at": "2026-11-08 22:36:37",
+        "objKind": "priority4_device_20261108",
+        "objId": "2",
+        "objLabel": "2",
+        "dims": [],
+        "value": "priority_device_amount v1 day/value：20 · priority_device_amount v1 day/prev：10 · priority_device_amount v1 day/wow：1",
+        "threshold": "(metric_value(\"priority_device_amount\", 1, \"day\", \"value\") >= 10.0) AND (metric_value(\"priority_device_amount\", 1, \"day\", \"prev\") >= 5.0) AND (metric_value(\"priority_device_amount\", 1, \"day\", \"wow\") >",
+        "alertId": null,
+        "result": "已通知"
+      }
+    ],
+    "total": 2,
+    "page": 1,
+    "size": 10
+  },
+  "inbox": {
+    "items": [
+      {
+        "id": "1",
+        "kind": "rule",
+        "objId": "R-001",
+        "hitId": "RH-892ee1e439abf09f1ef7ac152a320947306ff2f651f733e63a5e169cf1fe",
+        "title": "规则通知：观测指标通知验收",
+        "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+        "time": "2026-11-08 22:36:37",
+        "read": true
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "size": 10,
+    "unread": 0
+  },
+  "eventIdempotency": {
+    "status": 200,
+    "data": {
+      "eventId": "priority4-cooldown-device-two-mw7xvj2e",
+      "deduped": true
+    }
+  },
+  "duplicateDelivery": {
+    "eventId": "priority4-cooldown-device-two-mw7xvj2e",
+    "outcome": "已投递",
+    "summary": "订阅投递：成功 1，人工确认 0，待处理 0，失败/未知 0，跳过 0",
+    "total": 1,
+    "page": 1,
+    "size": 10,
+    "items": [
+      {
+        "id": "18445",
+        "eventId": "priority4-cooldown-device-two-mw7xvj2e",
+        "name": "优先指标规则通知",
+        "state": "delivered",
+        "attempts": 1,
+        "error": null,
+        "errorMessage": null,
+        "result": {
+          "ruleId": "R-001",
+          "ruleVersion": 1,
+          "hitId": "RH-eb363b768f05d2e4745a364c4125598f72a8257f1a766d41c25b707a9d82",
+          "alertId": null,
+          "status": "deduped",
+          "evaluationMode": "current_object",
+          "evaluatedAt": "2026-11-08T14:40:08.146536+00:00",
+          "actionStatus": "not_configured"
+        },
+        "version": 3,
+        "startedAt": "2026-11-08T14:40:08.046587Z",
+        "finishedAt": "2026-11-08T14:40:08.151567Z",
+        "isTest": false,
+        "objectId": "2",
+        "idempotencyKey": "event-1951e76611ce9f80d07b44cd5937be5611d80c0dde6c541c4aa0751806f4061a",
+        "typeVersion": "v3",
+        "ontologyVersion": "v2026.11.7",
+        "subscriptionFilter": "全部"
+      }
+    ]
+  }
+}

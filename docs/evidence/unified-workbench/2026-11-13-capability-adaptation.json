@@ -1,0 +1,58 @@
+{
+  "method": "Read Pydantic schemas and discovery constants only; no API, database or business execution",
+  "goalDecisionKinds": [
+    "clarify",
+    "finish",
+    "inspect_relation",
+    "propose_action",
+    "read_definition",
+    "read_objects",
+    "respond",
+    "search_resources",
+    "verify_goal"
+  ],
+  "goalResourceSections": [
+    "objects",
+    "relations",
+    "actions",
+    "metrics",
+    "functions",
+    "rules",
+    "events"
+  ],
+  "goalObjectReadFields": [
+    "kind",
+    "object_type",
+    "fields",
+    "filters",
+    "object_ids",
+    "purpose"
+  ],
+  "goalVerificationFields": [
+    "object_type",
+    "object_id",
+    "conditions"
+  ],
+  "goalVerificationConditionFields": [
+    "field",
+    "equals"
+  ],
+  "existingAutomationStepKinds": [
+    "action",
+    "function",
+    "branch",
+    "parallel",
+    "foreach",
+    "repeat"
+  ],
+  "officeOperationKinds": [
+    "open_ticket",
+    "assign_ticket",
+    "raise_priority",
+    "close_ticket"
+  ],
+  "officeOutcomeKinds": [
+    "assigned",
+    "closed"
+  ]
+}

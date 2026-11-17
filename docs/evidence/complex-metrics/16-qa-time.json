@@ -1,0 +1,150 @@
+{
+  "steps": [
+    {
+      "elapsedMs": 4115,
+      "turn": {
+        "id": "S0109-T002",
+        "kind": "answer",
+        "time": "2026-11-07 15:03:31",
+        "question": "开始新问题：严格使用已保存指标“关系时间粒度验收”（metric_time_grain_verify）的v1口径，查询2026年10月22日至10月25日（含25日），城市city只选择南京，按日展示金额，给出口径版本和来源。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 4 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [],
+            "scope": "",
+            "caliber": "固定版本指标组合 · 受控确定性执行",
+            "dataMode": "current",
+            "sessionCaliber": null,
+            "definitionVersions": [
+              {
+                "id": "metric_time_grain_verify",
+                "version": "v1",
+                "dataMode": "current",
+                "executionContractDigest": "c48e2bf1418fe41ed1b31b12b303849556b33c2c905a0cb1023e3cbbf4656bb3"
+              }
+            ]
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": "2026-10-22",
+                "c1": "南京",
+                "c2": 19601.6
+              },
+              {
+                "c0": "2026-10-23",
+                "c1": "南京",
+                "c2": 19676.61
+              },
+              {
+                "c0": "2026-10-24",
+                "c1": "南京",
+                "c2": 17008.6
+              },
+              {
+                "c0": "2026-10-25",
+                "c1": "南京",
+                "c2": 11141.84
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：严格使用已保存指标“关系时间粒度验收”（metr",
+            "total": 4,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "日期",
+                "dataType": "text"
+              },
+              {
+                "key": "c1",
+                "title": "城市",
+                "dataType": "text"
+              },
+              {
+                "key": "c2",
+                "align": "right",
+                "title": "关系时间粒度验收"
+              }
+            ],
+            "summary": "共 4 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "table": "store",
+              "readMode": "sql",
+              "objectType": "store",
+              "sourceType": "PostgreSQL"
+            },
+            {
+              "kind": "configured_local",
+              "table": "biz_order",
+              "readMode": "sql",
+              "objectType": "order",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "metricQuery": {
+            "time": {
+              "end": "2026-10-26",
+              "grain": "day",
+              "start": "2026-10-22"
+            },
+            "context": {
+              "mode": "new",
+              "sourceTurnId": null
+            },
+            "filters": [
+              {
+                "op": "=",
+                "value": "南京",
+                "dimension": "city"
+              }
+            ],
+            "metrics": [
+              "metric_time_grain_verify"
+            ],
+            "versions": {
+              "metric_time_grain_verify": "v1"
+            },
+            "dimensions": [
+              "city"
+            ]
+          }
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "e1df2e4d39e9cfd4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "43da5f08371a2af7"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "session": "S0109",
+  "passed": true
+}

@@ -136,6 +136,14 @@ onBeforeUnmount(() => generation++);
     </div>
     <a-alert v-if="error" type="error" show-icon :message="error" />
     <div v-if="plan" class="plan-steps">
+      <details v-if="plan.specification?.verification?.engineering?.some(item => item.readiness !== 'configured')"><summary>待补工程配置</summary>
+        <template v-for="item in plan.specification.verification.engineering" :key="item.objectType">
+          <div v-if="item.readiness !== 'configured'"><strong>{{ item.name || item.objectType }}</strong><p v-for="gap in item.gaps" :key="gap.code">{{ gap.message }}</p></div>
+        </template>
+      </details>
+      <details v-if="plan.coverage?.questions.length"><summary>需求覆盖</summary>
+        <p v-for="item in plan.coverage.questions" :key="item.id">{{ item.question }} · {{ item.state === 'saved' ? '定义已保存' : item.state === 'planned' ? '已纳入构建' : '待补齐' }}<template v-if="item.deferred"> · {{ item.deferred }}</template></p>
+      </details>
       <h3>{{ plan.title }} <small>{{ status[plan.state] || plan.state }} · 修订 {{ plan.lockVersion }}</small></h3>
       <p class="plan-help">逐步审阅后保存定义。每步保存回执持久保留，刷新后可接续。定义变化需重新审阅。</p>
       <article v-for="(step, index) in plan.steps" :key="step.key" class="plan-step">

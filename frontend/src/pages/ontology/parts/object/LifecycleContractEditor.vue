@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { DefinitionProperty } from '@/api/definitionForms';
+import ConditionReferencePicker from '../ConditionReferencePicker.vue';
 
-const props = defineProps<{ value: string; kind: 'guard' | 'effect'; fields: DefinitionProperty[]; stateField: string; params?: { api: string; name: string }[] }>();
+const props = defineProps<{ value: string; kind: 'guard' | 'effect'; fields: DefinitionProperty[]; stateField: string; objectType?:string; params?: { api: string; name: string }[] }>();
+const shared=computed(()=>{try{const data=JSON.parse(props.value);return props.kind==='guard'&&data?.v===2&&!!data.condition;}catch{return false;}});
 const emit = defineEmits<{ 'update:value': [value: string]; problem: [message: string] }>();
 type Row = { field: string; op: string; source: 'value' | 'param'; param: string; type: 'string' | 'number' | 'boolean' | 'null'; value: string | number | boolean | null; values: string[] };
 const rows = ref<Row[]>([]), note = ref(''), legacy = ref(false), hydrating = ref(false);
@@ -32,7 +34,7 @@ const problem = computed(() => {
   return '';
 });
 function encode() {
-  if (legacy.value) return;
+  if (legacy.value || shared.value) return;
   const body = props.kind === 'guard'
     ? { all: rows.value.map(row => ({ field: row.field, op: row.op, ...(!noValue(row) ? { value: isSet(row) ? row.values.map(v => scalar(row, v)) : scalar(row) } : {}) })) }
     : { set: Object.fromEntries(rows.value.map(row => [row.field, row.source === 'param' ? { param: row.param } : { value: scalar(row) }])) };
@@ -42,7 +44,7 @@ function encode() {
 function hydrate() {
   hydrating.value = true;
   let data: Record<string, unknown> | undefined;
-  try { const parsed = JSON.parse(props.value); if (parsed?.v === 1) data = parsed; } catch { /* Existing explanations remain visible until explicitly converted. */ }
+  try { const parsed = JSON.parse(props.value); if (parsed?.v === 1 || props.kind==='guard'&&parsed?.v===2&&parsed.condition) data = parsed; } catch { /* Existing explanations remain visible until explicitly converted. */ }
   legacy.value = !!props.value && props.value !== '—' && !data;
   note.value = typeof data?.note === 'string' ? data.note : legacy.value ? props.value : '';
   const entries = props.kind === 'guard' ? Array.isArray(data?.all) ? data.all : []
@@ -68,8 +70,10 @@ function valueType(row: Row) { row.value = row.type === 'number' ? 0 : row.type 
 <template>
   <div class="lcc">
     <div class="lcc-heading"><span class="fw-600">{{ kind === 'guard' ? '执行条件（全部满足）' : '执行结果（同对象属性）' }}</span>
-      <a-button v-if="!legacy" size="small" @click="add">{{ kind === 'guard' ? '添加条件' : '添加结果' }}</a-button></div>
-    <a-alert v-if="legacy" type="warning" show-icon message="旧说明尚未转换，相关状态迁移将被阻止；其他属性编辑可继续。">
+      <a-button v-if="!legacy&&!shared" size="small" @click="add">{{ kind === 'guard' ? '添加条件' : '添加结果' }}</a-button></div>
+    <ConditionReferencePicker v-if="kind==='guard'" :value="value" :object-type="objectType" @update:value="emit('update:value',$event)" />
+    <div v-if="shared" class="lcc-note"><p>当前迁移复用固定版本的业务条件；使用实际对象属性核验。</p><a-button size="small" @click="emit('update:value','')">改为本地属性条件</a-button></div>
+    <a-alert v-else-if="legacy" type="warning" show-icon message="旧说明尚未转换，相关状态迁移将被阻止；其他属性编辑可继续。">
       <template #description><div class="lcc-note">{{ note }}</div><a-button size="small" @click="convert">保留说明并配置执行规则</a-button></template>
     </a-alert>
     <template v-else>

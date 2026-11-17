@@ -27,15 +27,20 @@ async def _allowed_codes(session, user, kind):
     """Use the root's resource-read decision once per metadata catalog, before count."""
     from app.modules.governance import policy
     from app.modules.static.lineage import identity
+    from app.common.auth import owns_current_workspace
+
+    if owns_current_workspace(session, user):
+        return None
 
     definition = await policy.load_definition(session)
     if not definition["resources"]:
         return None
     graph = await policy.policy_graph(session)
-    states = policy.effective_policies(definition, graph)
+    states = await policy.policy_states(session, definition)
     roles = await policy.policy_roles(session, user)
+    selected = policy.operation_policy(definition, roles, session.info.get("data_purpose"), "read")
     return [node["code"] for node in graph["nodes"] if node["kind"] == kind
-            and policy.decide(definition, states, roles, identity(kind, node["code"]),
+            and policy.decide(selected, states, roles, identity(kind, node["code"]),
                               "read", session.info.get("data_purpose"))["allowed"]]
 
 

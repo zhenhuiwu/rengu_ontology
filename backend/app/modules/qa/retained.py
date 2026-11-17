@@ -9,7 +9,7 @@ from app.common.sql_guard import (
     normalize_read_identifiers,
 )
 from app.core.errors import Forbidden
-from app.modules.governance.policy import enforce, load_definition, policy_graph
+from app.modules.governance.policy import enforce, access_definition, policy_graph
 from app.modules.governance.query_guard import check_sql
 from app.modules.qa import service
 from app.modules.qa.query_context import runtime_fingerprint
@@ -107,7 +107,7 @@ async def authorize_card(session, user, turn, operation):
     if answer.get("metricQuery") and isinstance(versions, list) and versions:
         await authorize_metrics(session, user, turn, versions, operation)
         return
-    if not (await load_definition(session))["resources"]:
+    if not (await access_definition(session, user))["resources"]:
         return
     if getattr(turn.kind, "value", turn.kind) == "denied" or answer.get("card") == "clarify":
         if operation == "read":

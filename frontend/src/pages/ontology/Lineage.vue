@@ -237,8 +237,7 @@ watch([visible, chrome], draw);
           <h3 class="t-14 fw-600">依据</h3><div class="t-12 c-3 num">{{ currentEdge.evidence }}</div>
         </template>
         <template v-else-if="current">
-          <div class="t-12 c-3">{{ kinds[current.kind] ?? current.kind }}</div><h2 class="t-16 fw-600">{{ current.name }}</h2>
-          <div class="t-12 c-3 num">{{ current.code }}</div>
+          <h2 class="t-16 fw-600">{{ current.name }}</h2>
           <template v-if="runtime"><p v-if="current.status">{{ statusLabel[current.status] ?? current.status }}<span v-if="current.at"> · {{ current.at }}</span></p><pre v-if="current.detail && Object.keys(current.detail).length" class="t-12 lineage-runtime-detail">{{ JSON.stringify(current.detail, null, 2) }}</pre></template>
           <h3 class="t-14 fw-600">上下游与依据</h3>
           <div v-for="edge in related" :key="edge.id" class="lineage-reference">
@@ -265,7 +264,7 @@ watch([visible, chrome], draw);
 .lineage-record-option span, .lineage-record-option small { font-size: var(--fs-12); color: var(--g8); }
 .lineage-record-option small { color: var(--g8); }
 .lineage-record-pages { padding: 0 12px; border-top: var(--border); }
-.lineage-detail h2 { margin: 0 0 8px; }
+.lineage-detail h2 { margin: 0 0 var(--space-2); font-size: var(--font-section); line-height: 22px; }
 .lineage-select { flex: 1; min-width: 220px; max-width: 540px; }
 .lineage-body { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 24vw, 360px); grid-template-rows: minmax(0, 1fr); border: var(--border); border-radius: var(--radius); overflow: hidden; }
 .lineage-graph { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -275,7 +274,7 @@ watch([visible, chrome], draw);
 .lineage-legend i { width: 10px; height: 10px; border: 1px solid var(--g8); border-radius: 50%; }
 .lineage-detail { min-height: 0; min-width: 0; padding: 16px; overflow: auto; border-left: var(--border); background: var(--g1); overflow-wrap: anywhere; }
 .lineage-direction { margin: 12px 0; }
-.lineage-detail h3 { margin: 24px 0 12px; }
+.lineage-detail h3 { margin: var(--space-4) 0 var(--space-3); font-size: var(--font-section); line-height: 22px; }
 .lineage-reference { margin-bottom: 16px; }
 .lineage-link { padding: 0; height: auto; white-space: normal; text-align: left; }
 .lineage-issue { margin-top: 12px; }

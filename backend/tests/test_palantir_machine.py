@@ -19,7 +19,7 @@ from tests.test_use_ops_runtime import API, headers, runtime  # noqa: F401
 
 # 运行：pytest -p tests.use_ops_support tests/test_palantir_machine.py
 
-ADMIN = {"X-Demo-As": "U010245"}
+ADMIN = {"X-Demo-As": "U010001"}
 
 
 async def key(client, scopes, binding=None, **extra):
@@ -84,6 +84,55 @@ async def test_machine_execute_scope_and_action_allowlist(runtime, client):  # n
         headers={**other, "X-Ontology-Id": "1"},
     )
     assert no_idem.status_code in (403, 422)
+
+
+async def test_machine_receipt_respects_action_allowlist(runtime, client):  # noqa: F811
+    allowed = await key(client, ["actions:execute", "objects:read"], actionTypes=["ops_local"])
+    original = await execute(client, allowed)
+    assert original.status_code == 201, original.text
+    url = f"{API}/machine/action-runs/{original.json()['runId']}"
+    denied = await key(client, ["actions:execute", "objects:read"], actionTypes=["ops_cross"])
+    result = await client.get(url, headers={**denied, "X-Ontology-Id": "1"})
+    assert result.status_code == 403 and result.json()["details"]["actionType"] == "ops_local"
+    result = await client.get(url, headers={**allowed, "X-Ontology-Id": "1"})
+    assert result.status_code == 200 and result.json()["runId"] == original.json()["runId"]
+
+
+async def test_machine_replays_original_version_after_policy_and_definition_change(runtime, client):  # noqa: F811
+    session, action, _ = runtime
+    auth = await key(client, ["actions:execute", "objects:read"], actionTypes=["ops_local"])
+    first = await execute(client, auth, idem="original-v1", expectedTypeVersion="v1")
+    assert first.status_code == 201, first.text
+    action.version = "v2"
+    await set_policy(session, action, {"mode": "suggest"})
+    replay = await execute(client, auth, idem="original-v1", expectedTypeVersion="v1")
+    assert replay.status_code == 200 and replay.json()["runId"] == first.json()["runId"], replay.text
+    assert replay.json()["typeVersion"] == "v1"
+    typed_conflict = await execute(
+        client, auth, idem="original-v1", expectedTypeVersion="v1", params={"enabled": 1}
+    )
+    assert typed_conflict.status_code == 409 and typed_conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    conflict = await execute(client, auth, idem="original-v1", expectedTypeVersion="v2")
+    assert conflict.status_code == 409 and conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    mismatch = await execute(client, auth, idem="new-v1", expectedTypeVersion="v1")
+    assert mismatch.status_code == 409 and mismatch.json()["code"] == "ACTION_DEFINITION_VERSION_MISMATCH"
+
+
+async def test_machine_idempotency_header_is_validated_at_boundary(runtime, client):  # noqa: F811
+    auth = await key(client, ["actions:execute", "objects:read"], actionTypes=["ops_local"])
+    for invalid in ("bad key", "x" * 81):
+        result = await execute(client, auth, idem=invalid)
+        assert result.status_code == 422, result.text
+
+
+async def test_machine_idempotency_ignores_json_object_key_order(runtime, client):  # noqa: F811
+    auth = await key(client, ["actions:execute", "objects:read"], actionTypes=["ops_cross"])
+    first = await execute(client, auth, type_id="ops_cross", idem="json-order",
+                          params={"enabled": True, "otherStore": "OPS-S01"}, expectedTypeVersion="v1")
+    assert first.status_code == 201, first.text
+    replay = await execute(client, auth, type_id="ops_cross", idem="json-order",
+                           params={"otherStore": "OPS-S01", "enabled": True}, expectedTypeVersion="v1")
+    assert replay.status_code == 200 and replay.json()["runId"] == first.json()["runId"], replay.text
 
 
 async def test_service_account_auto_executes_as_api_principal(runtime, client):  # noqa: F811

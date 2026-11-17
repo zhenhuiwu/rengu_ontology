@@ -18,7 +18,7 @@ function load(path, deps, names, globals = {}) {
   }
   const code = ts.transpileModule(`${source}\nexport { ${names} };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
   const exports = {};
-  runInNewContext(code, { exports, structuredClone, Date, ...globals, require: name => name === 'vue' ? hooks : name.endsWith('.vue') ? {} : deps[name] ?? (() => { throw Error(name); })() });
+  runInNewContext(code, { exports, structuredClone, Date, ...globals, require: name => name === 'vue' ? hooks : name === 'dayjs' ? () => ({ format: () => '' }) : name.endsWith('.vue') ? {} : deps[name] ?? (() => { throw Error(name); })() });
   return exports;
 }
 const context = vue.reactive({ ontologyId: '7', ver: '', dataPurpose: 'analysis' });
@@ -29,7 +29,7 @@ const links = [{ id: 'order_lines', name: '订单行', from: 'Orders', to: 'Line
 const relationProps = vue.reactive({ plan, objects, links, disabled: false });
 const relation = load('pages/ontology/parts/RelationMetricEditor.vue', {
   '@/api/definitionForms': { definitionContext: () => ({ key: contextKey() }), definitionProperties: async () => [{ api: 'id', name: '编号', type: 'string' }, { api: 'amount', name: '金额', type: 'decimal' }] },
-}, 'validation, relationOptions, relation, parent, addJoin, removeJoin, fields, addMeasure', { defineProps: () => relationProps, defineEmits: () => () => {} });
+}, 'validation, relationOptions, relation, parent, addJoin, removeJoin, fields, addMeasure', { defineProps: () => relationProps, defineEmits: () => () => {}, defineExpose: () => {}, dayjs: () => ({ format: () => '' }) });
 await tick();
 assert.equal(relation.validation.value, '');
 assert.equal(relation.relationOptions.value[0].value, 'forward:order_lines');
@@ -61,9 +61,12 @@ query.at.value = '2026-11-07T12:00'; assert.equal('at' in query.buildInput(), fa
 query.snapshot.value = false; await tick(); query.snapshot.value = true; await tick(); assert.equal(query.at.value, '', 'switching to snapshot clears the old cutoff');
 query.snapshot.value = false; query.days.value = 94; await tick(); assert.match(query.validation.value, /1至93天/);
 const before = calls.length; await query.run(); assert.equal(calls.length, before);
-query.days.value = 7; query.metricVersion.value = 'v2'; await tick();
-assert.equal(query.dimensions.value.length, 0); assert.equal(query.groupBy.value.length, 0); assert.equal(query.filters.value.length, 0); assert.deepEqual(Array.from(query.buildInput().groupBy), [], 'no grouping explicitly requests the total');
-await query.run(); assert.equal(calls.at(-1).body.metricVersion, 'v2'); assert.equal(query.dimensions.value[0].id, 'old_region');
+query.days.value = 7; await tick();
+assert.equal(query.dimensions.value[0].id, 'region', 'a day change keeps published dimensions until the query returns discovered ones');
+assert.deepEqual([...query.groupBy.value], ['region']); assert.equal(query.filters.value.length, 3, 'a day change keeps the filters the user already entered');
+query.groupBy.value = []; query.filters.value = []; await tick();
+assert.deepEqual(Array.from(query.buildInput().groupBy), [], 'no grouping explicitly requests the total');
+await query.run(); assert.equal(query.dimensions.value[0].id, 'old_region');
 assert.equal(query.total.value, 95); assert.equal(query.rows.value.length, 1);
 query.page.value = 2; await tick(); assert.equal(calls.at(-1).body.page, 2); assert.equal(query.rows.value[0].date, 'page-2');
 query.pageSize.value = 20; await tick(); assert.equal(query.page.value, 1); assert.equal(calls.at(-1).body.page, 1); assert.equal(calls.at(-1).body.size, 20);
@@ -88,5 +91,5 @@ assert.equal(/rows\.value\.slice|visibleRows|按所选口径定义读取/.test(q
 assert.match(querySource, /:total="total"/); assert.match(querySource, /:disabled="snapshot"/);
 const body = read('pages/ontology/MetricsBody.vue');
 assert.equal(/runTrial|trialMetric|key="trial"/.test(body), false, 'ordinary trial remains hidden');
-assert.match(body, /MetricsQueryDrawer/); assert.match(body, /openQuery\(record.ver\)/);
+assert.match(body, /MetricsQueryDrawer/); assert.match(body, /function openQuery\(\) \{ queryOpen\.value = true; \}/); assert.match(body, /@click="openQuery\(\)"/);
 console.log('Relation metric configuration passed. Forward/reverse published joins, contribution grain, branch removal, typed query filters, server paging, explicit total grouping, snapshot cutoffs, historical definitions, stale results and relationPlan save/delete checked.');

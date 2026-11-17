@@ -72,6 +72,35 @@ assert.equal(fetches.at(-1).options.headers['X-Data-Purpose'], undefined, 'an un
 respond = () => stream(['event: error\ndata: {"code":"SYNTHETIC_FAILED","message":"合成失败"}\n\n'], false, true);
 await bounded(send('终态错误')); assert.match(session.sendError.value, /合成失败/);
 
+for (const [bodyId, headerId, expectedId] of [
+  ['unit-body-request', 'unit-header-request', 'unit-body-request'],
+  [undefined, 'unit-header-request', 'unit-header-request'],
+  [undefined, undefined, null],
+]) {
+  respond = () => {
+    const response = stream([`event: error\ndata: ${JSON.stringify({ code: 'INTERNAL_ERROR', message: '回答失败，请重试', requestId: bodyId })}\n\n`]);
+    if (headerId) response.headers.set('X-Request-ID', headerId);
+    return response;
+  };
+  await assert.rejects(api.askTurnStream('S-TRACE', 'trace only', () => {}), error => {
+    assert.equal(error.code, 'INTERNAL_ERROR'); assert.equal(error.requestId, expectedId);
+    assert.equal(sessions.errText(error), `回答失败，请重试（INTERNAL_ERROR）${expectedId ? `；请求编号：${expectedId}` : ''}`);
+    return true;
+  });
+}
+await select('S-TRACE-RECOVERY');
+respond = () => {
+  const response = stream(['event: error\ndata: {"code":"INTERNAL_ERROR","message":"回答失败，请重试"}\n\n']);
+  response.headers.set('X-Request-ID', 'unit-original-post');
+  return response;
+};
+const tracePosts = posts.length;
+await send('原请求编号应保留');
+assert.match(session.sendError.value, /INTERNAL_ERROR/);
+assert.match(session.sendError.value, /请求编号：unit-original-post/);
+assert.equal(reads.at(-1).options.query.settled, true);
+assert.equal(posts.length, tracePosts, 'a traced backend error still only synchronizes and never repeats the POST');
+
 for (const [name, response] of [
   ['non-sse accepted', () => json(200, output)],
   ['no done', () => stream(['event: status\ndata: {"text":"正在处理"}\n\n'])],

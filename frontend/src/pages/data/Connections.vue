@@ -10,6 +10,7 @@ import { computed, reactive, ref, watch, onScopeDispose } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
+import { fitColumns } from '@/tableColumns';
 import { formatDateTime } from '@/utils/dateTime';
 import InfoTip from '@/components/InfoTip.vue';
 import ObjectMappingModal from '@/pages/ontology/parts/ObjectMappingModal.vue';
@@ -25,7 +26,7 @@ import { useReadonly } from '@/composables/useReadonly';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
 import { paginate, fmtInt, EMPTY } from '@/mock';
 import {
-  DATASOURCES, DS_TYPES, DS_DEFAULT_PORT, DM_COMPAT, KB_MODES, ERP_SYSTEMS, dsTables,
+  DATASOURCES, DS_TYPES, DS_DEFAULT_PORT, DM_COMPAT, dsTables,
   type Datasource, type DsType, type DsStatus, type DsTable,
 } from '@/mock/datasources';
 import { currentApiContext, isApiError } from '@/api/http';
@@ -35,6 +36,7 @@ import {
   isDataReal, queryDatasources, queryDsTables, queryDsRuns, getDatasource, createDatasource, updateDatasource, deleteDatasource,
   testDatasource, testDatasourceParams, listDatasourceSchemas, refreshDatasourceTables, getObjectMirror, listObjectMirrorRuns, getMirrorScheduler, type MirrorRun, type MirrorState, type DatasourceWrite,
   getObjectCdc, probeObjectCdc, planObjectCdc, installObjectCdc, enableObjectCdc, pauseObjectCdc, resumeObjectCdc, consumeObjectCdcOnce, type CdcState, type CdcProbe, type CdcPlan,
+  getDatasourceMeta, type DatasourceMeta,
 } from '@/api/datasources';
 
 const route = useRoute();
@@ -50,6 +52,28 @@ const { readonly, reason } = useReadonly();
 const real = ref(isDataReal());
 const list = ref<Datasource[]>(real.value ? [] : DATASOURCES.map((d) => ({ ...d })));
 const contextKey = () => JSON.stringify(currentApiContext());
+const connectorMeta = ref<DatasourceMeta | null>(null), metaError = ref(''), metaLoading = ref(false);
+let metaSeq = 0;
+const metadataReady = computed(() => !real.value || !!connectorMeta.value);
+const supportedTypes = computed(() => real.value ? connectorMeta.value?.types ?? [] : DS_TYPES);
+const defaultPorts = computed(() => real.value ? connectorMeta.value?.defaultPort ?? {} : DS_DEFAULT_PORT);
+const dmModes = computed(() => real.value ? connectorMeta.value?.dmCompat ?? [] : DM_COMPAT);
+function supportsType(value: DsType) { return supportedTypes.value.includes(value); }
+function unavailableType(value: DsType) { return !DS_TYPES.includes(value) || metadataReady.value && !supportsType(value); }
+async function loadConnectorMeta() {
+  const request = ++metaSeq, key = contextKey();
+  connectorMeta.value = null; metaError.value = '';
+  if (!real.value) return;
+  metaLoading.value = true;
+  try {
+    const value = await getDatasourceMeta();
+    if (request === metaSeq && key === contextKey()) connectorMeta.value = value;
+  } catch (e) {
+    if (request === metaSeq && key === contextKey()) metaError.value = e instanceof Error ? e.message : '连接类型加载失败';
+  } finally { if (request === metaSeq) metaLoading.value = false; }
+}
+watch([contextKey, real], loadConnectorMeta, { immediate: true });
+onScopeDispose(() => { metaSeq++; });
 let listSeq = 0;
 const apiFail = (what: string, e: unknown) => {
   console.error(`[api] 数据连接：${what}失败`, e);
@@ -98,8 +122,15 @@ watch(() => q('ds'), (id) => {
   if (i >= 0) listPage.value = Math.floor(i / LIST_SIZE) + 1;
 }, { immediate: true });
 const tab = computed<string>({
-  get: () => (['params', 'tables', 'sync'].includes(q('tab')) && !(selected.value?.type === 'Elasticsearch' && q('tab') === 'sync') ? q('tab') : 'params'),
+  get: () => {
+    const kind = selected.value?.type;
+    if (kind && supportsType(kind) && q('tab') === 'tables') return 'tables';
+    return kind && supportsType(kind) && ['达梦 DM8', 'MySQL'].includes(kind) && q('tab') === 'sync' ? 'sync' : 'params';
+  },
   set: (v: string) => setQuery({ tab: v === 'params' ? undefined : v }),
+});
+watch([() => selected.value?.id, () => q('tab'), metadataReady], () => {
+  if (selected.value && metadataReady.value && q('tab') && tab.value !== q('tab')) void setQuery({ tab: undefined });
 });
 const select = (id: string) => setQuery({ ds: id });
 
@@ -134,7 +165,7 @@ function editMapping(table: DsTable) { if (!real.value || readonly.value) return
 let tableSeq = 0;
 async function loadTables() {
   const n = ++tableSeq, id = selected.value?.id, key = contextKey();
-  if (!real.value || !id || tab.value !== 'tables') return;
+  if (!real.value || !id || tab.value !== 'tables' || !selected.value || !supportsType(selected.value.type)) return;
   if (realTables.value?.key !== key || realTables.value.id !== id) realTables.value = { id, key, items: [], total: 0 };
   tableLoading.value = true;
   try { const result = await queryDsTables(id, { page: tablePage.value, size: TABLE_SIZE, kw: tableKw.value || undefined });
@@ -148,7 +179,7 @@ watch([() => selected.value?.id, contextKey, tab, tablePage, tableKw], loadTable
 let mappingSeq = 0;
 async function loadMappings() {
   const n = ++mappingSeq, key = contextKey(), id = selected.value?.id; mappings.value = []; mappingError.value = '';
-  if (!real.value || !id || tab.value !== 'tables') return;
+  if (!real.value || !id || tab.value !== 'tables' || !selected.value || !supportsType(selected.value.type)) return;
   try { const rows = await fetchDatasourceMappings(id); if (n === mappingSeq && key === contextKey()) mappings.value = rows; }
   catch (e) { if (n === mappingSeq && key === contextKey()) mappingError.value = `映射加载失败：${e instanceof Error ? e.message : String(e)}`; }
 }
@@ -171,7 +202,7 @@ watch([runsKey, runPage, tab], async () => {
 watch(runsKey, () => { runPage.value = 1; });
 const syncRuns = computed(() => real.value ? loadedRunsKey.value === runsKey() ? realRuns.value : [] : selected.value?.runs ?? []);
 
-const tableCols = computed(() => [
+const tableCols = computed(() => fitColumns([
   { title: 'Schema', dataIndex: 'schema', key: 'schema', width: 110 },
   { title: nativeSource.value ? '索引名' : '表名', dataIndex: 'name', key: 'name', width: 200, ellipsis: true },
   { title: '说明', dataIndex: 'comment', key: 'comment', width: 140, ellipsis: true },
@@ -180,7 +211,7 @@ const tableCols = computed(() => [
   { title: '映射对象类型', key: 'objectType', width: 220, ellipsis: true },
   { title: '配置', key: 'mappingActions', width: 90 },
   { title: '最近更新', key: 'updatedAt', width: 150 },
-].filter(column => !nativeSource.value || column.key !== 'schema'));
+].filter(column => !nativeSource.value || column.key !== 'schema')).map(column => ({ ...column, ellipsis: true })));
 
 const schemaOpen = ref(false), schemaBusy = ref(false), schemas = ref<string[]>([]), chosenSchemas = ref<string[]>([]), schemaTarget = ref('');
 async function openSchemas() {
@@ -332,7 +363,7 @@ function connectionFailure(detail: string) {
   return /^连接失败[：:]/.test(detail) ? detail : `连接失败：${detail}`;
 }
 async function testConn(d: Datasource) {
-  if (readonly.value || testing.value) return;
+  if (readonly.value || testing.value || !supportsType(d.type)) return;
   const context = contextKey();
   const n = listSeq;
   const current = () => context === contextKey() && n === listSeq;
@@ -390,10 +421,19 @@ async function remove(d: Datasource) {
 
 // ---------- 新建 / 编辑（抽屉表单） ----------
 interface Form { name: string; type: DsType; host: string; port: number; database: string; user: string; password: string; compatMode: string; databaseMode: string; erpSystem: string; appId: string; ssl: boolean; owner: string; mode: Datasource['sync']['mode']; cron: string }
-const blank = (): Form => ({ name: '', type: 'PostgreSQL', host: '', port: 5432, database: '', user: '', password: '', compatMode: 'Oracle', databaseMode: 'oracle', erpSystem: ERP_SYSTEMS[0], appId: '', ssl: true, owner: auth.user?.name || auth.user?.account || '', mode: '实时（CDC）', cron: '-' });
+const blank = (): Form => ({ name: '', type: 'PostgreSQL', host: '', port: 5432, database: '', user: '', password: '', compatMode: 'Oracle', databaseMode: '', erpSystem: '', appId: '', ssl: true, owner: auth.user?.name || auth.user?.account || '', mode: '手动', cron: '-' });
 const form = reactive<Form>(blank());
 const formInit = ref('');
 const formMode = computed(() => (q('form') === 'new' || q('form') === 'edit' ? q('form') : ''));
+const connectionLocked = computed(() => !supportsType(form.type));
+const connectionFieldsDisabled = computed(() => connectionLocked.value || readonly.value || saving.value || formTesting.value);
+const metadataMaintenance = computed(() => formMode.value === 'edit' && !!selected.value && form.type === selected.value.type
+  && (!DS_TYPES.includes(form.type) || metadataReady.value && connectionLocked.value));
+const typeOptions = computed(() => {
+  const options: { value:DsType; label:string; disabled?:boolean }[] = supportedTypes.value.map(value => ({value,label:value}));
+  if (formMode.value === 'edit' && selected.value && !supportsType(selected.value.type)) options.unshift({ value:selected.value.type, label:`${selected.value.type}（历史配置）`, disabled:true });
+  return options;
+});
 const formDirty = computed(() => !!formMode.value && JSON.stringify(form) !== formInit.value);
 const guard = useUnsavedGuard(formDirty);
 const workspaceRole = ref('');
@@ -450,7 +490,7 @@ watch([formMode, () => formMode.value === 'edit' ? selected.value?.id : '', cont
   const d = selected.value;
   Object.assign(form, m === 'edit' && d ? {
     name: d.name, type: d.type, host: d.host, port: d.port, database: d.database, user: d.user, password: '',
-    compatMode: d.compatMode ?? 'Oracle', databaseMode: d.databaseMode ?? 'oracle', erpSystem: d.erpSystem ?? ERP_SYSTEMS[0], appId: d.appId ?? '',
+    compatMode: d.compatMode ?? 'Oracle', databaseMode: d.databaseMode ?? '', erpSystem: d.erpSystem ?? '', appId: d.appId ?? '',
     ssl: d.ssl, owner: d.owner, mode: d.sync.mode, cron: d.sync.cron,
   } : blank());
   formInit.value = JSON.stringify(form);
@@ -458,8 +498,11 @@ watch([formMode, () => formMode.value === 'edit' ? selected.value?.id : '', cont
   else { roleSeq++; roleKey = ''; rolePending = false; roleError.value = ''; }
 }, { immediate: true });
 watch(() => form.type, (t, old) => {
-  if (old && form.port === DS_DEFAULT_PORT[old]) form.port = DS_DEFAULT_PORT[t];
+  const port = defaultPorts.value[t];
+  if (old && port && form.port === DS_DEFAULT_PORT[old]) form.port = port;
   if (old && formMode.value === 'new' && mirrorType(t)) { if (t === '达梦 DM8') form.ssl = false; form.mode = '手动'; form.cron = '-'; }
+  if (old && old !== t) form.password = '';
+  if (supportsType(t) && !mirrorType(t)) { form.mode = '手动'; form.cron = '-'; }
   if (t === 'Elasticsearch') { if (formMode.value === 'new') { form.database = '*'; form.ssl = false; } form.mode = '手动'; form.cron = '-'; }
   else if (old === 'Elasticsearch' && formMode.value === 'new' && form.database === '*') form.database = '';
 });
@@ -468,10 +511,12 @@ const openForm = (m: 'new' | 'edit') => setQuery({ form: m });
 const closeForm = async () => { if (saving.value || (formDirty.value && !(await confirmDiscard()))) return; setQuery({ form: undefined }); };
 const formTesting = ref(false);
 async function formTest() {
-  if (formTesting.value) return;
+  if (readonly.value || saving.value || formTesting.value || connectionLocked.value) return;
   const context = contextKey();
   const n = listSeq;
-  const current = () => context === contextKey() && n === listSeq;
+  const input = JSON.stringify([formMode.value, selected.value?.id, form]);
+  const current = () => context === contextKey() && n === listSeq
+    && input === JSON.stringify([formMode.value, selected.value?.id, form]);
   if (!form.host) { message.warning('请先填写主机'); return; }
   const saved = formMode.value === 'edit' ? selected.value : undefined;
   const unchanged = !!saved && form.type === saved.type && form.host === saved.host && form.port === saved.port
@@ -492,11 +537,18 @@ async function formTest() {
   formTesting.value = false;
   message.warning('真实连接测试未启用');
 }
-const writeBody = (): DatasourceWrite => ({
-  name: form.name, type: form.type, host: form.host, port: form.port, database: form.database, user: form.user, password: form.password,
-  compatMode: form.compatMode, databaseMode: form.databaseMode, erpSystem: form.erpSystem, appId: form.appId,
-  ssl: form.ssl, owner: form.owner, mode: form.type === 'Elasticsearch' ? '手动' : form.mode, cron: form.type === 'Elasticsearch' ? '-' : form.cron,
-});
+const writeBody = (): DatasourceWrite => {
+  const saved = selected.value;
+  if (metadataMaintenance.value && saved) return {
+    name:form.name, owner:form.owner, type:saved.type, host:saved.host, port:saved.port, database:saved.database, user:saved.user, password:'',
+    compatMode:saved.compatMode, databaseMode:saved.databaseMode, erpSystem:saved.erpSystem, appId:saved.appId, ssl:saved.ssl, mode:saved.sync.mode, cron:saved.sync.cron,
+  };
+  return {
+    name: form.name, type: form.type, host: form.host, port: form.port, database: form.database, user: form.user, password: form.password,
+    compatMode: form.type === '达梦 DM8' ? form.compatMode : undefined,
+    ssl: form.ssl, owner: form.owner, mode: mirrorType() ? form.mode : '手动', cron: mirrorType() ? form.cron : '-',
+  };
+};
 const saving = ref(false);
 async function saveReal() {
   const context = contextKey();
@@ -525,7 +577,13 @@ async function saveReal() {
   } catch (e) { if (current()) apiFail('保存', e); } finally { saving.value = false; }
 }
 function save() {
-  if (readonly.value || saving.value) return;
+  if (readonly.value || saving.value || formTesting.value) return;
+  if (metadataMaintenance.value && selected.value) {
+    if (!form.name.trim()) { message.warning('请填写名称'); return; }
+    if (real.value) { void saveReal(); return; }
+    Object.assign(selected.value,{name:form.name,owner:form.owner});formInit.value=JSON.stringify(form);void setQuery({form:undefined});return;
+  }
+  if (!metadataReady.value || !supportsType(form.type)) { message.warning('请先加载并选择已支持的连接类型'); return; }
   if (!form.name || !form.host || !form.user || (form.type !== '达梦 DM8' && !form.database)) { message.warning('请填写名称、主机、用户名及所需的数据库'); return; }
   if (mirrorType()) {
     if (form.mode === '定时增量') { message.warning('该同步方式已停用，请改选手动、定时全量或实时（CDC）'); return; }
@@ -533,7 +591,7 @@ function save() {
     if (form.mode !== '手动' && (roleError.value || effectiveRole() !== 'owner')) { message.warning(roleError.value || '只有工作空间所有者可以保存定时全量或实时（CDC）'); return; }
     if (form.mode === '定时全量' && !validCron(form.cron)) { message.warning('定时全量需要有效的五段 Cron，例如 0 * * * *'); return; }
   }
-  if (formMode.value === 'new' && !form.password) { message.warning('请填写密码'); return; }
+  if ((formMode.value === 'new' || selected.value?.type !== form.type) && !form.password) { message.warning('新建或转换连接类型需要填写密码'); return; }
   if (real.value) { void saveReal(); return; }
   const extra = { compatMode: form.type === '达梦 DM8' ? form.compatMode : undefined, databaseMode: form.type === '人大金仓 KingbaseES' ? form.databaseMode : undefined, erpSystem: form.type === 'ERP' ? form.erpSystem : undefined, appId: form.type === 'ERP' ? form.appId : undefined };
   if (formMode.value === 'edit' && selected.value) {
@@ -562,18 +620,19 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 <template>
   <Teleport defer to="#page-extra">
     <a-tooltip :title="reason">
-      <a-button type="primary" :disabled="readonly" @click="openForm('new')">新建连接</a-button>
+      <a-button type="primary" :disabled="readonly || !metadataReady || !supportedTypes.length" @click="openForm('new')">新建连接</a-button>
     </a-tooltip>
   </Teleport>
+  <a-alert v-if="metaError" type="warning" message="连接类型暂时无法加载" :description="metaError" show-icon><template #action><a-button size="small" :loading="metaLoading" @click="loadConnectorMeta">重新加载</a-button></template></a-alert>
   <div class="cn">
     <!-- 左：数据源列表 -->
     <div class="panel cn-list side-list side-list-wide">
       <div class="panel-head">
         <span class="t-16 fw-600">数据源</span>
-        <span class="t-12 c-3">{{ list.filter((d) => d.status === '异常').length }} 个异常</span>
+        <span class="t-12 c-3">{{ list.filter((d) => d.status === '异常' || unavailableType(d.type)).length }} 个需处理</span>
       </div>
       <div class="cn-filter">
-        <a-select v-model:value="type" size="small" class="cn-w140" :options="['全部', ...DS_TYPES].map((v) => ({ value: v, label: v === '全部' ? '全部类型' : v }))" />
+        <a-select v-model:value="type" size="small" class="cn-w140" :options="['全部', ...supportedTypes].map((v) => ({ value: v, label: v === '全部' ? '全部类型' : v }))" />
         <a-input-search v-model:value="kw" size="small" placeholder="名称 / 主机 / 库名或索引" />
       </div>
       <div class="cn-items side-list-items">
@@ -584,7 +643,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
           <span class="cn-item-l1 side-list-row" :title="`${d.name}（${d.type}）· 负责人 ${d.owner} · 最近测试 ${d.lastTest ? d.lastTest.time : '未测试'}`">
             <span class="cn-type t-12">{{ typeShort[d.type] }}</span>
             <span class="t-14 cn-ellip side-list-name">{{ d.name }}</span>
-            <a-badge :status="statusBadge(d.status)" :text="d.status" class="cn-badge" />
+            <a-badge :status="unavailableType(d.type) ? 'default' : statusBadge(d.status)" :text="unavailableType(d.type) ? '未支持' : d.status" class="cn-badge" />
           </span>
         </button>
       </div>
@@ -597,23 +656,24 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <div class="cn-title">
           <span class="t-20 fw-600 c-1 cn-ellip" :title="selected.name">{{ selected.name }}</span>
           <a-tag>{{ selected.type }}</a-tag>
-          <a-badge :status="statusBadge(selected.status)" :text="selected.status" />
-          <span v-if="selected.lastTest" class="t-14 cn-ellip" :class="selected.lastTest.ok ? 'c-2' : 'tl-failed'" :title="selected.lastTest.ok ? '' : selected.lastTest.msg">
+          <a-badge :status="unavailableType(selected.type) ? 'default' : statusBadge(selected.status)" :text="unavailableType(selected.type) ? '当前未支持' : selected.status" />
+          <span v-if="selected.lastTest && !unavailableType(selected.type)" class="t-14 cn-ellip" :class="selected.lastTest.ok ? 'c-2' : 'tl-failed'" :title="selected.lastTest.ok ? '' : selected.lastTest.msg">
             最近测试 <span class="num">{{ selected.lastTest.time }}</span> · {{ selected.lastTest.ok ? `成功，${selected.lastTest.ms} ms` : selected.lastTest.msg }}
           </span>
-          <span v-else class="t-14 c-2">尚未测试连接</span>
+          <span v-else-if="!unavailableType(selected.type)" class="t-14 c-2">尚未测试连接</span>
           <InfoTip :text="`${selected.id} · 负责人 ${selected.owner} · 创建于 ${selected.createdAt} · 映射对象类型 ${selected.objectTypes.length ? selected.objectTypes.join('、') : EMPTY}${selected.note ? '。' + selected.note : ''}`" />
         </div>
         <a-space>
-          <a-tooltip :title="readonly ? reason : !real ? '真实连接测试未启用' : ''"><a-button :disabled="readonly || !real" :loading="testing" @click="testConn(selected)">测试连接</a-button></a-tooltip>
+          <a-tooltip :title="readonly ? reason : !real ? '真实连接测试未启用' : !metadataReady ? '请先加载连接类型' : !supportsType(selected.type) ? '当前类型不提供连接测试' : ''"><a-button :disabled="readonly || !real || !supportsType(selected.type)" :loading="testing" @click="testConn(selected)">测试连接</a-button></a-tooltip>
           <a-tooltip :title="reason"><a-button :disabled="readonly" @click="openForm('edit')">编辑</a-button></a-tooltip>
           <a-tooltip :title="reason"><a-button danger :disabled="readonly" @click="remove(selected)">删除</a-button></a-tooltip>
         </a-space>
       </div>
+      <a-alert v-if="unavailableType(selected.type)" type="warning" message="此连接类型当前未支持" description="历史配置可查询、修改名称与负责人或删除。转换为已支持类型后，可重新配置和测试连接。" show-icon class="cn-refresh-alert" />
       <a-tabs v-model:activeKey="tab" class="cn-tabs">
         <a-tab-pane key="params" tab="连接参数" />
-        <a-tab-pane key="tables" :tab="nativeSource ? '索引' : '库表'" />
-        <a-tab-pane v-if="real && ['达梦 DM8', 'MySQL'].includes(selected.type)" key="sync" tab="同步计划" />
+        <a-tab-pane v-if="supportsType(selected.type)" key="tables" :tab="nativeSource ? '索引' : '库表'" />
+        <a-tab-pane v-if="real && supportsType(selected.type) && ['达梦 DM8', 'MySQL'].includes(selected.type)" key="sync" tab="同步计划" />
       </a-tabs>
       <a-alert v-if="selected.lastTest?.msg.includes('库表清单刷新失败')" type="warning" :message="selected.lastTest.msg" show-icon class="cn-refresh-alert" />
 
@@ -625,7 +685,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
           <a-descriptions-item label="用户名"><span class="num">{{ selected.user }}</span></a-descriptions-item>
           <a-descriptions-item label="密码"><span class="num">••••••••</span><span class="t-12 c-3 cn-gap">已加密保存，不回显</span></a-descriptions-item>
           <a-descriptions-item :label="nativeSource ? 'TLS' : 'SSL'">{{ selected.ssl ? '启用' : '未启用' }}</a-descriptions-item>
-          <a-descriptions-item v-if="selected.type === '达梦 DM8'" label="兼容模式" :span="2">{{ selected.compatMode }}</a-descriptions-item>
+          <a-descriptions-item v-if="selected.type === '达梦 DM8'" label="DM兼容模式" :span="2">{{ selected.compatMode }}</a-descriptions-item>
           <a-descriptions-item v-if="selected.type === '人大金仓 KingbaseES'" label="database_mode" :span="2">{{ selected.databaseMode }}</a-descriptions-item>
           <a-descriptions-item v-if="selected.type === 'ERP'" label="ERP 系统">{{ selected.erpSystem }}</a-descriptions-item>
           <a-descriptions-item v-if="selected.type === 'ERP'" label="应用 ID"><span class="num">{{ selected.appId }}</span></a-descriptions-item>
@@ -633,7 +693,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
           <a-descriptions-item label="连接池">{{ real ? '—' : '最小 2 · 最大 16 · 空闲 10 分钟回收' }}</a-descriptions-item>
           <a-descriptions-item label="超时">{{ real ? '—' : '连接 10 秒 · 查询 300 秒' }}</a-descriptions-item>
           <a-descriptions-item label="读写">只读（数据接入只查询，不写回源库）</a-descriptions-item>
-          <a-descriptions-item :label="nativeSource ? '数据读取' : '数据同步'">{{ nativeSource ? '按读取授权直接查询 Elasticsearch' : '平台后台托管，连接页只负责连接、库表和读取授权' }}</a-descriptions-item>
+          <a-descriptions-item label="接入能力">{{ unavailableType(selected.type) ? '当前版本未提供连接与读取适配' : nativeSource ? '按读取授权直接查询 Elasticsearch' : ['达梦 DM8','MySQL'].includes(selected.type) ? '支持元数据、授权镜像及按对象配置 CDC' : '支持连接测试和元数据；本应用同库表可配置受控读取授权' }}</a-descriptions-item>
         </a-descriptions>
       </div>
 
@@ -645,7 +705,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
           <a-input-search v-model:value="tableKw" size="small" :placeholder="nativeSource ? '索引名 / 说明' : '表名 / 说明'" class="cn-w200" />
         </div>
         <div class="paged-scroll cn-tscroll">
-          <a-table size="small" :row-key="(r: { schema: string; name: string }) => r.schema + '.' + r.name" :columns="tableCols" :data-source="tablesPaged.items" :pagination="false" :scroll="{ x: 1110 }" table-layout="fixed">
+          <a-table size="small" :row-key="(r: { schema: string; name: string }) => r.schema + '.' + r.name" :columns="tableCols" :data-source="tablesPaged.items" :pagination="false" table-layout="fixed">
             <template #bodyCell="{ column, record }">
               <span v-if="column.key === 'name'" class="num c-1">{{ record.name }}</span>
               <span v-else-if="column.key === 'rows'" class="num">{{ record.rows < 0 ? '—' : fmtInt(record.rows) }}</span>
@@ -700,7 +760,6 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
     <p class="cn-cdc-source">{{ cdcObject?.name }} · {{ cdcDetail }}</p>
     <a-alert v-if="cdcErrors[cdcDetail]" type="error" :message="cdcErrors[cdcDetail]" show-icon />
     <template v-if="cdcCurrent">
-      <a-tag v-if="workersPaused" color="warning">本体同步已暂停</a-tag>
       <p v-if="cdcBinlog" class="t-12">只消费已COMMIT的ROW/FULL行镜像；首次一致快照交叠回放到栅栏后发布。日志断档或DDL变化将停止并要求重建基线。</p>
       <a-form-item v-if="cdcBinlog && cdcCurrent.supported" label="此订阅独有的复制 server-id" extra="须不同于源服务器及其他复制客户端，不能复用其他订阅的server-id"><a-input-number v-model:value="mysqlServerId" :min="1" :max="4294967295" :precision="0" :disabled="!!cdcBusy || cdcCurrent.enabled" /></a-form-item>
       <p v-if="cdcCurrent.supported && selected?.sync.mode !== '实时（CDC）'" class="t-12">启用前，请先编辑数据源，将同步方式保存为“实时（CDC）”；保存不会自动安装或启用任何对象。</p>
@@ -779,53 +838,55 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
     :open="!!formMode" :width="'min(560px, 100vw)'" :title="formMode === 'edit' ? `编辑连接 · ${selected?.name ?? ''}` : '新建数据连接'"
     :mask-closable="!saving" :closable="!saving" :keyboard="!saving" @close="closeForm"
   >
-    <a-form layout="vertical" :model="form" class="cn-form">
+    <a-alert v-if="metaError" type="warning" :message="metaError" show-icon><template #action><a-button size="small" :loading="metaLoading" @click="loadConnectorMeta">重新加载</a-button></template></a-alert>
+    <a-form layout="vertical" :model="form" class="cn-form" :disabled="readonly || saving || formTesting">
       <a-form-item label="名称" required><a-input v-model:value="form.name" placeholder="例如：POS 交易库（华东）" /></a-form-item>
+      <a-form-item label="负责人"><a-input v-model:value="form.owner" /></a-form-item>
       <div class="cn-form-row">
-        <a-form-item label="类型" required><a-select v-model:value="form.type" :options="DS_TYPES.map((v) => ({ value: v, label: v }))" /></a-form-item>
-        <a-form-item v-if="form.type === '达梦 DM8'" label="兼容模式（COMPATIBLE_MODE）">
-          <a-select v-model:value="form.compatMode" :options="DM_COMPAT.map((v) => ({ value: v, label: v }))" />
+        <a-form-item label="类型" required><a-select v-model:value="form.type" :options="typeOptions" :loading="metaLoading" :disabled="!metadataReady || readonly || saving || formTesting" /></a-form-item>
+        <a-form-item v-if="form.type === '达梦 DM8'" label="DM兼容模式（COMPATIBLE_MODE）">
+          <a-select v-model:value="form.compatMode" :disabled="connectionFieldsDisabled" :options="dmModes.map((v) => ({ value: v, label: v }))" />
           <div class="t-12 c-3">仅记录数据库已有的兼容模式，不会修改数据库配置。</div>
         </a-form-item>
         <a-form-item v-else-if="form.type === '人大金仓 KingbaseES'" label="database_mode">
-          <a-select v-model:value="form.databaseMode" :options="KB_MODES.map((v) => ({ value: v, label: v }))" />
+          <span>{{ form.databaseMode || '未记录' }}</span>
         </a-form-item>
         <a-form-item v-else-if="form.type === 'ERP'" label="ERP 系统">
-          <a-select v-model:value="form.erpSystem" :options="ERP_SYSTEMS.map((v) => ({ value: v, label: v }))" />
+          <span>{{ form.erpSystem || '未记录' }}</span>
         </a-form-item>
-        <a-form-item v-else :label="form.type === 'Elasticsearch' ? 'TLS' : 'SSL'"><a-switch v-model:checked="form.ssl" /></a-form-item>
+        <a-form-item v-else :label="form.type === 'Elasticsearch' ? 'TLS' : 'SSL'"><a-switch v-model:checked="form.ssl" :disabled="connectionFieldsDisabled" /></a-form-item>
       </div>
-      <a-form-item v-if="form.type === '达梦 DM8'" label="SSL" extra="当前尚不支持验证达梦 TLS；开启时连接测试将被阻止。"><a-switch v-model:checked="form.ssl" /></a-form-item>
+      <a-alert v-if="metadataMaintenance" type="info" message="连接参数暂不可修改" description="可维护名称和负责人，或选择已支持的类型后重新配置连接。" show-icon />
+      <a-form-item v-if="form.type === '达梦 DM8'" label="SSL" extra="当前尚不支持验证达梦 TLS；开启时连接测试将被阻止。"><a-switch v-model:checked="form.ssl" :disabled="connectionFieldsDisabled" /></a-form-item>
       <div class="cn-form-row">
-        <a-form-item :label="form.type === 'ERP' ? '接口域名' : '主机'" required><a-input v-model:value="form.host" placeholder="10.12.8.21" /></a-form-item>
-        <a-form-item label="端口" required><a-input-number v-model:value="form.port" :min="1" :max="65535" class="cn-full" /></a-form-item>
-      </div>
-      <div class="cn-form-row">
-        <a-form-item :label="form.type === 'Elasticsearch' ? '索引范围' : form.type === 'ERP' ? '账套 / 应用' : form.type === '达梦 DM8' ? '限定 Schema（可选）' : '数据库'" :required="form.type !== '达梦 DM8'" :extra="form.type === '达梦 DM8' ? '填写后只使用该 Schema，名称大小写须与源端一致；留空时在库表页面选择。' : undefined"><a-input v-model:value="form.database" :placeholder="form.type === 'Elasticsearch' ? '*' : undefined" /></a-form-item>
-        <a-form-item v-if="form.type === 'ERP'" label="应用 ID"><a-input v-model:value="form.appId" /></a-form-item>
-        <a-form-item v-else label="负责人"><a-input v-model:value="form.owner" /></a-form-item>
+        <a-form-item :label="form.type === 'ERP' ? '接口域名' : '主机'" required><a-input v-model:value="form.host" :disabled="connectionFieldsDisabled" placeholder="10.12.8.21" /></a-form-item>
+        <a-form-item label="端口" required><a-input-number v-model:value="form.port" :disabled="connectionFieldsDisabled" :min="1" :max="65535" class="cn-full" /></a-form-item>
       </div>
       <div class="cn-form-row">
-        <a-form-item label="用户名" required><a-input v-model:value="form.user" /></a-form-item>
-        <a-form-item label="密码" :required="formMode === 'new'">
-          <a-input-password v-model:value="form.password" :placeholder="formMode === 'edit' ? '不修改请留空' : ''" autocomplete="new-password" />
+        <a-form-item :label="form.type === 'Elasticsearch' ? '索引范围' : form.type === 'ERP' ? '账套 / 应用' : form.type === '达梦 DM8' ? '限定 Schema（可选）' : '数据库'" :required="form.type !== '达梦 DM8'" :extra="form.type === '达梦 DM8' ? '填写后只使用该 Schema，名称大小写须与源端一致；留空时在库表页面选择。' : undefined"><a-input v-model:value="form.database" :disabled="connectionFieldsDisabled" :placeholder="form.type === 'Elasticsearch' ? '*' : undefined" /></a-form-item>
+        <a-form-item v-if="form.type === 'ERP'" label="应用 ID"><a-input v-model:value="form.appId" disabled /></a-form-item>
+      </div>
+      <div class="cn-form-row">
+        <a-form-item label="用户名" required><a-input v-model:value="form.user" :disabled="connectionFieldsDisabled" /></a-form-item>
+        <a-form-item label="密码" :required="formMode === 'new' || selected?.type !== form.type">
+          <a-input-password v-model:value="form.password" :disabled="connectionFieldsDisabled" :placeholder="formMode === 'new' ? '输入连接密码' : '连接类型、地址或账号变更时请重新填写'" autocomplete="new-password" />
         </a-form-item>
       </div>
       <div v-if="form.type === '达梦 DM8' || form.type === 'MySQL'" class="cn-form-row">
         <a-form-item label="同步方式" :help="syncModeHelp || undefined" :validate-status="form.mode === '定时增量' || roleError ? 'warning' : undefined">
-          <a-select v-model:value="form.mode" :options="mirrorModeOptions" />
+          <a-select v-model:value="form.mode" :disabled="connectionFieldsDisabled" :options="mirrorModeOptions" />
         </a-form-item>
         <a-form-item v-if="form.mode === '定时全量'" label="Cron" required><a-input v-model:value="form.cron" placeholder="0 * * * *" /></a-form-item>
       </div>
-      <p class="t-12 c-3">保存后密码加密保存，不再显示。</p>
+      <p v-if="!connectionLocked" class="t-12 c-3">保存后密码加密保存，不再显示。</p>
     </a-form>
     <template #footer>
       <div class="cn-foot">
-        <a-tooltip :title="!real ? '真实连接测试未启用' : ''"><a-button :disabled="!real || readonly" :loading="formTesting" @click="formTest">测试连接</a-button></a-tooltip>
+        <a-tooltip :title="!real ? '真实连接测试未启用' : !metadataReady ? '请先加载连接类型' : connectionLocked ? '当前类型不提供连接测试' : ''"><a-button :disabled="!real || readonly || saving || connectionLocked" :loading="formTesting" @click="formTest">测试连接</a-button></a-tooltip>
         <a-space>
           <span v-if="formDirty" class="t-12 c-2">有未保存的修改</span>
-          <a-button @click="closeForm">取消</a-button>
-          <a-button type="primary" :loading="saving" :disabled="readonly" @click="save">保存</a-button>
+          <a-button :disabled="saving" @click="closeForm">取消</a-button>
+          <a-button type="primary" :loading="saving" :disabled="readonly || formTesting || (!supportsType(form.type) && !metadataMaintenance)" @click="save">保存</a-button>
         </a-space>
       </div>
     </template>

@@ -81,6 +81,7 @@ class AuthCredential(Base):
     __tablename__ = "auth_credential"
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sys_user.id"), primary_key=True)
     password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
 
 class AuthSession(Base):

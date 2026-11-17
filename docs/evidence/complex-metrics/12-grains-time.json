@@ -1,0 +1,1197 @@
+{
+  "steps": [
+    {
+      "name": "new-v3-contract",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_grain_verify",
+          "version": "v3",
+          "formula": "stores + COALESCE(ordersA, 0) + COALESCE(ordersB, 0)",
+          "rows": [
+            {
+              "date": "当前",
+              "value": "2668"
+            }
+          ],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [],
+            "measures": [
+              "stores",
+              "ordersA",
+              "ordersB"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "crId": null,
+          "definitionVersion": "v3",
+          "dataMode": "current",
+          "executionContractDigest": "d8891f187c82aa3f00eaef42cecca72b61ab349d2c7db8611746ba72b0317053",
+          "total": 1,
+          "page": 1,
+          "size": 10
+        }
+      }
+    },
+    {
+      "name": "cross-state-exclusive-rejected",
+      "result": {
+        "status": 422,
+        "data": {
+          "code": "METRIC_RELATION_INVALID",
+          "message": "关系数据违反身份唯一性、声明基数或贡献粒度，请修正来源或显式分配方式",
+          "details": {
+            "reason": "RELATION_GRAIN_MULTIPLE_GROUPS"
+          },
+          "requestId": "0063d572958347bc9cf007660ef3fdf8"
+        }
+      }
+    },
+    {
+      "name": "explicit-per-group",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_allocation_verify",
+          "version": "v1",
+          "formula": "stores",
+          "rows": [
+            {
+              "date": "当前",
+              "value": "80",
+              "dimensions": {
+                "orderState": "已取消"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "80",
+              "dimensions": {
+                "orderState": "已签收"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "80",
+              "dimensions": {
+                "orderState": "待支付"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "80",
+              "dimensions": {
+                "orderState": "待出库"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "80",
+              "dimensions": {
+                "orderState": "拣货中"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "80",
+              "dimensions": {
+                "orderState": "已出库"
+              }
+            },
+            {
+              "date": "当前",
+              "value": "830",
+              "dimensions": {
+                "orderState": null
+              }
+            }
+          ],
+          "dataCutoff": null,
+          "scope": "当前快照 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [
+              "orderState"
+            ],
+            "measures": [
+              "stores"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "crId": null,
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "9407526c1f1d0a3f6bbaeaf2e8466c8047768a5eb74a502484f38d9d1fdb2ba5",
+          "total": 7,
+          "page": 1,
+          "size": 200
+        }
+      }
+    },
+    {
+      "name": "same-grain-different-values-rejected",
+      "result": {
+        "status": 422,
+        "data": {
+          "code": "METRIC_RELATION_INVALID",
+          "message": "关系数据违反身份唯一性、声明基数或贡献粒度，请修正来源或显式分配方式",
+          "details": {
+            "reason": "RELATION_GRAIN_VALUE_CONFLICT"
+          },
+          "requestId": "d2a4f4a5b2d24efaa4e535f8ec7c8487"
+        }
+      }
+    },
+    {
+      "name": "save:metric_time_grain_verify",
+      "result": {
+        "status": 201,
+        "data": {
+          "targetId": "metric_time_grain_verify",
+          "ver": "v2026.11.7",
+          "crId": "CR-0025",
+          "created": true
+        }
+      }
+    },
+    {
+      "name": "time:day",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_time_grain_verify",
+          "version": "v1",
+          "formula": "amount",
+          "rows": [
+            {
+              "date": "2026-10-22",
+              "value": "10942.74",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-22",
+              "value": "8820.05",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-22",
+              "value": "19601.60",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-22",
+              "value": "5414.62",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-22",
+              "value": "15205.20",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-22",
+              "value": "12764.57",
+              "dimensions": {
+                "city": "苏州"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "10420.73",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "11149.61",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "19676.61",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "10061.36",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "19222.10",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "10233.63",
+              "dimensions": {
+                "city": "苏州"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "7575.18",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "7250.78",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "17008.60",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "8307.05",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "17490.56",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "11694.88",
+              "dimensions": {
+                "city": "苏州"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "6072.36",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "7866.36",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "11141.84",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "4695.05",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "10490.86",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "6390.19",
+              "dimensions": {
+                "city": "苏州"
+              }
+            }
+          ],
+          "dataCutoff": "2026-10-25 15:38:41",
+          "scope": "2026-09-27 至 2026-10-26 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [
+              "city"
+            ],
+            "measures": [
+              "amount"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "crId": null,
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "c48e2bf1418fe41ed1b31b12b303849556b33c2c905a0cb1023e3cbbf4656bb3",
+          "total": 24,
+          "page": 1,
+          "size": 200
+        }
+      }
+    },
+    {
+      "name": "time:week",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_time_grain_verify",
+          "version": "v1",
+          "formula": "amount",
+          "rows": [
+            {
+              "date": "2026-10-19",
+              "value": "35011.01",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-19",
+              "value": "35086.80",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-19",
+              "value": "67428.65",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-19",
+              "value": "28478.08",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-19",
+              "value": "62408.72",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-19",
+              "value": "41083.27",
+              "dimensions": {
+                "city": "苏州"
+              }
+            }
+          ],
+          "dataCutoff": "2026-10-25 15:38:41",
+          "scope": "2026-09-27 至 2026-10-26 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [
+              "city"
+            ],
+            "measures": [
+              "amount"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "crId": null,
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "c48e2bf1418fe41ed1b31b12b303849556b33c2c905a0cb1023e3cbbf4656bb3",
+          "total": 6,
+          "page": 1,
+          "size": 200
+        }
+      }
+    },
+    {
+      "name": "time:month",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_time_grain_verify",
+          "version": "v1",
+          "formula": "amount",
+          "rows": [
+            {
+              "date": "2026-10-01",
+              "value": "35011.01",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-01",
+              "value": "35086.80",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-01",
+              "value": "67428.65",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-01",
+              "value": "28478.08",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-01",
+              "value": "62408.72",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-01",
+              "value": "41083.27",
+              "dimensions": {
+                "city": "苏州"
+              }
+            }
+          ],
+          "dataCutoff": "2026-10-25 15:38:41",
+          "scope": "2026-09-27 至 2026-10-26 · 当前用户可见关系数据",
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "execution": {
+            "kind": "metric-relation-v1",
+            "dataMode": "current",
+            "complete": true,
+            "groupBy": [
+              "city"
+            ],
+            "measures": [
+              "amount"
+            ]
+          },
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "crId": null,
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "c48e2bf1418fe41ed1b31b12b303849556b33c2c905a0cb1023e3cbbf4656bb3",
+          "total": 6,
+          "page": 1,
+          "size": 200
+        }
+      }
+    },
+    {
+      "name": "save:metric_prev_grain_verify",
+      "result": {
+        "status": 201,
+        "data": {
+          "targetId": "metric_prev_grain_verify",
+          "ver": "v2026.11.8",
+          "crId": "CR-0026",
+          "created": true
+        }
+      }
+    },
+    {
+      "name": "metric_prev_grain_verify",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_prev_grain_verify",
+          "version": "v1",
+          "formula": "PREV(METRIC('metric_time_grain_verify','v1'))",
+          "scope": "2026-09-27 至 2026-10-26 · 固定版本指标组合",
+          "crId": null,
+          "rows": [
+            {
+              "date": "2026-10-23",
+              "value": "15205.20",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "19601.60",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "8820.05",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "5414.62",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "10942.74",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "12764.57",
+              "dimensions": {
+                "city": "苏州"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "19222.10",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "19676.61",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "11149.61",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "10061.36",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "10420.73",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "10233.63",
+              "dimensions": {
+                "city": "苏州"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "17490.56",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "17008.60",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "7250.78",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "8307.05",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "7575.18",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "11694.88",
+              "dimensions": {
+                "city": "苏州"
+              }
+            },
+            {
+              "date": "2026-10-26",
+              "value": "10490.86",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-26",
+              "value": "11141.84",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-26",
+              "value": "7866.36",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-26",
+              "value": "4695.05",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-26",
+              "value": "6072.36",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-26",
+              "value": "6390.19",
+              "dimensions": {
+                "city": "苏州"
+              }
+            }
+          ],
+          "dataCutoff": "2026-10-25 15:38:41",
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "5e7d94efcd502501845db825ff196ebf88edd84866c2c1cdb8f3d140365d59c0",
+          "dependencies": [
+            {
+              "id": "metric_time_grain_verify",
+              "api": "metric_time_grain_verify",
+              "version": "v1",
+              "contractDigest": "c48e2bf1418fe41ed1b31b12b303849556b33c2c905a0cb1023e3cbbf4656bb3"
+            }
+          ],
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "total": 24,
+          "page": 1,
+          "size": 200
+        }
+      }
+    },
+    {
+      "name": "save:metric_moving_grain_verify",
+      "result": {
+        "status": 201,
+        "data": {
+          "targetId": "metric_moving_grain_verify",
+          "ver": "v2026.11.9",
+          "crId": "CR-0027",
+          "created": true
+        }
+      }
+    },
+    {
+      "name": "metric_moving_grain_verify",
+      "result": {
+        "status": 200,
+        "data": {
+          "id": "metric_moving_grain_verify",
+          "version": "v1",
+          "formula": "MOVING_SUM(METRIC('metric_time_grain_verify','v1'),2)",
+          "scope": "2026-09-27 至 2026-10-26 · 固定版本指标组合",
+          "crId": null,
+          "rows": [
+            {
+              "date": "2026-10-22",
+              "value": "15205.20",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-22",
+              "value": "19601.60",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-22",
+              "value": "8820.05",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-22",
+              "value": "5414.62",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-22",
+              "value": "10942.74",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-22",
+              "value": "12764.57",
+              "dimensions": {
+                "city": "苏州"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "34427.30",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "39278.21",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "19969.66",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "15475.98",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "21363.47",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-23",
+              "value": "22998.20",
+              "dimensions": {
+                "city": "苏州"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "36712.66",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "36685.21",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "18400.39",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "18368.41",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "17995.91",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-24",
+              "value": "21928.51",
+              "dimensions": {
+                "city": "苏州"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "27981.42",
+              "dimensions": {
+                "city": "上海"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "28150.44",
+              "dimensions": {
+                "city": "南京"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "15117.14",
+              "dimensions": {
+                "city": "合肥"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "13002.10",
+              "dimensions": {
+                "city": "宁波"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "13647.54",
+              "dimensions": {
+                "city": "杭州"
+              }
+            },
+            {
+              "date": "2026-10-25",
+              "value": "18085.07",
+              "dimensions": {
+                "city": "苏州"
+              }
+            }
+          ],
+          "dataCutoff": "2026-10-25 15:38:41",
+          "dataSources": [
+            {
+              "kind": "configured_local",
+              "objectType": "store",
+              "table": "store",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            },
+            {
+              "kind": "configured_local",
+              "objectType": "order",
+              "table": "biz_order",
+              "sourceType": "PostgreSQL",
+              "readMode": "sql"
+            }
+          ],
+          "definitionVersion": "v1",
+          "dataMode": "current",
+          "executionContractDigest": "b87e9db44890b6a3f9d91d6025e9938ac0dac04e29d904ea9bc4fb8c70cbaf2f",
+          "dependencies": [
+            {
+              "id": "metric_time_grain_verify",
+              "api": "metric_time_grain_verify",
+              "version": "v1",
+              "contractDigest": "c48e2bf1418fe41ed1b31b12b303849556b33c2c905a0cb1023e3cbbf4656bb3"
+            }
+          ],
+          "dimensions": [
+            {
+              "id": "city",
+              "label": "城市",
+              "field": "base.city",
+              "type": "string"
+            },
+            {
+              "id": "orderState",
+              "label": "订单状态",
+              "field": "a.status",
+              "type": "enum"
+            }
+          ],
+          "total": 24,
+          "page": 1,
+          "size": 200
+        }
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "allocationExpected": {
+    "null": 830,
+    "已出库": 80,
+    "已签收": 80,
+    "待支付": 80,
+    "待出库": 80,
+    "拣货中": 80,
+    "已取消": 80
+  },
+  "expected:day": {
+    "2026-10-22|南京": 1960160,
+    "2026-10-22|合肥": 882005,
+    "2026-10-22|上海": 1520520,
+    "2026-10-22|杭州": 1094274,
+    "2026-10-22|宁波": 541462,
+    "2026-10-22|苏州": 1276457,
+    "2026-10-23|上海": 1922210,
+    "2026-10-23|杭州": 1042073,
+    "2026-10-23|宁波": 1006136,
+    "2026-10-23|南京": 1967661,
+    "2026-10-23|合肥": 1114961,
+    "2026-10-23|苏州": 1023363,
+    "2026-10-24|杭州": 757518,
+    "2026-10-24|苏州": 1169488,
+    "2026-10-24|南京": 1700860,
+    "2026-10-24|上海": 1749056,
+    "2026-10-24|宁波": 830705,
+    "2026-10-24|合肥": 725078,
+    "2026-10-25|合肥": 786636,
+    "2026-10-25|宁波": 469505,
+    "2026-10-25|苏州": 639019,
+    "2026-10-25|杭州": 607236,
+    "2026-10-25|南京": 1114184,
+    "2026-10-25|上海": 1049086
+  },
+  "expected:week": {
+    "2026-10-19|南京": 6742865,
+    "2026-10-19|合肥": 3508680,
+    "2026-10-19|上海": 6240872,
+    "2026-10-19|杭州": 3501101,
+    "2026-10-19|宁波": 2847808,
+    "2026-10-19|苏州": 4108327
+  },
+  "expected:month": {
+    "2026-10-01|南京": 6742865,
+    "2026-10-01|合肥": 3508680,
+    "2026-10-01|上海": 6240872,
+    "2026-10-01|杭州": 3501101,
+    "2026-10-01|宁波": 2847808,
+    "2026-10-01|苏州": 4108327
+  },
+  "passed": true
+}

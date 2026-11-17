@@ -1,0 +1,11 @@
+{
+  "path": "/api/qa/v1/workbench/sessions/S0009",
+  "status": 404,
+  "at": "2026-11-15T11:50:43.372Z",
+  "body": {
+    "code": "NOT_FOUND",
+    "message": "会话不存在",
+    "details": null,
+    "requestId": "2c1e11866ec84b999811ca29a9a8d45d"
+  }
+}

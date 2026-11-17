@@ -1,0 +1,1112 @@
+{
+  "ontology": 10,
+  "steps": [
+    {
+      "name": "range-exclusion",
+      "question": "开始新问题：查询ReliabilityDevice中score不低于10且不高于45、同时排除score等于40的设备，仅列id和score，按score升序，不限时间。",
+      "elapsedMs": 4186,
+      "turn": {
+        "id": "S0027-T001",
+        "kind": "answer",
+        "time": "2026-11-07 01:51:59",
+        "question": "开始新问题：查询ReliabilityDevice中score不低于10且不高于45、同时排除score等于40的设备，仅列id和score，按score升序，不限时间。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 1,
+                "c1": 10
+              },
+              {
+                "c0": 3,
+                "c1": 45
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：查询ReliabilityDevice中scor",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "lower-only",
+      "question": "只把下限改成20，其他条件不变。",
+      "elapsedMs": 3039,
+      "turn": {
+        "id": "S0027-T002",
+        "kind": "answer",
+        "time": "2026-11-07 01:52:02",
+        "question": "只把下限改成20，其他条件不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 1 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [
+                  {
+                    "op": "gte",
+                    "field": "reliability_device.score",
+                    "value": 20
+                  },
+                  {
+                    "op": "lte",
+                    "field": "reliability_device.score",
+                    "value": 45
+                  },
+                  {
+                    "op": "ne",
+                    "field": "reliability_device.score",
+                    "value": 40
+                  }
+                ],
+                "replace": [
+                  "reliability_device.score"
+                ],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0027-T001"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 3,
+                "c1": 45
+              }
+            ],
+            "paged": false,
+            "title": "只把下限改成20，其他条件不变。",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "remove-only-exclusion",
+      "question": "只取消score等于40的排除条件，上下限和排序都不变。",
+      "elapsedMs": 3793,
+      "turn": {
+        "id": "S0027-T003",
+        "kind": "answer",
+        "time": "2026-11-07 01:52:06",
+        "question": "只取消score等于40的排除条件，上下限和排序都不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [
+                  {
+                    "op": "gte",
+                    "field": "reliability_device.score",
+                    "value": 20
+                  },
+                  {
+                    "op": "lte",
+                    "field": "reliability_device.score",
+                    "value": 45
+                  }
+                ],
+                "replace": [
+                  "reliability_device.score"
+                ],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0027-T002"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 2,
+                "c1": 40
+              },
+              {
+                "c0": 3,
+                "c1": 45
+              }
+            ],
+            "paged": false,
+            "title": "只取消score等于40的排除条件，上下限和排序都不变。",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "upper-only",
+      "question": "只把上限改成40，其他条件不变。",
+      "elapsedMs": 4513,
+      "turn": {
+        "id": "S0027-T004",
+        "kind": "answer",
+        "time": "2026-11-07 01:52:10",
+        "question": "只把上限改成40，其他条件不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 1 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [
+                  {
+                    "op": "gte",
+                    "field": "reliability_device.score",
+                    "value": 20
+                  },
+                  {
+                    "op": "lte",
+                    "field": "reliability_device.score",
+                    "value": 40
+                  }
+                ],
+                "replace": [
+                  "reliability_device.score"
+                ],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0027-T003"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 2,
+                "c1": 40
+              }
+            ],
+            "paged": false,
+            "title": "只把上限改成40，其他条件不变。",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "remove-range",
+      "question": "取消score的上下限，其他要求不变。",
+      "elapsedMs": 3068,
+      "turn": {
+        "id": "S0027-T005",
+        "kind": "answer",
+        "time": "2026-11-07 01:52:13",
+        "question": "取消score的上下限，其他要求不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 3 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [
+                  "reliability_device.score"
+                ],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0027-T004"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 1,
+                "c1": 10
+              },
+              {
+                "c0": 2,
+                "c1": 40
+              },
+              {
+                "c0": 3,
+                "c1": 45
+              }
+            ],
+            "paged": false,
+            "title": "取消score的上下限，其他要求不变。",
+            "total": 3,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 3 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "top-two",
+      "question": "只保留前2台，其他不变。",
+      "elapsedMs": 3942,
+      "turn": {
+        "id": "S0027-T006",
+        "kind": "answer",
+        "time": "2026-11-07 01:52:17",
+        "question": "只保留前2台，其他不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": 2,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": true,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0027-T005"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 1,
+                "c1": 10
+              },
+              {
+                "c0": 2,
+                "c1": 40
+              }
+            ],
+            "paged": false,
+            "title": "只保留前2台，其他不变。",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "descending",
+      "question": "按score降序，其他不变。",
+      "elapsedMs": 3706,
+      "turn": {
+        "id": "S0027-T007",
+        "kind": "answer",
+        "time": "2026-11-07 01:52:21",
+        "question": "按score降序，其他不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [
+                  {
+                    "desc": true,
+                    "field": "reliability_device.score"
+                  }
+                ],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": true,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0027-T006"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 3,
+                "c1": 45
+              },
+              {
+                "c0": 2,
+                "c1": 40
+              }
+            ],
+            "paged": false,
+            "title": "按score降序，其他不变。",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "remove-top",
+      "question": "不限制前几台了，其他要求不变。",
+      "elapsedMs": 3744,
+      "turn": {
+        "id": "S0027-T008",
+        "kind": "answer",
+        "time": "2026-11-07 01:52:25",
+        "question": "不限制前几台了，其他要求不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 3 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": true,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0027-T007"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 3,
+                "c1": 45
+              },
+              {
+                "c0": 2,
+                "c1": 40
+              },
+              {
+                "c0": 1,
+                "c1": 10
+              }
+            ],
+            "paged": false,
+            "title": "不限制前几台了，其他要求不变。",
+            "total": 3,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 3 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "projection-after-refresh",
+      "question": "再只显示id，不改其他要求。",
+      "elapsedMs": 3319,
+      "turn": {
+        "id": "S0027-T009",
+        "kind": "answer",
+        "time": "2026-11-07 01:52:29",
+        "question": "再只显示id，不改其他要求。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 3 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": true,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0027-T008"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 3
+              },
+              {
+                "c0": 2
+              },
+              {
+                "c0": 1
+              }
+            ],
+            "paged": false,
+            "title": "再只显示id，不改其他要求。",
+            "total": 3,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              }
+            ],
+            "summary": "共 3 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    }
+  ],
+  "backendTestsRun": false,
+  "session": "S0027",
+  "passed": true
+}

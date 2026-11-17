@@ -10,7 +10,7 @@
 
 身份入口：真人使用数据库持久化 Cookie 会话；机器使用已授权 Bearer API Key。
 X-Demo-As / 默认身份仅在显式启用、本地隔离测试库的 test 夹具中生效。
-功能权限来自实际数据库角色，不按用户编号授予。
+成员权限来自实际数据库角色，本体所有者自动拥有当前本体的构建与使用能力。
 
 租户（一期单租户）：接受 `X-Tenant-Id` 请求头并放进 CurrentUser.tenant_id，**不按租户过滤，表里也没有
 tenant_id 列**。二期多租户时再统一加。
@@ -43,7 +43,7 @@ class CurrentUser:
     attrs: dict[str, Any] = field(default_factory=dict)
     # 一期单租户：只透传（日志/审计用），不参与过滤
     tenant_id: str | None = None
-    # Loaded once per identity from real role membership; absent objects are denied.
+    # Members use actual role scopes. Workspace owners read the current ontology without row grants.
     row_filters: dict[str, dict | None] = field(default_factory=dict)
     ontology_id: int | None = None
     ontology_role: str | None = None
@@ -59,6 +59,60 @@ class CurrentUser:
     function_allowlist: tuple[str, ...] | None = None
     # {"minute": {"limit": int|None, "used": int|None}, "day": {...}}：本次调用计数后的窗口用量
     quota: dict[str, dict[str, int | None]] | None = None
+    platform_func: dict[str, str] | None = None
+
+
+ONTOLOGY_EDITOR_PAGES = frozenset({
+    "qa-workbench", "qa-pages", "object-search", "object-detail", "alerts", "action-center", "scenarios",
+    "connections", "external-systems", "data-quality", "ontology-overview", "object-types", "link-types",
+    "action-types", "functions", "metrics", "dimensions", "glossary", "event-types", "rules", "qa-tuning",
+    "releases",
+})
+ONTOLOGY_OWNER_PAGES = ONTOLOGY_EDITOR_PAGES | frozenset({"roles"})
+ONTOLOGY_VIEWER_PAGES = ONTOLOGY_EDITOR_PAGES
+
+
+def workspace_role_permissions(role: str | None, base: dict[str, str] | None = None) -> dict[str, str]:
+    rank = {"none": 0, "view": 1, "manage": 2}
+    out = dict(base or {})
+    if role == "owner":
+        return {**out, **dict.fromkeys(ONTOLOGY_OWNER_PAGES, "manage")}
+    if role == "editor":
+        return {**out, **dict.fromkeys(ONTOLOGY_EDITOR_PAGES, "manage")}
+    if role == "viewer":
+        for page in ONTOLOGY_VIEWER_PAGES:
+            if rank.get(out.get(page, "none"), 0) < 1:
+                out[page] = "view"
+    return out
+
+
+def is_ontology_owner(user) -> bool:
+    return (getattr(user, "ontology_role", None) == "owner"
+        and type(getattr(user, "ontology_id", None)) is int and user.ontology_id > 0
+        and (getattr(user, "ontology_ids", None) is None or user.ontology_id in user.ontology_ids)
+        and not getattr(user, "is_service_account", False))
+
+
+def ontology_permissions(user) -> dict[str, str]:
+    if getattr(user, "api_scopes", None) is not None or getattr(user, "is_service_account", False):
+        return dict(user.func)
+    permissions = user.platform_func if getattr(user, "platform_func", None) is not None else user.func
+    if (
+        type(getattr(user, "ontology_id", None)) is int
+        and user.ontology_id > 0
+        and (getattr(user, "ontology_ids", None) is None or user.ontology_id in user.ontology_ids)
+    ):
+        return workspace_role_permissions(getattr(user, "ontology_role", None), permissions)
+    return dict(permissions)
+
+
+def owns_current_workspace(session, user) -> bool:
+    if not is_ontology_owner(user):
+        return False
+    from app.common.ontology import require_ontology_id
+    if user.ontology_id != require_ontology_id(session):
+        raise Forbidden("身份与本体工作空间不一致", code="ONTOLOGY_SCOPE_CONFLICT")
+    return True
 
 
 def full_route_path(request: Request) -> str:
@@ -169,7 +223,7 @@ async def _resolved_user(session: AsyncSession, u: Any, tenant_id: str | None = 
         if ontology_role not in ("owner", "editor", "viewer"):
             raise Forbidden("用户没有此本体工作空间的访问权限")
     permissions, roles = await function_access(session, u.id)
-    return CurrentUser(
+    user = CurrentUser(
         id=u.code,
         name=u.name,
         func=permissions,
@@ -179,27 +233,23 @@ async def _resolved_user(session: AsyncSession, u: Any, tenant_id: str | None = 
         tenant_id=tenant_id,
         ontology_id=ontology_id,
         ontology_role=ontology_role,
+        platform_func=permissions,
     )
+    effective = ontology_permissions(user)
+    return replace(user, func=effective, is_ontology_admin=effective.get("releases") == "manage")
 
 
 async def bind_workspace(session: AsyncSession, request: Request, user: CurrentUser) -> CurrentUser:
-    """按 X-Ontology-Id（省略 = 空间 1）校验成员 / 密钥授权，绑定会话本体范围，返回带本体角色的身份。
+    """按显式 X-Ontology-Id 校验成员 / 密钥授权，绑定会话本体范围，返回带本体角色的身份。
 
     非法编号 422、不存在 404、无授权 403；校验通过前不改会话范围。
     """
-    from app.common.ontology import DEFAULT_ONTOLOGY_ID, set_ontology_scope
+    from app.common.ontology import parse_ontology_id, set_ontology_scope
     from app.modules.admin.models import SysUser
     from app.modules.admin.permissions import object_row_access
     from app.modules.ontology.models import OntologyMember, OntologyWorkspace
 
-    raw = request.headers.get("x-ontology-id")
-    if raw is not None and (
-        len(raw) > 19 or not raw.isascii() or not raw.isdecimal() or int(raw) <= 0 or int(raw) > 2**63 - 1
-    ):
-        from app.core.errors import AppError
-
-        raise AppError("本体工作空间编号无效", code="VALIDATION_FAILED", status_code=422)
-    ontology_id = int(raw) if raw is not None else DEFAULT_ONTOLOGY_ID
+    ontology_id = parse_ontology_id(request.headers.get("x-ontology-id"))
     definition_only = definition_only_request(request)
     workspace = await session.get(OntologyWorkspace, ontology_id)
     if workspace is None or workspace.deleted_at is not None:
@@ -208,7 +258,7 @@ async def bind_workspace(session: AsyncSession, request: Request, user: CurrentU
         raise NotFound("本体工作空间不存在")
     if user.ontology_ids is not None:
         # API key caller: user keys need membership, service-account keys an ontology role binding.
-        from app.modules.admin.api_keys import key_row_filters, key_workspace_role
+        from app.modules.admin.api_keys import key_permissions, key_row_filters, key_workspace_role
 
         role = await key_workspace_role(session, request, user, ontology_id)
         if role not in ("owner", "editor", "viewer", "service"):
@@ -220,6 +270,7 @@ async def bind_workspace(session: AsyncSession, request: Request, user: CurrentU
             user,
             ontology_id=ontology_id,
             ontology_role=role,
+            func=key_permissions(request, user, role),
             row_filters=await key_row_filters(session, request, user),
         )
     else:
@@ -243,6 +294,8 @@ async def bind_workspace(session: AsyncSession, request: Request, user: CurrentU
                 session, member.user_id, member=member, user_code=user_code
             ),
         )
+        effective = ontology_permissions(user)
+        user = replace(user, func=effective, is_ontology_admin=effective.get("releases") == "manage")
     return user
 
 
@@ -296,6 +349,9 @@ async def get_current_user(
         except AppError:
             if session.info.get("ontology_id") != scoped_before:
                 raise  # 范围已绑定但后续失败：不能带着半绑定的会话继续
+        if user.api_scopes is None and not user.is_service_account and user.platform_func is not None:
+            user = replace(user, func=user.platform_func,
+                           is_ontology_admin=user.platform_func.get("releases") == "manage")
     elif not discovery:
         user = await bind_workspace(session, request, user)
         if user.ontology_role == "viewer" and request.method not in ("GET", "HEAD", "OPTIONS"):
@@ -358,6 +414,8 @@ async def row_filter(user: CurrentUser, object_type: str) -> dict | None:
     """
     from app.common.row_filter import DENY_ALL
 
+    if is_ontology_owner(user) and (getattr(user, "api_scopes", None) is None or "objects:read" in user.api_scopes):
+        return None
     return getattr(user, "row_filters", {}).get(object_type, dict(DENY_ALL))
 
 

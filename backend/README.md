@@ -1,5 +1,19 @@
 # rengu_ontology 后台骨架
 
+## 大本体规模适配
+
+规模改造源码新增迁移 `qa_0085_ontology_scale`，包含目录版本、PostgreSQL `pg_trgm` 及发现和事实依赖索引。配置 `RENGU_GOAL_WORKER_CONCURRENCY` 默认4，实际并发还受主连接池预算限制。常驻目标消费者轮转读取待处理目标，事实维护单独运行。
+
+本轮未执行迁移、测试或压测。硬件和负载条件、指纹兼容影响及容量验收要求见[大本体规模适配记录](../docs/26-11-16-large-ontology-adaptation.md)。
+
+## 构建助手后台保存
+
+构建对话长期保存新增迁移 `auto_ontology_0084_conversations`，接在后台构建作业迁移之后。页面改用持久会话接口，保存全文、关联阶段及消息标识，支持分页恢复、重命名和删除。实现与待授权验收见[长期保存记录](../docs/26-11-16-build-conversation-persistence.md)。本轮未执行迁移或测试。
+
+已补充持久构建作业源码及迁移 `auto_ontology_0083_build_jobs`。安装相应迁移后，API 生命周期会消费已提交的构建批次。也可通过 `python -m app.modules.auto_ontology.worker --ontology <本体ID>` 启动限定本体的独立消费者，省略参数消费全部有效本体。按原维护权限保存定义，自动化暂停状态由原业务执行入口处理。多消费者通过领取和事务锁协调。
+
+本轮未执行迁移、启动验证或测试。接口、恢复语义和待授权的真实使用验收见[后台构建作业](../docs/26-11-16-background-build-jobs.md)。
+
 技术栈：Python 3.12、uv、FastAPI、Pydantic v2、SQLAlchemy 2（async，asyncpg 驱动）、Alembic、PostgreSQL 17 + pgvector、ruff、pytest、docker compose。
 
 > AI/外部软件集成（数据接入、机器 API、动作/事件、MCP）：见 [docs/AI-INTEGRATION.md](../docs/AI-INTEGRATION.md)。
@@ -16,8 +30,17 @@ make up        # PostgreSQL 17 + pgvector，宿主机端口 5440（RENGU_PG_PORT
 make migrate   # alembic upgrade head
 make seed      # 显式导入零售演示数据（仅非生产空间 1；生产禁止）
 make dev       # 启动 http://127.0.0.1:8000，接口文档在 /docs
+make task-worker # 另开终端：正常推进任务，包括用户具体确认后的执行与核验
 make check     # 提交前必跑：ruff 检查 + 格式检查 + alembic check + pytest
 ```
+
+工作台正常使用需要 API 和任务 worker 同时运行。直接启动方式为 `uv run python -m app.modules.qa.task_worker`；默认处理所有未暂停本体的任务，按用户权限与已发布能力执行，动作仍需有效的具体确认。`--ontology <编号>` 可用于运维限定范围；`--read-only` 是维护/排障选项，不是完整软件的默认启动方式，该选项不会处理已确认的执行步骤。不要让用户通过修改提问、反复新建任务或手动“解除只读”弥补 worker 启动方式不完整。
+
+数据质量目标使用同一个任务执行器，增量迁移为 `qa_0071_quality_triggers`。可用 `python -m app.modules.qa.task_worker --ontology 6 --queue quality` 单独消费本体6的数据质量队列，处理已配置事件触发、逐项检查及验收报告；该队列不领取其他业务目标。它是按任务类别分配运行进程的部署选项，不改变用户对其他任务的权限。默认 `--queue all` 保持原任务处理范围并兼容数据质量目标。配置入口为“使用 → 智能助手 → 数据质量目标”，事件生产方仍须按原事件入站/CDC合同接入。
+
+办公维修 Plan/Auto 使用 `office_0072_maintenance` 迁移和独立空白工作空间。入口 `/use/office-maintenance`，也可从智能助手的“办公维修 Plan/Auto”按钮进入。当前本地办公空间为23，专用后台命令为 `python -m app.modules.qa.task_worker --ontology 23 --queue office`。该队列只领取办公任务，不消费1030、质量队列或通用动作任务。设备、工单、人工反馈和幂等回执保存在本体隔离的办公表中；不会调用任意动作、脚本或外部执行地址。
+
+也可运行 `make office-worker ONTOLOGY=23`，省略空间编号会报错。任务 worker 已接入现有进程注册表：每20秒上报心跳，65秒过期，队列标识为 `qa-task/office/23`；运维页可查看进程，办公页可查看本空间后台在线状态和本人排队目标。该标识属于 QaTask，不伪装成 Procrastinate 队列计数。进程在线不代表目标已完成；任务完成仍需要逐台验收实际维修人、优先级和关闭条件。当前只提供进程入口，尚未安装开机自启或崩溃拉起服务。
 
 还没有模块登记版本快照 section 时，`make seed` 的 versioning 一步会记一行「跳过」日志，不写 `ontology_release`、不报错。
 

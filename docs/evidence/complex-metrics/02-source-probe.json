@@ -1,0 +1,68 @@
+{
+  "order": {
+    "status": 200,
+    "total": 1286,
+    "items": [
+      {
+        "id": "SO202610220701272",
+        "values": {
+          "order_id": "SO202610220701272",
+          "channel": "小程序到家",
+          "status": "待出库",
+          "created_at": "2026-10-22 10:35:34",
+          "paid_amount": 558.5
+        }
+      },
+      {
+        "id": "SO202610220701675",
+        "values": {
+          "order_id": "SO202610220701675",
+          "channel": "美团闪购",
+          "status": "已出库",
+          "created_at": "2026-10-22 07:58:33",
+          "paid_amount": 552.3
+        }
+      },
+      {
+        "id": "SO202610220701684",
+        "values": {
+          "order_id": "SO202610220701684",
+          "channel": "京东到家",
+          "status": "已签收",
+          "created_at": "2026-10-22 06:48:42",
+          "paid_amount": 239.4
+        }
+      },
+      {
+        "id": "SO202610220703944",
+        "values": {
+          "order_id": "SO202610220703944",
+          "channel": "社群团购",
+          "status": "已出库",
+          "created_at": "2026-10-22 09:54:55",
+          "paid_amount": 758.74
+        }
+      },
+      {
+        "id": "SO202610220704368",
+        "values": {
+          "order_id": "SO202610220704368",
+          "channel": "饿了么",
+          "status": "已出库",
+          "created_at": "2026-10-22 03:56:46",
+          "paid_amount": 51.21
+        }
+      }
+    ]
+  },
+  "order_line": {
+    "status": 200,
+    "total": 0,
+    "items": []
+  },
+  "refund": {
+    "status": 200,
+    "total": 0,
+    "items": []
+  }
+}

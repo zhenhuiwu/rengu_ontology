@@ -1,0 +1,298 @@
+{
+  "steps": [
+    {
+      "name": "unknown-key",
+      "status": 422,
+      "data": {
+        "code": "VALIDATION_FAILED",
+        "message": "参数校验失败",
+        "details": {
+          "fields": [
+            {
+              "field": "unrecognizedFilter",
+              "message": "Extra inputs are not permitted"
+            }
+          ]
+        },
+        "requestId": "6bb4edeb33da45e0abd3e77b18339b47"
+      }
+    },
+    {
+      "name": "duplicate-dimensions",
+      "status": 422,
+      "data": {
+        "code": "VALIDATION_FAILED",
+        "message": "参数校验失败",
+        "details": {
+          "fields": [
+            {
+              "field": "-",
+              "message": "Value error, 分组维度须为不重复的有效编号"
+            }
+          ]
+        },
+        "requestId": "14882f9b3bf94f289e900096453d14cc"
+      }
+    },
+    {
+      "name": "snapshot-with-time",
+      "status": 422,
+      "data": {
+        "code": "VALIDATION_FAILED",
+        "message": "参数校验失败",
+        "details": {
+          "fields": [
+            {
+              "field": "-",
+              "message": "Value error, 当前快照不能指定时间截止、日期范围或时序粒度"
+            }
+          ]
+        },
+        "requestId": "e6f2da8c34c84ebb9f23460e6b800e69"
+      }
+    },
+    {
+      "name": "wrong-filter-type",
+      "status": 422,
+      "data": {
+        "code": "FEDERATED_QUERY_INVALID",
+        "message": "文本过滤值必须保持原始文本类型",
+        "details": null,
+        "requestId": "466641180fef4ed489598e7a9e31e3ec"
+      }
+    },
+    {
+      "name": "unknown-old-version",
+      "status": 422,
+      "data": {
+        "code": "METRIC_VERSION_UNAVAILABLE",
+        "message": "没有真实保存的指标版本定义",
+        "details": null,
+        "requestId": "6a50db90c3af4f298dbc8c58802a8bf8"
+      }
+    },
+    {
+      "name": "wrong-workspace",
+      "status": 404,
+      "data": {
+        "code": "NOT_FOUND",
+        "message": "没有唯一匹配的指标",
+        "details": null,
+        "requestId": "7cb6147faded477c802d8575008f8366"
+      }
+    },
+    {
+      "name": "historical-contract-not-fabricated",
+      "status": 422,
+      "data": {
+        "code": "METRIC_VERSION_UNAVAILABLE",
+        "message": "该历史定义没有保存完整执行合同",
+        "details": null,
+        "requestId": "b934e99c736f4282a8af089bd0ac8f48"
+      }
+    },
+    {
+      "name": "old-trial-unknown-version-refused",
+      "status": 422,
+      "data": {
+        "code": "VALIDATION_FAILED",
+        "message": "参数校验失败",
+        "details": {
+          "fields": [
+            {
+              "field": "metricVersion",
+              "message": "Extra inputs are not permitted"
+            }
+          ]
+        },
+        "requestId": "17eac4ae015344b6a03312e8513fc965"
+      }
+    },
+    {
+      "name": "mcp-fixed-version",
+      "status": 200,
+      "data": {
+        "jsonrpc": "2.0",
+        "id": "metric-v1",
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"id\": \"metric_relation_verify\", \"version\": \"v1\", \"formula\": \"m1 / m2\", \"rows\": [{\"date\": \"当前\", \"value\": \"850.0000000000000000\", \"dimensions\": {\"state\": \"ready\"}}, {\"date\": \"当前\", \"value\": \"2025.0000000000000000\", \"dimensions\": {\"state\": \"standby\"}}], \"dataCutoff\": null, \"scope\": \"当前快照 · 当前用户可见关系数据\", \"dimensions\": [{\"id\": \"state\", \"label\": \"设备状态\", \"field\": \"base.status\", \"type\": \"string\"}], \"execution\": {\"kind\": \"metric-relation-v1\", \"dataMode\": \"current\", \"complete\": true, \"groupBy\": [\"state\"], \"measures\": [\"m1\", \"m2\"]}, \"dataSources\": [{\"objectType\": \"ReliabilityDevice\", \"mode\": \"mirror\", \"status\": \"succeeded\", \"mirrorRunId\": 36, \"mirrorCompleteness\": \"full\", \"deletionsAligned\": true, \"dataUpdatedAt\": \"2026-11-05T20:53:41.947415+00:00\", \"dataCheckedAt\": \"2026-11-05T20:53:41.947415+00:00\", \"dataPublishedAt\": \"2026-11-05T20:53:41.947415+00:00\"}, {\"objectType\": \"ReliabilityDeviceView\", \"mode\": \"mirror\", \"status\": \"succeeded\", \"mirrorRunId\": 37, \"mirrorCompleteness\": \"full\", \"deletionsAligned\": true, \"dataUpdatedAt\": \"2026-11-05T20:55:22.700712+00:00\", \"dataCheckedAt\": \"2026-11-05T20:55:22.700712+00:00\", \"dataPublishedAt\": \"2026-11-05T20:55:22.700712+00:00\"}], \"mirrorCompleteness\": \"full\", \"crId\": null, \"definitionVersion\": \"v1\", \"dataMode\": \"current\", \"executionContractDigest\": \"e4f5dee3fa2cf92176440f37bec3c0a4b52c95d285b9724774ea6b6f617d92c8\"}"
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "id": "metric_relation_verify",
+            "version": "v1",
+            "formula": "m1 / m2",
+            "rows": [
+              {
+                "date": "当前",
+                "value": "850.0000000000000000",
+                "dimensions": {
+                  "state": "ready"
+                }
+              },
+              {
+                "date": "当前",
+                "value": "2025.0000000000000000",
+                "dimensions": {
+                  "state": "standby"
+                }
+              }
+            ],
+            "dataCutoff": null,
+            "scope": "当前快照 · 当前用户可见关系数据",
+            "dimensions": [
+              {
+                "id": "state",
+                "label": "设备状态",
+                "field": "base.status",
+                "type": "string"
+              }
+            ],
+            "execution": {
+              "kind": "metric-relation-v1",
+              "dataMode": "current",
+              "complete": true,
+              "groupBy": [
+                "state"
+              ],
+              "measures": [
+                "m1",
+                "m2"
+              ]
+            },
+            "dataSources": [
+              {
+                "objectType": "ReliabilityDevice",
+                "mode": "mirror",
+                "status": "succeeded",
+                "mirrorRunId": 36,
+                "mirrorCompleteness": "full",
+                "deletionsAligned": true,
+                "dataUpdatedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataCheckedAt": "2026-11-05T20:53:41.947415+00:00",
+                "dataPublishedAt": "2026-11-05T20:53:41.947415+00:00"
+              },
+              {
+                "objectType": "ReliabilityDeviceView",
+                "mode": "mirror",
+                "status": "succeeded",
+                "mirrorRunId": 37,
+                "mirrorCompleteness": "full",
+                "deletionsAligned": true,
+                "dataUpdatedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataCheckedAt": "2026-11-05T20:55:22.700712+00:00",
+                "dataPublishedAt": "2026-11-05T20:55:22.700712+00:00"
+              }
+            ],
+            "mirrorCompleteness": "full",
+            "crId": null,
+            "definitionVersion": "v1",
+            "dataMode": "current",
+            "executionContractDigest": "e4f5dee3fa2cf92176440f37bec3c0a4b52c95d285b9724774ea6b6f617d92c8"
+          }
+        }
+      }
+    },
+    {
+      "name": "set-relation-card:1 : 1",
+      "status": 201,
+      "data": {
+        "targetId": "L-0001",
+        "ver": "v2026.11.10",
+        "crId": "CR-0028",
+        "created": true
+      }
+    },
+    {
+      "name": "changed-relation-contract-refused",
+      "status": 422,
+      "data": {
+        "code": "METRIC_EXECUTION_MAPPING_CHANGED",
+        "message": "当前来源或字段映射已变化，历史口径需要重新确认",
+        "details": null,
+        "requestId": "f953b705e1e5465683f20e4252f38472"
+      }
+    },
+    {
+      "name": "set-relation-card:1 : N",
+      "status": 201,
+      "data": {
+        "targetId": "L-0001",
+        "ver": "v2026.11.11",
+        "crId": "CR-0029",
+        "created": true
+      }
+    },
+    {
+      "name": "restored-relation-query",
+      "status": 200,
+      "data": {
+        "id": "metric_grain_verify",
+        "version": "v3",
+        "formula": "stores + COALESCE(ordersA, 0) + COALESCE(ordersB, 0)",
+        "rows": [
+          {
+            "date": "当前",
+            "value": "2668"
+          }
+        ],
+        "dataCutoff": null,
+        "scope": "当前快照 · 当前用户可见关系数据",
+        "dimensions": [
+          {
+            "id": "city",
+            "label": "城市",
+            "field": "base.city",
+            "type": "string"
+          },
+          {
+            "id": "orderState",
+            "label": "订单状态",
+            "field": "a.status",
+            "type": "enum"
+          }
+        ],
+        "execution": {
+          "kind": "metric-relation-v1",
+          "dataMode": "current",
+          "complete": true,
+          "groupBy": [],
+          "measures": [
+            "stores",
+            "ordersA",
+            "ordersB"
+          ]
+        },
+        "dataSources": [
+          {
+            "kind": "configured_local",
+            "objectType": "store",
+            "table": "store",
+            "sourceType": "PostgreSQL",
+            "readMode": "sql"
+          },
+          {
+            "kind": "configured_local",
+            "objectType": "order",
+            "table": "biz_order",
+            "sourceType": "PostgreSQL",
+            "readMode": "sql"
+          }
+        ],
+        "crId": null,
+        "definitionVersion": "v3",
+        "dataMode": "current",
+        "executionContractDigest": "d8891f187c82aa3f00eaef42cecca72b61ab349d2c7db8611746ba72b0317053",
+        "total": 1,
+        "page": 1,
+        "size": 10
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "passed": true
+}

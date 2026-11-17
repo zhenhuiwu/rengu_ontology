@@ -1,0 +1,184 @@
+{
+  "ontology": 13,
+  "session": "S0007",
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "steps": [
+    {
+      "name": "es-remove-exclusion",
+      "question": "只取消排除temperature等于20的条件，上下限和排序都不变。",
+      "elapsedMs": 3265,
+      "turn": {
+        "id": "S0007-T003",
+        "kind": "answer",
+        "time": "2026-11-07 02:19:10",
+        "question": "只取消排除temperature等于20的条件，上下限和排序都不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据直接查询 Elasticsearch，未复制到平台镜像。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [
+                  {
+                    "op": "gte",
+                    "field": "mirror_device_observation.temperature",
+                    "value": 20
+                  },
+                  {
+                    "op": "lte",
+                    "field": "mirror_device_observation.temperature",
+                    "value": 20
+                  }
+                ],
+                "replace": [
+                  "mirror_device_observation.temperature"
+                ],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0007-T002"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": "M1-NEW",
+                "c1": 20
+              },
+              {
+                "c0": "M2",
+                "c1": 20
+              }
+            ],
+            "paged": false,
+            "title": "只取消排除temperature等于20的条件，上下限和排序",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "记录ID",
+                "dataType": "text"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "温度"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "native",
+              "index": "rengu-es-multisource-mw5485sf",
+              "readMode": "native",
+              "objectType": "MirrorDeviceObservation",
+              "sourceType": "Elasticsearch",
+              "datasourceId": "DS-001"
+            }
+          ]
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "exact-local-window",
+      "question": "开始新问题：查询MirrorDeviceObservation中observed_at在北京时间2026年11月6日16:00:00至17:00:00之间的记录，包含起点、不含终点，仅列record_id，按record_id升序。",
+      "elapsedMs": 19766,
+      "turn": {
+        "id": "S0007-T004",
+        "kind": "answer",
+        "time": "2026-11-07 02:19:29",
+        "question": "开始新问题：查询MirrorDeviceObservation中observed_at在北京时间2026年11月6日16:00:00至17:00:00之间的记录，包含起点、不含终点，仅列record_id，按record_id升序。",
+        "answer": {
+          "card": "clarify",
+          "text": "本次修改还未能明确，请说明需要保留或替换哪些条件",
+          "clarify": {
+            "term": "本轮修改",
+            "chosen": null,
+            "options": []
+          },
+          "suggest": {
+            "followUps": []
+          }
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "18075481a07b60c4"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "hydration": {
+    "delayedRealGet": true,
+    "inputDisabledDuringRestore": true,
+    "enabledAfterRestore": true
+  }
+}

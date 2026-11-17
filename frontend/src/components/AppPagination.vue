@@ -57,6 +57,7 @@ function onFull(p: number, s: number) {
       <span class="pg-sp" />
       <a-pagination
         size="small" :current="page" :page-size="size" :total="total"
+        :show-less-items="true"
         :show-size-changer="mode === undefined" :show-quick-jumper="pages > 10" :page-size-options="sizeOptions"
         :build-option-text="optionText"
         :show-total="() => totalText" @change="onFull"
@@ -86,7 +87,9 @@ function onFull(p: number, s: number) {
 </template>
 
 <style scoped>
-.pg { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.pg { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 40px; min-width: 0; max-width: 100%; }
+.pg :deep(.ant-pagination) { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; max-width: 100%; }
+.pg :deep(.ant-pagination-options) { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-inline-start: 0; }
 .pg-sp { flex: 1; }
 .pg-simple { display: inline-flex; align-items: center; gap: 4px; }
 .pg-empty { margin: 32px 0; }

@@ -1,0 +1,408 @@
+{
+  "ontology": 10,
+  "steps": [
+    {
+      "name": "dictionary",
+      "question": "开始新问题：按照已发布的验收设备状态字典，列出可用的ReliabilityDevice设备，仅列id、name、status，按id升序，不添加时间和score条件。",
+      "elapsedMs": 5154,
+      "turn": {
+        "id": "S0025-T001",
+        "kind": "answer",
+        "time": "2026-11-07 01:05:43",
+        "question": "开始新问题：按照已发布的验收设备状态字典，列出可用的ReliabilityDevice设备，仅列id、name、status，按id升序，不添加时间和score条件。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 1,
+                "c1": "fixture-device-1",
+                "c2": "ready"
+              },
+              {
+                "c0": 2,
+                "c1": "fixture-device-2",
+                "c2": "ready"
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：按照已发布的验收设备状态字典，列出可用的Reli",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "编号"
+              },
+              {
+                "key": "c1",
+                "title": "名称",
+                "dataType": "text"
+              },
+              {
+                "key": "c2",
+                "title": "状态",
+                "dataType": "text"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "724cf4bf4e96833d"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "knowledge-definition",
+      "question": "只解释“验收高分设备”的已发布定义，不查询实时数据，不沿用刚才的可用筛选。",
+      "elapsedMs": 2625,
+      "turn": {
+        "id": "S0025-T002",
+        "kind": "answer",
+        "time": "2026-11-07 01:05:46",
+        "question": "只解释“验收高分设备”的已发布定义，不查询实时数据，不沿用刚才的可用筛选。",
+        "answer": {
+          "card": "table",
+          "text": "业务知识「验收高分设备」（K-001）：仅指ReliabilityDevice.score大于等于40的可靠性验收设备；不隐含status或时间条件。。计算说明：ReliabilityDevice.score >= 40。\n依据：当前本体中已发布的定义。",
+          "basis": {
+            "scope": "",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "definitions",
+            "items": [
+              {
+                "c0": "业务知识「验收高分设备」（K-001）：仅指ReliabilityDevice.score大于等于40的可靠性验收设备；不隐含status或时间条件。。计算说明：ReliabilityDevice.score >= 40。\n依据：当前本体中已发布的定义。"
+              }
+            ],
+            "paged": false,
+            "title": "本体定义",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "定义"
+              }
+            ],
+            "summary": "共1行"
+          },
+          "canPin": false,
+          "definition": {
+            "ids": [
+              "knowledge:K-001"
+            ]
+          }
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "724cf4bf4e96833d"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "knowledge-filter",
+      "question": "开始新问题：按已发布“验收高分设备”定义列出ReliabilityDevice的id和score，按id升序，不额外加status或时间条件。",
+      "elapsedMs": 3519,
+      "turn": {
+        "id": "S0025-T003",
+        "kind": "answer",
+        "time": "2026-11-07 01:05:50",
+        "question": "开始新问题：按已发布“验收高分设备”定义列出ReliabilityDevice的id和score，按id升序，不额外加status或时间条件。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 2,
+                "c1": 40
+              },
+              {
+                "c0": 3,
+                "c1": 45
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：按已发布“验收高分设备”定义列出Reliabil",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "724cf4bf4e96833d"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "metric-snapshot",
+      "question": "开始新问题：使用已发布指标“验收设备数”统计全部基础设备，没有时间维度，不加状态筛选。",
+      "elapsedMs": 15386,
+      "turn": {
+        "id": "S0025-T004",
+        "kind": "answer",
+        "time": "2026-11-07 01:06:05",
+        "question": "开始新问题：使用已发布指标“验收设备数”统计全部基础设备，没有时间维度，不加状态筛选。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": false,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0025-T003"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 2,
+                "c1": 40
+              },
+              {
+                "c0": 3,
+                "c1": 45
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：使用已发布指标“验收设备数”统计全部基础设备，没",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "Id"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "Score"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "724cf4bf4e96833d"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "session": "S0025"
+}

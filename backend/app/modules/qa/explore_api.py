@@ -199,6 +199,8 @@ class Bound:
 
     @asynccontextmanager
     async def read(self, session):
+        if reserve := session.info.get("task_reserve_read"):
+            await reserve()
         if self.source is None or getattr(self.source, "storage_kind", None) in ("local", "mirror", "history"):
             from app.modules.data.external_mirror import validate_read_snapshot
             from app.modules.qa.readonly import LocalReader, local_read
@@ -444,6 +446,14 @@ def _item(bd: Bound, r: Any) -> dict:
     }
 
 
+def _object_order(stmt, bd, sort):
+    if sort:
+        column = bd.cols[sort.removeprefix("-")]
+        stmt = stmt.order_by((desc if sort.startswith("-") else asc)(column).nulls_last())
+    # Native ES adds its PIT-local _shard_doc tie-breaker instead of sorting document _id.
+    return stmt if getattr(bd.source, "is_elasticsearch", False) else stmt.order_by(bd.id_col)
+
+
 def _read_consistency(bd):
     from app.modules.data.external_mirror import read_consistency
 
@@ -595,13 +605,7 @@ async def explore_search(
     empty["canExport"] = await can_export_object(session, viewer, code) and not ctx.preview_as
     base = await bd.stmt(viewer)
     stmt = bd.where(base, body)
-    if body.sort:
-        c = bd.cols[body.sort.removeprefix("-")]
-        stmt = stmt.order_by((desc if body.sort.startswith("-") else asc)(c).nulls_last())
-        if not getattr(bd.source, 'is_elasticsearch', False):
-            stmt = stmt.order_by(bd.id_col)
-    elif not getattr(bd.source, 'is_elasticsearch', False):
-        stmt = stmt.order_by(bd.id_col)
+    stmt = _object_order(stmt, bd, body.sort)
     async with bd.read(session) as reader:
         total = (await reader.execute(select(func.count()).select_from(stmt.with_only_columns(bd.id_col).order_by(None).subquery()))).scalar_one()
         page = min(body.page, max(1, -(-total // body.size)))
@@ -780,71 +784,116 @@ async def explore_related(
     for definition in links:
         if definition.get("status") != "已发布" or code not in (definition.get("from"), definition.get("to")):
             continue
-        if link and definition["id"] != link:
-            continue
-        forward = definition["from"] == code
-        other = definition["to"] if forward else definition["from"]
-        local_key = definition["fromProp"] if forward else definition["toProp"]
-        remote_key = definition["toProp"] if forward else definition["fromProp"]
-        group = {
-            "linkId": definition["id"],
-            "label": definition["name"] if forward else definition.get("reverse") or definition["name"],
-            "other": other,
-            "items": [],
-            "total": 0,
-            "page": 1,
-            "size": size,
-            "state": "ok",
-            "dataVersion": "current",
-        }
-        if definition.get("via") or local_key not in source.out:
-            out.append({**group, "state": "unsupported"})
-            continue
-        try:
-            _, target = await _bind(session, other, ctx.ver)
-        except NotFound:
-            target = None
-        if target is None:
-            out.append({**group, "state": "unbound"})
-            continue
-        same_source = (source.source is None and target.source is None) or (
-            source.source is not None
-            and target.source is not None
-            and source.source.datasource == target.source.datasource
-            and source.source.url == target.source.url
-        )
-        if not same_source or remote_key not in target.out:
-            out.append({**group, "state": "unsupported"})
-            continue
-        await _governance_access(session, viewer, target)
-        from app.modules.governance.policy import enforce
-        from app.modules.static.lineage import identity
-        await enforce(session, viewer, [identity("property", source.code, local_key),
-                                      identity("property", target.code, remote_key)], "filter", unmasked=True)
-        value = origin[local_key]
-        if value is None:
-            out.append(group)
-            continue
-        stmt = (await target.stmt(viewer)).where(
-            target.cols[remote_key] == scalar_filter(target.cols[remote_key], value, remote_key)
-        )
-        if not getattr(target.source, 'is_elasticsearch', False):
-            stmt = stmt.order_by(target.id_col)
-        async with target.read(session) as reader:
-            total = (await reader.execute(select(func.count()).select_from(stmt.with_only_columns(target.id_col).order_by(None).subquery()))).scalar_one()
-            actual_page = min(page, max(1, -(-total // size)))
-            rows = (
-                (
-                    await reader.execute(
-                        stmt.offset((actual_page - 1) * size).limit(size)
-                    )
+        is_self = definition.get("from") == code and definition.get("to") == code
+        if link:
+            base_link_id, sep, suffix = link.partition("#")
+            if definition["id"] != base_link_id:
+                continue
+            directions = [suffix != "reverse"] if sep else [definition["from"] == code]
+        elif is_self and definition.get("fromProp") != definition.get("toProp") and not definition.get("via"):
+            directions = [True, False]
+        else:
+            directions = [definition["from"] == code]
+
+        for forward in directions:
+            other = definition["to"] if forward else definition["from"]
+            local_key = definition["fromProp"] if forward else definition["toProp"]
+            remote_key = definition["toProp"] if forward else definition["fromProp"]
+            group_link_id = f"{definition['id']}#reverse" if is_self and not forward else definition["id"]
+            group = {
+                "linkId": group_link_id,
+                "label": definition["name"] if forward else definition.get("reverse") or definition["name"],
+                "other": other,
+                "items": [],
+                "total": 0,
+                "page": 1,
+                "size": size,
+                "state": "ok",
+                "dataVersion": "current",
+            }
+            try:
+                _, target = await _bind(session, other, ctx.ver)
+            except NotFound:
+                target = None
+            if target is None:
+                out.append({**group, "state": "unbound"})
+                continue
+
+            if definition.get("via"):
+                try:
+                    _, via_target = await _bind(session, definition["via"], ctx.ver)
+                except NotFound:
+                    via_target = None
+                src_pk = local_key or getattr(source, "pk", None)
+                dst_pk = remote_key or getattr(target, "pk", None)
+                if via_target is None or not src_pk or not dst_pk or src_pk not in source.out or dst_pk not in target.out:
+                    out.append({**group, "state": "unsupported"})
+                    continue
+                from_code = definition["from"] if forward else definition["to"]
+                to_code = definition["to"] if forward else definition["from"]
+                via_in = next((k for k in (local_key, src_pk, f"{from_code}_id") if k and k in via_target.out and k in via_target.cols), None)
+                via_out = next((k for k in (remote_key, dst_pk, f"{to_code}_id") if k and k in via_target.out and k in via_target.cols and k != via_in), None)
+                if not via_in or not via_out or getattr(via_target.source, "is_elasticsearch", False) or getattr(target.source, "is_elasticsearch", False):
+                    out.append({**group, "state": "unsupported"})
+                    continue
+                await _governance_access(session, viewer, via_target)
+                await _governance_access(session, viewer, target)
+                origin_val = origin.get(src_pk)
+                if origin_val is None:
+                    out.append(group)
+                    continue
+                via_stmt = (await via_target.stmt(viewer)).with_only_columns(via_target.cols[via_out]).where(
+                    via_target.cols[via_in] == scalar_filter(via_target.cols[via_in], origin_val, via_in)
+                ).distinct().limit(500)
+                async with via_target.read(session) as via_reader:
+                    bridge_vals = [v for v in (await via_reader.execute(via_stmt)).scalars().all() if v is not None]
+                if not bridge_vals:
+                    out.append(group)
+                    continue
+                stmt = (await target.stmt(viewer)).where(
+                    target.cols[dst_pk].in_([scalar_filter(target.cols[dst_pk], v, dst_pk) for v in bridge_vals])
+                ).order_by(target.id_col)
+                async with target.read(session) as reader:
+                    total = (await reader.execute(select(func.count()).select_from(stmt.with_only_columns(target.id_col).order_by(None).subquery()))).scalar_one()
+                    actual_page = min(page, max(1, -(-total // size)))
+                    rows = (await reader.execute(stmt.offset((actual_page - 1) * size).limit(size))).mappings().all()
+                out.append(
+                    {**group, "items": [await _safe_item(session, viewer, target, row) for row in rows], "total": total, "page": actual_page}
                 )
-                .mappings()
-                .all()
+                continue
+
+            if local_key not in source.out or remote_key not in target.out:
+                out.append({**group, "state": "unsupported"})
+                continue
+            await _governance_access(session, viewer, target)
+            from app.modules.governance.policy import enforce
+            from app.modules.static.lineage import identity
+            await enforce(session, viewer, [identity("property", source.code, local_key),
+                                          identity("property", target.code, remote_key)], "filter", unmasked=True)
+            value = origin[local_key]
+            if value is None:
+                out.append(group)
+                continue
+            stmt = (await target.stmt(viewer)).where(
+                target.cols[remote_key] == scalar_filter(target.cols[remote_key], value, remote_key)
             )
-        out.append(
-            {**group, "items": [await _safe_item(session, viewer, target, row) for row in rows], "total": total, "page": actual_page}
-        )
+            if not getattr(target.source, 'is_elasticsearch', False):
+                stmt = stmt.order_by(target.id_col)
+            async with target.read(session) as reader:
+                total = (await reader.execute(select(func.count()).select_from(stmt.with_only_columns(target.id_col).order_by(None).subquery()))).scalar_one()
+                actual_page = min(page, max(1, -(-total // size)))
+                rows = (
+                    (
+                        await reader.execute(
+                            stmt.offset((actual_page - 1) * size).limit(size)
+                        )
+                    )
+                    .mappings()
+                    .all()
+                )
+            out.append(
+                {**group, "items": [await _safe_item(session, viewer, target, row) for row in rows], "total": total, "page": actual_page}
+            )
     if link and not out:
         raise NotFound("该版本中对象关系不存在")
     return out

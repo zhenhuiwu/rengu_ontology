@@ -99,7 +99,7 @@ def test_navigation_injects_only_real_previous_keys_and_reuses_reads(monkeypatch
     first = asyncio.run(executor.query(command))
     second = asyncio.run(executor.query({**command, 'id': 'same'}))
     sql = execute.await_args.args[1]
-    assert "'A'" in sql and 'IN' in sql and 'LIMIT 10001' in sql
+    assert "'A'" in sql and 'IN' in sql and 'LIMIT 1000' in sql
     assert first['rowCount'] == 1 and not first['reused'] and second['reused']
     assert execute.await_count == 1
     federated_catalog.build_catalog.return_value = {**cat, 'fingerprint': 'changed'}
@@ -251,12 +251,13 @@ def test_es_latest_pushes_business_tie_break_and_still_rejects_full_ties(monkeyp
 
 
 @pytest.mark.parametrize('remaining', [1, 12])
-def test_zero_source_rows_probe_once_preserving_navigation_and_shared_read_budget(monkeypatch, remaining):
+@pytest.mark.parametrize('base_count', [1, 501])
+def test_zero_source_rows_probe_once_preserving_navigation_and_shared_read_budget(monkeypatch, remaining, base_count):
     from app.modules.qa import federated_catalog, federated_values
     cat = catalog()
     executor = module.Executor(SimpleNamespace(info={'ontology_id': 11}), object(), SimpleNamespace(ontology_id=11), cat)
     executor.read_count = module.MAX_READS - remaining
-    saved(executor, 'base', 'Device', [{'id': 'A', 'name': '甲'}])
+    saved(executor, 'base', 'Device', [{'id': 'A' if i == 0 else f'A{i}', 'name': '甲'} for i in range(base_count)])
     names = ['id', 'device_id', 'state']
     table = Table('states', MetaData(), *(Column(name, String) for name in names))
     governed = GovernedTable(table, 'State', {name: table.c[name] for name in names}, projection=frozenset(names), ontology_id=11)
@@ -280,12 +281,14 @@ def test_zero_source_rows_probe_once_preserving_navigation_and_shared_read_budge
     first = asyncio.run(executor.query(command))
     second = asyncio.run(executor.query({**command, 'id': 'cached'}))
     assert first['rowCount'] == 0 and first['sample'] == [] and second['reused']
-    assert lookup.await_count == 1 and execute.await_count == 1
-    if remaining > 1:
+    assert lookup.await_count == (1 if base_count == 1 else 0)
+    assert execute.await_count == (1 if base_count == 1 else 2)
+    if remaining > 1 and base_count == 1:
         assert first['valueCandidates'] == [candidate] and second['valueCandidates'] == [candidate]
         assert executor.read_count == 2
     else:
-        assert executor.read_count == module.MAX_READS and not first.get('valueCandidates')
+        assert executor.read_count == module.MAX_READS - remaining + 1 and not first.get('valueCandidates')
+    if remaining == 1:
         with pytest.raises(module.AppError) as caught:
             asyncio.run(executor.query({**command, 'id': 'new', 'sql': command['sql'].replace("'A'", "'B'")}))
         assert caught.value.code == 'FEDERATED_QUERY_LIMIT'

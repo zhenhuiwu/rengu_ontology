@@ -1,0 +1,412 @@
+{
+  "backendTestsRun": false,
+  "steps": [
+    {
+      "name": "async-function",
+      "response": {
+        "status": 201,
+        "data": {
+          "id": "FN-001",
+          "crId": "CR-0028",
+          "crLockVersion": 4,
+          "status": "已发布",
+          "ver": "v2026.11.45"
+        }
+      },
+      "detail": {
+        "status": 200,
+        "data": {
+          "id": "FN-001",
+          "name": "flow_cpu_job_verify",
+          "title": "流程异步CPU计算验收",
+          "runtime": "持久化远程计算任务",
+          "runtimeMode": "remote_job",
+          "remote": {
+            "revision": "cpu-v1",
+            "targetKey": "cpu_reference_jobs",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "values",
+                "iterations",
+                "delayS"
+              ],
+              "properties": {
+                "fail": {
+                  "type": "boolean"
+                },
+                "delayS": {
+                  "type": "number"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "iterations": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            },
+            "jobTimeoutS": 180,
+            "outputSchema": {
+              "type": "object",
+              "required": [
+                "sumSquares",
+                "iterations"
+              ],
+              "properties": {
+                "iterations": {
+                  "type": "integer"
+                },
+                "sumSquares": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false
+            },
+            "bindingDigest": "2fbb3eb9ff56b1006861515e707e1f9d464997f7d00e2560192371b536a47c19",
+            "resourceLabels": [
+              "CPU"
+            ]
+          },
+          "jobTimeoutS": 180,
+          "version": "v1.0.0",
+          "status": "已发布",
+          "owner": "admin",
+          "updatedAt": "2026-11-07 16:51:51",
+          "timeoutS": 3,
+          "desc": "仅本机受控计算服务",
+          "code": "",
+          "sampleIn": {},
+          "sampleOut": null,
+          "avgMs": 0,
+          "calls7d": 0,
+          "calls7dIncomplete": false,
+          "lockVersion": 1,
+          "usedBy": [],
+          "inputs": [
+            {
+              "name": "values",
+              "type": "list[float]",
+              "desc": ""
+            },
+            {
+              "name": "iterations",
+              "type": "int",
+              "desc": ""
+            },
+            {
+              "name": "delayS",
+              "type": "float",
+              "desc": ""
+            },
+            {
+              "name": "fail",
+              "type": "bool",
+              "desc": ""
+            }
+          ],
+          "output": {
+            "name": "result",
+            "type": "dict[str, Any]",
+            "desc": ""
+          }
+        }
+      }
+    },
+    {
+      "name": "local-label-function",
+      "response": {
+        "status": 201,
+        "data": {
+          "id": "FN-002",
+          "crId": "CR-0029",
+          "crLockVersion": 4,
+          "status": "已发布",
+          "ver": "v2026.11.46"
+        }
+      },
+      "detail": {
+        "status": 200,
+        "data": {
+          "id": "FN-002",
+          "name": "flow_job_label_verify",
+          "title": "计算结果名称映射验收",
+          "runtime": "受限纯计算表达式",
+          "runtimeMode": "local",
+          "remote": null,
+          "jobTimeoutS": null,
+          "version": "v1.0.0",
+          "status": "已发布",
+          "owner": "admin",
+          "updatedAt": "2026-11-07 16:51:52",
+          "timeoutS": 1,
+          "desc": "根据原计算结果选择合成名称",
+          "code": "def flow_job_label_verify(score: float) -> str:\n    if score >= 100:\n        return \"function-job-flow-verified\"\n    return \"not-qualified\"",
+          "sampleIn": {},
+          "sampleOut": null,
+          "avgMs": 0,
+          "calls7d": 0,
+          "calls7dIncomplete": false,
+          "lockVersion": 1,
+          "usedBy": [],
+          "inputs": [
+            {
+              "name": "score",
+              "type": "float",
+              "desc": ""
+            }
+          ],
+          "output": {
+            "name": "result",
+            "type": "str",
+            "desc": ""
+          }
+        }
+      }
+    }
+  ],
+  "sourceBefore": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "id": "1",
+          "title": "fixture-device-1",
+          "values": {
+            "id": 1,
+            "name": "fixture-device-1",
+            "status": "ready",
+            "score": 10
+          }
+        },
+        {
+          "id": "2",
+          "title": "fixture-device-2",
+          "values": {
+            "id": 2,
+            "name": "fixture-device-2",
+            "status": "ready",
+            "score": 40
+          }
+        },
+        {
+          "id": "3",
+          "title": "fixture-device-3",
+          "values": {
+            "id": 3,
+            "name": "fixture-device-3",
+            "status": "standby",
+            "score": 45
+          }
+        }
+      ],
+      "total": 3,
+      "page": 1,
+      "size": 10,
+      "titleProp": "name",
+      "bound": true,
+      "boundProps": [
+        "id",
+        "name",
+        "status",
+        "score"
+      ],
+      "facets": [],
+      "canExport": false,
+      "dataVersion": "current",
+      "mirrorCompleteness": "full",
+      "dataSource": {
+        "objectType": "ReliabilityDevice",
+        "mode": "mirror",
+        "status": "succeeded",
+        "mirrorRunId": 36,
+        "dataVersion": 18,
+        "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+        "scanId": 36,
+        "baselinePending": false,
+        "mirrorCompleteness": "full",
+        "deletionsAligned": true,
+        "dataUpdatedAt": "2026-11-06 04:53:41",
+        "dataCheckedAt": "2026-11-06 04:53:41",
+        "dataPublishedAt": "2026-11-06 04:53:41"
+      },
+      "consistency": {
+        "mode": "shared_local_snapshot",
+        "localIsolation": "repeatable_read",
+        "crossSourceSnapshot": false
+      }
+    }
+  },
+  "action": {
+    "status": 200,
+    "data": {
+      "id": "set_reliability_name",
+      "name": "合成设备名称调整",
+      "api": "set_reliability_name",
+      "group": "",
+      "status": "已发布",
+      "version": "v3",
+      "target": "可靠性验收设备",
+      "targetApi": "ReliabilityDevice",
+      "targetKind": "ReliabilityDevice",
+      "policy": {
+        "mode": "confirm",
+        "overflow": "stage"
+      },
+      "policyStored": {
+        "mode": "confirm",
+        "overflow": "stage"
+      },
+      "policyStatus": "configured",
+      "owner": "admin",
+      "desc": "合成源改名与显式恢复，原值通过流程输入保留。",
+      "runners": "",
+      "approval": "免审",
+      "sysId": "EXT-N01",
+      "system": "合成设备恢复写回",
+      "endpoint": "office_device",
+      "idemKey": "actionRun.id",
+      "httpMapping": null,
+      "httpEndpointId": null,
+      "timeout": "5 秒",
+      "retry": "不重试：外部明确失败转人工；超时标记结果未知，人工对账",
+      "idempotent": true,
+      "usedBy": []
+    }
+  },
+  "lifecycle": {
+    "status": 200,
+    "data": null
+  },
+  "flow": {
+    "status": 201,
+    "data": {
+      "id": "Flow_Function_Jobs_Verify",
+      "name": "异步计算到合成动作完整流程",
+      "version": 1,
+      "enabled": true,
+      "lockVersion": 1,
+      "definition": {
+        "inputs": [
+          {
+            "api": "delay",
+            "name": "计算持续秒数",
+            "type": "number",
+            "required": true
+          }
+        ],
+        "steps": [
+          {
+            "id": "calculate",
+            "name": "异步CPU计算",
+            "kind": "function",
+            "target": "FN-001",
+            "version": "v1.0.0",
+            "objectId": null,
+            "params": {
+              "values": {
+                "source": "literal",
+                "value": [
+                  1,
+                  2,
+                  3
+                ],
+                "path": ""
+              },
+              "iterations": {
+                "source": "literal",
+                "value": 20,
+                "path": ""
+              },
+              "delayS": {
+                "source": "input",
+                "value": null,
+                "path": "delay"
+              }
+            },
+            "condition": null,
+            "next": null,
+            "otherwise": null,
+            "compensation": null
+          },
+          {
+            "id": "qualified",
+            "name": "核对真实计算结果",
+            "kind": "branch",
+            "target": "",
+            "version": "",
+            "objectId": null,
+            "params": {},
+            "condition": {
+              "left": {
+                "source": "step",
+                "value": null,
+                "path": "calculate.output.sumSquares"
+              },
+              "op": "gte",
+              "right": {
+                "source": "literal",
+                "value": 100,
+                "path": ""
+              }
+            },
+            "next": null,
+            "otherwise": "__end__",
+            "compensation": null
+          },
+          {
+            "id": "label",
+            "name": "生成动作参数",
+            "kind": "function",
+            "target": "FN-002",
+            "version": "v1.0.0",
+            "objectId": null,
+            "params": {
+              "score": {
+                "source": "step",
+                "value": null,
+                "path": "calculate.output.sumSquares"
+              }
+            },
+            "condition": null,
+            "next": null,
+            "otherwise": null,
+            "compensation": null
+          },
+          {
+            "id": "rename",
+            "name": "使用计算结果修改合成设备",
+            "kind": "action",
+            "target": "set_reliability_name",
+            "version": "v3",
+            "objectId": {
+              "source": "literal",
+              "value": "1",
+              "path": ""
+            },
+            "params": {
+              "target_name": {
+                "source": "step",
+                "value": null,
+                "path": "label.output"
+              }
+            },
+            "condition": null,
+            "next": null,
+            "otherwise": null,
+            "compensation": null
+          }
+        ],
+        "failure": "stop",
+        "validitySeconds": 180
+      },
+      "stepCount": 4,
+      "updatedAt": "2026-11-07 16:51:52"
+    }
+  },
+  "passed": true
+}

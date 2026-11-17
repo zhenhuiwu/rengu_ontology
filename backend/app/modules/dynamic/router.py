@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, Path, Query, Re
 from app.common.auth import CurrentUserDep, require_func
 from app.common.pagination import MAX_PAGE_SIZE, Page, PageParams
 from app.db.session import SessionDep
-from app.modules.admin.api_keys import require_api_scope
+from app.modules.admin.api_keys import enforce_api_allowlist, require_api_scope
 from app.modules.dynamic.catalog import (
     DatabaseRefCatalog,
     get_alert_catalog,
@@ -380,6 +380,13 @@ async def _machine_out(run, detail: ActionRunDetail, svc: ActionService) -> dict
         "policyMode": getattr(svc, "policy_mode", None),
         "overflowReason": getattr(svc, "policy_overflow", None),
         "typeVersion": run.type_version,
+        "extRef": detail.ext_ref,
+        "reconcile": detail.reconcile,
+        "failReason": detail.fail_reason,
+        "unknownReason": detail.unknown_reason,
+        "dispatchPhase": detail.dispatch_phase,
+        "localEffectsState": detail.local_effects_state,
+        "localEffectsError": detail.local_effects_error,
         "checks": {"passed": True, "checked": len(at.conds)} if same else None,
         "edits": [
             {
@@ -411,7 +418,9 @@ async def machine_execute(
     body: MachineExecuteIn,
     svc: ActionSvc,
     response: Response,
-    idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[
+        str, Header(alias="Idempotency-Key", min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
+    ],
 ) -> dict:
     stage = StageIn.model_validate(
         {
@@ -424,7 +433,7 @@ async def machine_execute(
             "idempotencyKey": idempotency_key,
         }
     )
-    run, created = await svc.stage(stage)
+    run, created = await svc.stage(stage, expected_type_version=body.expected_type_version)
     if created:
         run = await svc.apply_policy(run)
     else:
@@ -438,9 +447,10 @@ async def machine_execute(
     summary="机器接口：查执行结果",
 )
 async def machine_action_run(
-    code: DynamicPathCode, svc: Annotated[ActionService, Depends(_action_list)]
+    code: DynamicPathCode, request: Request, svc: Annotated[ActionService, Depends(_action_list)]
 ) -> dict:
     run = await svc.get(code)
+    enforce_api_allowlist(request, action_type=run.action_type_code)
     return await _machine_out(run, await svc.detail(run), svc)
 
 

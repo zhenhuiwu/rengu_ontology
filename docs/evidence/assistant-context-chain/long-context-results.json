@@ -1,0 +1,198 @@
+{
+  "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0015",
+  "results": [
+    {
+      "n": 1,
+      "question": "请叫我阿谷，我希望你的回答简短。",
+      "checked": true,
+      "answer": "a\n好的，阿谷。我会尽量简短。\n来源：本会话与模型知识\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 2,
+      "question": "列出可靠性验收设备（ReliabilityDevice）中score大于20的记录，显示id、name、status和score，按score降序，不限制时间，不过滤状态。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\tName\tStatus\tScore\n\n \n\t\n \n\t\n \n\t\n \n\n3\tfixture-device-3\tstandby\t45\n2\tfixture-device-2\tready\t40\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 3,
+      "question": "把score改为大于5，其他不变。",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n查询返回 共 3 行。\nId\tName\tStatus\tScore\n\n \n\t\n \n\t\n \n\t\n \n\n3\tfixture-device-3\tstandby\t45\n2\tfixture-device-2\tready\t40\n1\tfixture-device-1\tready\t10\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 4,
+      "question": "只输出name，其他不变。",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n查询返回 共 3 行。\nName\n\n \n\nfixture-device-3\nfixture-device-2\nfixture-device-1\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 5,
+      "question": "把score改为大于30，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n查询返回 共 2 行。\nName\n\n \n\nfixture-device-3\nfixture-device-2\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 6,
+      "question": "按name升序，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n查询返回 共 2 行。\nName\n\n \n\nfixture-device-2\nfixture-device-3\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 7,
+      "question": "只显示id、name和score，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n查询返回 共 2 行。\n表格\n柱状图\n折线图\n共 2 行\nId\tName\tScore\n\n \n\t\n \n\t\n \n\n2\tfixture-device-2\t40\n3\tfixture-device-3\t45\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 8,
+      "question": "不限制score，其他不变。",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n查询返回 共 3 行。\n表格\n柱状图\n折线图\n共 3 行\nId\tName\tScore\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\t10\n2\tfixture-device-2\t40\n3\tfixture-device-3\t45\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 9,
+      "question": "只看ready状态，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n查询返回 共 2 行。\n表格\n柱状图\n折线图\n共 2 行\nId\tName\tScore\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\t10\n2\tfixture-device-2\t40\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 10,
+      "question": "状态不是ready，其他不变。",
+      "expected": 1,
+      "checked": true,
+      "answer": "a\n查询返回 共 1 行。\n表格\n柱状图\n折线图\n共 1 行\nId\tName\tScore\n\n \n\t\n \n\t\n \n\n3\tfixture-device-3\t45\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 11,
+      "question": "不限制status，其他不变。",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n查询返回 共 3 行。\n表格\n柱状图\n折线图\n共 3 行\nId\tName\tScore\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\t10\n2\tfixture-device-2\t40\n3\tfixture-device-3\t45\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 12,
+      "question": "那一共有多少个？",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n数量：3\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 13,
+      "question": "把score改为大于20，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n数量：2\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 14,
+      "question": "把score改为大于5，其他不变。",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n数量：3\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 15,
+      "question": "只看ready状态，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n数量：2\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 16,
+      "question": "取消status筛选，其他不变。",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n数量：3\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 17,
+      "question": "把score改为大于39，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n数量：2\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 18,
+      "question": "那么数量呢？",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n数量：2\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 19,
+      "question": "列出可靠性验收设备（ReliabilityDevice）的id、name、status和score，不限制时间，不限制score，不限制status，按id升序。",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\tName\tStatus\tScore\n\n \n\t\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\t10\n2\tfixture-device-2\tready\t40\n3\tfixture-device-3\tstandby\t45\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 20,
+      "question": "把score改为大于30，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n查询返回 共 2 行。\nId\tName\tStatus\tScore\n\n \n\t\n \n\t\n \n\t\n \n\n2\tfixture-device-2\tready\t40\n3\tfixture-device-3\tstandby\t45\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 21,
+      "question": "只要name，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n查询返回 共 2 行。\nName\n\n \n\nfixture-device-2\nfixture-device-3\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 22,
+      "question": "按name降序，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n查询返回 共 2 行。\nName\n\n \n\nfixture-device-3\nfixture-device-2\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 23,
+      "question": "把score改为大于5，其他不变。",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n查询返回 共 3 行。\nName\n\n \n\nfixture-device-3\nfixture-device-2\nfixture-device-1\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 24,
+      "question": "只显示id和name，其他不变。",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n查询返回 共 3 行。\n表格\n柱状图\n折线图\n共 3 行\nId\tName\n\n \n\t\n \n\n3\tfixture-device-3\n2\tfixture-device-2\n1\tfixture-device-1\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 25,
+      "question": "只看前2个，其他不变。",
+      "expected": 2,
+      "checked": true,
+      "answer": "a\n查询返回 共 2 行。\n表格\n柱状图\n折线图\n共 2 行\nId\tName\n\n \n\t\n \n\n3\tfixture-device-3\n2\tfixture-device-2\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 26,
+      "question": "列出可靠性验收设备（ReliabilityDevice）的id、name、status和score，不限制时间，不限制score，不限制status，按id升序。",
+      "expected": 3,
+      "checked": true,
+      "answer": "a\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\t10\n2\tfixture-device-2\tready\t40\n3\tfixture-device-3\tstandby\t45\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 27,
+      "question": "我希望你如何称呼我？我对回答长度的偏好是什么？",
+      "checked": true,
+      "answer": "a\n称您阿谷；回答尽量简短。\n来源：本会话与模型知识\n引用对象\n发送\n先输入问题"
+    },
+    {
+      "n": 28,
+      "question": "我希望你如何称呼我？我对回答长度的偏好是什么？",
+      "checked": true,
+      "answer": "a\n称您阿谷；回答尽量简短。\n来源：本会话与模型知识\n引用对象\n发送\n先输入问题"
+    }
+  ]
+}

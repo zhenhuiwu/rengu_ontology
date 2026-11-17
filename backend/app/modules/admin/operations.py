@@ -69,7 +69,8 @@ async def queue_rows(session, observed_at, processes):
     registered = {"rules", "qa_pages"}
     for process in processes or []:
         if process.kind == "worker":
-            registered.update(queue for queue in process.queues if queue != "*")
+            # Durable goal queues are not Procrastinate queues; their counts come from task status APIs.
+            registered.update(queue for queue in process.queues if queue != "*" and not queue.startswith("qa-task/"))
     for queue in registered:
         known.setdefault(queue, {"queue": queue, "pending": 0, "running": 0, "failed": 0,
                                  "succeeded": 0, "stalled": 0, "due": 0, "oldestPendingAt": None,

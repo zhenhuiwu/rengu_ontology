@@ -1,0 +1,761 @@
+{
+  "checkedDate": "2026-11-09",
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "method": "normal frontend interaction and HTTP APIs, explicit X-Ontology-Id",
+  "backendTestsRun": false,
+  "workerStarted": false,
+  "externalBusinessWrites": false,
+  "eventRules": {
+    "ontologyId": 16,
+    "ruleId": "R-001",
+    "replayHttpStatus": 200,
+    "candidates": 11,
+    "evaluated": 9,
+    "unknown": 2,
+    "metricDataMode": "current",
+    "metricAnchor": "event.occurred_at",
+    "sampleValues": [
+      "priority_device_amount v1 day/value：10 · priority_device_amount v1 day/prev：5 · priority_device_amount v1 day/wow：4",
+      "priority_device_amount v1 day/value：20 · priority_device_amount v1 day/prev：10 · priority_device_amount v1 day/wow：1",
+      "—"
+    ],
+    "historicalSourceSnapshot": false
+  },
+  "ruleNotifications": {
+    "deliveryId": "18445",
+    "httpStatus": 200,
+    "state": "delivered",
+    "notificationId": "1",
+    "notificationStatus": "delivered",
+    "inboxHttpStatus": 200,
+    "inboxTotal": 4,
+    "reexecuted": false
+  },
+  "currentVersion": {
+    "samples": [
+      {
+        "status": 200,
+        "elapsedMs": 13
+      },
+      {
+        "status": 200,
+        "elapsedMs": 21
+      },
+      {
+        "status": 200,
+        "elapsedMs": 26
+      }
+    ],
+    "snapshotInResponse": false,
+    "productionLoadTest": false
+  },
+  "delivery": {
+    "sourceOntology": 17,
+    "targetOntology": 18,
+    "sourceCombinedFirstFailure": {
+      "status": 200,
+      "data": {
+        "id": "BUILD-27b251fd9a964e6c8db4b2e62a703401",
+        "title": "显示名依赖迁移复验 sourceCombined",
+        "state": "failed",
+        "lockVersion": 3,
+        "steps": [
+          {
+            "key": "metric",
+            "error": {
+              "code": "MERGE_BLOCKED",
+              "issues": [
+                {
+                  "code": "V5",
+                  "message": "named_dependency_plus_20261109：没有唯一匹配的指标；仅定义编译，未执行源查询或EXPLAIN"
+                },
+                {
+                  "code": "V1–V17",
+                  "message": "CR-0014 有阻断项"
+                }
+              ],
+              "message": "合并校验有阻断，不能发布。请把冲突的变更单撤回或合并后再发布。"
+            },
+            "patch": {
+              "api": "named_dependency_plus_20261109",
+              "name": "显示名依赖组合验收",
+              "unit": "台",
+              "group": "其他",
+              "owner": "admin",
+              "formula": "METRIC('显示名依赖计数验收', 'v1') + 1",
+              "timeField": ""
+            },
+            "state": "failed",
+            "review": {
+              "base": {},
+              "edit": null,
+              "patch": {
+                "api": "named_dependency_plus_20261109",
+                "name": "显示名依赖组合验收",
+                "unit": "台",
+                "group": "其他",
+                "owner": "admin",
+                "formula": "METRIC('显示名依赖计数验收', 'v1') + 1",
+                "timeField": ""
+              },
+              "digest": "a42c73e75aa3ee9a3a7aa8feb90ef77a7f7502169a30d43ea95cdaa5f23ed1bb",
+              "sections": [
+                {
+                  "rows": [
+                    {
+                      "op": "update",
+                      "key": "api",
+                      "after": "named_dependency_plus_20261109",
+                      "before": null
+                    },
+                    {
+                      "op": "update",
+                      "key": "name",
+                      "after": "显示名依赖组合验收",
+                      "before": null
+                    },
+                    {
+                      "op": "update",
+                      "key": "unit",
+                      "after": "台",
+                      "before": null
+                    },
+                    {
+                      "op": "update",
+                      "key": "group",
+                      "after": "其他",
+                      "before": null
+                    },
+                    {
+                      "op": "update",
+                      "key": "owner",
+                      "after": "admin",
+                      "before": null
+                    },
+                    {
+                      "op": "update",
+                      "key": "formula",
+                      "after": "METRIC('显示名依赖计数验收', 'v1') + 1",
+                      "before": null
+                    },
+                    {
+                      "op": "delete",
+                      "key": "timeField",
+                      "after": "",
+                      "before": null
+                    }
+                  ],
+                  "section": "def"
+                }
+              ],
+              "releaseLockVersion": 536,
+              "changedSincePlanning": false
+            },
+            "target": "metric",
+            "targetId": null,
+            "dependsOn": []
+          }
+        ]
+      }
+    },
+    "sourceCombinedRepaired": "completed",
+    "legacyNameFixture": {
+      "description": "旧包显示名引用兼容输入，源定义继续使用正常指标编码",
+      "sourceDigest": "1c23b3d6acad5fb1950de71c5e26535ce830d1fa7ce821bccc44ce852e017220",
+      "fixtureDigest": "3f813f47718876120b591bc4ccc696f29c70b93b0dc972fb684749e6ed796fd8"
+    },
+    "install": {
+      "id": "PKG-6849252a100d4c58998b8e4dd7e3b1c6",
+      "name": "显示名及固定版本映射复验",
+      "state": "complete",
+      "lockVersion": 4,
+      "receipts": {
+        "object/DeliveryDevice": {
+          "api": "MappedNamedDeliveryDevice",
+          "ver": "v2026.11.10",
+          "crId": "CR-0010",
+          "name": "交付设备",
+          "created": true,
+          "targetId": "MappedNamedDeliveryDevice",
+          "definitionVersion": null
+        },
+        "metric/named_dependency_count_20261109": {
+          "api": "mapped_named_count_20261109",
+          "ver": "v2026.11.11",
+          "crId": "CR-0011",
+          "name": "显示名依赖计数验收",
+          "created": true,
+          "targetId": "mapped_named_count_20261109",
+          "definitionVersion": "v1"
+        },
+        "metric/named_dependency_plus_20261109": {
+          "targetId": "mapped_named_plus_20261109",
+          "ver": "v2026.11.12",
+          "crId": "CR-0012",
+          "created": true,
+          "api": "mapped_named_plus_20261109",
+          "name": "显示名依赖组合验收",
+          "definitionVersion": "v1"
+        }
+      },
+      "error": null
+    },
+    "readback": [
+      {
+        "httpStatus": 200,
+        "targetId": "mapped_named_count_20261109",
+        "formula": "COUNT(\"MappedNamedDeliveryDevice\".id)"
+      },
+      {
+        "httpStatus": 200,
+        "targetId": "mapped_named_plus_20261109",
+        "formula": "METRIC('mapped_named_count_20261109', 'v1') + 1"
+      }
+    ],
+    "changedReuseTarget": {
+      "id": "PKG-d097deb7b0b34d239e95225be4524910",
+      "name": "复用摘要变更复验",
+      "state": "failed",
+      "lockVersion": 2,
+      "receipts": {},
+      "error": {
+        "key": "function/FN-001",
+        "code": "PACKAGE_TARGET_CHANGED",
+        "message": "复用或更新目标已变化，请重新预检",
+        "details": null
+      }
+    },
+    "workspaceStates": [
+      {
+        "id": 17,
+        "workersPaused": true
+      },
+      {
+        "id": 18,
+        "workersPaused": true
+      }
+    ]
+  },
+  "qa": {
+    "ontologyId": 10,
+    "sessionId": "S0046",
+    "failedBeforeRepair": [
+      {
+        "turnId": "S0046-T001",
+        "kind": "answer",
+        "question": "开始新问题。只查询原生ES对象 MirrorDeviceObservation 中设备编号1、2、3的温度，只展示设备编号和温度，不限制时间，不关联其他对象。",
+        "card": "clarify",
+        "text": "原文概念「设备编号」与字段 镜像设备 ES 状态.device_id 的完整业务含义不一致，请明确字段或登记同义定义"
+      },
+      {
+        "turnId": "S0046-T002",
+        "kind": "answer",
+        "question": "开始新问题。只查询原生ES对象 MirrorDeviceObservation 中设备编号1、2、3的温度，只展示设备编号和温度，不限制时间，不关联其他对象。",
+        "card": "clarify",
+        "text": "明确要求展示的概念「不限制时间」没有完整的字段依据，请明确目标对象及字段"
+      },
+      {
+        "turnId": "S0046-T008",
+        "kind": "answer",
+        "question": "开始新问题。统计原生ES对象 MirrorDeviceObservation 中设备编号1、2、3的记录数量，只展示数量，不限制时间，不关联其他对象。",
+        "card": "clarify",
+        "text": "原文概念「记录数量」与字段 镜像设备 ES 状态.None 的完整业务含义不一致，请明确字段或登记同义定义"
+      }
+    ],
+    "cases": [
+      {
+        "test": "native-fields",
+        "elapsedMs": 21503,
+        "semanticVerificationStage": true,
+        "typedValuesChecked": true,
+        "turnId": "S0046-T003",
+        "kind": "answer",
+        "question": "开始新问题。只查询原生ES对象 MirrorDeviceObservation 中设备编号1、2、3的温度，只展示设备编号和温度，不限制时间，不关联其他对象。",
+        "card": "table",
+        "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。",
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": 1,
+              "c1": 10
+            },
+            {
+              "c0": 1,
+              "c1": 20
+            },
+            {
+              "c0": 2,
+              "c1": 20
+            }
+          ],
+          "paged": false,
+          "title": "开始新问题。只查询原生ES对象 MirrorDeviceOb",
+          "total": 3,
+          "columns": [
+            {
+              "key": "c0",
+              "align": "right",
+              "title": "设备编号"
+            },
+            {
+              "key": "c1",
+              "align": "right",
+              "title": "温度"
+            }
+          ],
+          "summary": "共 3 行"
+        },
+        "sources": [
+          {
+            "sourceType": "Elasticsearch",
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "bindingVersion": 1
+          }
+        ]
+      },
+      {
+        "test": "continued-filter",
+        "elapsedMs": 7566,
+        "semanticVerificationStage": true,
+        "typedValuesChecked": true,
+        "turnId": "S0046-T004",
+        "kind": "answer",
+        "question": "只看温度大于10的，设备编号范围和展示字段都保持不变。",
+        "card": "table",
+        "text": "查询返回 共 2 行。",
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": 1,
+              "c1": 20
+            },
+            {
+              "c0": 2,
+              "c1": 20
+            }
+          ],
+          "paged": false,
+          "title": "只看温度大于10的，设备编号范围和展示字段都保持不变。",
+          "total": 2,
+          "columns": [
+            {
+              "key": "c0",
+              "align": "right",
+              "title": "设备编号"
+            },
+            {
+              "key": "c1",
+              "align": "right",
+              "title": "温度"
+            }
+          ],
+          "summary": "共 2 行"
+        },
+        "sources": [
+          {
+            "sourceType": "Elasticsearch",
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "bindingVersion": 1
+          }
+        ]
+      },
+      {
+        "test": "continued-filter-again",
+        "elapsedMs": 8121,
+        "semanticVerificationStage": true,
+        "typedValuesChecked": true,
+        "turnId": "S0046-T005",
+        "kind": "answer",
+        "question": "阈值改成大于15，其他条件与展示字段都保持不变。",
+        "card": "table",
+        "text": "查询返回 共 2 行。",
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": 1,
+              "c1": 20
+            },
+            {
+              "c0": 2,
+              "c1": 20
+            }
+          ],
+          "paged": false,
+          "title": "阈值改成大于15，其他条件与展示字段都保持不变。",
+          "total": 2,
+          "columns": [
+            {
+              "key": "c0",
+              "align": "right",
+              "title": "设备编号"
+            },
+            {
+              "key": "c1",
+              "align": "right",
+              "title": "温度"
+            }
+          ],
+          "summary": "共 2 行"
+        },
+        "sources": [
+          {
+            "sourceType": "Elasticsearch",
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "bindingVersion": 1
+          }
+        ]
+      },
+      {
+        "test": "continued-missing-score",
+        "elapsedMs": 68865,
+        "semanticVerificationStage": false,
+        "typedValuesChecked": false,
+        "turnId": "S0046-T006",
+        "kind": "answer",
+        "question": "改为展示评分，设备编号范围和大于15的条件保持不变。",
+        "card": "clarify",
+        "text": "原文概念「评分」与字段 可靠性验收设备.Score 的完整业务含义不一致，请明确字段或登记同义定义"
+      },
+      {
+        "test": "missing-score",
+        "elapsedMs": 12890,
+        "semanticVerificationStage": false,
+        "typedValuesChecked": false,
+        "turnId": "S0046-T007",
+        "kind": "answer",
+        "question": "开始新问题。只查询原生ES对象 MirrorDeviceObservation 中设备编号1、2、3的评分，只展示设备编号和评分，不限制时间，不能改用其他对象的字段。",
+        "card": "clarify",
+        "text": "原生 ES 对象「镜像设备 ES 状态」（MirrorDeviceObservation）中没有「评分」字段，该对象可见字段仅有：文档编号、active、device_id、group_kind、nullable_text、observed_at、record_id、state、temperature。请明确「评分」在本对象中对应哪个字段（该对象唯一数值度量字段是 temperature 温度）。"
+      },
+      {
+        "test": "native-count",
+        "elapsedMs": 16002,
+        "semanticVerificationStage": true,
+        "typedValuesChecked": true,
+        "turnId": "S0046-T009",
+        "kind": "answer",
+        "question": "开始新问题。统计原生ES对象 MirrorDeviceObservation 中设备编号1、2、3的记录数量，只展示数量，不限制时间，不关联其他对象。",
+        "card": "table",
+        "text": "数量：3 时间范围：未限定，按当前口径及权限范围查询。",
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": 3
+            }
+          ],
+          "paged": false,
+          "title": "开始新问题。统计原生ES对象 MirrorDeviceObs",
+          "total": 1,
+          "columns": [
+            {
+              "key": "c0",
+              "align": "right",
+              "title": "数量"
+            }
+          ],
+          "summary": "共 1 行"
+        },
+        "sources": [
+          {
+            "sourceType": "Elasticsearch",
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "bindingVersion": 1
+          }
+        ]
+      },
+      {
+        "test": "native-date",
+        "elapsedMs": 24596,
+        "semanticVerificationStage": true,
+        "typedValuesChecked": true,
+        "turnId": "S0046-T010",
+        "kind": "answer",
+        "question": "开始新问题。只在原生ES对象 MirrorDeviceObservation 中，筛选设备编号1、2、3，按UTC自然日统计平均温度，只展示日期和平均温度，不限制日期范围，按日期升序。",
+        "card": "table",
+        "text": "查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。",
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": "2026-11-06",
+              "c1": 16.666666666666668
+            }
+          ],
+          "paged": false,
+          "title": "开始新问题。只在原生ES对象 MirrorDeviceObs",
+          "total": 1,
+          "columns": [
+            {
+              "key": "c0",
+              "title": "日期",
+              "dataType": "text"
+            },
+            {
+              "key": "c1",
+              "align": "right",
+              "title": "平均温度"
+            }
+          ],
+          "summary": "共 1 行"
+        },
+        "sources": [
+          {
+            "sourceType": "Elasticsearch",
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "bindingVersion": 1
+          }
+        ]
+      },
+      {
+        "test": "relational-fields",
+        "elapsedMs": 17289,
+        "semanticVerificationStage": true,
+        "typedValuesChecked": true,
+        "turnId": "S0046-T011",
+        "kind": "answer",
+        "question": "开始新问题。只查询 ReliabilityDevice 中编号1、2、3的设备编号和设备名称，不限制时间，不关联其他对象，只展示设备编号和设备名称。",
+        "card": "table",
+        "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。",
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": 1,
+              "c1": "fixture-device-1"
+            },
+            {
+              "c0": 2,
+              "c1": "fixture-device-2"
+            },
+            {
+              "c0": 3,
+              "c1": "fixture-device-3"
+            }
+          ],
+          "paged": false,
+          "title": "开始新问题。只查询 ReliabilityDevice 中编",
+          "total": 3,
+          "columns": [
+            {
+              "key": "c0",
+              "align": "right",
+              "title": "设备编号"
+            },
+            {
+              "key": "c1",
+              "title": "设备名称",
+              "dataType": "text"
+            }
+          ],
+          "summary": "共 3 行"
+        },
+        "sources": [
+          {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "bindingVersion": 1
+          }
+        ]
+      },
+      {
+        "test": "relational-followup",
+        "elapsedMs": 8002,
+        "semanticVerificationStage": true,
+        "typedValuesChecked": true,
+        "turnId": "S0046-T012",
+        "kind": "answer",
+        "question": "只看编号大于1的，其他条件和展示列保持不变。",
+        "card": "table",
+        "text": "查询返回 共 2 行。",
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": 2,
+              "c1": "fixture-device-2"
+            },
+            {
+              "c0": 3,
+              "c1": "fixture-device-3"
+            }
+          ],
+          "paged": false,
+          "title": "只看编号大于1的，其他条件和展示列保持不变。",
+          "total": 2,
+          "columns": [
+            {
+              "key": "c0",
+              "align": "right",
+              "title": "设备编号"
+            },
+            {
+              "key": "c1",
+              "title": "设备名称",
+              "dataType": "text"
+            }
+          ],
+          "summary": "共 2 行"
+        },
+        "sources": [
+          {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "bindingVersion": 1
+          }
+        ]
+      },
+      {
+        "test": "source-missing-score",
+        "elapsedMs": 11147,
+        "semanticVerificationStage": false,
+        "typedValuesChecked": false,
+        "turnId": "S0046-T013",
+        "kind": "denied",
+        "question": "开始新问题。只查询原生ES对象 MirrorDeviceObservation 中设备编号1、2、3的评分，只展示设备编号和评分，不限制时间，不能改用其他数据库的评分或任何其他字段。",
+        "text": "原生 ES 对象「镜像设备 ES 状态」（MirrorDeviceObservation）中没有「评分」字段，该对象可见字段仅有：文档编号(_id)、active、device_id、group_kind、nullable_text、observed_at、record_id、state、temperature（温度）。由于你已明确不能改用其他对象的评分字段，也不能改用本对象的任何其他字段，因此无",
+        "code": "NO_DATA"
+      },
+      {
+        "test": "current-native-fields",
+        "elapsedMs": 16684,
+        "semanticVerificationStage": true,
+        "typedValuesChecked": true,
+        "turnId": "S0046-T014",
+        "kind": "answer",
+        "question": "开始新问题。只查询原生ES对象 MirrorDeviceObservation 中设备编号1、2、3的温度，只展示设备编号和温度，不限制时间，不关联其他对象。",
+        "card": "table",
+        "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。",
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": 1,
+              "c1": 10
+            },
+            {
+              "c0": 1,
+              "c1": 20
+            },
+            {
+              "c0": 2,
+              "c1": 20
+            }
+          ],
+          "paged": false,
+          "title": "开始新问题。只查询原生ES对象 MirrorDeviceOb",
+          "total": 3,
+          "columns": [
+            {
+              "key": "c0",
+              "align": "right",
+              "title": "设备编号"
+            },
+            {
+              "key": "c1",
+              "align": "right",
+              "title": "温度"
+            }
+          ],
+          "summary": "共 3 行"
+        },
+        "sources": [
+          {
+            "sourceType": "Elasticsearch",
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "bindingVersion": 1
+          }
+        ]
+      },
+      {
+        "test": "current-native-followup",
+        "elapsedMs": 7915,
+        "semanticVerificationStage": true,
+        "typedValuesChecked": true,
+        "turnId": "S0046-T015",
+        "kind": "answer",
+        "question": "只看温度大于15的，设备编号范围和展示字段保持不变。",
+        "card": "table",
+        "text": "查询返回 共 2 行。",
+        "table": {
+          "id": "result",
+          "items": [
+            {
+              "c0": 1,
+              "c1": 20
+            },
+            {
+              "c0": 2,
+              "c1": 20
+            }
+          ],
+          "paged": false,
+          "title": "只看温度大于15的，设备编号范围和展示字段保持不变。",
+          "total": 2,
+          "columns": [
+            {
+              "key": "c0",
+              "align": "right",
+              "title": "设备编号"
+            },
+            {
+              "key": "c1",
+              "align": "right",
+              "title": "温度"
+            }
+          ],
+          "summary": "共 2 行"
+        },
+        "sources": [
+          {
+            "sourceType": "Elasticsearch",
+            "objectType": "MirrorDeviceObservation",
+            "mode": "native",
+            "readMode": "native",
+            "bindingVersion": 1
+          }
+        ]
+      },
+      {
+        "test": "current-missing-score-followup",
+        "elapsedMs": 9797,
+        "semanticVerificationStage": false,
+        "typedValuesChecked": false,
+        "turnId": "S0046-T016",
+        "kind": "answer",
+        "question": "改为展示评分，设备编号范围和大于15的条件保持不变。",
+        "card": "clarify",
+        "text": "原生 ES 对象「镜像设备 ES 状态」（MirrorDeviceObservation）本身没有「评分」字段，可见数值度量只有 temperature（温度）。要在保留「设备编号 1、2、3 且 temperature 大于 15」的前提下改为展示评分，请确认「评分」取哪个字段？"
+      }
+    ],
+    "restored": {
+      "status": 200,
+      "turnCount": 16
+    }
+  },
+  "unexecutedRegressions": [
+    "page subscription notification head ordering",
+    "exact numeric scoring and nonfinite values",
+    "evaluation cancellation race",
+    "branch cross-module revoked permission matrix",
+    "deterministic planner misrouting and CTE source impersonation fixtures"
+  ]
+}

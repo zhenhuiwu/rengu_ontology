@@ -4,6 +4,7 @@ import { currentApiContext } from '@/api/http';
 import { getSourceSyncHealth, probeSourceRead, type SourceSyncHealth } from '@/api/sourceSync';
 import { useReadonly } from '@/composables/useReadonly';
 import { formatDateTime } from '@/utils/dateTime';
+import { fitColumns } from '@/tableColumns';
 
 const props = defineProps<{ objectId: string; workersPaused?: boolean }>();
 const open = defineModel<boolean>('open', { default: false });
@@ -84,7 +85,7 @@ function act(action: SourceSyncHealth['actions'][number]) {
           <a-descriptions-item label="观测结果">{{ observationText }}</a-descriptions-item>
           <template v-if="health.cdc.captureMode === 'binlog'"><a-descriptions-item label="源观测位置">{{ position(health.cdc.observedSourcePosition) }}</a-descriptions-item><a-descriptions-item label="已提交游标">{{ position(health.cdc.sourceCommitPosition) }}</a-descriptions-item></template>
         </a-descriptions></section>
-        <section><h3>字段绑定</h3><a-table size="small" :pagination="false" row-key="api" :data-source="health.binding.fields" :scroll="{ y: 240 }" :columns="[{ title: '对象属性', key: 'name', dataIndex: 'name' }, { title: 'API 名', dataIndex: 'api' }, { title: '源字段', dataIndex: 'source' }, { title: '类型', dataIndex: 'type', width: 100 }]"><template #bodyCell="{ column, record }"><template v-if="column.key === 'name'">{{ record.name }} <a-tag v-if="record.primary">主键</a-tag></template></template></a-table></section>
+        <section><h3>字段绑定</h3><a-table size="small" :pagination="{ pageSize: 4, showSizeChanger: false, hideOnSinglePage: true }" table-layout="fixed" row-key="api" :data-source="health.binding.fields" :columns="fitColumns([{ title: '对象属性', key: 'name', dataIndex: 'name' }, { title: 'API 名', dataIndex: 'api' }, { title: '源字段', dataIndex: 'source' }, { title: '类型', dataIndex: 'type', width: 100 }]).map(column => ({ ...column, ellipsis: true }))"><template #bodyCell="{ column, record }"><template v-if="column.key === 'name'">{{ record.name }} <a-tag v-if="record.primary">主键</a-tag></template></template></a-table></section>
         <section><div class="health-check"><h3>读取检查</h3><a-button :loading="probing" :disabled="readonly || health.readState === 'blocked' || !health.binding.version" @click="readCheck">检查对象读取</a-button></div><a-alert v-if="probeError" type="error" :message="probeError" show-icon /><a-alert v-else-if="probe" type="success" :message="probe.message" :description="time(probe.checkedAt)" show-icon /></section>
         <footer class="health-actions"><a-button @click="load">刷新诊断</a-button><a-button v-if="health.actions.includes('history')" @click="act('history')">同步记录</a-button><a-button @click="act('open_object')">对象定义</a-button><a-button :disabled="readonly" @click="act('configure_binding')">读取授权</a-button><a-button v-if="health.actions.includes('configure_cdc')" :disabled="readonly" @click="act('configure_cdc')">配置 CDC</a-button><a-button v-if="health.actions.includes('resume_mirror')" type="primary" :disabled="readonly || workersPaused" @click="act('resume_mirror')">继续同步</a-button><a-button v-else-if="health.actions.includes('restart_mirror')" type="primary" :disabled="readonly || workersPaused" @click="act('restart_mirror')">{{ health.mirror.complete ? '更新镜像' : '建立镜像' }}</a-button></footer>
       </template>
@@ -92,18 +93,18 @@ function act(action: SourceSyncHealth['actions'][number]) {
   </a-drawer>
 </template>
 <style scoped>
-.health-drawer { padding: 24px; min-width: 0; color: var(--g10); }
+.health-drawer { padding: var(--detail-body-padding); min-width: 0; color: var(--g10); }
 .health-title, .health-check { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.health-title h2 { margin: 0 0 4px; font-size: var(--fs-20); }
+.health-title h2 { margin: 0 0 var(--space-1); font-size: var(--font-page); line-height: 26px; overflow-wrap: anywhere; }
 .health-muted { color: var(--g8); overflow-wrap: anywhere; }
-.health-chain { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 24px 0; padding: 16px 0; border-block: var(--border); font-size: var(--fs-12); overflow-wrap: anywhere; }
-section { margin-top: 24px; min-width: 0; }
-h3 { margin: 0 0 12px; font-size: var(--fs-16); font-weight: var(--fw-strong); }
+.health-chain { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: var(--space-4) 0; padding: var(--space-3) 0; border-block: var(--border); font-size: var(--font-caption); overflow-wrap: anywhere; }
+section { margin-top: var(--space-4); min-width: 0; }
+h3 { margin: 0 0 var(--space-3); font-size: var(--font-section); line-height: 22px; font-weight: var(--fw-strong); }
 .health-issue { display: flex; align-items: flex-start; gap: 8px; padding: 12px 0; border-bottom: var(--border); overflow-wrap: anywhere; }
 .health-issue :deep(.ant-tag) { flex: none; }
 .health-description :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
 .health-description :deep(.ant-descriptions-item-content) { overflow-wrap: anywhere; }
 .health-check { margin-bottom: 12px; }
 .health-check h3 { margin: 0; }
-.health-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 24px; }
+.health-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-top: var(--space-4); }
 </style>

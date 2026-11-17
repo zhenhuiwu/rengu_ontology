@@ -2,150 +2,107 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc';
 import ts from 'typescript';
 import * as vue from 'vue';
 
-const app = vue.reactive({ ontologyId: 'device-a', ontologyVersion: 'v1', ontologyNextVersion: '', workspaceLoading: false, workspaceError: '', persona: 'admin' });
+const app = vue.reactive({ ontologyId: 'device-a', ontologyVersion: 'v1', ontologyNextVersion: '', workspaceLoading: false, workspaceError: '', persona: 'admin', assistantOpen: false, setAssistantOpen(value) { this.assistantOpen = value; } });
 const identity = vue.ref('user-a');
-const route = vue.reactive({ name: 'object-types', fullPath: '/objects?ontology=device-a', query: {} });
-const storage = {};
-const sessionStorage = {
-  getItem: key => storage[key] ?? null,
-  setItem: (key, value) => { storage[key] = value; },
-  removeItem: key => { delete storage[key]; },
-};
 const ctx = () => ({ ontologyId: app.ontologyId, demoAs: identity.value });
-function loadModule(path, dependencies) {
+function loadModule(path, dependencies, globals = {}) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
   const exports = {};
-  runInNewContext(output, { exports, require: name => { assert.ok(name in dependencies, name); return dependencies[name]; }, sessionStorage });
+  runInNewContext(output, { exports, ...globals, require: name => { assert.ok(name in dependencies, name); return dependencies[name]; } });
   return exports;
 }
-let releaseFailed = false, finishGenerated;
+let releaseFailed = false;
 const releases = loadModule('../src/api/releases.ts', {
   vue, '@/mock/releases': { RELEASES: [] }, './http': { currentApiContext: ctx, apiClient: () => ({ isReal: () => true, get: async path => {
     if (releaseFailed) throw Error('release read failed');
     return path === '/releases' ? { current: null, items: [] } : { current: null, next: 'v2026.11.1', release: null };
   } }) },
 });
+const storage = {};
+const sessionStorage = { getItem: key => storage[key] ?? null, setItem: (key, value) => { storage[key] = value; }, removeItem: key => { delete storage[key]; } };
 const assistantApi = loadModule('../src/api/assistant.ts', {
   './http': { currentApiContext: ctx, apiClient: () => ({}) }, '@/stores/app': { useAppStore: () => app }, './releases': releases,
-});
-let prefill, received, rejectNext = false;
-const imports = {
-  vue: { ...vue, onMounted() {}, onBeforeUnmount() {} },
-  'vue-router': { useRoute: () => route, useRouter: () => ({ push: async ({ name }) => {
-    route.name = name; route.fullPath = `/${name}?ontology=${app.ontologyId}`;
-  } }) },
-  '@ant-design/icons-vue': {},
-  '@/stores/app': { useAppStore: () => app },
-  'ant-design-vue': { message: { success() {} } },
-  '@/api/http': { currentApiContext: ctx, apiClient: () => ({ get: async () => ({}) }) },
-  '@/api/static': { invalidateStaticAfterWrite() {} }, '@/api/action': { invalidateActionSnapshot() {} },
-  '@/api/releases': { loadReleases: async () => ({}) }, '@/composables/useAssistantDraft': { assistantFieldLabels: {} },
-  '@/api/functions': { getFunction: async () => { throw Error('Unexpected API'); } },
-  '@/api/assistant': {
-    ...assistantApi,
-    assistantCurrentDefinition: () => route.name === 'functions' && route.query.fn ? { target: 'function', targetId: route.query.fn } : undefined,
-    getAssistantEditBase: async () => ({ target: 'function', targetId: route.query.fn, version: 'v1.0.0', lockVersion: 1, name: 'device_label', base: {} }),
-    clearAssistantPrefill: () => { prefill = undefined; assistantApi.clearAssistantPrefill(); },
-    putAssistantPrefill: value => { prefill = value; assistantApi.putAssistantPrefill(value); },
-    generateAssistantDraft: () => new Promise(resolve => { finishGenerated = resolve; }),
-  },
-};
-const raw = readFileSync(new URL('../src/components/BuildAssistant.vue', import.meta.url), 'utf8');
-const script = raw.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
-const output = ts.transpileModule(`${script}\nexport { prompt, history, result, resultScope, resultContextError, apply, generate, loadSession, editing, editFunction };`, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-}).outputText;
-const page = {};
-const scope = vue.effectScope();
-scope.run(() => runInNewContext(output, {
-  exports: page, require: name => { assert.ok(name in imports, name); return imports[name]; }, sessionStorage,
-  window: { dispatchEvent: () => {
-    const value = assistantApi.consumeAssistantPrefill('function', app.ontologyId);
-    if (rejectNext) rejectNext = false; else received = value;
-    prefill = undefined;
-  } },
-  CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
-}));
-page.prompt.value = 'device object draft';
-page.history.value = [{ role: 'user', content: 'first requirement' }];
-page.result.value = { target: 'function', message: 'test transport only', draft: { name: 'device_label' }, warnings: [] };
-page.resultScope.value = { path: route.fullPath, version: app.ontologyVersion };
-await page.apply();
-assert.equal(received?.draft.name, 'device_label', 'cross-module navigation must preserve handoff');
-assert.equal(received?.ontologyId, 'device-a');
-page.result.value = { target: 'function', message: 'test retry only', draft: { name: 'retry_label' }, warnings: [] };
-page.resultScope.value = { path: route.fullPath, version: app.ontologyVersion };
-received = undefined; rejectNext = true;
-await page.apply();
-assert.equal(received, undefined, 'controlled receiver declines the first handoff');
-assert.equal(page.result.value.draft.name, 'retry_label', 'declining a handoff must retain the suggestion');
-await page.apply();
-assert.equal(received?.draft.name, 'retry_label', 'the retained suggestion can be adopted again');
-app.ontologyVersion = '—'; app.ontologyNextVersion = 'stale-next-from-another-load';
-page.resultScope.value = { path: route.fullPath, version: '—' };
-received = undefined;
-assert.match(page.resultContextError.value, /尚未确认/);
-await page.apply();
-assert.equal(received, undefined, 'unknown version cannot hand off even with a stale next version');
+}, { sessionStorage });
+const draft = { target: 'function', draft: { name: 'device_label' }, ontologyId: 'device-a', version: 'v1', identity: 'user-a' };
+assistantApi.putAssistantPrefill(draft);
+assert.throws(() => assistantApi.putAssistantPrefill({ ...draft, draft: { name: 'password=secret' } }), /凭据/);
+assert.equal(assistantApi.consumeAssistantPrefill('function', 'device-b'), null, 'another workspace cannot take the handoff');
+assistantApi.putAssistantPrefill(draft);
+assert.equal(assistantApi.consumeAssistantPrefill('object', 'device-a'), null, 'a different module leaves the handoff stored');
+assert.equal(assistantApi.consumeAssistantPrefill('function', 'device-a').draft.name, 'device_label');
+assert.equal(assistantApi.consumeAssistantPrefill('function', 'device-a'), null, 'a handoff is consumed once');
+app.ontologyVersion = '—';
+assert.equal(assistantApi.assistantVersionReady(), false, 'an unconfirmed empty version cannot hand off');
 await releases.loadReleases();
 assert.equal(assistantApi.assistantVersionReady(), true, 'successful empty release lookup establishes an explicit scoped baseline');
-page.loadSession(`ontology:assistant:v1:user-a:device-a:${encodeURIComponent(route.fullPath)}`);
-assert.equal(page.resultScope.value.version, '—', 'restoration must retain the original empty baseline');
-assert.equal(page.resultContextError.value, '');
-await page.apply();
-assert.equal(received?.draft.name, 'retry_label', 'restored empty-workspace draft can reach the real prefill consumer');
+assistantApi.putAssistantPrefill({ ...draft, version: '—' });
+assert.equal(assistantApi.consumeAssistantPrefill('function', 'device-a').version, '—', 'the confirmed empty baseline can be adopted');
 releaseFailed = true;
 await assert.rejects(releases.loadReleases(), /release read failed/);
-assert.match(page.resultContextError.value, /尚未确认/);
-received = undefined; await page.apply();
-assert.equal(received, undefined, 'a failed reload invalidates prior empty-baseline confirmation');
+assert.equal(assistantApi.assistantVersionReady(), false, 'a failed reload invalidates the empty baseline');
 releaseFailed = false; await releases.loadReleases();
 app.workspaceLoading = true;
 assert.equal(assistantApi.assistantVersionReady(), false);
 app.workspaceLoading = false;
-app.ontologyVersion = 'v2026.11.1';
-assert.match(page.resultContextError.value, /尚无发布.*v2026.11.1/);
-received = undefined; await page.apply();
-assert.equal(received, undefined, 'a real release invalidates the old empty-baseline proposal');
-assert.equal(page.resultScope.value.version, '—', 'do not relabel an old proposal as the new release');
 app.ontologyVersion = 'v1';
-route.name = 'object-types'; route.fullPath = '/objects?ontology=device-a';
-await vue.nextTick();
-assert.equal(page.prompt.value, 'device object draft', 'page bucket restores unsent input');
-assert.equal(page.history.value[0].content, 'first requirement');
-route.name = 'functions'; route.query.fn = 'FN-1'; route.fullPath = '/functions?fn=FN-1';
-await vue.nextTick();
-const edit = { targetId: 'FN-1', lockVersion: 1, version: 'v1.0.0', name: 'device_label', base: {} };
-await page.editFunction({ detail: edit });
-page.prompt.value = 'edit requirement';
-assert.equal(page.editing.value.targetId, 'FN-1');
+assert.equal(assistantApi.assistantVersionReady(), true);
+
+const raw = readFileSync(new URL('../src/components/BuildAssistant.vue', import.meta.url), 'utf8');
+const { descriptor, errors } = parse(raw);
+assert.equal(errors.length, 0);
+compileScript(descriptor, { id: 'assistant-context' });
+assert.equal(compileTemplate({ source: descriptor.template.content, filename: 'BuildAssistant.vue', id: 'assistant-context', compilerOptions: { expressionPlugins: ['typescript'] } }).errors.length, 0);
+const output = ts.transpileModule(`${descriptor.scriptSetup.content}\nexport { prompt, history, conversation, error, busy, send };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+const page = {};
+let finishSend;
+const scope = vue.effectScope();
+scope.run(() => runInNewContext(output, {
+  exports: page, crypto, TextEncoder, sessionStorage,
+  window: { location: { origin: 'http://localhost' }, addEventListener() {}, removeEventListener() {} },
+  document: { querySelector: () => null, getElementById: () => null, addEventListener() {}, removeEventListener() {} },
+  require: name => {
+    const dependencies = {
+      vue,
+      'vue-router': { useRoute: () => ({ name: 'object-types', fullPath: '/objects?ontology=device-a', query: {} }), useRouter: () => ({}) },
+      '@ant-design/icons-vue': {},
+      '@/stores/app': { useAppStore: () => app },
+      '@/composables/useAssistantQueue': { useAssistantQueue: () => ({ items: vue.ref([]), active: vue.ref(false), error: vue.ref(''), submitting: vue.ref(false), uncertain: vue.ref(''), nextBefore: vue.ref(null), refresh: async () => {}, recover: async () => {}, retry: async () => {}, enqueue: async () => {}, change: async () => {} }) },
+'@/stores/auth': { useAuthStore: () => ({ user: { code: 'user-a', name: '管理员', account: 'user-a' } }) },
+      '@/api/http': { currentApiContext: ctx, isApiError: () => false, apiClient: () => ({}) },
+      '@/api/static': { invalidateStaticAfterWrite() {} }, '@/api/action': { invalidateActionSnapshot() {} },
+      '@/api/releases': { loadReleases: async () => ({ kind: 'ok' }) },
+      '@/composables/useAssistantDraft': { assistantFieldLabels: {} },
+      '@/api/assistant': { ...assistantApi, assistantCurrentDefinition: () => undefined },
+      '@/api/autoOntologyPlans': {
+        applyWholeBuildPlan: async () => ({}), cancelBuildJob: async () => ({}), resumeBuildJob: async () => ({}),
+        getBuildPlan: async () => null, listBuildPlans: async () => ({ items: [] }), listBuildConversations: async () => ({ items: [] }),
+        createBuildConversation: async () => ({ id: 'C1', title: '', version: 1, messageCount: 0, messages: [] }),
+        getBuildConversation: async () => ({ id: 'C1', title: '', version: 1, messageCount: 0, messages: [] }),
+        sendBuildMessage: () => new Promise(resolve => { finishSend = resolve; }),
+        renameBuildConversation: async () => ({ id: 'C1', version: 2 }), deleteBuildConversation: async () => {},
+      },
+    };
+    if (name.endsWith('.vue')) return {};
+    assert.ok(name in dependencies, name);
+    return dependencies[name];
+  },
+}));
+page.prompt.value = 'device object draft';
+page.history.value = [{ role: 'user', content: 'first requirement' }];
+const busyBefore = page.busy.value;
+const pending = page.send();
+for (let i = 0; i < 10 && typeof finishSend !== 'function'; i++) await new Promise(resolve => setImmediate(resolve));
+assert.equal(typeof finishSend, 'function', JSON.stringify({ busyBefore, error: page.error.value, busy: page.busy.value, prompt: page.prompt.value, history: page.history.value.length }));
 app.ontologyId = 'device-b';
-assert.equal(page.editing.value, null, 'workspace switch must discard old edit binding synchronously');
-assert.equal(page.prompt.value, '', 'new workspace must not show old edit input');
-assert.equal(JSON.parse(storage['ontology:assistant:v1:user-a:device-a:definition:function:FN-1']).prompt, 'edit requirement');
-await page.editFunction({ detail: edit });
-identity.value = 'user-b';
-assert.equal(page.editing.value, null, 'identity switch must discard old edit binding synchronously');
-assert.equal(page.prompt.value, '');
-page.prompt.value = 'create function';
-const pending = page.generate();
-app.ontologyId = 'device-c'; app.ontologyId = 'device-b';
-finishGenerated({ target: 'function', message: 'stale', draft: { name: 'late_result' }, warnings: [] });
+finishSend({ id: 'C-stale', title: '', version: 2, messageCount: 1, messages: [{ role: 'assistant', seq: 1, content: 'wrong workspace' }] });
 await pending;
-assert.equal(page.result.value, null, 'an in-flight proposal is rejected even after switching away and back to the same logical context');
-const scoped = { target: 'function', draft: { name: 'retained_prefill' }, ontologyId: app.ontologyId, version: app.ontologyVersion, identity: identity.value };
-assistantApi.putAssistantPrefill(scoped);
-assistantApi.clearAssistantPrefill({ ...scoped, ontologyId: 'other-workspace' });
-assert.equal(assistantApi.consumeAssistantPrefill('function', app.ontologyId)?.draft.name, 'retained_prefill', 'clearing a conversation cannot delete another workspace prefill');
-assistantApi.putAssistantPrefill(scoped);
-assistantApi.clearAssistantPrefill({ ...scoped, target: 'knowledge' });
-assert.equal(assistantApi.consumeAssistantPrefill('function', app.ontologyId)?.draft.name, 'retained_prefill', 'clearing a conversation cannot delete another module prefill');
-assistantApi.putAssistantPrefill(scoped);
-assistantApi.clearAssistantPrefill(scoped);
-assert.equal(assistantApi.consumeAssistantPrefill('function', app.ontologyId), null, 'matching prefill is cleared');
+assert.equal(page.conversation.value, null, 'workspace switch discards an in-flight conversation');
+assert.equal(page.history.value.some(turn => turn.content === 'wrong workspace'), false);
+assert.equal(page.history.value.some(turn => turn.content === 'first requirement'), false, 'the previous workspace history is not restored into the new scope');
 scope.stop();
-console.log('assistant context contracts passed (in-memory only; no model/API/DB)');
+console.log('assistant context checks passed (prefill identity, empty baseline, stale workspace reply)');

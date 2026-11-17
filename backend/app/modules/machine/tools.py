@@ -13,10 +13,11 @@ from fastapi import Request
 
 from app.common.auth import CurrentUser
 from app.core.config import api_prefix
+from app.core.errors import AppError
 from app.modules.action.policy import caller_of
 from app.modules.admin.api_keys import ApiKeyContext
 from app.modules.event.models import EventSource
-from app.modules.static.capabilities import capabilities
+from app.modules.static.capabilities import SECTIONS, capabilities
 
 # 与入站一致：HTTP 只接受外部来源。static.capabilities._ingest 按它算 ingest.accepting（保留给静态目录引用）。
 INGESTIBLE = (EventSource.external,)
@@ -32,16 +33,6 @@ SCALAR = {
     "布尔": {"type": "boolean"},
     "日期": {"type": "string", "format": "date"},
     "日期时间": {"type": "string", "format": "date-time"},
-}
-PY_TYPES = {
-    "int": "integer",
-    "float": "number",
-    "Decimal": "number",
-    "decimal.Decimal": "number",
-    "str": "string",
-    "bool": "boolean",
-    "list": "array",
-    "dict": "object",
 }
 
 
@@ -70,15 +61,10 @@ def _ref(kind: str) -> str:
 
 
 def py_schema(annotation: str, enum: list | None = None) -> dict:
-    """函数入参注解 → JSON Schema；Literal[...] 的取值用能力目录给的 enum（声明性，调用时不强制）。"""
-    if enum:
-        return {"enum": list(enum)}
-    base = re.sub(r"\[.*\]$", "", (annotation or "").strip())
-    if base.startswith("list"):
-        return {"type": "array"}
-    if base.startswith("dict"):
-        return {"type": "object"}
-    return {"type": PY_TYPES[base]} if base in PY_TYPES else {}
+    """函数注解与严格执行共用受控类型合同，包括 Literal 的取值。"""
+    from app.contracts.functions import annotation_schema
+
+    return annotation_schema(annotation or "Any")
 
 
 def _describe(schema: dict, *parts: str) -> dict:
@@ -126,6 +112,13 @@ def action_tools(
         props: dict[str, dict] = {
             "objId": {"type": "string", "description": f"目标对象编号（{a.get('object') or '对象'}）"},
             "params": _object(params, required),
+            "idempotencyKey": {"type": "string", "minLength": 1, "maxLength": 80,
+                               "pattern": "^[A-Za-z0-9_-]+$",
+                               "description": "同一业务操作复用此键；"
+                                              "改变参数或版本须重新确认，不要换键重试未知结果"},
+            **({"expectedTypeVersion": {"type": "string", "enum": [a["version"]],
+                                        "description": "本次计划依据的动作版本；恢复旧运行时保持原值"}}
+               if a.get("version") else {}),
         }
         if a.get("object"):
             props["objKind"] = {
@@ -143,7 +136,8 @@ def action_tools(
             {
                 "name": tool_name("action", a.get("api") or a["id"], taken),
                 "description": text,
-                "schema": _object(props, ["objId", "params", *(["objKind"] if a.get("object") else [])]),
+                "schema": _object(props, ["objId", "params", *(["objKind"] if a.get("object") else []),
+                                          *(["expectedTypeVersion"] if a.get("version") else [])]),
                 "binding": {
                     "kind": "action",
                     "id": a["id"],
@@ -210,11 +204,21 @@ def function_tools(functions: list[dict], taken: set[str], key: ApiKeyContext | 
     for fn in functions:
         if key is not None and key.function_types is not None and fn["id"] not in key.function_types:
             continue
-        inputs = {
-            p["name"]: _describe(py_schema(p["type"], p.get("enum")), p.get("desc", "")) for p in fn["inputs"]
-        }
-        asynchronous = fn.get("runtimeMode") == "remote_job"
         machine = fn.get("machine") or {}
+        if machine.get("unavailable"):
+            continue
+        input_schema = fn.get("inputSchema")
+        if input_schema is None:
+            try:
+                inputs = {p["name"]: _describe(py_schema(p["type"]), p.get("desc", "")) for p in fn["inputs"]}
+            except AppError as error:
+                if error.code != "FUNCTION_TYPE_UNSUPPORTED":
+                    raise
+                continue
+            input_schema = _object(inputs, [
+                p["name"] for p in fn["inputs"] if p.get("required", True) is not False
+            ])
+        asynchronous = fn.get("runtimeMode") == "remote_job"
         operation = machine.get("submit" if asynchronous else "invoke") or {
             "method": "POST", "path": f"{api_prefix('ontology')}/machine/functions/{fn['id']}:invoke",
         }
@@ -222,15 +226,15 @@ def function_tools(functions: list[dict], taken: set[str], key: ApiKeyContext | 
             {
                 "name": tool_name("fn", fn["name"], taken),
                 "description": f"{fn['title']}。{fn['description']}".rstrip("。") + (
-                    "。提交持久计算任务，使用稳定幂等键，返回jobId后查询最终结果。" if asynchronous else "。"),
+                    "。提交持久计算任务，使用稳定幂等键，返回jobId后查询最终结果。"
+                    if asynchronous else "。"),
                 "schema": _object({
-                    "input": fn.get("inputSchema") or _object(inputs, [
-                        p["name"] for p in fn["inputs"] if p.get("required", True) is not False
-                    ]),
+                    "input": input_schema,
                     **({"version": {"type": "string", "enum": [fn["version"]]}}
                        if fn.get("version") else {}),
                     **({"idempotencyKey": {"type": "string", "minLength": 1, "maxLength": 200,
-                                           "description": "同一业务请求重复调用时复用此键"}} if asynchronous else {}),
+                                           "description": "同一业务请求重复调用时复用此键"}}
+                       if asynchronous else {}),
                 }, ["input", *(["version"] if fn.get("inputSchema") and fn.get("version") else []),
                     *(["idempotencyKey"] if asynchronous else [])]),
                 "binding": {
@@ -252,7 +256,9 @@ def function_tools(functions: list[dict], taken: set[str], key: ApiKeyContext | 
                     out.append({
                         "name": tool_name(f"fn_{name}", fn["name"], taken),
                         "description": f"{fn['title']}。{description}。",
-                        "schema": _object({"jobId": {"type": "string", "pattern": "^FJ-[A-Za-z0-9_-]{1,61}$"}}, ["jobId"]),
+                        "schema": _object({"jobId": {
+                            "type": "string", "pattern": "^FJ-[A-Za-z0-9_-]{1,61}$"
+                        }}, ["jobId"]),
                         "binding": {"kind": "function_job", "id": fn["id"],
                                     "method": operation["method"], "path": operation["path"],
                                     "scope": "functions:invoke"},
@@ -263,9 +269,24 @@ def function_tools(functions: list[dict], taken: set[str], key: ApiKeyContext | 
 async def export(session, user: CurrentUser, request: Request, fmt: str) -> dict:
     """静态能力目录（GET /meta/capabilities 的同一服务）→ 工具；三节都只读目录，不再补读定义表。"""
     key: ApiKeyContext | None = getattr(request.state, "api_key", None)
-    catalog = await capabilities(session, user, request)
+    can_read_run = user.func.get("action-center") in ("view", "manage") and _has(key, "actions:execute")
+    catalog = {} if can_read_run and not any(
+        user.func.get(page) in ("view", "manage") for _, page in SECTIONS
+    ) else await capabilities(session, user, request)
     taken: set[str] = set()
     tools: list[dict] = []
+    if can_read_run:
+        tools.append({
+            "name": "get_action_run",
+            "description": "读取原动作运行的状态和回执；结果未知时停止写入并人工对账，不重新执行动作。",
+            "schema": _object({"runId": {"type": "string", "minLength": 1, "maxLength": 64,
+                                         "pattern": "^[A-Za-z0-9_-]+$"}}, ["runId"]),
+            "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
+            "binding": {"kind": "action_run", "method": "GET",
+                        "path": f"{api_prefix('ontology')}/machine/action-runs/{{runId}}",
+                        "scope": "actions:execute"},
+        })
+        taken.add("get_action_run")
     if "actions" in catalog and user.func.get("action-center") == "manage" and _has(key, "actions:execute"):
         tools += action_tools(catalog["actions"], user, key, taken)
     if "events" in catalog and _has(key, "events:ingest"):
@@ -289,4 +310,5 @@ def render(tool: dict[str, Any], fmt: str) -> dict:
                 "parameters": tool["schema"],
             },
         }
-    return {"name": tool["name"], "description": tool["description"], "inputSchema": tool["schema"]}
+    return {"name": tool["name"], "description": tool["description"], "inputSchema": tool["schema"],
+            **({"annotations": tool["annotations"]} if "annotations" in tool else {})}

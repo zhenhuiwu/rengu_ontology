@@ -193,7 +193,7 @@ async function removeVariant(c: CertQa, v: string) {
         <span class="t-12 c-2 qd-ell qd-grow" :title="cur.note">{{ cur.note }}</span>
       </div>
       <div class="qd-sec">
-        <div class="qd-head"><span class="t-14 fw-600 c-1">语义计划</span><InfoTip title="本体查询模块按此计划生成达梦 DM8、金仓 KES 的查询；问数不写 SQL。" /></div>
+        <div class="qd-head"><span class="t-14 fw-600 c-1">语义计划</span><InfoTip title="按当前本体已授权的对象、指标口径和受支持的读取服务执行此计划。" /></div>
         <PlanView :plan="cur.plan" />
       </div>
       <div class="qd-sec">

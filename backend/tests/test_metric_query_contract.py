@@ -246,7 +246,8 @@ def test_metric_membership_rejects_queries_dynamic_values_invalid_types_and_unbo
         bound.predicate(tree.args["where"].this)
 
 
-@pytest.mark.parametrize("predicate", ["Device.device_id IN (1, 2, 3)", "Device.device_id NOT IN (1, 2, 3)",
+@pytest.mark.parametrize("predicate", ["Device.device_id IS NULL", "Device.device_id IS NOT NULL",
+                                       "Device.device_id IN (1, 2, 3)", "Device.device_id NOT IN (1, 2, 3)",
                                        "Device.device_id = 1 OR Device.device_id = 2"])
 @pytest.mark.parametrize("inline", [False, True])
 def test_metricflow_membership_uses_existing_controlled_program_export(monkeypatch, predicate, inline):
@@ -352,9 +353,53 @@ def test_es_bare_object_count_uses_published_primary_instead_of_nullable_busines
     from app.modules.static.metric_trial import BoundFormula, parse_formula
 
     source = table("observations", column("_id", String()), column("id", Integer()))
-    governed = SimpleNamespace(source_sql=None, storage_kind="elasticsearch", table=source)
+    governed = SimpleNamespace(source_sql=None, storage_kind="elasticsearch", table=source,
+                               projection=frozenset({"_id"}))
     bound = BoundFormula([], 1)
     bound.bind_object = lambda name: governed
     monkeypatch.setattr(object_identity, "primary_column", lambda obj, gov: source.c._id)
     counted = bound.expression(parse_formula("COUNT(Observation)").expressions[0])
     assert str(counted) == "count(observations._id)"
+
+
+def test_local_object_count_respects_projection_without_storage_id():
+    import sqlite3
+    from types import SimpleNamespace
+
+    from sqlalchemy import Integer, String, column, select, table
+
+    from app.modules.static.metric_trial import BoundFormula, parse_formula
+
+    source = table("records", column("id", Integer()), column("business_key", String()))
+    governed = SimpleNamespace(
+        table=source, source_sql=None, storage_kind="local", projection=frozenset({"business_key"})
+    )
+    bound = BoundFormula([], 1)
+    bound.bind_object = lambda name: governed
+    counted = bound.expression(parse_formula("COUNT(Records)").expressions[0])
+    query = str(select(counted).select_from(source))
+    assert "count(*)" in query and "records.id" not in query
+    with sqlite3.connect(":memory:") as connection:
+        connection.execute("CREATE TABLE records (business_key TEXT)")
+        connection.executemany("INSERT INTO records VALUES (?)", [("K-1",), (None,)])
+        assert connection.execute(query).fetchone()[0] == 2
+
+
+@pytest.mark.parametrize("operator, expected", [("IS NULL", 1), ("IS NOT NULL", 2), ("= ''", 1)])
+def test_metric_null_and_empty_string_filters_are_distinct(operator, expected):
+    import sqlite3
+
+    from sqlalchemy import String, column, func, select, table
+
+    from app.modules.static.metric_trial import BoundFormula, parse_formula
+
+    source = table("records", column("business_key", String()))
+    bound = BoundFormula([], 1)
+    bound.column = lambda node: source.c[node.name]
+    tree = parse_formula("1 WHERE Records.business_key " + operator)
+    query = select(func.count()).select_from(source).where(bound.predicate(tree.args["where"].this))
+    compiled = query.compile(compile_kwargs={"literal_binds": True})
+    with sqlite3.connect(":memory:") as connection:
+        connection.execute("CREATE TABLE records (business_key TEXT)")
+        connection.executemany("INSERT INTO records VALUES (?)", [(None,), ("",), ("K-1",)])
+        assert connection.execute(str(compiled)).fetchone()[0] == expected

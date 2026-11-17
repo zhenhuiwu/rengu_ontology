@@ -365,6 +365,10 @@ class UserService:
     async def _audit_status(self, u: SysUser, previous: UserStatus, user: CurrentUser, ip: str) -> None:
         if previous == u.status:
             return
+        if u.status != UserStatus.active:
+            from sqlalchemy import delete
+            from app.modules.admin.models import AuthSession
+            await self.session.execute(delete(AuthSession).where(AuthSession.user_id == u.id))
         await insert_audit(
             self.session,
             actor=actor_of(user),

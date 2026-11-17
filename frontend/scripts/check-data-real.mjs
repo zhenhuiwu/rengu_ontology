@@ -10,7 +10,7 @@ function load(path, imports, expose = '') {
   if (path.endsWith('.vue')) source = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
   const { outputText } = ts.transpileModule(`${source}\n${expose}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const exports = {};
-  runInNewContext(outputText, { exports, console: { error() {} }, require: (name) => {
+  runInNewContext(outputText, { exports, console: { error() {} }, window:{setInterval:()=>1,clearInterval(){}}, document:{hidden:true}, require: (name) => {
     if (name === '@/utils/dateTime') return load('utils/dateTime.ts', {});
     assert.ok(name in imports, `Missing dependency ${name}`); return imports[name];
   } });
@@ -29,7 +29,7 @@ const api = load('api/datasources.ts', { './http': {
     if (page === 1) await first.promise;
     return { page, size: 200, total: records.length, items: records.slice((page - 1) * 200, page * 200) };
   } }),
-} });
+}, '@/mock/datasources': { DS_TYPES:['PostgreSQL','达梦 DM8','MySQL','Elasticsearch'] } });
 const pending = api.listDatasources();
 context = { demoAs: 'other', ver: 'v2' };
 first.resolve();
@@ -53,7 +53,11 @@ let testResult;
 let writes = 0;
 let deletions = 0; const sourceQueries=[], tableQueries=[]; const connectionsRoute={query:vue.reactive({})};
 const page = load('pages/data/Connections.vue', {
-  vue, 'vue-router': { useRoute: () => connectionsRoute, useRouter: () => ({ replace() {} }) },
+  vue:{...vue,onScopeDispose(){}}, 'vue-router': { useRoute: () => connectionsRoute, useRouter: () => ({ replace() {} }) },
+  '@/stores/auth': { useAuthStore:()=>({user:{name:'管理员',account:'admin'}}) },
+  '@/tableColumns': { fitColumns: columns => columns },
+  '@/stores/app': { useAppStore:()=>({workspace:null}) },
+  '@/api/workspaces': { currentWorkspace:async(id)=>({id,role:'owner'}) },
   'ant-design-vue': { message: { error: (m) => errors.push(m), warning: (m) => errors.push(m), success: (m) => success.push(m) } },
   '@/components/AppPagination.vue': {}, '@/components/InfoTip.vue': {}, '@/pages/ontology/parts/ObjectMappingModal.vue': {}, '@/api/objectImport': { fetchDatasourceMappings:async()=>[] },
   '@/stores/confirm': { useConfirmStore: () => ({ ask: () => confirmation.promise }) },
@@ -63,6 +67,7 @@ const page = load('pages/data/Connections.vue', {
   '@/mock/datasources': { DATASOURCES: [record('MOCK')], DS_TYPES: ['PostgreSQL'], DS_DEFAULT_PORT: { PostgreSQL: 5432 }, DM_COMPAT: [], KB_MODES: [], ERP_SYSTEMS: [], dsTables: () => { throw new Error('real mode read mock tables'); } },
   '@/api/http': { currentApiContext: () => context, isApiError: (e) => !!e?.code },
   '@/api/datasources': {
+    getDatasourceMeta:async()=>({types:['PostgreSQL'],defaultPort:{PostgreSQL:5432},dmCompat:[],kbModes:[],erpSystems:[]}),
     isDataReal: () => true, queryDatasources: async(q) => { sourceQueries.push({...q}); const items=await listResult; const page=Math.max(1,Math.min(q.page,Math.ceil(items.length/q.size)));return {items:items.slice((page-1)*q.size,page*q.size),total:items.length,page,size:q.size}; }, queryDsTables: async(_id,q) => {tableQueries.push({...q});return {items:tableResult.slice((q.page-1)*q.size,q.page*q.size),total:tableResult.length,page:q.page,size:q.size};}, queryDsRuns:async()=>({items:[],total:0,page:1,size:10}),
     createDatasource: async () => { writes++; throw network; }, updateDatasource: async () => { writes++; throw network; },
     getDatasource: async (id) => record(id), deleteDatasource: async () => { deletions++; },

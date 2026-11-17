@@ -5,6 +5,9 @@ export interface OntologyWorkspace {
   isDefault: boolean; role: 'owner' | 'editor' | 'viewer';
   directPublishEnabled?: boolean;
   workersPaused?: boolean;
+  lockVersion?: number;
+  functionPermissions?: Record<string, string>;
+  platformPermissions?: Record<string, string>;
 }
 export interface WorkspaceList extends Partial<Omit<PageResult<OntologyWorkspace>, 'items'>> {
   items: OntologyWorkspace[]; currentOntologyId: number | null; canCreate: boolean;
@@ -15,6 +18,8 @@ export const workspaceCatalog = () => api.get<WorkspaceList>('/workspaces/catalo
 export const listWorkspaces = (page?: number, size?: number, signal?: AbortSignal) => api.get<WorkspaceList>('/workspaces', { ...platform, query: { page, size }, signal });
 export const currentWorkspace = (id: string) => api.get<OntologyWorkspace>('/workspaces/current', { ...platform, headers: { 'X-Ontology-Id': id } });
 export const createWorkspace = (body: { code: string; name: string; description: string; domain: string }) => api.post<OntologyWorkspace>('/workspaces', body, platform);
+export const updateWorkspace = (id: number, body: { name: string; description: string; domain: string; lockVersion: number }) =>
+  api.put<OntologyWorkspace>(`/workspaces/${id}`, body, { ...platform, headers: { 'X-Ontology-Id': String(id) } });
 export const deletedWorkspaces = () => api.get<{ items: OntologyWorkspace[] }>('/workspaces/deleted', platform);
 export const deleteWorkspace = (id: number) => api.post(`/workspaces/${id}:delete`, {}, platform);
 export const restoreWorkspace = (id: number) => api.post(`/workspaces/${id}:restore`, {}, platform);

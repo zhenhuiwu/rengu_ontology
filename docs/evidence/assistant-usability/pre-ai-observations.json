@@ -1,0 +1,259 @@
+{
+  "usability-ui-before": {
+    "loadError": {
+      "reads": 1,
+      "center": "引用对象\n发送",
+      "disabled": true,
+      "retryButtons": 0
+    },
+    "longBefore": {
+      "chars": 501,
+      "disabled": false
+    },
+    "longAfter": {
+      "posts": 1,
+      "draftLength": 501,
+      "error": [
+        "会话没有可验证的单个对象或结果行引用，请明确对象编号，不能仅用它或第几个指代明确本轮完整筛选条件开始新的问题",
+        "会话已同步，未确认原问题已保存（参数校验失败（VALIDATION_FAILED））；请核对历史后再发送。"
+      ]
+    }
+  },
+  "usability-ui-after": {
+    "sid": "S0016",
+    "errorText": [
+      "会话加载失败：验收模拟：会话暂时无法读取（INTERNAL_ERROR）重新加载会话"
+    ],
+    "reads": 1,
+    "recoveredTurns": 5,
+    "lengths": [
+      {
+        "label": "501 Chinese",
+        "chars": 501,
+        "disabled": true,
+        "count": "501/500，请精简后发送\n发送",
+        "posts": 0
+      },
+      {
+        "label": "501 emoji",
+        "chars": 501,
+        "disabled": true,
+        "count": "501/500，请精简后发送\n发送",
+        "posts": 0
+      },
+      {
+        "label": "500 emoji",
+        "chars": 0,
+        "disabled": true,
+        "count": "发送",
+        "posts": 1,
+        "note": "前一探针按Enter后真实接受500个emoji；此处追加仅填入、不发送的边界观察，不将发送后的disabled误判为长度失败。"
+      }
+    ],
+    "failure": {
+      "pendingVisible": true,
+      "stopVisible": true,
+      "newDraftPreserved": true,
+      "restoreDisabled": true,
+      "originalVisible": true,
+      "errors": [
+        "会话已同步，未确认原问题已保存（验收模拟：请求未被接受（UPSTREAM_UNAVAILABLE））；请核对历史后再发送。"
+      ],
+      "restoredOriginal": true
+    },
+    "posts": 2,
+    "unicodeBoundary": {
+      "chars": 500,
+      "enabled": true,
+      "count": "500/500\n发送",
+      "posts": 0
+    }
+  },
+  "usability-semantics-before": [
+    {
+      "n": 0,
+      "question": "列出ReliabilityDevice全部记录的id、name和status，不限时间，按id升序。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+      "text": "2026-11-06 08:55:20\n列出ReliabilityDevice全部记录的id、name和status，不限时间，按id升序。\na\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\t名称\t状态\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby"
+    },
+    {
+      "n": 1,
+      "question": "只看status不为ready的设备。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+      "text": "2026-11-06 08:55:20\n列出ReliabilityDevice全部记录的id、name和status，不限时间，按id升序。\na\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\t名称\t状态\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby\n2026-11-06 08:58:30\n只看status不为ready的设备。\na\n查询返回 共 2 行。\nId\t名称\t状态\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready"
+    },
+    {
+      "n": 2,
+      "question": "列出ReliabilityDevice全部记录的id、name和status，不限时间，按id升序。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+      "text": "2026-11-06 08:55:20\n列出ReliabilityDevice全部记录的id、name和status，不限时间，按id升序。\na\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\t名称\t状态\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby\n2026-11-06 08:58:30\n只看status不为ready的设备。\na\n查询返回 共 2 行。\nId\t名称\t状态\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n2026-11-06 08:58:32\n列出ReliabilityDevice全部记录的id、name和status，不限时间，按id升序。\na\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\tName\tStatus\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby"
+    },
+    {
+      "n": 3,
+      "question": "只看status为ready的设备，因为standby设备暂时不需要处理。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+      "text": "2026-11-06 08:55:20\n列出ReliabilityDevice全部记录的id、name和status，不限时间，按id升序。\na\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\t名称\t状态\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby\n2026-11-06 08:58:30\n只看status不为ready的设备。\na\n查询返回 共 2 行。\nId\t名称\t状态\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n2026-11-06 08:58:32\n列出ReliabilityDevice全部记录的id、name和status，不限时间，按id升序。\na\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\tName\tStatus\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby\n2026-11-06 08:58:35\n只看status为ready的设备，因为standby设备暂时不需要处理。\na\n查询返回 共 3 行。\nId\tName\tStatus\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby"
+    },
+    {
+      "n": 4,
+      "question": "请列出ReliabilityDevice的当前状态和名称，不限制时间，按id升序。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+      "text": "2026-11-06 08:55:20\n列出ReliabilityDevice全部记录的id、name和status，不限时间，按id升序。\na\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\t名称\t状态\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby\n2026-11-06 08:58:30\n只看status不为ready的设备。\na\n查询返回 共 2 行。\nId\t名称\t状态\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n2026-11-06 08:58:32\n列出ReliabilityDevice全部记录的id、name和status，不限时间，按id升序。\na\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\tName\tStatus\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby\n2026-11-06 08:58:35\n只看status为ready的设备，因为standby设备暂时不需要处理。\na\n查询返回 共 3 行。\nId\tName\tStatus\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby\n2026-11-06 08:58:36\n请列出ReliabilityDevice的当前状态和名称，不限制时间，按id升序。\na\n查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\t名称\t状态\n\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\n2\tfixture-device-2\tready\n3\tfixture-device-3\tstandby"
+    }
+  ],
+  "usability-semantics-after": [
+    {
+      "n": 0,
+      "question": "列出ReliabilityDevice全部记录的id、name、status和score，不限时间，按id升序。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+      "expected": 3,
+      "actual": 3,
+      "elapsedMs": 2834,
+      "checked": true,
+      "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\t10\n2\tfixture-device-2\tready\t40\n3\tfixture-device-3\tstandby\t45"
+    },
+    {
+      "n": 1,
+      "question": "只看status不为ready的设备。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+      "expected": 1,
+      "actual": 1,
+      "elapsedMs": 2298,
+      "checked": true,
+      "text": "查询返回 共 1 行。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n3\tfixture-device-3\tstandby\t45"
+    },
+    {
+      "n": 2,
+      "question": "只看status!=ready的设备。",
+      "url": "http://localhost:5280/use/qa/workbench?ontology=10&session=S0016",
+      "expected": 1,
+      "actual": 2,
+      "elapsedMs": 2350,
+      "checked": false,
+      "text": "查询返回 共 2 行。\nId\t名称\t状态\t分数\n\n \n\t\n \n\t\n \n\t\n \n\n1\tfixture-device-1\tready\t10\n2\tfixture-device-2\tready\t40"
+    }
+  ],
+  "usability-stop-waiting": {
+    "sid": "S0016",
+    "posts": 1,
+    "serverDone": true,
+    "pendingVisible": true,
+    "failedReads": 1,
+    "blocked": true,
+    "newTurns": 1,
+    "draftPreserved": true,
+    "finalAnswer": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。"
+  },
+  "usability-build-before": [
+    {
+      "n": 0,
+      "question": "创建一个新指标口径，名称为上下文可用性验收计数，API名为usability_context_count，基础对象为ReliabilityDevice，计算公式COUNT(id)，统计当前全部记录，不限制时间，不添加状态过滤。只生成草稿，不保存。",
+      "url": "http://localhost:5280/build/ontology/metrics?ontology=10",
+      "header": "构建助手\n修改当前定义\n新建对话",
+      "preview": [
+        "建议预览 · 指标口径 待确认已生成指标草稿，仅用于审阅，未保存。基础对象 ReliabilityDevice 与统计范围写入描述；不限制时间、不加状态过滤。名称上下文可用性验收计数API 编码usability_context_count说明基础对象：ReliabilityDevice；统计当前全部记录，不限制时间，不添加状态过滤。计算公式COUNT(id)仅生成草稿，未保存。指标字段中无独立基础对象字段，已将 ReliabilityDevice 写入描述。未提供时间字段，表示不限制时间。确认后进入表单检查和编辑，助手不会自动保存。确认并进入表单"
+      ],
+      "errors": [],
+      "text": "构建助手\n修改当前定义\n新建对话\n你\n\n创建一个新指标口径，名称为上下文可用性验收计数，API名为usability_context_count，基础对象为ReliabilityDevice，计算公式COUNT(id)，统计当前全部记录，不限制时间，不添加状态过滤。只生成草稿，不保存。\n\n助手\n\n已生成指标草稿，仅用于审阅，未保存。基础对象 ReliabilityDevice 与统计范围写入描述；不限制时间、不加状态过滤。\n\n建议预览 · 指标口径\n待确认\n\n已生成指标草稿，仅用于审阅，未保存。基础对象 ReliabilityDevice 与统计范围写入描述；不限制时间、不加状态过滤。\n\n名称\n上下文可用性验收计数\nAPI 编码\nusability_context_count\n说明\n基础对象：ReliabilityDevice；统计当前全部记录，不限制时间，不添加状态过滤。\n计算公式\nCOUNT(id)\n仅生成草稿，未保存。\n指标字段中无独立基础对象字段，已将 ReliabilityDevice 写入描述。\n未提供时间字段，表示不限制时间。\n\n确认后进入表单检查和编辑，助手不会自动保存。\n\n确认并进入表单\nEnter 发送 · Shift + Enter 换行\n发送"
+    },
+    {
+      "n": 1,
+      "question": "这个指标的公式用了什么函数？",
+      "url": "http://localhost:5280/build/ontology/metrics?ontology=10",
+      "header": "构建助手\n修改当前定义\n新建对话",
+      "preview": [
+        "建议预览 · 指标口径 待确认已生成指标草稿，仅用于审阅，未保存。基础对象 ReliabilityDevice 与统计范围写入描述；不限制时间、不加状态过滤。名称上下文可用性验收计数API 编码usability_context_count说明基础对象：ReliabilityDevice；统计当前全部记录，不限制时间，不添加状态过滤。计算公式COUNT(id)仅生成草稿，未保存。指标字段中无独立基础对象字段，已将 ReliabilityDevice 写入描述。未提供时间字段，表示不限制时间。确认后进入表单检查和编辑，助手不会自动保存。确认并进入表单"
+      ],
+      "errors": [
+        "当前对话属于其他模块，请新建对话再切换。"
+      ],
+      "text": "构建助手\n修改当前定义\n新建对话\n你\n\n创建一个新指标口径，名称为上下文可用性验收计数，API名为usability_context_count，基础对象为ReliabilityDevice，计算公式COUNT(id)，统计当前全部记录，不限制时间，不添加状态过滤。只生成草稿，不保存。\n\n助手\n\n已生成指标草稿，仅用于审阅，未保存。基础对象 ReliabilityDevice 与统计范围写入描述；不限制时间、不加状态过滤。\n\n当前对话属于其他模块，请新建对话再切换。\n建议预览 · 指标口径\n待确认\n\n已生成指标草稿，仅用于审阅，未保存。基础对象 ReliabilityDevice 与统计范围写入描述；不限制时间、不加状态过滤。\n\n名称\n上下文可用性验收计数\nAPI 编码\nusability_context_count\n说明\n基础对象：ReliabilityDevice；统计当前全部记录，不限制时间，不添加状态过滤。\n计算公式\nCOUNT(id)\n仅生成草稿，未保存。\n指标字段中无独立基础对象字段，已将 ReliabilityDevice 写入描述。\n未提供时间字段，表示不限制时间。\n\n确认后进入表单检查和编辑，助手不会自动保存。\n\n确认并进入表单\nEnter 发送 · Shift + Enter 换行\n发送"
+    },
+    {
+      "n": 2,
+      "question": "把说明优化得简短些，保留刚才新建指标的名称和公式。",
+      "url": "http://localhost:5280/build/ontology/metrics?ontology=10",
+      "header": "构建助手\n修改当前定义\n新建对话",
+      "preview": [
+        "建议预览 · 指标口径 待确认已按你的要求将说明精简，名称与公式保持不变，草稿仅供审阅、未保存。名称上下文可用性验收计数API 编码usability_context_count说明统计 ReliabilityDevice 当前全部记录，不限时间，无状态过滤。计算公式COUNT(id)仅生成草稿，未保存。指标字段无独立基础对象字段，ReliabilityDevice 已写入说明。确认后进入表单检查和编辑，助手不会自动保存。确认并进入表单"
+      ],
+      "errors": [],
+      "text": "构建助手\n修改当前定义\n新建对话\n你\n\n创建一个新指标口径，名称为上下文可用性验收计数，API名为usability_context_count，基础对象为ReliabilityDevice，计算公式COUNT(id)，统计当前全部记录，不限制时间，不添加状态过滤。只生成草稿，不保存。\n\n助手\n\n已生成指标草稿，仅用于审阅，未保存。基础对象 ReliabilityDevice 与统计范围写入描述；不限制时间、不加状态过滤。\n\n你\n\n把说明优化得简短些，保留刚才新建指标的名称和公式。\n\n助手\n\n已按你的要求将说明精简，名称与公式保持不变，草稿仅供审阅、未保存。\n\n建议预览 · 指标口径\n待确认\n\n已按你的要求将说明精简，名称与公式保持不变，草稿仅供审阅、未保存。\n\n名称\n上下文可用性验收计数\nAPI 编码\nusability_context_count\n说明\n统计 ReliabilityDevice 当前全部记录，不限时间，无状态过滤。\n计算公式\nCOUNT(id)\n仅生成草稿，未保存。\n指标字段无独立基础对象字段，ReliabilityDevice 已写入说明。\n\n确认后进入表单检查和编辑，助手不会自动保存。\n\n确认并进入表单\nEnter 发送 · Shift + Enter 换行\n发送"
+    },
+    {
+      "n": 3,
+      "question": "只解释这份方案，不改任何字段。",
+      "header": "构建助手\n修改当前定义\n新建对话",
+      "preview": [
+        "建议预览 · 指标口径 待确认方案说明：该指标名为“上下文可用性验收计数”，API 名为 usability_context_count。基础对象为 ReliabilityDevice，计算公式为 COUNT(id)，统计当前全部记录，不限制时间，也不添加状态过滤。描述文字“统计 ReliabilityDevice 当前全部记录，不限时间，无状态过滤”与上述口径一致。本次仅解释方案，未改动任何字段；草稿仍未保存。名称上下文可用性验收计数API 编码usability_context_count说明统计 ReliabilityDevice 当前全部记录，不限时间，无状态过滤。计算公式COUNT(id)仅解释方案，未修改任何字段。草稿未保存。指标字段无独立基础对象字段，ReliabilityDevice 仅写在说明中。确认后进入表单检查和编辑，助手不会自动保存。确认并进入表单"
+      ],
+      "errors": [],
+      "text": "构建助手\n修改当前定义\n新建对话\n你\n\n创建一个新指标口径，名称为上下文可用性验收计数，API名为usability_context_count，基础对象为ReliabilityDevice，计算公式COUNT(id)，统计当前全部记录，不限制时间，不添加状态过滤。只生成草稿，不保存。\n\n助手\n\n已生成指标草稿，仅用于审阅，未保存。基础对象 ReliabilityDevice 与统计范围写入描述；不限制时间、不加状态过滤。\n\n你\n\n把说明优化得简短些，保留刚才新建指标的名称和公式。\n\n助手\n\n已按你的要求将说明精简，名称与公式保持不变，草稿仅供审阅、未保存。\n\n你\n\n只解释这份方案，不改任何字段。\n\n助手\n\n方案说明：该指标名为“上下文可用性验收计数”，API 名为 usability_context_count。基础对象为 ReliabilityDevice，计算公式为 COUNT(id)，统计当前全部记录，不限制时间，也不添加状态过滤。描述文字“统计 ReliabilityDevice 当前全部记录，不限时间，无状态过滤”与上述口径一致。本次仅解释方案，未改动任何字段；草稿仍未保存。\n\n建议预览 · 指标口径\n待确认\n\n方案说明：该指标名为“上下文可用性验收计数”，API 名为 usability_context_count。基础对象为 ReliabilityDevice，计算公式为 COUNT(id)，统计当前全部记录，不限制时间，也不添加状态过滤。描述文字“统计 ReliabilityDevice 当前全部记录，不限时间，无状态过滤”与上述口径一致。本次仅解释方案，未改动任何字段；草稿仍未保存。\n\n名称\n上下文可用性验收计数\nAPI 编码\nusability_context_count\n说明\n统计 ReliabilityDevice 当前全部记录，不限时间，无状态过滤。\n计算公式\nCOUNT(id)\n仅解释方案，未修改任何字段。\n草稿未保存。\n指标字段无独立基础对象字段，ReliabilityDevice 仅写在说明中。\n\n确认后进入表单检查和编辑，助手不会自动保存。\n\n确认并进入表单\nEnter 发送 · Shift + Enter 换行\n发送"
+    },
+    {
+      "n": 4,
+      "question": "把说明优化得简短些。",
+      "header": "构建助手\n修改当前定义\n新建对话",
+      "preview": [
+        "建议预览 · 指标口径 待确认已将说明进一步精简，名称、API 名与公式保持不变；草稿仅供审阅，未保存。名称上下文可用性验收计数API 编码usability_context_count说明统计 ReliabilityDevice 全部记录，不限时间，无状态过滤。计算公式COUNT(id)仅生成草稿，未保存。指标字段无独立基础对象字段，ReliabilityDevice 仍写在说明中。本次仅精简说明，未改动名称、API 名和公式。确认后进入表单检查和编辑，助手不会自动保存。确认并进入表单"
+      ],
+      "errors": [],
+      "text": "构建助手\n修改当前定义\n新建对话\n你\n\n创建一个新指标口径，名称为上下文可用性验收计数，API名为usability_context_count，基础对象为ReliabilityDevice，计算公式COUNT(id)，统计当前全部记录，不限制时间，不添加状态过滤。只生成草稿，不保存。\n\n助手\n\n已生成指标草稿，仅用于审阅，未保存。基础对象 ReliabilityDevice 与统计范围写入描述；不限制时间、不加状态过滤。\n\n你\n\n把说明优化得简短些，保留刚才新建指标的名称和公式。\n\n助手\n\n已按你的要求将说明精简，名称与公式保持不变，草稿仅供审阅、未保存。\n\n你\n\n只解释这份方案，不改任何字段。\n\n助手\n\n方案说明：该指标名为“上下文可用性验收计数”，API 名为 usability_context_count。基础对象为 ReliabilityDevice，计算公式为 COUNT(id)，统计当前全部记录，不限制时间，也不添加状态过滤。描述文字“统计 ReliabilityDevice 当前全部记录，不限时间，无状态过滤”与上述口径一致。本次仅解释方案，未改动任何字段；草稿仍未保存。\n\n你\n\n把说明优化得简短些。\n\n助手\n\n已将说明进一步精简，名称、API 名与公式保持不变；草稿仅供审阅，未保存。\n\n建议预览 · 指标口径\n待确认\n\n已将说明进一步精简，名称、API 名与公式保持不变；草稿仅供审阅，未保存。\n\n名称\n上下文可用性验收计数\nAPI 编码\nusability_context_count\n说明\n统计 ReliabilityDevice 全部记录，不限时间，无状态过滤。\n计算公式\nCOUNT(id)\n仅生成草稿，未保存。\n指标字段无独立基础对象字段，ReliabilityDevice 仍写在说明中。\n本次仅精简说明，未改动名称、API 名和公式。\n\n确认后进入表单检查和编辑，助手不会自动保存。\n\n确认并进入表单\nEnter 发送 · Shift + Enter 换行\n发送"
+    }
+  ],
+  "usability-build-explain-after": {
+    "url": "http://localhost:5280/build/ontology/metrics?ontology=10",
+    "question": "这个指标的公式用了什么函数？只解释，不修改草稿。",
+    "requests": 1,
+    "before": "名称\n上下文可用性验收计数\nAPI 编码\nusability_context_count\n说明\n统计 ReliabilityDevice 全部记录，不限时间，无状态过滤。\n计算公式\nCOUNT(id)",
+    "after": "名称\n上下文可用性验收计数\nAPI 编码\nusability_context_count\n说明\n统计 ReliabilityDevice 全部记录，不限时间，无状态过滤。\n计算公式\nCOUNT(id)",
+    "errors": [],
+    "answer": "助手\n\n公式 COUNT(id) 使用了一个函数：COUNT，即计数聚合函数，作用于字段 id，统计该字段的记录数（一般不计空值）。公式中没有嵌套其他函数，也没有算术运算或条件表达式。本次仅作解释，未改动草稿，草稿仍未保存。",
+    "keptDraft": true,
+    "restoredAfterRefresh": true
+  },
+  "usability-build-existing-after": {
+    "url": "http://localhost:5280/build/ontology/glossary?ontology=9",
+    "results": [
+      {
+        "n": 0,
+        "header": "构建助手\n修改当前定义\n新建对话",
+        "preview": "名称\n上下文草稿边界验收\n数据类型\nknowledge\n业务定义\n本条仅用于验证助手草稿上下文，不代替真实业务规则。\n同义词\n草稿边界演示",
+        "errors": []
+      },
+      {
+        "n": 1,
+        "header": "构建助手\n修改当前定义\n新建对话",
+        "preview": "名称\n上下文草稿边界验收\n数据类型\nknowledge\n业务定义\n仅用于验证助手草稿上下文，不代替真实业务规则。\n同义词\n草稿边界演示",
+        "errors": []
+      }
+    ],
+    "gen": [
+      {
+        "target": "knowledge",
+        "edit": null
+      },
+      {
+        "target": "knowledge",
+        "edit": null
+      },
+      {
+        "target": "knowledge",
+        "edit": null
+      }
+    ],
+    "editBaseCalls": 0,
+    "applyCalls": 0,
+    "emptyReplyKept": true,
+    "emptyReplyMode": "controlled browser response contract; not a model result",
+    "restored": true
+  },
+  "usability-knowledge-enum": {
+    "question": "知识类型用“术语”，保留已生成的名称、定义和同义词，只更新类型，不保存。",
+    "preview": "名称\n上下文草稿边界验收\n知识类型\n术语\n业务定义\n仅用于验证助手草稿上下文，不代表真实业务规则\n同义词\n草稿边界演示",
+    "errors": [],
+    "formText": "新建业务知识\n名称\n类型\n术语\n定义\n同义词\n草稿边界演示\n数怎么算写在指标口径的公式里。这里只记录人会怎么说。\n适用于\n生效期\n负责人\n取消保存",
+    "formName": "上下文草稿边界验收",
+    "mutations": 0
+  }
+}

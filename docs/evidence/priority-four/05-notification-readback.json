@@ -1,0 +1,27 @@
+{
+  "inbox": {
+    "items": [
+      {
+        "id": "1",
+        "kind": "rule",
+        "objId": "R-001",
+        "hitId": "RH-892ee1e439abf09f1ef7ac152a320947306ff2f651f733e63a5e169cf1fe",
+        "title": "规则通知：观测指标通知验收",
+        "desc": "规则已命中，请打开命中记录查看当前权限下的结果。",
+        "time": "2026-11-08 22:36:37",
+        "read": true
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "size": 10,
+    "unread": 0
+  },
+  "receipt": {
+    "notificationId": "1",
+    "recipientUserId": "U010001",
+    "notificationStatus": "delivered",
+    "deliveredAt": "2026-11-08 22:36:37",
+    "readAt": "2026-11-08 22:39:28"
+  }
+}

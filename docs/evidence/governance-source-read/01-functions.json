@@ -1,0 +1,287 @@
+{
+  "backendTestsRun": false,
+  "previousAttempt": {
+    "jobId": "FJ-26e7abba231a40f884c8c905e144cfd7",
+    "masked": "原输入与结果的来源、版本或当前明文权限无法核验，请通过原任务查询或取消",
+    "restored": [
+      {
+        "ontology": 15,
+        "status": 200
+      },
+      {
+        "ontology": 14,
+        "status": 200
+      }
+    ],
+    "harnessIssue": "a-select aria-label位于外层DIV，修正定位器后新建独立取消场景，旧任务不重放"
+  },
+  "localBefore": {
+    "status": 200,
+    "data": {
+      "output": {
+        "score": 42
+      },
+      "invocationId": "FI-2ac180bc358a46f4b03052932866f67c",
+      "ms": 40,
+      "at": "2026-11-07 17:38:55"
+    }
+  },
+  "localRevoked": {
+    "status": 403,
+    "data": {
+      "code": "GOVERNANCE_DENIED",
+      "message": "筛选、聚合、导出或外发需要明文授权",
+      "details": {
+        "operation": "invoke"
+      },
+      "requestId": "8df525d1dd634e9e8a2c9d2fa0039299"
+    }
+  },
+  "created": {
+    "status": 201,
+    "data": {
+      "id": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "jobId": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "queued",
+      "remoteJobId": null,
+      "invocationId": "FI-20b2a8b074264717bb67e7814b61fd21",
+      "progress": null,
+      "cancelRequested": false,
+      "result": null,
+      "resultUnavailable": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 17:38:56",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 17:41:56",
+      "allowedOperations": [
+        "query",
+        "cancel",
+        "resume"
+      ]
+    }
+  },
+  "running": {
+    "status": 200,
+    "data": {
+      "id": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "jobId": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "running",
+      "remoteJobId": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "invocationId": "FI-20b2a8b074264717bb67e7814b61fd21",
+      "progress": 47,
+      "cancelRequested": false,
+      "result": null,
+      "resultUnavailable": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 17:38:56",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 17:41:56",
+      "allowedOperations": [
+        "query",
+        "cancel"
+      ]
+    }
+  },
+  "masked": {
+    "status": 200,
+    "data": {
+      "id": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "jobId": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "running",
+      "remoteJobId": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "invocationId": "FI-20b2a8b074264717bb67e7814b61fd21",
+      "progress": 47,
+      "cancelRequested": false,
+      "result": null,
+      "resultUnavailable": "原输入与结果的来源、版本或当前明文权限无法核验，请通过原任务查询或取消",
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 17:38:56",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 17:41:56",
+      "allowedOperations": [
+        "query",
+        "cancel"
+      ]
+    }
+  },
+  "restored": [
+    {
+      "ontology": 14,
+      "status": 200
+    }
+  ],
+  "cancelStatus": 200,
+  "cancelled": {
+    "status": 200,
+    "data": {
+      "id": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "jobId": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "cancelled",
+      "remoteJobId": "FJ-26e7abba231a40f884c8c905e144cfd7",
+      "invocationId": "FI-20b2a8b074264717bb67e7814b61fd21",
+      "progress": 54,
+      "cancelRequested": true,
+      "result": null,
+      "resultUnavailable": "原输入与结果的来源、版本或当前明文权限无法核验，请通过原任务查询或取消",
+      "errorCode": "FUNCTION_JOB_CANCELLED",
+      "errorMessage": "任务已确认取消",
+      "startedAt": "2026-11-07 17:38:56",
+      "finishedAt": "2026-11-07 17:40:09",
+      "deadlineAt": "2026-11-07 17:41:56",
+      "allowedOperations": []
+    }
+  },
+  "externalDenied": {
+    "status": 201,
+    "data": {
+      "id": "FJ-b1104e994c944de2a2d999212b52b8f3",
+      "jobId": "FJ-b1104e994c944de2a2d999212b52b8f3",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "queued",
+      "remoteJobId": null,
+      "invocationId": "FI-82384beef0f74615831e174a21cb51d2",
+      "progress": null,
+      "cancelRequested": false,
+      "result": null,
+      "resultUnavailable": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 17:40:09",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 17:43:09",
+      "allowedOperations": [
+        "query",
+        "cancel",
+        "resume"
+      ]
+    }
+  },
+  "notSent": {
+    "status": 200,
+    "data": {
+      "id": "FJ-b1104e994c944de2a2d999212b52b8f3",
+      "jobId": "FJ-b1104e994c944de2a2d999212b52b8f3",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "queued",
+      "remoteJobId": null,
+      "invocationId": "FI-82384beef0f74615831e174a21cb51d2",
+      "progress": null,
+      "cancelRequested": false,
+      "result": null,
+      "resultUnavailable": null,
+      "errorCode": "FUNCTION_JOB_ACCESS_CHANGED",
+      "errorMessage": "执行授权已变化，请核对原任务和当前权限",
+      "startedAt": "2026-11-07 17:40:09",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 17:43:09",
+      "allowedOperations": [
+        "query",
+        "cancel",
+        "resume"
+      ]
+    }
+  },
+  "receiver": {
+    "counters": {
+      "cancel/FJ-26e7abba231a40f884c8c905e144cfd7": 2,
+      "cancel/FJ-d1ee620573644d1c938ddfea7aa1a30b": 2,
+      "cancel/FJ-ed62185fd50b418a98dcdf30065dc35e": 2,
+      "compute/FJ-26e7abba231a40f884c8c905e144cfd7": 1,
+      "compute/FJ-627e27ab327d41a5a943c3e956b1070d": 1,
+      "compute/FJ-6c7c44f96afb4d55a7a935e447dde668": 1,
+      "compute/FJ-7e5a65d4aef84b37893e90e2b24afdd7": 1,
+      "compute/FJ-b975042afd504e0cb67e8b028c4a23bc": 1,
+      "compute/FJ-d1ee620573644d1c938ddfea7aa1a30b": 1,
+      "compute/FJ-df429587cc7348558ccefe43c09f6a13": 1,
+      "compute/FJ-ed62185fd50b418a98dcdf30065dc35e": 1,
+      "compute/FJ-f1134111b94d4ab7aad25d6c5057a9f1": 1,
+      "submit/FJ-26e7abba231a40f884c8c905e144cfd7": 1,
+      "submit/FJ-627e27ab327d41a5a943c3e956b1070d": 1,
+      "submit/FJ-6c7c44f96afb4d55a7a935e447dde668": 1,
+      "submit/FJ-7e5a65d4aef84b37893e90e2b24afdd7": 1,
+      "submit/FJ-b975042afd504e0cb67e8b028c4a23bc": 1,
+      "submit/FJ-d1ee620573644d1c938ddfea7aa1a30b": 1,
+      "submit/FJ-df429587cc7348558ccefe43c09f6a13": 1,
+      "submit/FJ-ed62185fd50b418a98dcdf30065dc35e": 1,
+      "submit/FJ-f1134111b94d4ab7aad25d6c5057a9f1": 1
+    }
+  },
+  "notSentCancelled": {
+    "status": 200,
+    "data": {
+      "id": "FJ-b1104e994c944de2a2d999212b52b8f3",
+      "jobId": "FJ-b1104e994c944de2a2d999212b52b8f3",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "cancelled",
+      "remoteJobId": null,
+      "invocationId": "FI-82384beef0f74615831e174a21cb51d2",
+      "progress": null,
+      "cancelRequested": true,
+      "result": null,
+      "resultUnavailable": null,
+      "errorCode": "FUNCTION_JOB_CANCELLED",
+      "errorMessage": "任务已确认取消",
+      "startedAt": "2026-11-07 17:40:09",
+      "finishedAt": "2026-11-07 17:40:09",
+      "deadlineAt": "2026-11-07 17:43:09",
+      "allowedOperations": []
+    }
+  },
+  "passed": true
+}

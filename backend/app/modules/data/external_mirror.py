@@ -383,6 +383,35 @@ async def _run_batch(oid, code, user, scheduled, run_id, cdc_lease=None):
                                'binding_signature': state.binding_signature, 'payload': payload,
                                'last_seen_scan': scan_id, 'is_current': False})
             if values:
+                from app.modules.static.models import ConflictStrategy
+
+                if getattr(obj, 'conflict_strategy', None) == ConflictStrategy.user_edit_wins:
+                    existing_overlays = {
+                        sk: pl
+                        for sk, pl in (
+                            await session.execute(
+                                select(ExternalMirrorRow.source_key, ExternalMirrorRow.payload).where(
+                                    ExternalMirrorRow.ontology_id == oid,
+                                    ExternalMirrorRow.object_code == code,
+                                    ExternalMirrorRow.source_key.in_([v['source_key'] for v in values]),
+                                )
+                            )
+                        ).all()
+                        if isinstance(pl, dict) and ('__rengu_user_edit__' in pl or pl.get('__rengu_user_deleted__'))
+                    }
+                    merged_values = []
+                    for item in values:
+                        prev = existing_overlays.get(item['source_key'])
+                        if prev:
+                            if prev.get('__rengu_user_deleted__'):
+                                merged_values.append({**item, 'payload': {**item['payload'], '__rengu_user_deleted__': True}, 'last_seen_scan': None, 'is_current': False})
+                                continue
+                            user_fields = prev.get('__rengu_user_edit__')
+                            if isinstance(user_fields, dict):
+                                merged_values.append({**item, 'payload': {**item['payload'], **user_fields, '__rengu_user_edit__': user_fields}})
+                                continue
+                        merged_values.append(item)
+                    values = merged_values
                 stmt = insert(ExternalMirrorRow).values(values)
                 await session.execute(stmt.on_conflict_do_update(index_elements=['ontology_id', 'object_code', 'source_key'], set_={
                     'payload': stmt.excluded.payload, 'binding_signature': stmt.excluded.binding_signature,

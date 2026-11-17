@@ -1,0 +1,33 @@
+{
+  "results": [
+    {
+      "test": "select searched record",
+      "runId": "S0017-T011",
+      "root": "S0017-T011",
+      "nodes": 2,
+      "checked": true
+    },
+    {
+      "test": "empty search",
+      "total": 0,
+      "items": 0,
+      "checked": true
+    },
+    {
+      "test": "list error retry",
+      "controlled": true,
+      "errorShown": "运行记录暂时不可读",
+      "cleared": true,
+      "checked": true
+    },
+    {
+      "test": "ontology change",
+      "ontology": "9",
+      "total": 0,
+      "selected": "搜索名称或编号，选择运行记录",
+      "checked": true
+    }
+  ],
+  "errors": [],
+  "writes": []
+}

@@ -24,6 +24,7 @@ export const NAV: NavArea[] = [
     modules: [
       { key: 'qa', title: '操作中心', icon: 'MessageOutlined', pages: [
         { key: 'qa-workbench', title: '智能助手', path: '/use/qa/workbench', phase: 1, note: '提问、查看数据与图表，并确认授权范围内的动作', component: () => import('@/pages/qa/Workbench.vue') },
+        { key: 'qa-pages', title: '页面与模板', path: '/use/qa/pages', phase: 1, component: () => import('@/pages/qa/MyPages.vue') },
       ] },
       { key: 'ops', title: '运行', icon: 'ThunderboltOutlined', pages: [
         { key: 'alerts', title: '告警处理', path: '/use/ops/alerts', phase: 2, note: '含状态机违规这类告警；抽屉看对象和触发规则', component: () => import('@/pages/ops/Alerts.vue') },
@@ -63,13 +64,13 @@ export const NAV: NavArea[] = [
     key: 'admin', title: '管理',
     modules: [
       { key: 'system', title: '系统管理', icon: 'SettingOutlined', pages: [
-        { key: 'users', title: '账号信息', path: '/admin/system/users', phase: 1, component: () => import('@/pages/admin/Users.vue') },
-        { key: 'roles', title: '角色与权限', path: '/admin/system/roles', phase: 1, note: '含以某用户预览' },
-        { key: 'governance', title: '数据治理', path: '/admin/system/governance', phase: 1, component: () => import('@/pages/admin/Governance.vue') },
-        { key: 'audit', title: '审计日志', path: '/admin/system/audit', phase: 1, component: () => import('@/pages/admin/AuditLog.vue') },
-        { key: 'api-keys', title: '开发者集成', path: '/admin/system/api-keys', phase: 3 },
-        { key: 'settings', title: '模型与系统配置', path: '/admin/system/settings', phase: 1 },
-        { key: 'operations', title: '运行与监控', path: '/admin/system/operations', phase: 1, permissionKey: 'settings', component: () => import('@/pages/admin/Operations.vue') },
+        { key: 'users', title: '用户与账号', path: '/admin/system/users', phase: 1, group: '身份与权限', component: () => import('@/pages/admin/Users.vue') },
+        { key: 'roles', title: '角色与权限', path: '/admin/system/roles', phase: 1, group: '身份与权限', note: '含以某用户预览' },
+        { key: 'governance', title: '数据治理', path: '/admin/system/governance', phase: 1, group: '身份与权限', component: () => import('@/pages/admin/Governance.vue') },
+        { key: 'settings', title: '模型与系统配置', path: '/admin/system/settings', phase: 1, group: '系统与集成' },
+        { key: 'api-keys', title: '开发者集成', path: '/admin/system/api-keys', phase: 3, group: '系统与集成' },
+        { key: 'operations', title: '运行与监控', path: '/admin/system/operations', phase: 1, group: '运行与审计', permissionKey: 'settings', component: () => import('@/pages/admin/Operations.vue') },
+        { key: 'audit', title: '审计日志', path: '/admin/system/audit', phase: 1, group: '运行与审计', component: () => import('@/pages/admin/AuditLog.vue') },
       ] },
     ],
   },

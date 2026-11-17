@@ -4,31 +4,34 @@ import { currentApiContext, type RequestOptions } from '@/api/http';
 import { functionInvocations, type FunctionInvocation } from '@/api/functions';
 import AppPagination from '@/components/AppPagination.vue';
 import RuntimeLineage from '@/pages/ontology/Lineage.vue';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { fitColumns } from '@/tableColumns';
 
 const props = defineProps<{ functionId: string; refreshKey?: string }>();
 const rows = ref<FunctionInvocation[]>([]), total = ref(0), page = ref(1), loading = ref(false), error = ref('');
 const kind = ref(''), status = ref(''), selected = ref<FunctionInvocation>();
 const runtimeRecord = ref<FunctionInvocation>();
-const SIZE = 10;
+const tableEl = ref<HTMLElement | null>(null);
+const { size: pageSize } = useAdaptivePageSize({ container: tableEl, rowHeight: 58, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, onSizeChange: () => { page.value = 1; } });
 let sequence = 0, alive = true;
 onBeforeUnmount(() => { alive = false; sequence++; });
 const context = () => JSON.stringify(currentApiContext());
 const labels: Record<string, string> = { api: '机器调用', action: '动作', rule: '规则', automation: '自动化', test: '测试', trial: '试跑 / 预检', internal: '内部调用', running: '执行中', succeeded: '成功', failed: '失败', unknown: '结果未知' };
 const colors = { running: 'processing', succeeded: 'success', failed: 'error', unknown: 'warning' };
 watch(() => [props.functionId, context(), kind.value, status.value], () => { page.value = 1; selected.value = undefined; runtimeRecord.value = undefined; total.value = 0; });
-watch(() => JSON.stringify([props.functionId, props.refreshKey, context(), kind.value, status.value, page.value]), () => { void load(); }, { immediate: true });
+watch(() => JSON.stringify([props.functionId, props.refreshKey, context(), kind.value, status.value, page.value, pageSize.value]), () => { void load(); }, { immediate: true });
 async function load() {
   const request = ++sequence, ctx = { ...currentApiContext() }, key = JSON.stringify(ctx), id = props.functionId;
   loading.value = true; error.value = ''; rows.value = [];
   const options: RequestOptions = { readonlyParams: false, query: { ver: ctx.ver, previewAs: ctx.previewAs }, headers: { 'X-Ontology-Id': ctx.ontologyId ?? '' } };
   try {
-    const result = await functionInvocations(id, { page: page.value, size: SIZE, kind: kind.value, status: status.value }, options);
+    const result = await functionInvocations(id, { page: page.value, size: pageSize.value, kind: kind.value, status: status.value }, options);
     if (!alive || request !== sequence || key !== context() || id !== props.functionId) return;
     rows.value = result.items; total.value = result.total; page.value = result.page;
   } catch (e) { if (alive && request === sequence && key === context()) { error.value = e instanceof Error ? e.message : '调用记录读取失败'; total.value = 0; } }
   finally { if (alive && request === sequence) loading.value = false; }
 }
-const columns = [{ title: '调用', key: 'id', width: 230 }, { title: '来源', key: 'origin', width: 190 }, { title: '开始时间', dataIndex: 'startedAt', width: 180 }, { title: '状态', key: 'status', width: 110 }, { title: '次数 / 耗时', key: 'count', width: 130 }, { title: '结果', key: 'result', width: 190 }];
+const columns = fitColumns([{ title: '调用', key: 'id', width: 230 }, { title: '来源', key: 'origin', width: 190 }, { title: '开始时间', dataIndex: 'startedAt', width: 180 }, { title: '状态', key: 'status', width: 110 }, { title: '次数 / 耗时', key: 'count', width: 130 }, { title: '结果', key: 'result', width: 190 }]).map(column => ({ ...column, ellipsis: true }));
 </script>
 <template>
   <div class="function-invocations">
@@ -40,7 +43,7 @@ const columns = [{ title: '调用', key: 'id', width: 230 }, { title: '来源', 
       <a-button :loading="loading" @click="load">刷新</a-button>
     </div>
     <a-alert v-if="error" type="error" show-icon :message="error" />
-    <div class="invocation-table paged-scroll"><a-table size="small" row-key="id" :loading="loading" :columns="columns" :data-source="rows" :pagination="false" :scroll="{x:1030}" table-layout="fixed">
+    <div ref="tableEl" class="invocation-table paged-scroll"><a-table size="small" row-key="id" :loading="loading" :columns="columns" :data-source="rows" :pagination="false" table-layout="fixed">
       <template #bodyCell="{column,record}">
         <div v-if="column.key === 'id'" class="record-cell">
           <a-button type="link" class="record-link num" :title="record.id" @click="selected = record">{{ record.id }}</a-button>
@@ -52,7 +55,7 @@ const columns = [{ title: '调用', key: 'id', width: 230 }, { title: '来源', 
         <span v-else-if="column.key === 'result'" class="record-ellipsis" :title="record.errorCode || undefined" :class="{'c-error':record.errorCode}">{{ record.errorCode || (record.status === 'succeeded' ? `${record.successCount} 次成功` : '尚无完成证据') }}</span>
       </template>
     </a-table></div>
-    <AppPagination v-model:page="page" variant="simple" :total="total" :size="SIZE" :empty="false" unit="条记录" />
+    <AppPagination v-model:page="page" variant="simple" :total="total" :size="pageSize" :empty="false" unit="条记录" />
     <a-drawer :open="!!selected" title="函数调用记录" :z-index="1000" :width="'min(760px, 100vw)'" @close="selected = undefined">
       <div v-if="selected" class="invocation-detail">
         <div class="detail-heading"><a-tag :color="colors[selected.status]">{{ labels[selected.status] }}</a-tag><a-button @click="runtimeRecord = selected">查看运行血缘</a-button></div>
@@ -86,19 +89,16 @@ const columns = [{ title: '调用', key: 'id', width: 230 }, { title: '来源', 
 .invocation-filters { display:flex; min-width:0; align-items:center; gap:12px; }
 .invocation-kind { width:152px; }
 .invocation-status { width:132px; }
-.invocation-toolbar :deep(.ant-btn), .invocation-detail :deep(.ant-btn) { height:36px; padding-inline:16px; }
-.invocation-toolbar :deep(.ant-select-selector) { height:36px; align-items:center; }
-.invocation-table :deep(.ant-table-cell) { padding:12px 16px; }
 .invocation-table :deep(.ant-table-thead > tr > th) { color:var(--g8); font-weight:400; }
 .record-cell { min-width:0; line-height:22px; }
 .record-link { display:block; max-width:100%; height:auto; padding:0; text-align:left; }
 .record-link :deep(span), .record-ellipsis { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .record-link :deep(span) { max-width:100%; }
 .record-cell small { margin-top:2px; }
-.invocation-detail { display:flex; flex-direction:column; gap:24px; }
+.invocation-detail { display:flex; flex-direction:column; gap:var(--space-4); }
 .detail-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .detail-heading :deep(.ant-tag) { margin:0; }
-.detail-section h4 { margin:0 0 12px; font-weight:600; }
+.detail-section h4 { margin:0 0 var(--space-3); font-size:var(--font-section); line-height:22px; font-weight:var(--fw-strong); }
 .detail-section :deep(.ant-descriptions-item-label) { color:var(--g8); }
 .detail-value { overflow-wrap:anywhere; }
 .record-note { border-top:var(--border); padding-top:16px; }

@@ -1,4 +1,4 @@
-"""表结构内省（SQLAlchemy inspect，方言无关；达梦 / 金仓走各自的 SQLAlchemy 方言即可复用）。"""
+"""表结构内省，复用已配置且受支持的SQLAlchemy方言。"""
 
 from __future__ import annotations
 

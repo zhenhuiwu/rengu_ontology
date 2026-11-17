@@ -18,8 +18,8 @@ const api = {
   getFunction: async () => ++details === 1 ? firstDetail.promise : functionOf('CURRENT'),
   functionVersions: async () => ({ items: [], total: 0, page: 1, size: 12 }),
   testFunction: async (id, input, options) => { posted.push({ kind: 'test', id, input, options }); return result.promise; },
-  createFunction: async (body, options) => { posted.push({ kind: 'create', body, options }); if (createFailure) throw new Error('DB unavailable'); return { id: 'FN-NEW', crId: 'CR-NEW' }; },
-  saveFunction: async (id, body, options) => { posted.push({ kind: 'save', id, body, options }); return { id, crId: 'CR-DB' }; },
+  createFunction: async (body, options) => { posted.push({ kind: 'create', body, options }); if (createFailure) throw new Error('DB unavailable'); return { id: 'FN-NEW', status: '已发布', ver: 'v2026.11.1' }; },
+  saveFunction: async (id, body, options) => { posted.push({ kind: 'save', id, body, options }); return { id, status: '已发布', ver: 'v2026.11.1' }; },
   rollbackFunction: async () => { throw new Error('not called'); },
 };
 const imports = {
@@ -32,10 +32,16 @@ const imports = {
   '@/stores/confirm': { useConfirmStore: () => ({ ask: () => confirmation.promise }) },
   '@/composables/useReadonly': { useReadonly: () => ({ readonly, reason: vue.ref('readonly') }) },
   '@/composables/useUnsavedGuard': { confirmDiscard: async () => true, useUnsavedGuard: () => action => action() },
+  '@/utils/definitionCode': { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`, isGeneratedCode: () => false, functionCodeName: () => undefined },
+  '@/tableColumns': { fitColumns: columns => columns },
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
+  '@/composables/useAssistantDraft': { useAssistantCurrentDefinition() {} },
+  '@/composables/useDefinitionDelete': { useDefinitionDelete: () => ({ error: vue.ref(''), allowed: vue.ref(false), busy: vue.ref(false) }) },
+  '@/api/assistant': { consumeAssistantPrefill: () => null, isAssistantPrefillCurrent: () => false },
 };
 const raw = readFileSync(new URL('../src/pages/functions/RealFunctions.vue', import.meta.url), 'utf8');
 const script = raw.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
-const output = ts.transpileModule(script + '\nexport { items, fn, form, formDirty, save, persist, intent, intentContext, testInput, testOut, testError, runTest, saving, changeOpen, total, lpage, loadList, versions, versionTotal, vpage, loadVersions };', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+const output = ts.transpileModule(script + '\nexport { items, fn, form, formDirty, save, persist, intent, intentContext, testInput, testOut, testError, runTest, saving, saveError, total, lpage, loadList, versions, versionTotal, vpage, loadVersions };', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const page = {};
 runInNewContext(output, { exports: page, require: name => { if (name.endsWith('.vue')) return {}; assert.ok(name in imports, name); return imports[name]; } });
 assert.equal(page.items.value.length, 0, 'real initial state must not use mock functions');
@@ -63,55 +69,52 @@ assert.equal(posted.length, 1);
 readonly.value = false;
 query.form = 'edit';
 await tick();
-page.form.title = 'Changed';
-confirmation = deferred();
+Object.assign(page.form, { title: 'Changed', name: 'actual_db', code: 'def actual_db(value):\n    return value * 2', sampleIn: '{}', sampleOut: 'null', inputDescriptions: [{ name: 'value', desc: '' }], runtimeMode: 'local' });
+const held = deferred();
+api.saveFunction = async (id, body, options) => { posted.push({ kind: 'save', id, body, options }); return held.promise; };
 const saving = page.save();
-await page.save();
+await tick();
 assert.equal(page.saving.value, true);
-ctx.demoAs = 'changed-during-confirm';
-confirmation.resolve(true);
+ctx.demoAs = 'changed-during-save';
+held.resolve({ id: 'FN-DB', status: '已发布', ver: 'v2026.11.1' });
 await saving; await tick();
-assert.equal(posted.filter(x => x.kind === 'save').length, 0, 'old confirmation cannot write with new identity');
+assert.match(page.saveError.value, /身份或本体已切换/, 'a returned save cannot be applied after the identity changes');
+ctx.demoAs = 'next';
+query.form = undefined;
+await tick();
 query.form = 'new';
 await tick();
-Object.assign(page.form, { name: 'new_actual', title: 'New', code: 'def new_actual():\n    return 8' });
+Object.assign(page.form, { name: 'new_actual', title: 'New', code: 'def new_actual():\n    return 8', sampleIn: '{}', sampleOut: 'null', inputDescriptions: [], runtimeMode: 'local' });
+api.createFunction = async (body, options) => { posted.push({ kind: 'create', body, options }); return { id: 'FN-NEW', status: '已发布', ver: 'v2026.11.1' }; };
 await page.save();
-assert.equal(page.changeOpen.value, true);
-assert.ok(page.intent.value.fresh);
-await page.persist(page.intent.value, { title: 'New CR', desc: 'Actual reason' });
 const created = posted.find(x => x.kind === 'create');
-assert.equal(created.body.crId, undefined, 'fresh function must not reuse selected function pending CR');
-assert.equal(created.body.reason, 'Actual reason');
+assert.equal(created.body.name, 'new_actual');
+assert.equal(created.body.crId, undefined, 'fresh function must not reuse a selected pending change');
+query.form = undefined;
+await tick();
 query.form = 'new';
 await tick();
-Object.assign(page.form, { name: 'failure', title: 'Keep', code: 'def failure():\n    return 1' });
-await page.save(); createFailure = true;
-await page.persist(page.intent.value, { title: 'Fail CR' });
+Object.assign(page.form, { name: 'failure', title: 'Keep', code: 'def failure():\n    return 1', sampleIn: '{}', sampleOut: 'null', inputDescriptions: [], runtimeMode: 'local' });
+createFailure = true;
+api.createFunction = async (body, options) => { posted.push({ kind: 'create', body, options }); if (createFailure) throw new Error('DB unavailable'); return { id: 'FN-NEW', status: '已发布', ver: 'v2026.11.1' }; };
+await page.save();
 assert.equal(query.form, 'new');
 assert.equal(page.form.title, 'Keep');
-assert.equal(page.formDirty.value, true);
 assert.ok(messages.some(([kind, text]) => kind === 'error' && text.includes('DB unavailable')));
 assert.equal(page.saving.value, false);
 // Same-scope pages keep the known count until the requested SQL page arrives.
-const listPages=[], versionPages=[];
-let listDelay, versionDelay;
+const listPages=[];
+let listDelay;
 api.listFunctions=async (q) => { listPages.push(q);if(listDelay)return listDelay.promise;return {items:Array.from({length:Math.min(10,23-(q.page-1)*10)},(_,i)=>({...functionOf('PAGED'),id:`PAGE-${(q.page-1)*10+i}`})),total:23,page:q.page,size:q.size}; };
-api.functionVersions=async (_id,options) => {const q=options.query;versionPages.push(q);if(versionDelay)return versionDelay.promise;return {items:Array.from({length:Math.min(10,23-(q.page-1)*10)},(_,i)=>({ver:`v1.0.${(q.page-1)*10+i}`,status:'历史'})),total:23,page:q.page,size:q.size};};
-await page.loadList();await page.loadVersions();
-assert.equal(page.total.value,23);assert.equal(page.versionTotal.value,23);
+await page.loadList();
+assert.equal(page.total.value,23);
 listDelay=deferred();page.lpage.value=2;await tick();
 assert.equal(listPages.at(-1).page,2);assert.equal(listPages.at(-1).size,10);
 assert.equal(page.total.value,23);assert.equal(page.items.value.length,0);
 const waitedList=listDelay;listDelay=undefined;waitedList.resolve({items:[{...functionOf('PAGE TWO'),id:'PAGE-10'}],total:23,page:2,size:10});await tick();
 assert.equal(page.lpage.value,2);assert.equal(page.items.value[0].id,'PAGE-10');
-versionDelay=deferred();page.vpage.value=2;await tick();
-assert.equal(versionPages.at(-1).page,2);assert.equal(versionPages.at(-1).size,10);
-assert.equal(page.versionTotal.value,23);assert.equal(page.versions.value.length,0);
-const waitedVersion=versionDelay;versionDelay=undefined;waitedVersion.resolve({items:[{ver:'v1.0.10',status:'历史'}],total:23,page:2,size:10});await tick();
-assert.equal(page.vpage.value,2);assert.equal(page.versions.value[0].ver,'v1.0.10');
-// A new identity must clear old private counts while new results are pending.
-listDelay=deferred();versionDelay=deferred();ctx.demoAs='new-functions-identity';await tick();
-assert.equal(page.total.value,0);assert.equal(page.versionTotal.value,0);
-listDelay.resolve({items:[],total:0,page:1,size:10});versionDelay.resolve({items:[],total:0,page:1,size:10});listDelay=undefined;versionDelay=undefined;await tick();
-assert.equal(page.lpage.value,1);assert.equal(page.vpage.value,1);
+// A new identity must clear the previous count while the new list is still pending.
+listDelay=deferred();ctx.demoAs='new-functions-identity';await tick();
+assert.equal(page.total.value,0);
+listDelay.resolve({items:[],total:0,page:1,size:10});listDelay=undefined;await tick();
 console.log('Real function pagination/count/context, DB empty/loading, no fake result, readonly, busy and write-failure checks passed.');

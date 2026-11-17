@@ -1,0 +1,63 @@
+{
+  "path": "/api/ontology/v1/rules/R-001:replay",
+  "status": 200,
+  "at": "2026-11-15T06:24:11.993Z",
+  "body": {
+    "mode": "snapshot",
+    "anchor": "1794723851.cf67333e02830824dcadfe4a012ef1471b40c40861fbf7690aed3ff3ec0bba89.18db9bfcf32ab69be359e249783b206dbe0e74e228790f1218126746fe39152c",
+    "ranAt": "2026-11-15 14:24:11",
+    "ruleVersion": 1,
+    "candidates": 5,
+    "evaluated": 5,
+    "unknown": 0,
+    "filtered": 0,
+    "would": 2,
+    "actual": null,
+    "added": null,
+    "removed": null,
+    "deduped": null,
+    "dedupeReason": "缺少可靠历史基线，未模拟去重",
+    "notice": "按当前可见对象数据计算条件；不重建历史状态、不模拟调度，不计算新增/减少命中或冷却去重。",
+    "samples": [
+      {
+        "key": "snapshot:1",
+        "at": "2026-11-15 14:24:11",
+        "objKind": "oa_795827e4",
+        "objId": "OA-723422f600e092d65f029952",
+        "objLabel": "验收打印机（合成设备）",
+        "dims": [],
+        "value": "办公位置：流程验收区 · 是否归档：False",
+        "diff": "条件满足（未执行动作）"
+      },
+      {
+        "key": "snapshot:2",
+        "at": "2026-11-15 14:24:11",
+        "objKind": "oa_795827e4",
+        "objId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+        "objLabel": "链路验收-打印机-1114",
+        "dims": [],
+        "value": "办公位置：软件验收区 · 是否归档：False",
+        "diff": "条件满足（未执行动作）"
+      }
+    ],
+    "total": 2,
+    "page": 1,
+    "size": 10,
+    "sourceRead": {
+      "schemaVersion": 1,
+      "dataSources": [
+        {
+          "objectType": "oa_795827e4",
+          "mode": "current-object",
+          "sourceType": "local",
+          "readAt": "2026-11-15 14:24:11"
+        }
+      ],
+      "consistency": {
+        "mode": "recorded_observations",
+        "localIsolation": "not_recorded",
+        "crossSourceSnapshot": false
+      }
+    }
+  }
+}

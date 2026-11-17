@@ -1,0 +1,68 @@
+{
+  "scope": "synthetic model-only routing",
+  "cases": [
+    {
+      "question": "现在运行数据质量：设备编码缺失（R-DQ），按当前数据检查并生成相应告警。",
+      "repeat": 1,
+      "expected": "answer",
+      "actual": "answer",
+      "passed": true
+    },
+    {
+      "question": "现在运行数据质量：设备编码缺失（R-DQ），按当前数据检查并生成相应告警。",
+      "repeat": 2,
+      "expected": "answer",
+      "actual": "answer",
+      "passed": true
+    },
+    {
+      "question": "现在运行数据质量：设备编码缺失（R-DQ），按当前数据检查并生成相应告警。",
+      "repeat": 3,
+      "expected": "answer",
+      "actual": "answer",
+      "passed": true
+    },
+    {
+      "question": "解释规则R-DQ的条件和用途，先别运行。",
+      "repeat": 1,
+      "expected": "answer",
+      "actual": "answer",
+      "passed": true
+    },
+    {
+      "question": "解释规则R-DQ的条件和用途，先别运行。",
+      "repeat": 2,
+      "expected": "answer",
+      "actual": "answer",
+      "passed": true
+    },
+    {
+      "question": "解释规则R-DQ的条件和用途，先别运行。",
+      "repeat": 3,
+      "expected": "answer",
+      "actual": "answer",
+      "passed": true
+    },
+    {
+      "question": "检查设备和类型字典之间有没有关联错误，必要时补查。",
+      "repeat": 1,
+      "expected": "start_task",
+      "actual": "start_task",
+      "passed": true
+    },
+    {
+      "question": "检查设备和类型字典之间有没有关联错误，必要时补查。",
+      "repeat": 2,
+      "expected": "start_task",
+      "actual": "start_task",
+      "passed": true
+    },
+    {
+      "question": "检查设备和类型字典之间有没有关联错误，必要时补查。",
+      "repeat": 3,
+      "expected": "start_task",
+      "actual": "start_task",
+      "passed": true
+    }
+  ]
+}

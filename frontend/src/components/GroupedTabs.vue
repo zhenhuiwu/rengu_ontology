@@ -18,11 +18,11 @@ const model = defineModel<string>({ required: true });
 </template>
 
 <style scoped>
-.gt { display: flex; flex-wrap: wrap; align-items: stretch; row-gap: 2px; min-height: 44px; border-bottom: var(--border); padding: 0 16px; flex: none; }
+.gt { display: flex; flex-wrap: wrap; align-items: stretch; row-gap: 2px; min-height: 40px; border-bottom: var(--border); padding: 0 12px; flex: none; background: var(--surface-panel); }
 .gt-group { display: flex; flex-wrap: wrap; align-items: stretch; }
-.gt-group + .gt-group { margin-left: 16px; padding-left: 16px; border-left: var(--border); }
+.gt-group + .gt-group { margin-left: 12px; padding-left: 12px; border-left: 1px solid var(--line-subtle); }
 .gt-label { align-self: center; margin-right: 8px; white-space: nowrap; flex: none; }
-.gt-tab { min-height: 40px; flex: none; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; margin: 0 8px; padding: 0 4px; color: var(--g9); cursor: pointer; font-family: inherit; }
+.gt-tab { min-height: 38px; flex: none; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; margin: 0 6px; padding: 0 6px; color: var(--text-2); cursor: pointer; font-family: inherit; font-size: var(--font-body); }
 .gt-tab:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 4px; }
 .gt-tab:hover { color: var(--brand); }
 .gt-tab.active { color: var(--brand); border-bottom-color: var(--brand); }

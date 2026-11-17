@@ -118,7 +118,7 @@ class ObjectTable:
 
 @dataclass(frozen=True)
 class LinkPath:
-    """一跳关系（来自静态关系定义）：本表.local = 目标.target_key。"""
+    """一跳关系（来自静态关系定义）：本表.local = 目标.target_key，或经中间表 via_table 关联。"""
 
     link_id: str
     local: ColumnElement
@@ -130,6 +130,10 @@ class LinkPath:
     source_scope: str = "ontology_id"
     target_scope: str = "ontology_id"
     target_object: str | None = None
+    via_table: FromClause | None = None
+    via_local_key: ColumnElement | None = None
+    via_target_key: ColumnElement | None = None
+    via_scope: str = "ontology_id"
 
 
 def link_paths_from_definitions(

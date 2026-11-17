@@ -18,7 +18,9 @@ def commands(arguments) -> list[list[str]]:
     if env_file.is_file():
         api.extend(["--env-file", str(env_file)])
     result = [api]
-    if arguments.with_worker:
+    if arguments.all_workers:
+        result.append([sys.executable, "-m", "app.jobs.unified_worker"])
+    elif arguments.with_worker:
         result.append([
             sys.executable, "-m", "app.modules.event.worker", "--ontology", str(arguments.ontology),
             "--event-type", arguments.event_type, "--subscriber", arguments.subscriber,
@@ -28,9 +30,10 @@ def commands(arguments) -> list[list[str]]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="默认仅启动API；显式选择单订阅、新事件高水位后才联启事件worker。")
+    parser = argparse.ArgumentParser(description="默认启动API（含内嵌运行队列）；可选独立启动全量统一worker或单订阅事件worker。")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--api-only", action="store_true", help="只启动API（默认）")
+    mode.add_argument("--api-only", action="store_true", help="只启动API进程（默认）")
+    mode.add_argument("--all-workers", action="store_true", help="独立子进程启动统一后台worker（app.jobs.unified_worker）")
     mode.add_argument("--with-worker", action="store_true", help="同时启动限定范围的事件worker")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)

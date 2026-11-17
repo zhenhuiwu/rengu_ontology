@@ -9,7 +9,6 @@ from openai import APIConnectionError, APIStatusError, omit
 
 from app.modules.qa import llm
 
-
 PROMPT = [{"role": "system", "content": "Return one JSON object."}]
 
 
@@ -30,6 +29,8 @@ def client(responses=()):
 
     value = llm.DashScopeLLM.__new__(llm.DashScopeLLM)
     value.model, value._no_auth, value._json_supported = "fixture-model", True, True
+    value._before_dispatch = None
+    value._streaming = False
     value._client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
     return value, calls
 
@@ -74,6 +75,13 @@ async def test_other_provider_errors_never_fall_back_to_plain_generation(status,
 async def test_network_error_is_not_a_json_capability_failure():
     value, calls = client([APIConnectionError(request=SimpleNamespace())])
     with pytest.raises(llm.QaLlmFailed):
+        await value.generate_json(PROMPT)
+    assert len(calls) == 1 and value._json_supported is True
+
+
+async def test_billing_rejection_is_explicit_and_never_retried_or_downgraded():
+    value, calls = client([status_error(402, {"message": "payment required"})])
+    with pytest.raises(llm.QaLlmPaymentRequired):
         await value.generate_json(PROMPT)
     assert len(calls) == 1 and value._json_supported is True
 
@@ -132,3 +140,42 @@ async def test_json_boundary_adds_system_constraint_if_prompt_has_no_system():
     assert prompt == original
     assert calls[0]["messages"][0] == {"role": "system", "content": "只返回合法 JSON 对象。"}
     assert calls[0]["messages"][1] == original[0] and calls[0]["messages"][1] is not prompt[0]
+
+
+@pytest.mark.parametrize("ending,error", [("stop", None), (None, None), ("length", None),
+                                        (None, "timeout")])
+async def test_stream_requires_complete_bounded_reply_and_always_closes(ending, error):
+    import httpx
+
+    class Stream:
+        closed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            self.closed = True
+
+        async def __aiter__(self):
+            yield SimpleNamespace(choices=[SimpleNamespace(
+                delta=SimpleNamespace(content='{"answer":'), finish_reason=None)])
+            if error:
+                raise httpx.ReadTimeout("fixture")
+            yield SimpleNamespace(choices=[SimpleNamespace(
+                delta=SimpleNamespace(content='1}'), finish_reason=ending)])
+
+    value, _ = client()
+    value._streaming = True
+    stream = Stream()
+
+    async def create(**kwargs):
+        assert kwargs["stream"] is True
+        return stream
+
+    value._client.chat.completions.create = create
+    if ending == "stop":
+        assert await value.generate_json(PROMPT) == '{"answer":1}'
+    else:
+        with pytest.raises(llm.QaLlmFailed):
+            await value.generate_json(PROMPT)
+    assert stream.closed

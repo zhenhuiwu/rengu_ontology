@@ -1,0 +1,177 @@
+{
+  "steps": [
+    {
+      "name": "trial:ReliabilityDevice",
+      "status": 200,
+      "data": {
+        "mode": "snapshot",
+        "anchor": "1794029640.2003c903e5eaa40cee78a516cc69f55450b0f9cd4c0237afb94792752706d7ba.a0869f7ba22d433a1b0d20bfa3343a701d93cbac62749f9561072f2ed5632585",
+        "ranAt": "2026-11-07 13:34:00",
+        "ruleVersion": 1,
+        "candidates": 3,
+        "evaluated": 3,
+        "unknown": 0,
+        "filtered": 0,
+        "would": 2,
+        "actual": null,
+        "added": null,
+        "removed": null,
+        "deduped": null,
+        "dedupeReason": "缺少可靠历史基线，未模拟去重",
+        "notice": "按当前可见对象数据计算条件；不重建历史状态、不模拟调度，不计算新增/减少命中或冷却去重。",
+        "samples": [
+          {
+            "key": "snapshot:19060",
+            "at": "2026-11-07 13:34:00",
+            "objKind": "ReliabilityDevice",
+            "objId": "2",
+            "objLabel": "fixture-device-2",
+            "dims": [],
+            "value": "Score：40",
+            "diff": "条件满足（未执行动作）"
+          },
+          {
+            "key": "snapshot:19061",
+            "at": "2026-11-07 13:34:00",
+            "objKind": "ReliabilityDevice",
+            "objId": "3",
+            "objLabel": "fixture-device-3",
+            "dims": [],
+            "value": "Score：45",
+            "diff": "条件满足（未执行动作）"
+          }
+        ],
+        "total": 2,
+        "page": 1,
+        "size": 10
+      }
+    },
+    {
+      "name": "trial:ReliabilityDeviceView",
+      "status": 200,
+      "data": {
+        "mode": "snapshot",
+        "anchor": "1794029640.2b22cbfaf63a41a03bfcf6ae3b92d88830be9828b94157aaa433bd102c9e6b6c.b301fd24fa9ef443d6a18fe9e2791a7d2d845e2815c9ee9f265460264150f1f5",
+        "ranAt": "2026-11-07 13:34:00",
+        "ruleVersion": 1,
+        "candidates": 3,
+        "evaluated": 3,
+        "unknown": 0,
+        "filtered": 0,
+        "would": 2,
+        "actual": null,
+        "added": null,
+        "removed": null,
+        "deduped": null,
+        "dedupeReason": "缺少可靠历史基线，未模拟去重",
+        "notice": "按当前可见对象数据计算条件；不重建历史状态、不模拟调度，不计算新增/减少命中或冷却去重。",
+        "samples": [
+          {
+            "key": "snapshot:19063",
+            "at": "2026-11-07 13:34:00",
+            "objKind": "ReliabilityDeviceView",
+            "objId": "2",
+            "objLabel": "fixture-device-2",
+            "dims": [],
+            "value": "Score：40",
+            "diff": "条件满足（未执行动作）"
+          },
+          {
+            "key": "snapshot:19064",
+            "at": "2026-11-07 13:34:00",
+            "objKind": "ReliabilityDeviceView",
+            "objId": "3",
+            "objLabel": "fixture-device-3",
+            "dims": [],
+            "value": "Score：45",
+            "diff": "条件满足（未执行动作）"
+          }
+        ],
+        "total": 2,
+        "page": 1,
+        "size": 10
+      }
+    },
+    {
+      "name": "trial:MirrorDeviceObservation",
+      "status": 200,
+      "data": {
+        "mode": "snapshot",
+        "anchor": "1794029641.7b3c9534aa91abd9f7d71a4cb358c843f630dcddd536ce30219c5299806697a5.1d8815c96bb2f4817c66720b6a92d59a82902942bfb478351845ef5e2cb99ee7",
+        "ranAt": "2026-11-07 13:34:01",
+        "ruleVersion": 1,
+        "candidates": 4,
+        "evaluated": 4,
+        "unknown": 0,
+        "filtered": 0,
+        "would": 1,
+        "actual": null,
+        "added": null,
+        "removed": null,
+        "deduped": null,
+        "dedupeReason": "缺少可靠历史基线，未模拟去重",
+        "notice": "按当前可见对象数据计算条件；不重建历史状态、不模拟调度，不计算新增/减少命中或冷却去重。",
+        "samples": [
+          {
+            "key": "snapshot:M999",
+            "at": "2026-11-07 13:34:01",
+            "objKind": "MirrorDeviceObservation",
+            "objId": "M999",
+            "objLabel": "M999",
+            "dims": [],
+            "value": "temperature：99",
+            "diff": "条件满足（未执行动作）"
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "size": 10
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "template": {
+    "id": "reading_high",
+    "name": "共享读数高值验收",
+    "level": "中",
+    "logic": "且",
+    "dedupe": "",
+    "output": "告警",
+    "enabled": false,
+    "trigger": {
+      "cron": null,
+      "kind": "手动",
+      "events": {},
+      "timezone": "Asia/Shanghai",
+      "catchupMinutes": 0
+    },
+    "bindings": {},
+    "cooldown": "不重复",
+    "conditions": [
+      {
+        "op": ">=",
+        "value": 40,
+        "propertyId": "shared_reading_verify"
+      }
+    ],
+    "description": "",
+    "compiledRules": [
+      {
+        "name": "共享读数高值验收 · 可靠性验收设备",
+        "ruleId": "IR-8e974a76a7f18905db07d9da9ba71",
+        "objectType": "ReliabilityDevice"
+      },
+      {
+        "name": "共享读数高值验收 · 可靠性验收设备视图",
+        "ruleId": "IR-69f36df193af1058e1ceece8123c8",
+        "objectType": "ReliabilityDeviceView"
+      },
+      {
+        "name": "共享读数高值验收 · 镜像设备 ES 状态",
+        "ruleId": "IR-c07ef15855bf098b0366d304622e3",
+        "objectType": "MirrorDeviceObservation"
+      }
+    ]
+  },
+  "passed": true
+}

@@ -1,0 +1,543 @@
+{
+  "ontology": 10,
+  "changes": [
+    {
+      "target": {
+        "kind": "knowledge",
+        "name": "验收高分设备",
+        "isNew": true
+      },
+      "result": {
+        "status": 201,
+        "data": {
+          "targetId": "K-001",
+          "ver": "v2026.11.14",
+          "crId": "CR-0014",
+          "created": true
+        }
+      }
+    },
+    {
+      "target": {
+        "kind": "metric",
+        "id": "qa_skill_device_count",
+        "name": "验收设备数",
+        "isNew": true
+      },
+      "result": {
+        "status": 201,
+        "data": {
+          "targetId": "qa_skill_device_count",
+          "ver": "v2026.11.15",
+          "crId": "CR-0015",
+          "created": true
+        }
+      }
+    },
+    {
+      "target": {
+        "kind": "dimension",
+        "id": "qa_skill_device_status",
+        "name": "验收设备状态",
+        "isNew": true
+      },
+      "result": {
+        "status": 201,
+        "data": {
+          "targetId": "qa_skill_device_status",
+          "ver": "v2026.11.16",
+          "crId": "CR-0016",
+          "created": true
+        }
+      }
+    }
+  ],
+  "capabilities": {
+    "status": 200,
+    "data": {
+      "notes": [
+        "只含当前版本已发布（规则 / 动作含变更中）的定义；没有权限的节见 omitted。",
+        "rowAccess 只是提示：none = 调用者看不到该对象任何行，scoped = 按行级范围过滤；取数时后台照常按调用者过滤。",
+        "敏感属性、隐藏属性不列出。",
+        "enum 只出现在声明了取值的参数上：动作参数来自参数规则（枚举列表为元素取值）；本地函数参数注解 Literal[...] 调用时不强制；远程纯计算按固定版本 JSON schema 严格校验。"
+      ],
+      "omitted": [],
+      "objects": [
+        {
+          "id": "ReliabilityDevice",
+          "api": "ReliabilityDevice",
+          "name": "可靠性验收设备",
+          "group": "未分组",
+          "description": "",
+          "rowAccess": "all",
+          "properties": [
+            {
+              "api": "id",
+              "name": "Id",
+              "type": "integer",
+              "pk": true,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": true
+            },
+            {
+              "api": "name",
+              "name": "Name",
+              "type": "string",
+              "pk": false,
+              "title": true,
+              "dimension": false,
+              "filterable": false,
+              "sortable": false
+            },
+            {
+              "api": "status",
+              "name": "Status",
+              "type": "string",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": false
+            },
+            {
+              "api": "score",
+              "name": "Score",
+              "type": "integer",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": true
+            }
+          ]
+        },
+        {
+          "id": "ReliabilityDeviceView",
+          "api": "ReliabilityDeviceView",
+          "name": "可靠性验收设备视图",
+          "group": "未分组",
+          "description": "",
+          "rowAccess": "all",
+          "properties": [
+            {
+              "api": "id",
+              "name": "Id",
+              "type": "integer",
+              "pk": true,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": true
+            },
+            {
+              "api": "name",
+              "name": "Name",
+              "type": "string",
+              "pk": false,
+              "title": true,
+              "dimension": false,
+              "filterable": false,
+              "sortable": false
+            },
+            {
+              "api": "status",
+              "name": "Status",
+              "type": "string",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": false
+            },
+            {
+              "api": "score",
+              "name": "Score",
+              "type": "integer",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": true
+            }
+          ]
+        },
+        {
+          "id": "MirrorDeviceObservation",
+          "api": "MirrorDeviceObservation",
+          "name": "镜像设备 ES 状态",
+          "group": "未分组",
+          "description": "",
+          "rowAccess": "all",
+          "properties": [
+            {
+              "api": "_id",
+              "name": "文档编号",
+              "type": "string",
+              "pk": true,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": false
+            },
+            {
+              "api": "active",
+              "name": "active",
+              "type": "boolean",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": true,
+              "sortable": false
+            },
+            {
+              "api": "device_id",
+              "name": "device_id",
+              "type": "integer",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": true
+            },
+            {
+              "api": "group_kind",
+              "name": "group_kind",
+              "type": "string",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": false
+            },
+            {
+              "api": "nullable_text",
+              "name": "nullable_text",
+              "type": "string",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": false
+            },
+            {
+              "api": "observed_at",
+              "name": "observed_at",
+              "type": "timestamp",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": true
+            },
+            {
+              "api": "record_id",
+              "name": "record_id",
+              "type": "string",
+              "pk": false,
+              "title": true,
+              "dimension": false,
+              "filterable": false,
+              "sortable": false
+            },
+            {
+              "api": "state",
+              "name": "state",
+              "type": "string",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": false
+            },
+            {
+              "api": "temperature",
+              "name": "temperature",
+              "type": "decimal",
+              "pk": false,
+              "title": false,
+              "dimension": false,
+              "filterable": false,
+              "sortable": true
+            }
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "id": "qa_skill_device_count",
+          "api": "qa_skill_device_count",
+          "name": "验收设备数",
+          "group": "其他",
+          "unit": "台",
+          "version": "v1",
+          "dims": [],
+          "trialReady": true,
+          "issues": []
+        }
+      ],
+      "functions": [],
+      "actions": [
+        {
+          "id": "set_reliability_name",
+          "api": "set_reliability_name",
+          "name": "合成设备名称调整",
+          "group": "",
+          "version": "v3",
+          "status": "已发布",
+          "object": "ReliabilityDevice",
+          "objectApi": "ReliabilityDevice",
+          "rowAccess": "all",
+          "params": [
+            {
+              "api": "target_name",
+              "name": "目标名称",
+              "type": "字符串",
+              "required": true
+            }
+          ],
+          "external": "合成设备恢复写回",
+          "policy": {
+            "mode": "confirm",
+            "overflow": "stage"
+          },
+          "machine": {
+            "execute": {
+              "method": "POST",
+              "path": "/api/ontology/v1/machine/actions/set_reliability_name:execute",
+              "scope": "actions:execute",
+              "idempotencyHeader": "Idempotency-Key"
+            },
+            "run": {
+              "method": "GET",
+              "path": "/api/ontology/v1/machine/action-runs/{runId}",
+              "scope": "actions:execute"
+            }
+          }
+        },
+        {
+          "id": "submit_recovery_ticket",
+          "api": "submit_recovery_ticket",
+          "name": "合成超时回执验收",
+          "group": "",
+          "version": "v2",
+          "status": "已发布",
+          "object": "ReliabilityDevice",
+          "objectApi": "ReliabilityDevice",
+          "rowAccess": "all",
+          "params": [
+            {
+              "api": "score",
+              "name": "验收数值",
+              "type": "整数",
+              "required": true
+            },
+            {
+              "api": "code",
+              "name": "验收标识",
+              "type": "字符串",
+              "required": true
+            }
+          ],
+          "external": "合成超时回执服务",
+          "policy": {
+            "mode": "confirm",
+            "overflow": "stage"
+          },
+          "machine": {
+            "execute": {
+              "method": "POST",
+              "path": "/api/ontology/v1/machine/actions/submit_recovery_ticket:execute",
+              "scope": "actions:execute",
+              "idempotencyHeader": "Idempotency-Key"
+            },
+            "run": {
+              "method": "GET",
+              "path": "/api/ontology/v1/machine/action-runs/{runId}",
+              "scope": "actions:execute"
+            }
+          }
+        },
+        {
+          "id": "verify_pending_expiry",
+          "api": "verify_pending_expiry",
+          "name": "合成待确认处置",
+          "group": "",
+          "version": "v3",
+          "status": "已发布",
+          "object": "ReliabilityDevice",
+          "objectApi": "ReliabilityDevice",
+          "rowAccess": "all",
+          "params": [],
+          "external": null,
+          "policy": {
+            "mode": "confirm",
+            "overflow": "stage"
+          },
+          "machine": {
+            "execute": {
+              "method": "POST",
+              "path": "/api/ontology/v1/machine/actions/verify_pending_expiry:execute",
+              "scope": "actions:execute",
+              "idempotencyHeader": "Idempotency-Key"
+            },
+            "run": {
+              "method": "GET",
+              "path": "/api/ontology/v1/machine/action-runs/{runId}",
+              "scope": "actions:execute"
+            }
+          }
+        }
+      ],
+      "rules": [],
+      "events": [
+        {
+          "id": "ActionExecuted",
+          "api": "ActionExecuted",
+          "name": "动作执行完成",
+          "version": "v1",
+          "status": "已发布",
+          "source": "动作",
+          "object": null,
+          "objectApi": "ActionRun",
+          "rowAccess": null,
+          "ruleId": null,
+          "description": "",
+          "payload": [
+            {
+              "api": "runId",
+              "name": "执行记录",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "actionType",
+              "name": "动作类型",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "targetId",
+              "name": "目标对象",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "initiator",
+              "name": "发起人",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "confirmer",
+              "name": "确认人",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "writeback",
+              "name": "写回结果",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            }
+          ],
+          "ingest": {
+            "method": "POST",
+            "path": "/internal/v1/events",
+            "scope": "events:ingest",
+            "eventType": "ActionExecuted",
+            "accepting": false
+          }
+        },
+        {
+          "id": "ActionOutcomeUnknown",
+          "api": "ActionOutcomeUnknown",
+          "name": "动作结果未知",
+          "version": "v1",
+          "status": "已发布",
+          "source": "动作",
+          "object": null,
+          "objectApi": "ActionRun",
+          "rowAccess": null,
+          "ruleId": null,
+          "description": "",
+          "payload": [
+            {
+              "api": "runId",
+              "name": "执行记录",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "actionType",
+              "name": "动作类型",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "system",
+              "name": "外部系统",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "idemKey",
+              "name": "幂等键",
+              "type": "字符串",
+              "required": true,
+              "desc": ""
+            },
+            {
+              "api": "waitedMs",
+              "name": "等待时长",
+              "type": "整数",
+              "required": true,
+              "desc": ""
+            }
+          ],
+          "ingest": {
+            "method": "POST",
+            "path": "/internal/v1/events",
+            "scope": "events:ingest",
+            "eventType": "ActionOutcomeUnknown",
+            "accepting": false
+          }
+        }
+      ]
+    }
+  },
+  "release": {
+    "status": 200,
+    "data": {
+      "current": "v2026.11.16",
+      "next": "v2026.11.17",
+      "release": {
+        "ver": "v2026.11.16",
+        "scope": "working",
+        "publishedAt": "2026-11-07 00:59:11",
+        "by": "admin",
+        "byId": "U010001",
+        "note": "仅追加本轮查询技能合成语义验收定义，不修改业务源记录",
+        "parentVer": "v2026.11.15",
+        "kind": "发布",
+        "rollbackOf": null,
+        "changeOrderIds": [
+          "CR-0016"
+        ]
+      },
+      "lockVersion": 413,
+      "formalCurrent": null,
+      "formalRelease": null
+    }
+  }
+}

@@ -1,0 +1,256 @@
+{
+  "steps": [
+    {
+      "name": "one-edit-all-implementations",
+      "status": 200,
+      "data": {
+        "interfaceLockVersion": 6,
+        "rule": {
+          "id": "reading_high",
+          "name": "共享读数高值验收",
+          "description": "",
+          "logic": "且",
+          "conditions": [
+            {
+              "propertyId": "shared_reading_verify",
+              "op": ">=",
+              "value": 45
+            }
+          ],
+          "trigger": {
+            "kind": "定时",
+            "cron": "0 8 * * *",
+            "timezone": "Asia/Shanghai",
+            "catchupMinutes": 0,
+            "events": {}
+          },
+          "output": "告警",
+          "level": "中",
+          "dedupe": "",
+          "cooldown": "不重复",
+          "enabled": true,
+          "bindings": {},
+          "compiledRules": [
+            {
+              "objectType": "ReliabilityDevice",
+              "ruleId": "IR-8e974a76a7f18905db07d9da9ba71",
+              "name": "共享读数高值验收 · 可靠性验收设备"
+            },
+            {
+              "objectType": "ReliabilityDeviceView",
+              "ruleId": "IR-69f36df193af1058e1ceece8123c8",
+              "name": "共享读数高值验收 · 可靠性验收设备视图"
+            },
+            {
+              "objectType": "MirrorDeviceObservation",
+              "ruleId": "IR-c07ef15855bf098b0366d304622e3",
+              "name": "共享读数高值验收 · 镜像设备 ES 状态"
+            }
+          ]
+        },
+        "ver": "v2026.11.25"
+      }
+    },
+    {
+      "name": "compiled-version:ReliabilityDevice",
+      "status": 200,
+      "data": {
+        "release": "v2026.11.25",
+        "definition": {
+          "id": "IR-8e974a76a7f18905db07d9da9ba71",
+          "name": "共享读数高值验收 · 可靠性验收设备",
+          "version": 2,
+          "status": "已发布",
+          "owner": "admin",
+          "core": false,
+          "objKind": "ReliabilityDevice",
+          "level": "中",
+          "output": "告警",
+          "desc": "",
+          "conds": [
+            {
+              "metric": null,
+              "metricVer": null,
+              "field": "Score",
+              "expression": "ReliabilityDevice.score",
+              "op": ">=",
+              "value": "45",
+              "period": null,
+              "transform": null
+            }
+          ],
+          "logic": "且",
+          "expr": "(ReliabilityDevice.score >= 45)",
+          "dedupe": "规则+可靠性验收设备",
+          "cooldown": "不重复",
+          "trigger": {
+            "kind": "定时",
+            "enabled": true,
+            "cron": "0 8 * * *",
+            "timezone": "Asia/Shanghai",
+            "catchupMinutes": 0,
+            "eventId": null,
+            "filter": null,
+            "text": null
+          },
+          "actionTypeId": null,
+          "autoStage": {
+            "enabled": false,
+            "executionMode": "confirm",
+            "validitySeconds": 0,
+            "actionTypeId": "",
+            "mapping": []
+          }
+        }
+      }
+    },
+    {
+      "name": "compiled-version:ReliabilityDeviceView",
+      "status": 200,
+      "data": {
+        "release": "v2026.11.25",
+        "definition": {
+          "id": "IR-69f36df193af1058e1ceece8123c8",
+          "name": "共享读数高值验收 · 可靠性验收设备视图",
+          "version": 2,
+          "status": "已发布",
+          "owner": "admin",
+          "core": false,
+          "objKind": "ReliabilityDeviceView",
+          "level": "中",
+          "output": "告警",
+          "desc": "",
+          "conds": [
+            {
+              "metric": null,
+              "metricVer": null,
+              "field": "Score",
+              "expression": "ReliabilityDeviceView.score",
+              "op": ">=",
+              "value": "45",
+              "period": null,
+              "transform": null
+            }
+          ],
+          "logic": "且",
+          "expr": "(ReliabilityDeviceView.score >= 45)",
+          "dedupe": "规则+可靠性验收设备视图",
+          "cooldown": "不重复",
+          "trigger": {
+            "kind": "定时",
+            "enabled": true,
+            "cron": "0 8 * * *",
+            "timezone": "Asia/Shanghai",
+            "catchupMinutes": 0,
+            "eventId": null,
+            "filter": null,
+            "text": null
+          },
+          "actionTypeId": null,
+          "autoStage": {
+            "enabled": false,
+            "executionMode": "confirm",
+            "validitySeconds": 0,
+            "actionTypeId": "",
+            "mapping": []
+          }
+        }
+      }
+    },
+    {
+      "name": "compiled-version:MirrorDeviceObservation",
+      "status": 200,
+      "data": {
+        "release": "v2026.11.25",
+        "definition": {
+          "id": "IR-c07ef15855bf098b0366d304622e3",
+          "name": "共享读数高值验收 · 镜像设备 ES 状态",
+          "version": 2,
+          "status": "已发布",
+          "owner": "admin",
+          "core": false,
+          "objKind": "MirrorDeviceObservation",
+          "level": "中",
+          "output": "告警",
+          "desc": "",
+          "conds": [
+            {
+              "metric": null,
+              "metricVer": null,
+              "field": "temperature",
+              "expression": "MirrorDeviceObservation.temperature",
+              "op": ">=",
+              "value": "45",
+              "period": null,
+              "transform": null
+            }
+          ],
+          "logic": "且",
+          "expr": "(MirrorDeviceObservation.temperature >= 45)",
+          "dedupe": "规则+镜像设备 ES 状态",
+          "cooldown": "不重复",
+          "trigger": {
+            "kind": "定时",
+            "enabled": true,
+            "cron": "0 8 * * *",
+            "timezone": "Asia/Shanghai",
+            "catchupMinutes": 0,
+            "eventId": null,
+            "filter": null,
+            "text": null
+          },
+          "actionTypeId": null,
+          "autoStage": {
+            "enabled": false,
+            "executionMode": "confirm",
+            "validitySeconds": 0,
+            "actionTypeId": "",
+            "mapping": []
+          }
+        }
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "before": {
+    "current": "v2026.11.24",
+    "next": "v2026.11.25",
+    "release": {
+      "ver": "v2026.11.24",
+      "scope": "working",
+      "publishedAt": "2026-11-07 13:29:09",
+      "by": "admin",
+      "byId": "U010001",
+      "note": "保存：镜像设备 ES 状态",
+      "parentVer": "v2026.11.23",
+      "kind": "发布",
+      "rollbackOf": null,
+      "changeOrderIds": [
+        "CR-0019"
+      ]
+    },
+    "lockVersion": 421,
+    "formalCurrent": null,
+    "formalRelease": null
+  },
+  "after": {
+    "current": "v2026.11.25",
+    "next": "v2026.11.26",
+    "release": {
+      "ver": "v2026.11.25",
+      "scope": "working",
+      "publishedAt": "2026-11-07 13:36:21",
+      "by": "admin",
+      "byId": "U010001",
+      "note": "保存共享接口 ReadableAssetVerify 公共规则 reading_high",
+      "parentVer": "v2026.11.24",
+      "kind": "发布",
+      "rollbackOf": null,
+      "changeOrderIds": []
+    },
+    "lockVersion": 422,
+    "formalCurrent": null,
+    "formalRelease": null
+  },
+  "passed": true
+}

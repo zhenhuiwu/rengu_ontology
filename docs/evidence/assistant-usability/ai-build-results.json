@@ -1,0 +1,207 @@
+{
+  "results": [
+    {
+      "label": "metric-new",
+      "question": "新建一个指标口径，名称为AI意图验收设备数，API名为ai_intent_device_count，公式为COUNT(ReliabilityDevice.id)，基础对象为ReliabilityDevice，单位为台，描述为只用于AI意图验收。其他字段先不填，只给草稿，不保存。",
+      "status": 200,
+      "reply": {
+        "target": "metric",
+        "message": "已生成指标草稿：AI意图验收设备数（ai_intent_device_count），公式 COUNT(ReliabilityDevice.id)，单位台，描述为只用于AI意图验收。指标定义中没有“基础对象”字段，因此 ReliabilityDevice 这一信息无法落到字段中；如需体现，可考虑写入描述或后续通过维度关联。其余字段按要求留空，未保存。",
+        "draft": {
+          "desc": "只用于AI意图验收",
+          "api": "ai_intent_device_count",
+          "formula": "COUNT(ReliabilityDevice.id)",
+          "name": "AI意图验收设备数",
+          "unit": "台"
+        },
+        "warnings": [
+          "指标模块无基础对象字段，ReliabilityDevice 未写入任何字段",
+          "group、timeField 按要求未填写"
+        ],
+        "intent": "new_module",
+        "fields": [
+          "name",
+          "api",
+          "formula",
+          "unit",
+          "desc"
+        ],
+        "dropFields": []
+      },
+      "header": "构建助手\n修改当前定义\n新建对话",
+      "preview": [
+        "说明只用于AI意图验收API 编码ai_intent_device_count计算公式COUNT(ReliabilityDevice.id)名称AI意图验收设备数单位台"
+      ],
+      "error": []
+    },
+    {
+      "label": "metric-explain",
+      "question": "这个指标公式用了什么函数？只解释，不修改草稿。",
+      "status": 200,
+      "reply": {
+        "target": "metric",
+        "message": "当前草稿公式为 COUNT(ReliabilityDevice.id)，其中使用的函数是 COUNT，用于统计 ReliabilityDevice 对象的 id 属性取值数量；参数 ReliabilityDevice.id 表示对基础对象 ReliabilityDevice 的 id 字段进行计数。按语义应理解为对设备记录条数计数，具体是否去重取决于 COUNT 的实现约定。",
+        "draft": {},
+        "warnings": [],
+        "intent": "explain",
+        "fields": [],
+        "dropFields": []
+      },
+      "header": "构建助手\n修改当前定义\n新建对话",
+      "preview": [
+        "说明只用于AI意图验收API 编码ai_intent_device_count计算公式COUNT(ReliabilityDevice.id)名称AI意图验收设备数单位台"
+      ],
+      "error": []
+    },
+    {
+      "label": "metric-revise",
+      "question": "描述换成“AI契约字段定向验收”，其余每个字段都原样保留，不保存。",
+      "status": 200,
+      "reply": {
+        "target": "metric",
+        "message": "已按你的要求仅将描述改为“AI契约字段定向验收”，其余草稿字段保持不变，未保存。",
+        "draft": {
+          "desc": "AI契约字段定向验收"
+        },
+        "warnings": [],
+        "intent": "revise_draft",
+        "fields": [
+          "desc"
+        ],
+        "dropFields": []
+      },
+      "header": "构建助手\n修改当前定义\n新建对话",
+      "preview": [
+        "说明AI契约字段定向验收API 编码ai_intent_device_count计算公式COUNT(ReliabilityDevice.id)名称AI意图验收设备数单位台"
+      ],
+      "error": []
+    },
+    {
+      "label": "metric-refresh",
+      "checked": true
+    },
+    {
+      "label": "knowledge-edit",
+      "question": "将当前选中知识的定义修改为“AI契约暂态验收定义”，其他都别动；只给待采用建议，不保存。",
+      "status": 200,
+      "reply": {
+        "target": "knowledge",
+        "message": "已按你的要求，基于当前选中知识「巡检合格」生成待采用草稿：仅将 definition 改为「AI契约暂态验收定义」，名称、类型、同义词、period、owner 等其余字段均保持原样不变。该草稿不会保存，请确认后再决定是否采用。",
+        "draft": {
+          "definition": "AI契约暂态验收定义"
+        },
+        "warnings": [
+          "仅修改 definition 字段，未改动其他字段。",
+          "草稿尚未保存，需你确认后才会生效。"
+        ],
+        "intent": "edit_selected",
+        "fields": [
+          "definition"
+        ],
+        "dropFields": [],
+        "edit": {
+          "targetId": "K-001",
+          "version": "v2026.11.16",
+          "lockVersion": 387,
+          "baseDigest": "f613a0fff815669ade5889429cab4a8d59fcf99a3fd19641a9800bdb6a4351e4"
+        },
+        "editBase": {
+          "target": "knowledge",
+          "name": "巡检合格",
+          "base": {
+            "name": "巡检合格",
+            "type": "术语",
+            "definition": "办公设备巡检评分达到90分即为合格；低于90分需维护。本术语只解释业务含义，计算使用巡检状态判定函数。",
+            "calc": "",
+            "synonyms": [
+              "检查通过",
+              "巡检通过"
+            ],
+            "period": "",
+            "owner": "admin"
+          },
+          "targetId": "K-001",
+          "version": "v2026.11.16",
+          "lockVersion": 387,
+          "baseDigest": "f613a0fff815669ade5889429cab4a8d59fcf99a3fd19641a9800bdb6a4351e4"
+        }
+      },
+      "header": "构建助手 · 修改 巡检合格（v2026.11.16）\n重新读取原定义\n新建对话",
+      "preview": [
+        "业务定义原值：办公设备巡检评分达到90分即为合格；低于90分需维护。本术语只解释业务含义，计算使用巡检状态判定函数。建议：AI契约暂态验收定义"
+      ],
+      "error": []
+    },
+    {
+      "label": "knowledge-drop",
+      "question": "撤销刚才对定义的改动，定义保留原内容；只把知识类型改成业务规则。其他都别改，仍不保存。",
+      "status": 200,
+      "reply": {
+        "target": "knowledge",
+        "message": "已修正为结构化修订：撤销当前待采用草稿中的 definition 改动，恢复原定义「办公设备巡检评分达到90分即为合格；低于90分需维护。本术语只解释业务含义，计算使用巡检状态判定函数。」；仅将知识类型改为「业务规则」。名称、同义词、period、owner 等其他字段均未改动，草稿不保存。",
+        "draft": {
+          "type": "业务规则"
+        },
+        "warnings": [
+          "本次用 dropFields 撤销 definition 补丁，符合修订合同。",
+          "定义文字为术语式表述而类型改为「业务规则」，可能语义不一致，建议确认。",
+          "草稿尚未保存，需你确认后才会生效。"
+        ],
+        "intent": "revise_draft",
+        "fields": [
+          "type"
+        ],
+        "dropFields": [
+          "definition"
+        ],
+        "edit": {
+          "targetId": "K-001",
+          "version": "v2026.11.16",
+          "lockVersion": 387,
+          "baseDigest": "f613a0fff815669ade5889429cab4a8d59fcf99a3fd19641a9800bdb6a4351e4"
+        }
+      },
+      "header": "构建助手 · 修改 巡检合格（v2026.11.16）\n重新读取原定义\n新建对话",
+      "preview": [
+        "知识类型原值：术语建议：业务规则"
+      ],
+      "error": []
+    },
+    {
+      "label": "knowledge-refresh",
+      "checked": true,
+      "readonly": "你\n\n将当前选中知识的定义修改为“AI契约暂态验收定义”，其他都别动；只给待采用建议，不保存。\n\n助手\n\n已按你的要求，基于当前选中知识「巡检合格」生成待采用草稿：仅将 definition 改为「AI契约暂态验收定义」，名称、类型、同义词、period、owner 等其余字段均保持原样不变。该草稿不会保存，请确认后再决定是否采用。\n\n你\n\n撤销刚才对定义的改动，定义保留原内容；只把知识类型改成业务规则。其他都别改，仍不保存。\n\n助手\n\n已修正为结构化修订：撤销当前待采用草稿中的 definition 改动，恢复原定义「办公设备巡检评分达到90分即为合格；低于90分需维护。本术语只解释业务含义，计算使用巡检状态判定函数。」；仅将知识类型改为「业务规则」。名称、同义词、period、owner 等其他字段均未改动，草稿不保存。\n\n历史对话 · 原定义 v2026.11.16（只读）。重新读取原定义后才能继续修改，旧建议不会应用到新版本。\n\n重新读取并保留修改要求\n建议预览 · 修改 巡检合格（v2026.11.16）\n历史建议 · 只读\n\n已修正为结构化修订：撤销当前待采用草稿中的 definition 改动，恢复原定义「办公设备巡检评分达到90分即为合格；低于90分需维护。本术语只解释业务含义，计算使用巡检状态判定函数。」；仅将知识类型改为「业务规则」。名称、同义词、period、owner 等其他字段均未改动，草稿不保存。\n\n知识类型\n原值：术语\n建议：业务规则\n仅修改 definition 字段，未改动其他字段。\n草稿尚未保存，需你确认后才会生效。\n本次用 dropFields 撤销 definition 补丁，符合修订合同。\n定义文字为术语式表述而类型改为「业务规则」，可能语义不一致，建议确认。\n\n仅保存勾选字段；原定义版本变化时会拒绝保存。\n\n采用所选修改并保存"
+    },
+    {
+      "label": "knowledge-new-after-edit",
+      "question": "另外新建一个业务知识术语，名称AI全新对话验收，定义为仅供界面验证，不改变任何已有知识；只给草稿，不保存。",
+      "status": 200,
+      "reply": {
+        "target": "knowledge",
+        "message": "已生成新知识草稿：类型为术语，名称为「AI全新对话验收」，定义按你给出的文字填写。仅为草稿预览，未保存；当前选中的「巡检合格」(K-001) 及其余已有定义均保持不变。如需补充同义词、口径说明、责任人等字段，请告知。",
+        "draft": {
+          "type": "术语",
+          "name": "AI全新对话验收",
+          "definition": "仅供界面验证，不改变任何已有知识"
+        },
+        "warnings": [
+          "本次为新建定义草稿，未写入任何已有知识（K-001 等均未修改）。",
+          "synonyms、period、owner、calc 等字段未指定，草稿中未填写；如需请补充。"
+        ],
+        "intent": "new_module",
+        "fields": [
+          "name",
+          "type",
+          "definition"
+        ],
+        "dropFields": []
+      },
+      "header": "构建助手\n修改当前定义\n新建对话",
+      "preview": [
+        "知识类型术语名称AI全新对话验收业务定义仅供界面验证，不改变任何已有知识"
+      ],
+      "error": []
+    }
+  ],
+  "writes": []
+}

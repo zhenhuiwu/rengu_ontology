@@ -8,6 +8,8 @@ const require = createRequire(import.meta.url), vue = require('vue');
 const context = vue.reactive({ ontologyId: '10', demoAs: 'DB-USER' });
 const open = vue.ref(true), readonly = vue.ref(false), route = vue.reactive({ query: {} });
 const writes = [], emitted = [], errors = [];
+const confirmations = [];
+let discard = true;
 let failSave = false, catalogFailure = false, catalogReads = 0, catalogPending;
 const api = { isReal: () => true, get: async (path, options) => {
   assert.equal(options.headers['X-Ontology-Id'], '10');
@@ -36,14 +38,15 @@ const imports = {
     },
   },
   '@/composables/useReadonly': { useReadonly: () => ({ readonly, reason: vue.ref('历史版本') }) },
-  '@/stores/confirm': { useConfirmStore: () => ({ ask: async () => true }) },
+  '@/stores/confirm': { useConfirmStore: () => ({ ask: async request => { confirmations.push(request); return discard; } }) },
+  '@/utils/definitionCode': { createDefinitionCode: kind => `${kind}_generated` },
 };
 const props = { kind: 'action', options: {}, rowForms: {
   params: { title: '参数', blank: () => ({}), fields: () => [{ k: 'api', label: 'API', required: true }] },
 } };
 const source = readFileSync(new URL('../src/pages/ontology/parts/NewActionEventForm.vue', import.meta.url), 'utf8')
   .match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  + '\nexport { load, save, mergeRows, form, rows, objects, canSave, saved, loading, error, saveError };';
+  + '\nexport { load, save, close, addRow, remove, rowId, mergeRows, form, rows, objects, canSave, saved, loading, error, saveError, selectedRows, activeTab, executionEditors };';
 const exports = {};
 runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
   exports, defineProps: () => props, defineModel: () => open, defineEmits: () => (...args) => emitted.push(args),
@@ -86,7 +89,38 @@ context.demoAs = 'DB-USER'; catalogFailure = true;
 await exports.load(); assert.match(exports.error.value, /系统目录暂时不可用/); assert.equal(exports.canSave.value, false);
 catalogFailure = false; await exports.load(); assert.equal(exports.error.value, '');
 assert.equal(catalogReads, 3, 'retry re-reads the failed catalog');
-props.kind = 'event'; await exports.load(); assert.equal(catalogReads, 3, 'event forms do not depend on writeback systems');
+await exports.close();
+assert.equal(confirmations.length, 0, 'automatic codes and default owner do not make an untouched form dirty');
+open.value = true; await exports.load();
+exports.form.name = '尚未保存'; discard = false;
+await exports.close(); assert.equal(open.value, true, 'declining discard retains edits');
+assert.equal(confirmations.length, 1);
+discard = true; await exports.close(); assert.equal(open.value, false);
+open.value = true; await exports.load();
+exports.addRow('params'); exports.addRow('params');
+assert.equal(exports.selectedRows.params, 1);
+const retained = exports.rows.params[1], retainedKey = exports.rowId(retained);
+await exports.remove('params', 0);
+assert.equal(exports.rows.params[0], retained);
+assert.equal(exports.rowId(retained), retainedKey, 'removing a preceding row retains editor identity');
+assert.equal(exports.selectedRows.params, 0);
+props.rowForms.effects = { title: '副作用', blank: () => ({}), fields: () => [] };
+await exports.load();
+Object.assign(exports.form, { name: '待校验动作', targetKind: 'o200' });
+exports.rows.effects.push({ target: 'first' }, { target: 'second' });
+exports.executionEditors.value = [{ section: 'effects', row: exports.rows.effects[1], validate: () => false }];
+const beforeInvalid = writes.length;
+await exports.save();
+assert.equal(writes.length, beforeInvalid);
+assert.equal(exports.activeTab.value, 'effects');
+assert.equal(exports.selectedRows.effects, 1, 'failed validation opens the exact hidden editor');
+exports.executionEditors.value = [];
+props.assistantDraft = { name: '助手带入内容' }; await exports.load();
+const beforeAssistantClose = confirmations.length;
+await exports.close(); assert.equal(confirmations.length, beforeAssistantClose + 1, 'unsaved assistant input asks before discard');
+props.assistantDraft = undefined; open.value = true;
+const beforeEvent = catalogReads;
+props.kind = 'event'; await exports.load(); assert.equal(catalogReads, beforeEvent, 'event forms do not depend on writeback systems');
 const row = (key, after) => ({ key, op: 'add', after });
 assert.deepEqual(plain(exports.mergeRows([row('a', 1)], [row('a', 2)], [row('a', 1), row('b', 3)])), [row('a', 2), row('b', 3)]);
 assert.throws(() => exports.mergeRows([row('a', 1)], [row('a', 2)], [row('a', 3)]), /已在别处修改/);

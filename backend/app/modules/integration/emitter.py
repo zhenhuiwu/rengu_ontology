@@ -81,9 +81,16 @@ class DatabaseEventEmitter:
                     status_code=503,
                 )
             values.update(system=system.code, idemKey=run.idem_key, waitedMs=call.elapsed_ms)
-        identity = event_id if run.ontology_id == 1 else f"{run.ontology_id}:{event_id}"
+        identity = f"{run.ontology_id}:{event_id}"
         code = f"dynamic:{hashlib.sha256(identity.encode()).hexdigest()[:56]}"
-        previous = await self.session.scalar(select(Event).where(Event.code == code))
+        legacy_code = f"dynamic:{hashlib.sha256(event_id.encode()).hexdigest()[:56]}"
+        previous = await self.session.scalar(select(Event).where(
+            Event.code.in_((code, legacy_code)), Event.source == "dynamic",
+            Event.obj_kind == "ActionRun", Event.object_id == run.code,
+            Event.definition_snapshot["id"].as_string() == event_type,
+        ).order_by(Event.id).limit(1))
+        if previous:
+            code = previous.code
         from app.modules.machine.principal import resolve_actor
 
         actor = call.actor if call else (run.approver or run.confirmer or run.created_by)

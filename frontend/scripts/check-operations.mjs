@@ -6,6 +6,12 @@ import ts from 'typescript';
 import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue';
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc';
 
+const operationsSource = readFileSync(new URL('../src/pages/admin/Operations.vue', import.meta.url), 'utf8');
+assert.match(operationsSource, /@click="showQueueAttention"/);
+assert.match(operationsSource, /@click="showTaskState\('todo'\)"/);
+assert.match(operationsSource, /@click="showTaskState\('failed'\)"/);
+assert.match(operationsSource, /\{\{ observedNumber\(queueSummary\.succeeded\) \}\}/);
+
 function compile(filename) {
   const { descriptor, errors } = parse(readFileSync(filename, 'utf8'), { filename });
   assert.deepEqual(errors, []);
@@ -57,7 +63,7 @@ function harness({ query = {}, measured = true } = {}) {
     clearTimeout: id => timers.delete(id), onScopeDispose: handler => dispose.push(handler),
   };
   vm.createContext(sandbox);
-  scope.run(() => vm.runInContext(`${source}\nthis.exposed = { refresh, recover, summary, tasks, history, summaryError, listError, canRecover, refreshing, recovering, autoRefresh, showDetail, detailObservedAt, p95Text, observedNumber, poolRows, workerText, queueSnapshot, snapshotQueues, changeMode, size, mode, ready };`, sandbox));
+  scope.run(() => vm.runInContext(`${source}\nthis.exposed = { refresh, recover, summary, tasks, history, summaryError, listError, canRecover, refreshing, recovering, autoRefresh, showDetail, showQueueAttention, showTaskState, queueHealthFilter, detailObservedAt, p95Text, observedNumber, poolRows, workerText, queueSnapshot, snapshotQueues, changeMode, size, mode, ready };`, sandbox));
   return { ...sandbox.exposed, context, route, readonly, calls, timers, listeners, events, document: sandbox.document, adaptiveOptions, measureAdaptive,
     latest: kind => calls.filter(call => call.kind === kind).at(-1),
     dispose() { dispose.forEach(handler => handler()); scope.stop(); } };
@@ -165,7 +171,7 @@ assert.equal(readonlyLinks.events.length, 0, 'a recovery from the prior raw URL 
 readonlyLinks.dispose();
 const automatic = harness({ query: { opsPage: '2' }, measured: false });
 assert.equal(automatic.calls.length, 0, 'automatic pagination waits for its allocated viewport');
-assert.equal(automatic.adaptiveOptions.rowSelector, undefined, 'row content is not observed, preventing content-driven measurement feedback');
+assert.equal(automatic.adaptiveOptions.rowSelector, '.ant-table-tbody > tr.ant-table-row', 'row height is measured from the table row, not from the returned item count');
 automatic.measureAdaptive(640); await settle();
 assert.equal(automatic.calls.length, 2, 'first measurement starts exactly one summary and one page request');
 assert.equal(automatic.latest('tasks').query.size, 9);
@@ -197,4 +203,14 @@ assert.equal(explicit.mode.value, 'auto');
 assert.equal(explicit.route.query.opsSize, undefined);
 assert.equal(explicit.latest('tasks').query.size, 9, 'returning to automatic mode resumes container-based sizing');
 explicit.dispose();
+const drilldown = harness({ query: { opsTab: 'history', opsQueue: 'previous', opsPage: '3' } });
+drilldown.showTaskState('failed'); await settle();
+assert.equal(drilldown.route.query.opsTab, undefined);
+assert.equal(drilldown.route.query.opsState, 'failed');
+assert.equal(drilldown.route.query.opsQueue, undefined);
+assert.equal(drilldown.route.query.opsPage, undefined);
+drilldown.showQueueAttention(); await settle();
+assert.equal(drilldown.route.query.opsTab, 'queues');
+assert.equal(drilldown.queueHealthFilter.value, 'attention');
+drilldown.dispose();
 console.log('operations in-memory checks passed');

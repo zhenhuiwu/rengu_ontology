@@ -1,10 +1,39 @@
 """数据库角色的功能权限，只聚合实际成员关联，不按姓名或配置补授权。"""
 
-from sqlalchemy import select, text
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.modules.admin.models import SysRole, SysRoleMember, SysRoleScope, SysUser, UserStatus
+
+
+def function_access_predicate(user_id, page, level, *, ontology_id=None):
+    """SQL form of the additive role grants used by function_access/check_func."""
+    if level not in ("view", "manage"):
+        raise ValueError("功能权限只能检查 view/manage")
+    levels = ("view", "manage") if level == "view" else ("manage",)
+    permitted = exists(select(SysRoleMember.id).join(SysRole, SysRole.id == SysRoleMember.role_id).where(
+        SysRoleMember.user_id == user_id, SysRole.func[page].as_string().in_(levels),
+    ))
+    if ontology_id is not None:
+        from app.common.auth import ONTOLOGY_EDITOR_PAGES, ONTOLOGY_OWNER_PAGES, ONTOLOGY_VIEWER_PAGES
+        from app.modules.ontology.models import OntologyMember
+        from sqlalchemy.orm import aliased
+        allowed_roles: tuple[str, ...] = ()
+        if level == "view" and page in ONTOLOGY_VIEWER_PAGES:
+            allowed_roles = ("owner", "editor", "viewer")
+        elif page in ONTOLOGY_EDITOR_PAGES:
+            allowed_roles = ("owner", "editor")
+        elif page in ONTOLOGY_OWNER_PAGES:
+            allowed_roles = ("owner",)
+        if allowed_roles:
+            member_alias = aliased(OntologyMember)
+            permitted = permitted | exists(select(member_alias.id).where(
+                member_alias.ontology_id == ontology_id,
+                member_alias.user_id == user_id,
+                member_alias.role.in_(allowed_roles),
+            ))
+    return permitted
 
 
 async def function_access(session: AsyncSession, user_id: int) -> tuple[dict[str, str], tuple[str, ...]]:
@@ -44,6 +73,11 @@ async def object_row_access(
         )
     if member is None or member.ontology_id != ontology_id or member.user_id != user_id:
         return {}
+    if member.role == "owner":
+        from app.modules.static.models import ObjectStatus, ObjectType
+        codes = await session.scalars(select(ObjectType.code).where(
+            ObjectType.ontology_id == ontology_id, ObjectType.status == ObjectStatus.published))
+        return {code: None for code in codes}
 
     roles = list(
         await session.execute(
@@ -54,45 +88,14 @@ async def object_row_access(
             .order_by(SysRole.code)
         )
     )
+    from app.core.config import get_settings
+    if not roles and not get_settings().row_level_default_deny and member.role in ("editor", "viewer"):
+        from app.modules.static.models import ObjectStatus, ObjectType
+        codes = await session.scalars(select(ObjectType.code).where(
+            ObjectType.ontology_id == ontology_id, ObjectType.status == ObjectStatus.published))
+        return {code: None for code in codes}
     scopes = await _role_scopes(session, roles, ontology_id)
     access = await role_row_access(session, roles, scopes=scopes)
-    if member.role == "owner":
-        from app.common.sql_guard import ensure_governed_tables, governed_tables
-        from app.modules.static.models import ObjectStatus, ObjectType
-
-        if user_code is None:
-            user_code = await session.scalar(select(SysUser.code).where(SysUser.id == user_id))
-        await ensure_governed_tables(session)
-        bound = {g.object_type for g in governed_tables(ontology_id, session).values() if g.projection is not None}
-        from app.modules.data.models import Datasource, DsType, ExternalReadBinding
-
-        external = await session.execute(
-            select(ExternalReadBinding, Datasource, ObjectType)
-            .join(Datasource, Datasource.code == ExternalReadBinding.datasource_code)
-            .join(ObjectType, ObjectType.code == ExternalReadBinding.object_code)
-            .where(ExternalReadBinding.ontology_id == ontology_id, Datasource.ontology_id == ontology_id,
-                   ObjectType.ontology_id == ontology_id, Datasource.type == DsType.dm8)
-        ) if await session.scalar(text("SELECT to_regclass('public.external_read_binding') IS NOT NULL")) else []
-        for binding, datasource, obj in external:
-            if (obj.datasource_name in (datasource.code, datasource.name)
-                    and obj.source_table == f"{binding.schema_name}.{binding.table_name}"
-                    and isinstance(binding.read_columns, list) and binding.read_columns):
-                bound.add(obj.code)
-        if bound:
-            all_scopes = [scope for items in scopes.values() for scope in items]
-            objects = await session.execute(select(ObjectType.id, ObjectType.code, ObjectType.api_name, ObjectType.display_name).where(
-                ObjectType.ontology_id == ontology_id, ObjectType.code.in_(bound),
-                ObjectType.created_by == user_code, ObjectType.status == ObjectStatus.published,
-            ))
-            for object_id, code, api, name in objects:
-                explicit = any(role.default_deny for role in roles) or any(isinstance(role.objs, list) and any(
-                    isinstance(entry, dict) and entry.get("api") == api for entry in role.objs
-                ) for role in roles) or any(
-                    scope.object_type_id == object_id or scope.object_type_code == code
-                    or scope.obj_type in (code, api, name) for scope in all_scopes
-                )
-                if not explicit:
-                    access[code] = None
     return access
 
 
@@ -180,15 +183,22 @@ async def role_row_access(session: AsyncSession, roles: list, *, scopes=None) ->
             elif scope.object_type_code is None:
                 by_name.setdefault(scope.obj_type, []).append((position, scope))
         role_indexes[role.id] = by_api, by_label, unmapped, by_id, by_name
+    from app.core.config import get_settings
+    strict_row_deny = get_settings().row_level_default_deny
     output = {}
     for obj in objects:
         access = []
         for role in roles:
             by_api, by_label, unmapped, by_id, by_name = role_indexes[role.id]
             matches = by_api.get(obj.api_name, [])
-            if len(matches) != 1 or matches[0].get("view") is not True:
-                continue
-            permission = matches[0]
+            if strict_row_deny or role.default_deny:
+                if len(matches) != 1 or matches[0].get("view") is not True:
+                    continue
+                permission = matches[0]
+            else:
+                if any(m.get("view") is False for m in matches):
+                    continue
+                permission = matches[0] if len(matches) == 1 else {}
             names = {obj.code, obj.api_name, obj.display_name}
             if isinstance(permission.get("objType"), str):
                 names.add(permission["objType"])
@@ -226,6 +236,28 @@ async def active_user_names(session: AsyncSession) -> list[dict[str, str]]:
         select(SysUser.code, SysUser.name).where(SysUser.status == UserStatus.active).order_by(SysUser.code)
     )
     return [{"id": code, "name": name} for code, name in rows]
+
+
+def workspace_member_query(session, query="", *, required=None):
+    from app.common.ontology import require_ontology_id
+    from app.modules.admin.models import AuthCredential
+    from app.modules.ontology.models import OntologyMember
+
+    ontology_id = require_ontology_id(session)
+    statement = (
+        select(SysUser.code, SysUser.name)
+        .join(OntologyMember, OntologyMember.user_id == SysUser.id)
+        .join(AuthCredential, AuthCredential.user_id == SysUser.id)
+        .where(OntologyMember.ontology_id == ontology_id, SysUser.status == UserStatus.active,
+               SysUser.account.is_not(None))
+        .order_by(SysUser.code)
+    )
+    for page, level in (required or {}).items():
+        statement = statement.where(function_access_predicate(SysUser.id, page, level, ontology_id=ontology_id))
+    if query:
+        statement = statement.where(SysUser.name.icontains(query, autoescape=True) |
+                                    SysUser.code.icontains(query, autoescape=True))
+    return statement
 
 
 async def users_with_function_access(session: AsyncSession, required: dict[str, str]) -> list[dict[str, str]]:

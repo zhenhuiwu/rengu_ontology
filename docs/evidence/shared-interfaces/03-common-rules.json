@@ -1,0 +1,56 @@
+{
+  "steps": [
+    {
+      "name": "create-common-rule",
+      "status": 201,
+      "body": {
+        "interfaceLockVersion": 4,
+        "rule": {
+          "id": "reading_high",
+          "name": "共享读数高值验收",
+          "description": "",
+          "logic": "且",
+          "conditions": [
+            {
+              "propertyId": "shared_reading_verify",
+              "op": ">=",
+              "value": 40
+            }
+          ],
+          "trigger": {
+            "kind": "手动",
+            "cron": null,
+            "timezone": "Asia/Shanghai",
+            "catchupMinutes": 0,
+            "events": {}
+          },
+          "output": "告警",
+          "level": "中",
+          "dedupe": "",
+          "cooldown": "不重复",
+          "enabled": false,
+          "bindings": {},
+          "compiledRules": [
+            {
+              "objectType": "ReliabilityDevice",
+              "ruleId": "IR-8e974a76a7f18905db07d9da9ba71",
+              "name": "共享读数高值验收 · 可靠性验收设备"
+            },
+            {
+              "objectType": "ReliabilityDeviceView",
+              "ruleId": "IR-69f36df193af1058e1ceece8123c8",
+              "name": "共享读数高值验收 · 可靠性验收设备视图"
+            },
+            {
+              "objectType": "MirrorDeviceObservation",
+              "ruleId": "IR-c07ef15855bf098b0366d304622e3",
+              "name": "共享读数高值验收 · 镜像设备 ES 状态"
+            }
+          ]
+        },
+        "ver": "v2026.11.21"
+      }
+    }
+  ],
+  "backendTestsRun": false
+}

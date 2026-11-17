@@ -26,7 +26,6 @@ const pageRoutes: RouteRecordRaw[] = PAGES.map((p) => ({
 
 /** Retired UI bookmarks retain workspace/history, never an old question or pending action. */
 const retiredPageRoutes: RouteRecordRaw[] = [
-  { name: 'qa-pages', path: '/use/qa/pages', alias: '/use/qa/templates' },
   { name: 'object-search', path: '/use/objects/search' },
   { name: 'object-detail', path: '/use/objects/detail' },
   { name: 'scenarios', path: '/use/ops/scenarios' },
@@ -42,14 +41,18 @@ const retiredPageRoutes: RouteRecordRaw[] = [
 }));
 
 const routes: RouteRecordRaw[] = [
+  { path: '/use/qa/templates', redirect: to => ({ name: 'qa-pages', query: { ...to.query, tab: 'templates' } }) },
   { path: '/login', name: 'login', component: () => import('@/pages/Login.vue'), meta: { title: '登录' } },
   {
     path: '/',
     component: AppLayout,
     children: [
-      { path: '', name: 'home', component: () => import('@/pages/Home.vue'), meta: { title: anyReal() ? '零售经营看板' : '首页', crumbs: [], area: 'use' } },
+      { path: '', name: 'home', component: () => import('@/pages/Workspaces.vue'), meta: { title: '首页', crumbs: [], area: 'use' } },
       { path: 'workspaces', name: 'workspaces', component: () => import('@/pages/Workspaces.vue'), meta: { title: '本体工作空间', crumbs: [{ title: '平台' }, { title: '本体工作空间' }] } },
       ...pageRoutes,
+      { path: 'build/ontology/conditions', name: 'business-conditions', component: () => import('@/pages/ontology/BusinessConditions.vue'), meta: { navKey: 'rules', title: '业务条件', area: 'build' } },
+      { path: 'use/office-maintenance', name: 'office-maintenance', component: () => import('@/pages/office/OfficeMaintenance.vue'), meta: { navKey: 'qa-workbench', title: '办公维修', area: 'use' } },
+      { path: 'use/business-goals', name: 'business-goals', component: () => import('@/pages/qa/BusinessGoals.vue'), meta: { navKey: 'qa-workbench', title: '目标工作台', area: 'use' } },
       ...retiredPageRoutes,
       { path: ':pathMatch(.*)*', name: 'not-found', component: () => import('@/pages/NotFound.vue'), meta: { title: '页面不存在' } },
     ],
@@ -65,6 +68,7 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore();
   await auth.restore();
   if (!auth.authenticated) return to.name === 'login' ? true : { name: 'login', query: { returnUrl: safeReturnUrl(to.fullPath) } };
+  if (auth.user?.mustChangePassword) return to.name === 'login' ? true : { name: 'login', query: { returnUrl: safeReturnUrl(to.fullPath) } };
   if (to.name === 'login') return safeReturnUrl(to.query.returnUrl);
   // Retired impersonation links cannot change the authenticated identity.
   if ('as' in to.query || 'previewAs' in to.query) {
@@ -143,7 +147,7 @@ router.beforeResolve(async (to, from) => {
   if (switched && Object.keys(to.query).some(key => !['ontology', 'as'].includes(key))) {
     return { path: to.path, query: { ontology: id, ...(to.query.as ? { as: to.query.as } : {}) } };
   }
-  if (anyReal() && to.name === 'home' && id !== '1' && !app.workspaceError) return { name: app.can('build') ? 'ontology-overview' : 'workspaces', query: to.query };
+  if (anyReal() && to.name === 'home' && !app.workspaceError) return { name: app.can('use') ? 'qa-workbench' : app.can('build') ? 'ontology-overview' : 'workspaces', query: to.query };
   if (!app.workspaceError) {
     const pvTo = previewGuard(to);
     if (pvTo) return pvTo;

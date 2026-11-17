@@ -24,13 +24,24 @@ const sandbox = { exports: {}, ResizeObserver: class { observe() {} disconnect()
   require: name => { assert.equal(name, 'vue'); return { ref, watch, onMounted: fn => mounted.push(fn), onUpdated() {}, onBeforeUnmount: fn => cleanup.push(fn) }; } };
 vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText, sandbox);
 const container = ref(null), scope = effectScope();
-const adaptive = scope.run(() => sandbox.exports.useAdaptivePageSize({ container, rowHeight: 80, reserve: 48 }));
+const adaptive = scope.run(() => sandbox.exports.useAdaptivePageSize({ container, rowHeight: 80, rowSelector: '.row', reserve: 48 }));
 assert.equal(adaptive.ready.value, false);
 mounted.forEach(fn => fn()); adaptive.measure();
 assert.equal(adaptive.ready.value, false, 'a hidden/unmounted container is not a measured page');
-container.value = { clientHeight: 800 }; adaptive.measure();
+container.value = { clientHeight: 800, querySelectorAll: () => [], querySelector: () => null }; adaptive.measure();
 assert.equal(adaptive.ready.value, true); assert.equal(adaptive.size.value, 9);
-adaptive.mode.value = 20; assert.equal(adaptive.size.value, 20);
+adaptive.mode.value = 20; assert.equal(adaptive.size.value, 9, 'fixed rows must fit the allocated viewport');
+container.value.clientHeight = 1200; adaptive.measure();
+assert.equal(adaptive.size.value, 14, 'fixed selection also remeasures when the viewport grows');
+container.value.clientHeight = 200; adaptive.measure();
+assert.equal(adaptive.size.value, 1, 'a short viewport can display fewer than the preferred minimum');
+container.value = {
+  clientHeight: 800,
+  querySelectorAll: () => [0, 1, 2].map(index => ({ getBoundingClientRect: () => ({ top: index * 40, height: 40 }) })),
+  querySelector: () => null,
+};
+adaptive.measure();
+assert.equal(adaptive.size.value, 18, 'real rows replace an oversized pre-render estimate so available rows are filled');
 cleanup.forEach(fn => fn()); container.value.clientHeight = 1200; adaptive.measure();
-assert.equal(adaptive.size.value, 20, 'disposed measurements do not change the selected size'); scope.stop();
+assert.equal(adaptive.size.value, 18, 'disposed measurements do not change the selected size'); scope.stop();
 console.log('Adaptive page capacity: OK');

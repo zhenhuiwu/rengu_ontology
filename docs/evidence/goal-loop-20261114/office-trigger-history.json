@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "id": 2,
+      "eventId": "outbox:668",
+      "businessKey": "OA-4d1fe3d2ae13dd0a2f61e85b",
+      "taskId": "QT-ab09924210eb4be496d85dde6c689d8c",
+      "state": "merged",
+      "error": null,
+      "createdAt": "2026-11-13T23:52:22.447621+00:00"
+    },
+    {
+      "id": 1,
+      "eventId": "outbox:660",
+      "businessKey": "OA-4d1fe3d2ae13dd0a2f61e85b",
+      "taskId": "QT-ab09924210eb4be496d85dde6c689d8c",
+      "state": "created",
+      "error": null,
+      "createdAt": "2026-11-13T23:04:26.920923+00:00"
+    }
+  ],
+  "total": 2,
+  "page": 1,
+  "size": 20
+}

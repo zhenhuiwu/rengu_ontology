@@ -6,6 +6,57 @@ from copy import deepcopy
 from app.modules.qa.query_context import history_turns, neutral_turn
 
 
+async def catalog_for_history(session, user, scope, request=None):
+    from app.core.errors import AppError
+    from app.modules.qa.federated_catalog import build_catalog
+
+    if scope is None:
+        # Old records signed the whole catalog; only restoring those records uses the old contract.
+        return await build_catalog(session, user, request)
+    if (not isinstance(scope, dict) or set(scope) != {"objectScope", "metricScope"}
+            or any(not isinstance(scope[key], list) or len(scope[key]) > 64
+                   or any(not isinstance(code, str) or not 1 <= len(code) <= 64 for code in scope[key])
+                   for key in scope) or not scope["objectScope"]):
+        raise AppError("原查询的目录范围无效，请重新选择对象", code="QA_CONTEXT_CHANGED", status_code=409)
+    return await build_catalog(session, user, request, object_codes=scope["objectScope"],
+                               metric_codes=scope["metricScope"])
+
+
+async def restore(session, user, conversation, release, owner_id):
+    for turn in history_turns(conversation, release, user.ontology_id, owner_id):
+        if neutral_turn(turn):
+            continue
+        proof = turn.sem_plan.get("queryExecution") or {}
+        pending = turn.sem_plan.get("pending") or {}
+        if not isinstance(proof, dict) or not isinstance(pending, dict):
+            return None, None
+        if proof.get("kind") != "federated-query-v1" and pending.get("sourceKind") != "federated":
+            return None, None
+        scope = proof.get("catalogScope", turn.sem_plan.get("queryCatalogScope"))
+        catalog = await catalog_for_history(session, user, scope)
+        return (previous_plan(conversation, release, user.ontology_id, owner_id,
+                              catalog_fingerprint=catalog["fingerprint"]),
+                pending_clarification(conversation, release, user.ontology_id, owner_id,
+                                      catalog_fingerprint=catalog["fingerprint"]))
+    return None, None
+
+
+async def continuation(session, user, previous, catalog, request=None):
+    """Revalidate the original scope before extending it; never compare a whole catalog to a subset."""
+    from app.core.errors import AppError
+
+    if previous is None:
+        return None
+    original = await catalog_for_history(session, user, previous.get("catalogScope"), request)
+    if original["fingerprint"] != previous.get("catalogFingerprint"):
+        raise AppError("原查询的来源、定义或权限已变化，不能沿用旧条件", code="QA_CONTEXT_CHANGED", status_code=409)
+    required = {step["object"] for step in previous["plan"]["steps"]}
+    if not required <= catalog["objects"].keys():
+        raise AppError("续问目录缺少原查询对象，请保留原对象范围", code="QA_CONTEXT_CHANGED", status_code=409)
+    return {**previous, "catalogFingerprint": catalog["fingerprint"],
+            "sourceCatalogFingerprint": previous["catalogFingerprint"]}
+
+
 def pending_clarification(conversation, release, ontology_id, owner_id, *, catalog_fingerprint):
     """Restore only a marked task under the same stable catalog and existing history boundaries."""
     if not isinstance(catalog_fingerprint, str) or not catalog_fingerprint:
@@ -108,6 +159,8 @@ def previous_plan(conversation, release, ontology_id, owner_id, *, runtime=None,
             return None
         previous = {"question": turn.question, "sourceTurnId": turn.code,
                     "catalogFingerprint": proof["catalogFingerprint"], "plan": deepcopy(plan)}
+        if "catalogScope" in proof:
+            previous["catalogScope"] = deepcopy(proof["catalogScope"])
         semantics = proof.get('semantics')
         if (isinstance(semantics, dict) and semantics.get('version') == 2
                 and isinstance(semantics.get('requirements'), list)

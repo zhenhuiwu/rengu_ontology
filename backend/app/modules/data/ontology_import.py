@@ -26,7 +26,7 @@ from app.modules.data.mappings import MAPPING_LOCK, mapped_objects
 from app.modules.data.models import Datasource, DsType
 from app.modules.data.ontology_schemas import DraftIn, ImportPreviewIn, ImportToCrIn, MappingIn, MappingApplyIn
 from app.modules.data.secrets import decrypt_password
-from app.modules.data.service import DatasourceService, IntrospectFailed, _require_real
+from app.modules.data.service import DatasourceService, IntrospectFailed, _require_real, require_supported
 from app.modules.static.cr_write import CrWriteService, target_out
 from app.modules.static.models import CrItem, LinkType, ObjectType
 from app.modules.static.schemas import CRCreateIn, ItemIn, ItemsPutIn, TargetIn
@@ -91,6 +91,7 @@ def value_hints(proposal: dict, tables, samples: dict[str, dict[str, list[str]]]
 
 async def inspect_source(session, code: str, body: ImportPreviewIn):
     ds = await DatasourceService(session).get(code)
+    require_supported(ds.type)
     if body.schema_ in connector.SYSTEM_SCHEMAS or body.schema_.startswith("pg_"):
         raise AppError("不能导入系统 schema", code="VALIDATION_FAILED", status_code=422)
     if len(set(body.tables)) != len(body.tables):
@@ -193,7 +194,7 @@ async def result(svc, code, user, action, request: Request):
         action=action,
         target=code,
         created_by=user.id,
-        ip=(request.client.host if request.client else "")[:64],
+        ip=(request.client.host if request and request.client else "")[:64],
     )
     return {
         "crId": code,

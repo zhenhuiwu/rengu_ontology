@@ -35,9 +35,9 @@ def test_logical_request_reuses_pit_and_closes_it_once(monkeypatch):
 
 def plan(sql):
     specs = {
-        '_id': {'path': '_id', 'exact': '_id', 'kind': 'string', 'json': False},
-        'status': {'path': 'status', 'exact': 'status', 'kind': 'string', 'json': False},
-        'score': {'path': 'score', 'exact': 'score', 'kind': 'integer', 'json': False},
+        '_id': {'path': '_id', 'exact': '_id', 'type': 'keyword', 'kind': 'string', 'json': False},
+        'status': {'path': 'status', 'exact': 'status', 'type': 'keyword', 'kind': 'string', 'json': False},
+        'score': {'path': 'score', 'exact': 'score', 'type': 'integer', 'kind': 'integer', 'json': False},
     }
     governed = SimpleNamespace(name='documents', projection=frozenset(specs))
     return native.Plan(governed, specs, sqlglot.parse_one(sql, read='postgres'))
@@ -142,14 +142,14 @@ def test_distinct_is_exact_composite_pagination(monkeypatch):
     assert search.await_args.args[2]['aggs']['distinct_values']['composite']['after'] == {'v': 'b'}
 
 
-def test_generated_like_keeps_one_escape_and_literal_backslashes(monkeypatch):
+@pytest.mark.parametrize('pattern', [r'%a\\b%', r'100\%', r'%100\%%'])
+def test_generated_like_keeps_one_escape_and_literal_backslashes(monkeypatch, pattern):
     table = Table('documents', MetaData(), Column('status', String))
     table.info['elasticsearch'] = {'datasource': 'offline', 'index': 'offline'}
     governed = SimpleNamespace(table=table, ontology_id=11, source_metadata={})
     source = native.NativeSource(None, governed, {'status': 'status'})
     execute = AsyncMock()
     monkeypatch.setattr(native, 'execute', execute)
-    pattern = r'%a\\b%'
     asyncio.run(source.execute(select(table.c.status).where(table.c.status.ilike(pattern, escape='\\'))))
     tree = execute.await_args.args[2]
     escape = tree.find(sqlglot.exp.Escape)
@@ -157,6 +157,24 @@ def test_generated_like_keeps_one_escape_and_literal_backslashes(monkeypatch):
     assert escape.this.expression.this == pattern
     with pytest.raises(Exception, match='默认反斜杠'):
         plan("SELECT status FROM documents WHERE status LIKE '%a%' ESCAPE 'xx'")
+
+
+def test_role_scope_like_does_not_turn_literal_percent_into_a_wildcard(monkeypatch):
+    from app.common import auth, sql_guard
+
+    table = Table('documents', MetaData(), Column('status', String))
+    governed = SimpleNamespace(table=table, scope_object_type='Document')
+    session, user = SimpleNamespace(info={}), SimpleNamespace(attrs={})
+    monkeypatch.setattr(auth, 'row_filter', AsyncMock(return_value={}))
+    monkeypatch.setattr(sql_guard, '_condition', lambda *args: table.c.status.like(r'100\%', escape='\\'))
+    execute = AsyncMock()
+    monkeypatch.setattr(native, 'execute', execute)
+
+    asyncio.run(native.run_guarded(session, user, sqlglot.parse_one('SELECT status FROM documents'), governed))
+    predicate = execute.await_args.args[3]
+    assert plan('SELECT status FROM documents').predicate(predicate)[0] == {
+        'wildcard': {'status': {'value': '100%', 'case_insensitive': False}},
+    }
 
 
 def test_native_budget_includes_source_metadata(monkeypatch):
@@ -167,6 +185,30 @@ def test_native_budget_includes_source_metadata(monkeypatch):
     with pytest.raises(native.AppError) as caught:
         asyncio.run(native.execute(None, None, sqlglot.parse_one('SELECT 1')))
     assert caught.value.code == 'ES_QUERY_TIMEOUT' and caught.value.status_code == 504
+
+
+def test_native_budget_includes_opening_pit(monkeypatch):
+    async def delayed_open(*args):
+        await asyncio.sleep(0.02)
+
+    monkeypatch.setattr(native, 'get_settings', lambda: SimpleNamespace(qa_statement_timeout_ms=1))
+    monkeypatch.setattr(native, 'source_context', AsyncMock(return_value=({}, 'docs', {})))
+    monkeypatch.setattr(native.es, 'open_snapshot', delayed_open)
+    governed = SimpleNamespace(ontology_id=21, table=SimpleNamespace(info={'elasticsearch': {'datasource': 'DS-ES'}}))
+    with pytest.raises(native.AppError) as caught:
+        asyncio.run(native.execute(SimpleNamespace(info={}), governed, sqlglot.parse_one('SELECT 1')))
+    assert caught.value.code == 'ES_QUERY_TIMEOUT' and caught.value.status_code == 504
+
+
+@pytest.mark.parametrize('stage', ['metadata', 'pit'])
+def test_snapshot_transport_failures_remain_read_errors(monkeypatch, stage):
+    failed = AsyncMock(side_effect=native.es.ElasticsearchError('offline source failure'))
+    monkeypatch.setattr(native, 'source_context', failed if stage == 'metadata' else AsyncMock(return_value=({}, 'docs', {})))
+    monkeypatch.setattr(native.es, 'open_snapshot', failed if stage == 'pit' else AsyncMock(return_value='offline'))
+    governed = SimpleNamespace(ontology_id=21, table=SimpleNamespace(info={'elasticsearch': {'datasource': 'DS-ES'}}))
+    with pytest.raises(native.AppError) as caught:
+        asyncio.run(native.execute(SimpleNamespace(info={}), governed, sqlglot.parse_one('SELECT 1')))
+    assert caught.value.code == 'ES_READ_FAILED' and caught.value.status_code == 503
 
 
 def test_qa_preindex_cannot_send_native_virtual_tables_to_postgres(monkeypatch):
@@ -185,9 +227,9 @@ def test_qa_preindex_cannot_send_native_virtual_tables_to_postgres(monkeypatch):
 
 
 @pytest.mark.parametrize('sql', [
-    'SELECT d.status, COUNT(*) AS n FROM documents d GROUP BY status ORDER BY COUNT(1) DESC, d.status',
-    'SELECT status, COUNT(1) AS n FROM documents d GROUP BY d.status ORDER BY COUNT(*) DESC, status',
-    'SELECT d.status, COUNT(d._id) AS n FROM documents d GROUP BY status ORDER BY COUNT(*) DESC',
+    'SELECT d.status, COUNT(*) AS n FROM documents d GROUP BY status ORDER BY COUNT(1) DESC, d.status LIMIT 100',
+    'SELECT status, COUNT(1) AS n FROM documents d GROUP BY d.status ORDER BY COUNT(*) DESC, status LIMIT 100',
+    'SELECT d.status, COUNT(d._id) AS n FROM documents d GROUP BY status ORDER BY COUNT(*) DESC LIMIT 100',
 ])
 def test_group_order_matches_authorized_columns_and_equivalent_counts(monkeypatch, sql):
     query = plan(sql)
@@ -200,6 +242,16 @@ def test_group_order_matches_authorized_columns_and_equivalent_counts(monkeypatc
     keys, rows = asyncio.run(native._aggregates({}, {'pitId': 'offline'}, query))
     assert keys == ['status', 'n'] and rows == [('active', 7)]
     assert search.await_args.args[2]['aggs']['groups']['terms']['order'][0] == {'_count': 'desc'}
+
+
+def test_group_metric_order_without_a_bounded_window_stays_rejected(monkeypatch):
+    query = plan('SELECT status, COUNT(*) AS n FROM documents GROUP BY status ORDER BY COUNT(*) DESC')
+    monkeypatch.setattr(native, '_validate_single_values', AsyncMock())
+    search = AsyncMock()
+    monkeypatch.setattr(native, '_search', search)
+    with pytest.raises(native.AppError, match='10000'):
+        asyncio.run(native._aggregates({}, {'pitId': 'offline'}, query))
+    search.assert_not_called()
 
 
 def test_aggregate_identity_does_not_merge_nullable_counts_or_unknown_sources():
@@ -260,7 +312,8 @@ def test_datasource_password_follows_effective_connection_target(monkeypatch, ol
     from app.modules.data.schemas import DatasourceUpdate
     monkeypatch.setattr(external_cdc, 'schema_ready', AsyncMock(return_value=False))
     source = SimpleNamespace(name='offline', type=DsType(old_type), host='offline.example',
-                             port=old_port, username='reader', password_enc='opaque-fixture')
+                             port=old_port, username='reader', password_enc='opaque-fixture',
+                             database='*', ssl=False, sync_mode=service.DsSyncMode.manual, sync_cron='-')
     svc = service.DatasourceService(SimpleNamespace(info={'ontology_id': 11}))
     svc.get = AsyncMock(return_value=source)
     svc.repo.update = AsyncMock(return_value=source)

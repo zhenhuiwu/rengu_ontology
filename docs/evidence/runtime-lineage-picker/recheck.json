@@ -1,0 +1,91 @@
+{
+  "types": [
+    {
+      "kind": "event",
+      "status": 200,
+      "total": 6,
+      "page": 1,
+      "size": 10,
+      "ids": [
+        "dynamic:9952e1df45ed642b3f4e1720d1a3654b8103664405474293a36d2524",
+        "dynamic:1e017d3e940be17ed3e6d11f686c73bc1f6a64a49301f43170f71376",
+        "dynamic:09f81ce79a2a14bd4c49e3d324681ae5b7c00beb578fc2268a2968ff",
+        "dynamic:f60ac3b5fef63c28c5434b964f355f7de169558a9d67d828fcef04bd",
+        "dynamic:f296790ecc2cb76dffa85242b23e44af7e81ee8afdcb7b821ca2ca71",
+        "dynamic:571dc81bbbf923743a9e396c53cb0540ef8bdb2ee4e43bdac7ad9aee"
+      ],
+      "nodes": 2,
+      "errors": []
+    },
+    {
+      "kind": "rule",
+      "status": 200,
+      "total": 0,
+      "page": 1,
+      "size": 10,
+      "ids": [],
+      "nodes": 0,
+      "errors": []
+    },
+    {
+      "kind": "query",
+      "status": 200,
+      "total": 134,
+      "page": 1,
+      "size": 10,
+      "ids": [
+        "S0014-T019",
+        "S0017-T011",
+        "S0017-T010",
+        "S0014-T018",
+        "S0014-T017",
+        "S0014-T016",
+        "S0014-T015",
+        "S0014-T014",
+        "S0014-T013",
+        "S0014-T012"
+      ],
+      "nodes": 1,
+      "errors": []
+    }
+  ],
+  "pages": [
+    {
+      "page": 2,
+      "total": 134,
+      "size": 10,
+      "ids": [
+        "S0014-T011",
+        "S0015-T033",
+        "S0014-T010",
+        "S0017-T009",
+        "S0017-T008",
+        "S0014-T009",
+        "S0014-T008",
+        "S0014-T007",
+        "S0017-T007",
+        "S0017-T006"
+      ],
+      "nonOverlapping": true
+    }
+  ],
+  "writes": [],
+  "pageErrors": [],
+  "search": {
+    "status": 200,
+    "total": 3,
+    "page": 1,
+    "names": [
+      "改成status!=ready，并取消score限制，其余保持。",
+      "只看status!=ready的设备。",
+      "只看status!=ready的设备。"
+    ],
+    "checked": true
+  },
+  "embedded": {
+    "discovery": 0,
+    "selectorCount": 0,
+    "nodes": 6,
+    "errors": []
+  }
+}

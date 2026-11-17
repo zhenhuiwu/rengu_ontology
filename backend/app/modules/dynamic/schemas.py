@@ -261,6 +261,7 @@ class MachineExecuteIn(ApiModel):
 
     obj_kind: str | None = None
     obj_id: str = Field(min_length=1, max_length=64)
+    expected_type_version: str | None = Field(default=None, min_length=1, max_length=16, strict=True)
     # JSON 对象字符串或直接给对象（AI 工具调用按 /machine/tools 的参数 schema 传对象），对象在此转成字符串
     params: str | None = Field(default=None, max_length=20000)
 

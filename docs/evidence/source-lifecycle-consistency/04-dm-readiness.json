@@ -1,0 +1,732 @@
+{
+  "status": 200,
+  "data": {
+    "items": [
+      {
+        "objectId": "DepDeployPoint",
+        "api": "DepDeployPoint",
+        "name": "布防阵位",
+        "objectVersion": 4,
+        "source": {
+          "datasourceId": "DS-001",
+          "name": "推演主库",
+          "type": "达梦 DM8",
+          "objectTable": "smrw.dep_deploy_point",
+          "schema": "smrw",
+          "table": "dep_deploy_point"
+        },
+        "binding": {
+          "version": 1,
+          "primaryColumn": "point_id",
+          "declaredUniqueKey": null,
+          "fields": [
+            {
+              "api": "point_id",
+              "name": "阵位点编号",
+              "source": "point_id",
+              "type": "string",
+              "primary": true
+            },
+            {
+              "api": "array_type",
+              "name": "阵型类型",
+              "source": "array_type",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "array_group",
+              "name": "阵组",
+              "source": "array_group",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "seq_no",
+              "name": "布放序号",
+              "source": "seq_no",
+              "type": "integer",
+              "primary": false
+            },
+            {
+              "api": "lon",
+              "name": "阵位经度",
+              "source": "lon",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "lat",
+              "name": "阵位纬度",
+              "source": "lat",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "depth_m",
+              "name": "布放深度",
+              "source": "depth_m",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "owner_platform_id",
+              "name": "布放平台编号",
+              "source": "owner_platform_id",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "status",
+              "name": "状态",
+              "source": "status",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "deploy_time",
+              "name": "布放时间",
+              "source": "deploy_time",
+              "type": "timestamp",
+              "primary": false
+            }
+          ]
+        },
+        "readState": "ready",
+        "issues": [],
+        "actions": [
+          "open_object",
+          "configure_binding",
+          "history",
+          "configure_cdc"
+        ],
+        "mirror": {
+          "status": "succeeded",
+          "complete": true,
+          "processed": 32,
+          "runId": 26,
+          "dataCheckedAt": "2026-11-06T00:38:07.257425+00:00",
+          "dataUpdatedAt": "2026-11-06T00:38:07.256880+00:00",
+          "dataPublishedAt": "2026-11-06T00:38:07.256880+00:00"
+        },
+        "cdc": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T07:56:15.246621Z",
+          "leaseUntil": null,
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:46:21.570000Z",
+          "lastObservedAt": "2026-11-07T07:56:15.246621Z",
+          "lastAppliedAt": "2026-11-06T00:38:07.256880Z",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T07:56:15.246621Z"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "2d4b4d3d17db4347bd9524ea951effab",
+          "bootstrapFenced": true,
+          "appliedCount": 4712,
+          "workerHeartbeatAt": "2026-11-07T07:56:15.398113Z",
+          "workerError": null
+        },
+        "factMode": "current_row_refresh"
+      },
+      {
+        "objectId": "EqpEquipment",
+        "api": "EqpEquipment",
+        "name": "装备类型",
+        "objectVersion": 4,
+        "source": {
+          "datasourceId": "DS-001",
+          "name": "推演主库",
+          "type": "达梦 DM8",
+          "objectTable": "smrw.eqp_equipment",
+          "schema": "smrw",
+          "table": "eqp_equipment"
+        },
+        "binding": {
+          "version": 1,
+          "primaryColumn": "equip_id",
+          "declaredUniqueKey": null,
+          "fields": [
+            {
+              "api": "equip_id",
+              "name": "装备型号编码",
+              "source": "equip_id",
+              "type": "string",
+              "primary": true
+            },
+            {
+              "api": "equip_name",
+              "name": "装备型号名称",
+              "source": "equip_name",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "category",
+              "name": "装备类别",
+              "source": "category",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "detect_radius_km",
+              "name": "有效探测半径",
+              "source": "detect_radius_km",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "speed_kn",
+              "name": "最大航速",
+              "source": "speed_kn",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "endurance_h",
+              "name": "续航时间",
+              "source": "endurance_h",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "depth_m",
+              "name": "工作深度",
+              "source": "depth_m",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "false_alarm_rate",
+              "name": "虚警率",
+              "source": "false_alarm_rate",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "position_accuracy_pct",
+              "name": "定位精度",
+              "source": "position_accuracy_pct",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "payload_desc",
+              "name": "搭载载荷说明",
+              "source": "payload_desc",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "remark",
+              "name": "备注",
+              "source": "remark",
+              "type": "string",
+              "primary": false
+            }
+          ]
+        },
+        "readState": "ready",
+        "issues": [],
+        "actions": [
+          "open_object",
+          "configure_binding",
+          "history",
+          "configure_cdc"
+        ],
+        "mirror": {
+          "status": "succeeded",
+          "complete": true,
+          "processed": 9,
+          "runId": 22,
+          "dataCheckedAt": "2026-11-06T00:38:07.226381+00:00",
+          "dataUpdatedAt": "2026-11-06T00:38:07.226381+00:00",
+          "dataPublishedAt": "2026-11-06T00:38:07.226381+00:00"
+        },
+        "cdc": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T07:56:15.246621Z",
+          "leaseUntil": null,
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:46:17.836000Z",
+          "lastObservedAt": "2026-11-07T07:56:15.246621Z",
+          "lastAppliedAt": "2026-11-06T00:38:07.226381Z",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T07:56:15.246621Z"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "25877bd9f3734e0fa0795f5f49ae986a",
+          "bootstrapFenced": true,
+          "appliedCount": 902,
+          "workerHeartbeatAt": "2026-11-07T07:56:15.398113Z",
+          "workerError": null
+        },
+        "factMode": "current_row_refresh"
+      },
+      {
+        "objectId": "EvalAssessment",
+        "api": "EvalAssessment",
+        "name": "推演评估",
+        "objectVersion": 4,
+        "source": {
+          "datasourceId": "DS-001",
+          "name": "推演主库",
+          "type": "达梦 DM8",
+          "objectTable": "smrw.eval_assessment",
+          "schema": "smrw",
+          "table": "eval_assessment"
+        },
+        "binding": {
+          "version": 1,
+          "primaryColumn": "eval_id",
+          "declaredUniqueKey": null,
+          "fields": [
+            {
+              "api": "eval_id",
+              "name": "评估编号",
+              "source": "eval_id",
+              "type": "string",
+              "primary": true
+            },
+            {
+              "api": "scenario_id",
+              "name": "想定编号",
+              "source": "scenario_id",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "first_detect_time",
+              "name": "目标首次被真警发现的时间",
+              "source": "first_detect_time",
+              "type": "timestamp",
+              "primary": false
+            },
+            {
+              "api": "first_detect_km",
+              "name": "目标首次被发现时的距离",
+              "source": "first_detect_km",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "false_alarm_count",
+              "name": "虚警次数",
+              "source": "false_alarm_count",
+              "type": "integer",
+              "primary": false
+            },
+            {
+              "api": "cross_fix_count",
+              "name": "交叉定位次数",
+              "source": "cross_fix_count",
+              "type": "integer",
+              "primary": false
+            },
+            {
+              "api": "mean_cep_km",
+              "name": "平均交叉定位精度",
+              "source": "mean_cep_km",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "link_avail_rate",
+              "name": "通信链路可用率",
+              "source": "link_avail_rate",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "glider_energy_pct",
+              "name": "滑翔机平均剩余能量",
+              "source": "glider_energy_pct",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "uav_fly_min",
+              "name": "磁探无人机累计飞行时间",
+              "source": "uav_fly_min",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "command_flow_min",
+              "name": "Command Flow Min",
+              "source": "command_flow_min",
+              "type": "decimal",
+              "primary": false
+            },
+            {
+              "api": "summary",
+              "name": "评估总结",
+              "source": "summary",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "eval_time",
+              "name": "评估时间",
+              "source": "eval_time",
+              "type": "timestamp",
+              "primary": false
+            }
+          ]
+        },
+        "readState": "ready",
+        "issues": [],
+        "actions": [
+          "open_object",
+          "configure_binding",
+          "history",
+          "configure_cdc"
+        ],
+        "mirror": {
+          "status": "succeeded",
+          "complete": true,
+          "processed": 0,
+          "runId": 23,
+          "dataCheckedAt": "2026-11-06T00:38:07.207572+00:00",
+          "dataUpdatedAt": "2026-11-06T00:38:07.207572+00:00",
+          "dataPublishedAt": "2026-11-06T00:38:07.207572+00:00"
+        },
+        "cdc": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T07:56:15.246621Z",
+          "leaseUntil": null,
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:46:17.612000Z",
+          "lastObservedAt": "2026-11-07T07:56:15.246621Z",
+          "lastAppliedAt": "2026-11-06T00:38:07.207572Z",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T07:56:15.246621Z"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "cff95a7b18d14ce39c9e90410ce64009",
+          "bootstrapFenced": true,
+          "appliedCount": 72,
+          "workerHeartbeatAt": "2026-11-07T07:56:15.398113Z",
+          "workerError": null
+        },
+        "factMode": "current_row_refresh"
+      },
+      {
+        "objectId": "ObjRelation",
+        "api": "ObjRelation",
+        "name": "本体关系实例",
+        "objectVersion": 2,
+        "source": {
+          "datasourceId": "DS-001",
+          "name": "推演主库",
+          "type": "达梦 DM8",
+          "objectTable": "smrw.obj_relation",
+          "schema": "smrw",
+          "table": "obj_relation"
+        },
+        "binding": {
+          "version": 1,
+          "primaryColumn": "rel_id",
+          "declaredUniqueKey": null,
+          "fields": [
+            {
+              "api": "rel_id",
+              "name": "关系实例编号",
+              "source": "rel_id",
+              "type": "string",
+              "primary": true
+            },
+            {
+              "api": "type_id",
+              "name": "关系类型编码",
+              "source": "type_id",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "src_id",
+              "name": "主体对象编号",
+              "source": "src_id",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "dst_id",
+              "name": "客体对象编号",
+              "source": "dst_id",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "scenario_id",
+              "name": "所属想定编号",
+              "source": "scenario_id",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "properties",
+              "name": "关系属性",
+              "source": "properties",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "create_time",
+              "name": "关系建立时间",
+              "source": "create_time",
+              "type": "timestamp",
+              "primary": false
+            }
+          ]
+        },
+        "readState": "ready",
+        "issues": [],
+        "actions": [
+          "open_object",
+          "configure_binding",
+          "history",
+          "configure_cdc"
+        ],
+        "mirror": {
+          "status": "succeeded",
+          "complete": true,
+          "processed": 121,
+          "runId": 25,
+          "dataCheckedAt": "2026-11-06T00:38:54.475088+00:00",
+          "dataUpdatedAt": "2026-11-06T00:38:54.475088+00:00",
+          "dataPublishedAt": "2026-11-06T00:38:54.475088+00:00"
+        },
+        "cdc": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T07:56:15.246621Z",
+          "leaseUntil": null,
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:53:37.082000Z",
+          "lastObservedAt": "2026-11-07T07:56:15.246621Z",
+          "lastAppliedAt": "2026-11-06T00:38:54.475088Z",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T07:56:15.246621Z"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "bb5a9fae852a4ff787d121b2471b0397",
+          "bootstrapFenced": true,
+          "appliedCount": 30608,
+          "workerHeartbeatAt": "2026-11-07T07:56:15.398113Z",
+          "workerError": null
+        },
+        "factMode": "current_row_refresh"
+      },
+      {
+        "objectId": "RelType",
+        "api": "RelType",
+        "name": "关系类型",
+        "objectVersion": 2,
+        "source": {
+          "datasourceId": "DS-001",
+          "name": "推演主库",
+          "type": "达梦 DM8",
+          "objectTable": "smrw.rel_type",
+          "schema": "smrw",
+          "table": "rel_type"
+        },
+        "binding": {
+          "version": 1,
+          "primaryColumn": "type_id",
+          "declaredUniqueKey": null,
+          "fields": [
+            {
+              "api": "type_id",
+              "name": "关系类型编码",
+              "source": "type_id",
+              "type": "string",
+              "primary": true
+            },
+            {
+              "api": "type_name",
+              "name": "关系类型名称",
+              "source": "type_name",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "src_class",
+              "name": "主体对象类",
+              "source": "src_class",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "dst_class",
+              "name": "客體对象类",
+              "source": "dst_class",
+              "type": "string",
+              "primary": false
+            },
+            {
+              "api": "descript",
+              "name": "关系语义说明",
+              "source": "descript",
+              "type": "string",
+              "primary": false
+            }
+          ]
+        },
+        "readState": "ready",
+        "issues": [],
+        "actions": [
+          "open_object",
+          "configure_binding",
+          "history",
+          "configure_cdc"
+        ],
+        "mirror": {
+          "status": "succeeded",
+          "complete": true,
+          "processed": 7,
+          "runId": 24,
+          "dataCheckedAt": "2026-11-05T08:21:49.332284+00:00",
+          "dataUpdatedAt": "2026-11-05T08:21:49.332284+00:00",
+          "dataPublishedAt": "2026-11-05T08:21:49.332284+00:00"
+        },
+        "cdc": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T07:56:15.391169Z",
+          "leaseUntil": null,
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T08:21:47.776000Z",
+          "lastObservedAt": "2026-11-07T07:56:15.391169Z",
+          "lastAppliedAt": "2026-11-05T08:21:49.332284Z",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T07:56:15.391169Z"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "6085d47db5074108ba5a5f50d8147ddc",
+          "bootstrapFenced": true,
+          "appliedCount": 61,
+          "workerHeartbeatAt": "2026-11-07T07:56:15.398113Z",
+          "workerError": null
+        },
+        "factMode": "current_row_refresh"
+      }
+    ],
+    "total": 5,
+    "page": 1,
+    "size": 20
+  }
+}

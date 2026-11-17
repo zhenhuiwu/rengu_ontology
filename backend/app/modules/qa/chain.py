@@ -1476,12 +1476,14 @@ def build_prompt(question: str, ctx: dict[str, list[str]]) -> list[dict[str, str
     if ctx.get("definition_evidence"):
         prompt += (
             '\n用户询问已配置的本体定义、动作提交条件、业务知识或系统能力时，优先从“本体定义”中选择相关条目，'
-            '每条定义为 [id, 内容]；只输出 JSON：{"definition": {"ids": ["条目id"], "resetContext": false}}。'
-            'definition严格只有ids和resetContext两键；resetContext必须显式为JSON布尔值，不能省略或用字符串。'
+            '每条定义为 [id, 内容]；只输出 JSON：{"definition": {"ids": ["条目id"], "resetContext": false, "explanation": "针对用户问题的简明解释"}}。'
+            'definition包含ids、resetContext和explanation三键；resetContext必须显式为JSON布尔值，不能省略或用字符串。'
             '根据本轮语义判断是否结束此前业务任务：明确换话题、放弃或重开任务时为true；'
+            '解释动作能力时，应说明真实已配置的用途、参数和执行策略；本轮仅解释而未执行，不表示动作本身是只读能力。'
+            '不得把问答接口只生成建议的技术约束说成整个软件或所有动作只能只读。'
             '围绕原任务解释定义、普通补充说明时为false，不能机械补false。true只结束旧业务来源，不清除普通称呼或表达偏好。'
-            '只能选择第一项提供的 id，最多 5 个；'
-            '系统会原样展示定义和来源，不能添加或推断未配置的条件。若条目不能回答问题，'
+            '只能逐字复制二元组第一项的完整id（含object:、link:等实际类型前缀），最多5个；不得用正文中的裸编号或名称替代；'
+            'explanation必须直接回答用户问的含义、原因或用法，先给结论，不罗列无关属性。只依据所选定义解释，区分通用概念与本体已声明事实，不编造已运行检查、业务数值、配置或状态；系统另行展示原始定义依据。若条目不能回答问题，'
             '明确说明没有对应定义，用 NO_DATA 拒答，不得声称无权限。询问业务数据时仍按原规则查询。\n'
         )
     if ctx.get("semantic"):
@@ -1905,7 +1907,8 @@ def _memory_reply_candidate(reply):
             from app.modules.qa.conversation_context import text_snapshot
             if text_snapshot(payload, require_context=True) is None:
                 return None
-        if intent == "definition" and (set(payload) != {"ids", "resetContext"}
+        from app.modules.qa.definition_answers import valid_payload
+        if intent == "definition" and (not valid_payload(payload)
                 or type(payload["resetContext"]) is not bool or not isinstance(payload["ids"], list)
                 or not payload["ids"] or any(not isinstance(item, str) for item in payload["ids"])):
             return None
@@ -1995,7 +1998,7 @@ def _history_snapshot(snapshot, session):
 
 _DEFINITION_CONTEXT_REPAIR = (
     '请仅内部修复definition格式，保留原问题与所选定义的真实含义。reply内部返回完整'
-    '{"definition":{"ids":["当前证据中的条目ID"],"resetContext":false}}，definition严格只有这两键。'
+    '{"definition":{"ids":["当前证据中的条目ID"],"resetContext":false,"explanation":"依据所选定义直接回答问题"}}；允许兼容旧回复省略explanation，不得加入其他字段。'
     'resetContext必须显式为JSON布尔值：根据用户是否结束旧业务任务独立判断，明确换话题、放弃或重开为true，'
     '围绕原任务解释定义或普通说明为false，不能机械补false；不清除普通称呼或表达偏好。'
     '只能引用当前提供的定义，不查询或执行业务，不要求用户填写内部标记。'
@@ -2004,7 +2007,9 @@ _DEFINITION_CONTEXT_REPAIR = (
 
 
 def _definition_context_snapshot(snapshot: dict[str, Any], value: Any, session: Any) -> dict[str, Any] | None:
-    if not isinstance(value, dict) or set(value) != {"ids", "resetContext"} or type(value["resetContext"]) is not bool:
+    from app.modules.qa.definition_answers import valid_payload
+
+    if not valid_payload(value):
         return None
     reset = value["resetContext"]
     session.info["qa_query_context"] = {
@@ -2023,7 +2028,7 @@ async def unbound_definition_answer(session, user, request, llm, question, conve
     """An unbound workspace can explain visible definitions, never execute a generated query."""
     from app.modules.qa import conversation_context, conversation_memory, definition_answers, query_context
 
-    definitions = await definition_answers.evidence(session, user, request)
+    definitions = await definition_answers.evidence(session, user, request, question)
     selected = definition_answers.select_evidence(question, definitions)
     budget = GenerationBudget()
     repair_reply = None
@@ -2093,8 +2098,8 @@ async def unbound_definition_answer(session, user, request, llm, question, conve
             return _history_snapshot(refuse_snapshot(value), session)
         if intent in ("query", "sql", "metric") and on_business is not None:
             return await on_business()
-        snap = definition_answers.snapshot(value.get("ids"), selected) if intent == "definition" else None
-        if intent == "definition" and (snap is None or set(value) != {"ids", "resetContext"}
+        snap = definition_answers.snapshot(value.get("ids"), selected, value.get("explanation")) if intent == "definition" else None
+        if intent == "definition" and (snap is None or not definition_answers.valid_payload(value)
                 or type(value.get("resetContext")) is not bool):
             ids = value.get("ids")
             _intent_log.warning(
@@ -2146,7 +2151,7 @@ async def unbound_definition_answer(session, user, request, llm, question, conve
 
 @observe_answer
 @read_scope
-async def answer(
+async def legacy_answer(
     session: AsyncSession,
     conn: AsyncConnection,
     llm: LLMClient,
@@ -2450,7 +2455,7 @@ async def answer(
         ctx["pending_clarification"] = [json.dumps(pending_clarification, ensure_ascii=False)]
     if previous_action:
         ctx["previous_action"] = [json.dumps(previous_action, ensure_ascii=False)]
-    definitions = await definition_answers.evidence(session, user, request)
+    definitions = await definition_answers.evidence(session, user, request, question)
     rule_catalog = session.info.get("qa_rule_run_catalog", [])
     visible_rules = {item["id"] for item in rule_catalog}
     ctx["rule_runs"] = [json.dumps(item, ensure_ascii=False) for item in rule_catalog]
@@ -2670,7 +2675,7 @@ async def answer(
                 snap["answer"]["clarify"]["context"] = "none"
             return done("answer", snap)
         definition_snap = (
-            definition_answers.snapshot(val.get("ids"), prompt_definitions)
+            definition_answers.snapshot(val.get("ids"), prompt_definitions, val.get("explanation"))
             if intent == "definition" else None
         )
         # Keep valid source-backed definitions in one call; uncertainty gets the full evidence once.
@@ -2697,6 +2702,12 @@ async def answer(
                 raise _definition_context_error()
             if definition_repair_pending:
                 raise _definition_context_error()
+            if prompt_definitions and generation_budget.used < MAX_GENERATIONS:
+                definition_repair_pending = True
+                messages = [*messages, {"role": "assistant", "content": reply},
+                    {"role": "user", "content": _DEFINITION_CONTEXT_REPAIR
+                     + "本轮可用的完整证据ID：" + json.dumps(list(prompt_definitions), ensure_ascii=False)}]
+                continue
             return done("denied", refuse_snapshot({"code": "NO_DATA", "reason": "没有找到可用的本体定义"}))
         if intent == "interfaceQuery":
             from app.common.context import ViewContext
@@ -3243,6 +3254,8 @@ def _with_context(
     ans = snap.get("answer")
     if not isinstance(ans, dict):
         return snap
+    if ans.get("card") == "rule":
+        alerts = [alert for alert in alerts if alert.get("rule") == (ans.get("rule") or {}).get("id")]
     if alerts:
         ans["alerts"] = alerts
     if summary:
@@ -3273,3 +3286,6 @@ def anchor_names(anchors: list[str]) -> list[str]:
         _, _, tail = line.partition("：")
         out += [v.strip() for v in re.split(r"[、,，]", tail) if v.strip()]
     return out[:10]
+
+
+from app.modules.qa.answer_entry import answer

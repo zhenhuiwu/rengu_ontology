@@ -1,0 +1,23 @@
+[
+  {
+    "case": 1,
+    "errors": [],
+    "kind": "revise",
+    "readOnlyConstraint": false,
+    "passed": true
+  },
+  {
+    "case": 2,
+    "errors": [],
+    "kind": "revise",
+    "readOnlyConstraint": false,
+    "passed": true
+  },
+  {
+    "case": 3,
+    "errors": [],
+    "kind": "revise",
+    "readOnlyConstraint": false,
+    "passed": true
+  }
+]

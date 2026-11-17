@@ -1,0 +1,478 @@
+{
+  "steps": [
+    {
+      "name": "metric-after-explicit-reset",
+      "ontology": 10,
+      "session": "S0025",
+      "elapsedMs": 3177,
+      "question": "开始新问题：使用已发布指标“验收设备数”统计全部基础设备，没有时间维度，不加状态筛选。",
+      "turn": {
+        "id": "S0025-T005",
+        "kind": "answer",
+        "time": "2026-11-07 01:09:47",
+        "question": "开始新问题：使用已发布指标“验收设备数”统计全部基础设备，没有时间维度，不加状态筛选。",
+        "answer": {
+          "card": "table",
+          "text": "验收设备数：3 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+            ],
+            "scope": "",
+            "caliber": "指标层（MetricFlow 导出 + 内置编译器生成 SQL）",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 3
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：使用已发布指标“验收设备数”统计全部基础设备，没",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "验收设备数"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "mirror",
+              "status": "succeeded",
+              "objectType": "ReliabilityDevice",
+              "mirrorRunId": 36,
+              "dataCheckedAt": "2026-11-06 04:53:41",
+              "dataUpdatedAt": "2026-11-06 04:53:41",
+              "dataPublishedAt": "2026-11-06 04:53:41",
+              "deletionsAligned": true,
+              "mirrorCompleteness": "full"
+            }
+          ],
+          "metricQuery": {
+            "time": null,
+            "filters": [],
+            "metrics": [
+              {
+                "name": "qa_skill_device_count",
+                "label": "验收设备数"
+              }
+            ],
+            "dimensions": []
+          },
+          "mirrorCompleteness": "full"
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "unknown-value-is-real-empty",
+      "ontology": 10,
+      "session": "S0025",
+      "elapsedMs": 3172,
+      "question": "开始新问题：查询ReliabilityDevice中name精确等于“根本不存在的验收设备XYZ987”的id和name，不添加任何时间条件；没有记录就如实返回空结果。",
+      "turn": {
+        "id": "S0025-T006",
+        "kind": "empty",
+        "time": "2026-11-07 01:09:50",
+        "question": "开始新问题：查询ReliabilityDevice中name精确等于“根本不存在的验收设备XYZ987”的id和name，不添加任何时间条件；没有记录就如实返回空结果。",
+        "tag": "无数据",
+        "bold": "",
+        "lead": "没有查到符合条件的数据",
+        "tail": "，可以换个时间范围或条件再问。",
+        "dataSources": [
+          {
+            "mode": "mirror",
+            "status": "succeeded",
+            "objectType": "ReliabilityDevice",
+            "mirrorRunId": 36,
+            "dataCheckedAt": "2026-11-06 04:53:41",
+            "dataUpdatedAt": "2026-11-06 04:53:41",
+            "dataPublishedAt": "2026-11-06 04:53:41",
+            "deletionsAligned": true,
+            "mirrorCompleteness": "full"
+          }
+        ],
+        "mirrorCompleteness": "full",
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": false
+      },
+      "passed": true
+    },
+    {
+      "name": "utc-before-timezone-change",
+      "ontology": 10,
+      "session": "S0024",
+      "elapsedMs": 7816,
+      "question": "开始新问题：仅查MirrorDeviceObservation，按observed_at的UTC自然日统计全部文档数，日期升序，不限时间，不关联基础设备、不加状态筛选。",
+      "turn": {
+        "id": "S0024-T011",
+        "kind": "answer",
+        "time": "2026-11-07 01:09:59",
+        "question": "开始新问题：仅查MirrorDeviceObservation，按observed_at的UTC自然日统计全部文档数，日期升序，不限时间，不关联基础设备、不加状态筛选。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 2 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据直接查询 Elasticsearch，未复制到平台镜像。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": "2026-11-05",
+                "c1": 1
+              },
+              {
+                "c0": "2026-11-06",
+                "c1": 3
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：仅查MirrorDeviceObservatio",
+            "total": 2,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "日期",
+                "dataType": "text"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "文档数"
+              }
+            ],
+            "summary": "共 2 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "native",
+              "index": "rengu-es-multisource-mw5485sf",
+              "readMode": "native",
+              "objectType": "MirrorDeviceObservation",
+              "sourceType": "Elasticsearch",
+              "datasourceId": "DS-002"
+            }
+          ]
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "shanghai-after-timezone-change",
+      "ontology": 10,
+      "session": "S0024",
+      "elapsedMs": 5265,
+      "question": "只改为北京时间Asia/Shanghai自然日，其他要求不变。",
+      "turn": {
+        "id": "S0024-T012",
+        "kind": "answer",
+        "time": "2026-11-07 01:10:04",
+        "question": "只改为北京时间Asia/Shanghai自然日，其他要求不变。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 1 行。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "已按同会话结构约束延续筛选，并应用本轮明确变更",
+              "数据直接查询 Elasticsearch，未复制到平台镜像。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "context": {
+              "changes": {
+                "time": null,
+                "group": [],
+                "limit": null,
+                "order": [],
+                "remove": [],
+                "values": [],
+                "replace": [],
+                "timeChanged": false,
+                "limitChanged": false,
+                "orderChanged": false,
+                "shapeChanged": true,
+                "unresolvedNumeric": []
+              },
+              "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+              "sourceTurnId": "S0024-T011"
+            },
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": "2026-11-06",
+                "c1": 4
+              }
+            ],
+            "paged": false,
+            "title": "只改为北京时间Asia/Shanghai自然日，其他要求不变",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "title": "日期",
+                "dataType": "text"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "文档数"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "native",
+              "index": "rengu-es-multisource-mw5485sf",
+              "readMode": "native",
+              "objectType": "MirrorDeviceObservation",
+              "sourceType": "Elasticsearch",
+              "datasourceId": "DS-002"
+            }
+          ]
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "sql-sources",
+            "revision": "dd6bb15cef831b84"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "federated-navigation",
+            "revision": "112971403713d6c5"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "memory": {
+          "summary": {
+            "decision": "not-requested"
+          }
+        },
+        "pinnable": true
+      },
+      "passed": true
+    },
+    {
+      "name": "single-es-native-only-skills",
+      "ontology": 13,
+      "session": "S0006",
+      "elapsedMs": 8288,
+      "question": "开始新问题：统计MirrorDeviceObservation的总文档数、nullable_text非空数量和非空去重数量，保留空字符串，不限时间。",
+      "turn": {
+        "id": "S0006-T001",
+        "kind": "answer",
+        "time": "2026-11-07 01:10:14",
+        "question": "开始新问题：统计MirrorDeviceObservation的总文档数、nullable_text非空数量和非空去重数量，保留空字符串，不限时间。",
+        "answer": {
+          "card": "table",
+          "text": "查询返回 共 1 行。 时间范围：未限定，按当前口径及权限范围查询。",
+          "basis": {
+            "perm": "已按行级权限过滤",
+            "notes": [
+              "数据直接查询 Elasticsearch，未复制到平台镜像。"
+            ],
+            "scope": "",
+            "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+            "timeRange": "未限定",
+            "sessionCaliber": null
+          },
+          "table": {
+            "id": "result",
+            "items": [
+              {
+                "c0": 4,
+                "c1": 2,
+                "c2": 2
+              }
+            ],
+            "paged": false,
+            "title": "开始新问题：统计MirrorDeviceObservatio",
+            "total": 1,
+            "columns": [
+              {
+                "key": "c0",
+                "align": "right",
+                "title": "总文档数"
+              },
+              {
+                "key": "c1",
+                "align": "right",
+                "title": "nullable_text非空数量"
+              },
+              {
+                "key": "c2",
+                "align": "right",
+                "title": "非空去重数量"
+              }
+            ],
+            "summary": "共 1 行"
+          },
+          "dataAsOf": null,
+          "dataSources": [
+            {
+              "mode": "native",
+              "index": "rengu-es-multisource-mw5485sf",
+              "readMode": "native",
+              "objectType": "MirrorDeviceObservation",
+              "sourceType": "Elasticsearch",
+              "datasourceId": "DS-001"
+            }
+          ]
+        },
+        "querySkills": [
+          {
+            "id": "ontology-semantics",
+            "revision": "d2fb89439b73fa84"
+          },
+          {
+            "id": "query-continuation",
+            "revision": "07d66ea27bedb5a6"
+          },
+          {
+            "id": "elasticsearch-native",
+            "revision": "cfe1652096f5b6f3"
+          },
+          {
+            "id": "empty-result-grounding",
+            "revision": "a6cc6866ff7227d5"
+          }
+        ],
+        "pinnable": true
+      },
+      "passed": true
+    }
+  ],
+  "backendTestsRun": false,
+  "passed": true
+}

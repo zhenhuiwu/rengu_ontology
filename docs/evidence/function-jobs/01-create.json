@@ -1,0 +1,177 @@
+{
+  "backendTestsRun": false,
+  "targets": {
+    "status": 200,
+    "data": {
+      "items": [
+        {
+          "key": "cpu_reference_jobs",
+          "label": "本机CPU持久计算验收",
+          "revision": "cpu-v1",
+          "mode": "remote_job",
+          "resourceLabels": [
+            "CPU"
+          ],
+          "jobTimeoutS": 300,
+          "timeoutS": 3,
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "iterations": {
+                "type": "integer"
+              },
+              "delayS": {
+                "type": "number"
+              },
+              "fail": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "values",
+              "iterations",
+              "delayS"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "sumSquares": {
+                "type": "number"
+              },
+              "iterations": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sumSquares",
+              "iterations"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  },
+  "saved": {
+    "status": 201,
+    "data": {
+      "id": "FN-001",
+      "crId": "CR-0001",
+      "crLockVersion": 4,
+      "status": "已发布",
+      "ver": "v2026.11.1"
+    }
+  },
+  "function": {
+    "status": 200,
+    "data": {
+      "id": "FN-001",
+      "name": "cpu_long_task_verify",
+      "title": "持久CPU计算验收",
+      "runtime": "持久化远程计算任务",
+      "runtimeMode": "remote_job",
+      "remote": {
+        "revision": "cpu-v1",
+        "targetKey": "cpu_reference_jobs",
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "values",
+            "iterations",
+            "delayS"
+          ],
+          "properties": {
+            "fail": {
+              "type": "boolean"
+            },
+            "delayS": {
+              "type": "number"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "iterations": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "jobTimeoutS": 180,
+        "outputSchema": {
+          "type": "object",
+          "required": [
+            "sumSquares",
+            "iterations"
+          ],
+          "properties": {
+            "iterations": {
+              "type": "integer"
+            },
+            "sumSquares": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        },
+        "bindingDigest": "2fbb3eb9ff56b1006861515e707e1f9d464997f7d00e2560192371b536a47c19",
+        "resourceLabels": [
+          "CPU"
+        ]
+      },
+      "jobTimeoutS": 180,
+      "version": "v1.0.0",
+      "status": "已发布",
+      "owner": "admin",
+      "updatedAt": "2026-11-07 16:47:37",
+      "timeoutS": 3,
+      "desc": "",
+      "code": "",
+      "sampleIn": {},
+      "sampleOut": null,
+      "avgMs": 0,
+      "calls7d": 0,
+      "calls7dIncomplete": false,
+      "lockVersion": 1,
+      "usedBy": [],
+      "inputs": [
+        {
+          "name": "values",
+          "type": "list[float]",
+          "desc": ""
+        },
+        {
+          "name": "iterations",
+          "type": "int",
+          "desc": ""
+        },
+        {
+          "name": "delayS",
+          "type": "float",
+          "desc": ""
+        },
+        {
+          "name": "fail",
+          "type": "bool",
+          "desc": ""
+        }
+      ],
+      "output": {
+        "name": "result",
+        "type": "dict[str, Any]",
+        "desc": ""
+      }
+    }
+  },
+  "passed": true
+}

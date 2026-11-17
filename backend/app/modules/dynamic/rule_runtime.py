@@ -177,6 +177,7 @@ def selected_expression(base, definition):
 
 class Expression(ast.NodeTransformer):
     def __init__(self, tree, obj, gov, event_fields=None, functions=None, relations=None, event_payload_fields=None):
+        self.condition_semantics = getattr(tree, "condition_semantics", 1)
         self.obj, self.gov, self.event_fields = obj, gov, event_fields
         self.event_payload_fields = event_payload_fields
         self.function_specs, self.function_calls = functions or {}, {}
@@ -190,10 +191,16 @@ class Expression(ast.NodeTransformer):
         self.source = ast.unparse(self.visit(tree))
         # Validate even an empty dataset; unavailable syntax must never become a successful zero.
         try:
-            evaluate(self.source, {key: 0 for key in self.references})
+            if self.condition_semantics == 2:
+                evaluate(self.source, {key: 0 for key in self.references}, semantics=2)
+            else:
+                evaluate(self.source, {key: 0 for key in self.references})
         except Unavailable as exc:
             # Type-dependent comparisons are evaluated with actual values below.
-            if str(exc) != "表达式无法在受限条件解释器中执行":
+            tolerated = {"表达式无法在受限条件解释器中执行"}
+            if self.condition_semantics == 2:
+                tolerated.update(("组合条件缺少可核验事实", "缺少可验证属性事实"))
+            if str(exc) not in tolerated:
                 raise unavailable(str(exc)) from None
 
     def column(self, node):
@@ -340,7 +347,7 @@ class Expression(ast.NodeTransformer):
                 value.value
                 if isinstance(value, Enum)
                 else float(value)
-                if isinstance(value, Decimal)
+                if isinstance(value, Decimal) and self.condition_semantics == 1
                 else value
             )
         for key, (column, values, _) in self.relation_calls.items():
@@ -370,7 +377,7 @@ class Expression(ast.NodeTransformer):
                 if exc.code in {"FUNCTION_RULE_LIMIT", "FUNCTION_INVOCATION_LOG_UNAVAILABLE"}:
                     raise
                 raise Unavailable(f"固定函数执行失败：{exc.message}") from None
-        matched = evaluate(self.source, refs)
+        matched = evaluate(self.source, refs, semantics=2) if self.condition_semantics == 2 else evaluate(self.source, refs)
 
         def display(value):
             return (
@@ -472,11 +479,11 @@ async def evaluate_target(session, user, definition, identity, *, event=None, sn
 
 
 @batch_invocations
-async def run_rule(session, user, base, definition, body, *, internal=False):
+async def run_rule(session, user, base, definition, body, *, internal=False, object_ids=None, event_ids=None):
     from app.common.source_read import capture, snapshot
 
     with capture(session):
-        result = await _run_rule(session, user, base, definition, body, internal=internal)
+        result = await _run_rule(session, user, base, definition, body, internal=internal, object_ids=object_ids, event_ids=event_ids)
         source_read = snapshot(session)
     if source_read:
         result["sourceRead"] = source_read
@@ -485,7 +492,7 @@ async def run_rule(session, user, base, definition, body, *, internal=False):
     return result
 
 
-async def _run_rule(session, user, base, definition, body, *, internal=False):
+async def _run_rule(session, user, base, definition, body, *, internal=False, object_ids=None, event_ids=None):
     from app.modules.governance.policy import enforce
     from app.modules.static.lineage import identity as resource_identity
     await enforce(session, user, [resource_identity("rule", definition.get("id"))], "execute", unmasked=True)
@@ -520,6 +527,8 @@ async def _run_rule(session, user, base, definition, body, *, internal=False):
     if trigger.get("collection") is not None:
         from app.modules.delivery.collections import identities
         _, collection_ids = await identities(session, user, trigger["collection"], obj.code)
+    if object_ids is not None:
+        collection_ids = [value for value in object_ids if collection_ids is None or value in collection_ids]
     tree = selected_expression(base, definition)
     event_filter = None
     expression = None
@@ -634,6 +643,8 @@ async def _run_rule(session, user, base, definition, body, *, internal=False):
         )
         if visible is not None:
             statement = statement.where(Event.object_id.in_(visible))
+        if event_ids is not None:
+            statement = statement.where(Event.code.in_(event_ids))
         if collection_ids is not None:
             statement = statement.where(Event.object_id.in_(collection_ids))
         from app.modules.governance.dynamic_guard import scope as governance_scope

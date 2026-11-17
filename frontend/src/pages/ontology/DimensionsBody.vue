@@ -10,6 +10,8 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { fitColumns } from '@/tableColumns';
 import { useReadonly } from '@/composables/useReadonly';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useAppStore } from '@/stores/app';
@@ -103,19 +105,20 @@ const filtered = computed(() => visible.value.filter((d) =>
   (kind.value === 'all' || d.kind === kind.value) && (!grp.value || d.group === grp.value)
   && (!kw.value || d.name.includes(kw.value) || d.api.includes(kw.value) || d.objectName.includes(kw.value)
     || d.values.some((v) => v.name.includes(kw.value) || v.synonyms.includes(kw.value)))));
-const LPAGE = isStaticReal() ? 16 : 18;
 const lpage = ref(Number(q('lp')) || 1);
+const listViewport = ref<HTMLElement | null>(null);
+const { size: LPAGE } = useAdaptivePageSize({ container: listViewport, rowHeight: 36, rowSelector: '.side-list-item', reserve: 16, min: 1, max: 50, onSizeChange: () => { lpage.value = 1; } });
 watch([kw, kind, grp], () => { lpage.value = 1; });
 watch(lpage, (p) => { if (String(p) !== (q('lp') || '1')) setQ({ lp: p > 1 ? String(p) : undefined }); });
 const dimensionPage = useStaticPage<DimItem & { valueCount?: number }>(() => '/dimensions', () => ({ q: kw.value, kind: kind.value, group: grp.value }), lpage, LPAGE);
 watch(dimensionPage.items, (rows) => { if (isStaticReal() && !firstId.value && rows.length) firstId.value = rows[0].id; });
-const list = computed(() => isStaticReal() ? dimensionPage.items.value : filtered.value.slice((lpage.value - 1) * LPAGE, lpage.value * LPAGE));
+const list = computed(() => isStaticReal() ? dimensionPage.items.value : filtered.value.slice((lpage.value - 1) * LPAGE.value, lpage.value * LPAGE.value));
 const listTotal = computed(() => isStaticReal() ? dimensionPage.total.value : filtered.value.length);
 const cur = computed(() => isStaticReal() ? items.find((d) => d.id === selectedId.value) : visible.value.find((d) => d.id === route.query.dim) ?? filtered.value[0] ?? visible.value[0]);
 watch(() => cur.value?.id, (id) => {
   if (isStaticReal() || !route.query.dim) return;
   const i = filtered.value.findIndex((d) => d.id === id);
-  if (i >= 0) lpage.value = Math.floor(i / LPAGE) + 1;
+  if (i >= 0) lpage.value = Math.floor(i / LPAGE.value) + 1;
 }, { immediate: true });
 
 const tab = computed({
@@ -534,13 +537,16 @@ const up = ref(1);
 const hp = ref(1);
 watch(() => cur.value?.id, () => { up.value = 1; });
 const savedDraft = () => isDraft.value && draft.value ? { crId: draft.value.id } : {};
-const valueSize = ref(10);
+const valueViewport = ref<HTMLElement | null>(null);
+const mapViewport = ref<HTMLElement | null>(null);
+const usageViewport = ref<HTMLElement | null>(null);
+const { size: valueSize } = useAdaptivePageSize({ container: valueViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50 });
 watch(valueSize, () => { vp.value = 1; });
 const valuesPage = useStaticPage<Row>(() => targetId() ? `/dimensions/${encodeURIComponent(targetId())}/values` : '', () => ({ level: lv.value, q: vq.value, status: vs.value, ...savedDraft() }), vp, valueSize, () => tab.value === 'values');
-const mapSize = ref(10);
+const { size: mapSize } = useAdaptivePageSize({ container: mapViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50 });
 watch(mapSize, () => { vp.value = 1; });
 const mapsPage = useStaticPage<MapRow>(() => targetId() ? `/dimensions/${encodeURIComponent(targetId())}/mappings` : '', () => ({ conflict: conf.value, ...savedDraft() }), vp, mapSize, () => tab.value === 'synonyms' || tab.value === 'def');
-const usageSize = ref(10);
+const { size: usageSize } = useAdaptivePageSize({ container: usageViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50 });
 watch(usageSize, () => { up.value = 1; });
 const usagePage = useStaticPage<DimUsage>(() => targetId() ? `/dimensions/${encodeURIComponent(targetId())}/usage` : '', () => ({}), up, usageSize, () => tab.value === 'usage' && !newTarget.value);
 const valuePageRows = computed(() => valuesPage.items.value.map((row) => ({ ...row, diffTag: row.diffTag ?? row.diff })));
@@ -618,13 +624,11 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
         </div>
       </div>
       <a-alert v-if="dimensionPage.error.value || definitionError" type="error" :message="dimensionPage.error.value || definitionError" show-icon />
-      <ul class="dm-items side-list-items" :aria-busy="dimensionPage.loading.value">
+      <ul ref="listViewport" class="dm-items side-list-items" :aria-busy="dimensionPage.loading.value">
         <li v-for="d in list" :key="d.id" class="side-list-li">
           <button type="button" class="side-list-item" :class="{ active: d.id === cur?.id }" :title="`${d.name} · ${d.kind === '维度' ? levelText(d) : d.attr} · ${isStaticReal() ? (d as any).valueCount ?? '—' : d.values.filter((v) => live(v, ver) && !v.draft).length} 个取值`" @click="pick(d.id)">
             <span class="dm-row side-list-row">
               <span class="t-14 dm-name dm-ell side-list-name">{{ d.name }}</span>
-              <span v-if="hasDraft(d)" class="t-12 c-3 side-list-meta">有草稿</span>
-              <span v-else class="t-12 c-3 side-list-meta">{{ d.id === 'time' ? '按时间派生' : isStaticReal() ? `${(d as any).valueCount ?? 0} 个取值` : `${d.values.filter((v) => live(v, ver) && !v.draft).length} 个取值` }}</span>
             </span>
           </button>
         </li>
@@ -638,16 +642,7 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
       <DraftBanner v-if="isDraft && draft && (!isStaticReal() || cr.head.value?.status === '草稿')" :draft="draft"
         @submit="cr.submit" @discard="cr.discard" />
       <div class="dm-head">
-        <span class="t-16 fw-600 c-1">{{ cur.name }}</span>
-        <span class="t-14 c-3 num">{{ cur.api }}</span>
-        <a-tag>{{ cur.kind === '码表' ? '枚举字典' : '分析维度' }}</a-tag>
-        <span class="t-14 c-2">
-          <template v-if="cur.object"><ObjRef kind="object-type" :id="cur.object">{{ cur.objectName }}</ObjRef><span v-if="curAttr" class="c-3"> · {{ curAttr }}</span></template>
-          <span v-else>{{ cur.kind === '码表' ? '独立枚举字典' : '未绑定对象' }}</span>
-        </span>
-        <a-segmented v-if="draft && !readonly && !newTarget" size="small" :value="isDraft ? 'draft' : 'published'"
-          :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
-          @change="(v: any) => guard(() => { editing = false; setView(v); })" />
+        <span class="t-20 fw-600 c-1" :title="cur.name">{{ cur.name }}</span>
         <span class="dm-sp" />
         <a-button v-if="isStaticReal() && !newTarget" size="small" danger :disabled="readonly || deleting" :loading="deleting" @click="deleteCurrent">删除</a-button>
       </div>
@@ -669,8 +664,8 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
               <span v-else>{{ cur.kind === '码表' ? '独立枚举字典' : '未绑定对象' }}</span>
             </a-descriptions-item>
             <a-descriptions-item v-if="cur.kind !== '码表' || curAttr" label="来源属性">{{ curAttr || '--' }}</a-descriptions-item>
-            <a-descriptions-item v-for="d in DEF_ITEMS" :key="d.k" :label="d.k"><span :class="{ num: d.num }">{{ d.v }}</span></a-descriptions-item>
-            <a-descriptions-item label="说明">{{ curDesc || '--' }}</a-descriptions-item>
+            <a-descriptions-item v-for="d in DEF_ITEMS" :key="d.k" :label="d.k"><span class="dm-read-value" :class="{ num: d.num }" :title="d.v">{{ d.v }}</span></a-descriptions-item>
+            <a-descriptions-item label="说明"><span class="dm-read-value" :title="curDesc">{{ curDesc || '--' }}</span></a-descriptions-item>
           </a-descriptions>
           <template v-if="cur.kind !== '码表'">
             <div class="dm-check-trigger">
@@ -719,7 +714,6 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
             </div>
             <a-button size="small" @click="checksOpen = true">查看详情</a-button>
           </div>
-          <div class="t-12 c-3">{{ isStaticReal() ? '定义保存后立即生效；正式发布记录完整本体快照，历史快照只读。' : `维度和码表只随本体整版发布生效；问数始终使用已发布版本 ${app.ontologyVersion}。` }}</div>
         </div>
       </div>
 
@@ -734,12 +728,11 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
           <span class="dm-sp" />
           <a-tooltip :title="editTip"><a-button size="small" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openValue()">新增取值</a-button></a-tooltip>
         </div>
-        <a-table :columns="valueCols" :data-source="isStaticReal() ? valuePageRows : shownValues.slice((vp - 1) * valueSize, vp * valueSize)" :loading="valuesPage.loading.value" :pagination="false" size="small" row-key="key" table-layout="fixed" class="dm-table">
+        <div ref="valueViewport" class="paged-scroll"><a-table :columns="fitColumns(valueCols)" :data-source="isStaticReal() ? valuePageRows : shownValues.slice((vp - 1) * valueSize, vp * valueSize)" :loading="valuesPage.loading.value" :pagination="false" size="small" row-key="key" table-layout="fixed" class="dm-table">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'name'">
               <ObjRef v-if="record.ref" :kind="record.ref.kind" :id="record.ref.id">{{ record.name }}</ObjRef>
               <span v-else :class="record.status === '停用' ? 'c-3' : 'c-1'">{{ record.name }}</span>
-              <a-tag v-if="record.diffTag" class="dm-tag-gap">{{ record.diffTag }}</a-tag>
             </template>
             <template v-else-if="column.key === 'parent'"><span class="c-2">{{ record.parent || '--' }}</span></template>
             <template v-else-if="column.key === 'synonyms'">
@@ -760,7 +753,7 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
               </a-tooltip>
             </template>
           </template>
-        </a-table>
+        </a-table></div>
         <AppPagination v-model:page="vp" variant="full" :total="isStaticReal() ? valuesPage.total.value : shownValues.length" v-model:size="valueSize" unit="条" :empty="false" />
         <div v-if="isDraft && cur.draftNote" class="t-12 c-3">{{ cur.draftNote }}。</div>
         <div class="t-12 c-3">{{ cur.valuesNote ? `${cur.valuesNote}。` : '' }}{{ cur.valueSrc ? `取值来自 ${cur.valueSrc}` : '取值由本体定义维护' }}；停用的取值不参与问数匹配，历史数据仍按原取值统计。</div>
@@ -777,11 +770,10 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
           <a-button size="small" @click="tryOpen = true">问数匹配试测</a-button>
           <a-tooltip :title="editTip"><a-button size="small" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openMap">新增说法</a-button></a-tooltip>
         </div>
-        <a-table :columns="mapCols" :data-source="isStaticReal() ? mapPageRows : shownMaps.slice((vp - 1) * mapSize, vp * mapSize)" :loading="mapsPage.loading.value" :pagination="false" size="small" row-key="key" table-layout="fixed" class="dm-table">
+        <div ref="mapViewport" class="paged-scroll"><a-table :columns="fitColumns(mapCols)" :data-source="isStaticReal() ? mapPageRows : shownMaps.slice((vp - 1) * mapSize, vp * mapSize)" :loading="mapsPage.loading.value" :pagination="false" size="small" row-key="key" table-layout="fixed" class="dm-table">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'phrase'">
               <span class="c-1">{{ record.phrase }}</span>
-              <a-tag v-if="record.diffTag" class="dm-tag-gap">{{ record.diffTag }}</a-tag>
             </template>
             <template v-else-if="column.key === 'targets'">
               <span v-if="record.targets.length" class="c-2 dm-ell1" :title="record.targets.join('、')">{{ record.targets.join('、') }}</span>
@@ -796,7 +788,7 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
               <span v-else class="c-3">--</span>
             </template>
           </template>
-        </a-table>
+        </a-table></div>
         <AppPagination v-model:page="vp" variant="full" :total="isStaticReal() ? mapsPage.total.value : shownMaps.length" v-model:size="mapSize" unit="条" :empty="false" />
         <div class="t-12 c-3">匹配顺序：精确命中 › 同义词 › 包含匹配；同一说法对应多个取值时按“处理方式”回答，没有处理方式时追问用户。有歧义不阻断发布（V9 警告）。</div>
       </div>
@@ -806,14 +798,14 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
         <a-alert v-if="isStaticReal() && usageError" type="error" :message="usageError" show-icon><template #action><a-button size="small" @click="loadUsage">重试</a-button></template></a-alert>
         <a-spin v-if="isStaticReal() && usageState === 'loading'" />
         <div class="t-14 c-2">{{ isStaticReal() && usageState !== 'ready' ? usageState === 'unpublished' ? '新定义尚未发布，未提供当前引用统计' : '使用情况未提供' : usageRows.length ? `共 ${usageRows.length} 项使用本${cur.kind}：${usageSummary}` : `暂无指标、视图或规则使用本${cur.kind}` }}</div>
-        <a-table v-if="usageRows.length" :columns="usageCols" :data-source="isStaticReal() ? usageRows : usageRows.slice((up - 1) * usageSize, up * usageSize)" :pagination="false" size="small" :row-key="(r: any) => r.type + r.name">
+        <div ref="usageViewport" class="paged-scroll"><a-table v-if="usageRows.length" :columns="fitColumns(usageCols)" :data-source="isStaticReal() ? usageRows : usageRows.slice((up - 1) * usageSize, up * usageSize)" :pagination="false" size="small" :row-key="(r: any) => r.type + r.name">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'name'">
               <ObjRef v-if="record.hover" :kind="record.hover.kind" :id="record.hover.id">{{ record.name }}</ObjRef>
               <span v-else class="c-1">{{ record.name }}</span>
             </template>
           </template>
-        </a-table>
+        </a-table></div>
         <AppPagination v-model:page="up" variant="full" :total="isStaticReal() ? usagePage.total.value : usageRows.length" v-model:size="usageSize" unit="条" :empty="false" />
         <div class="t-12 c-3">指标按“允许的维度”统计（见指标口径）。停用取值、改层级或改同义词时，以上各项会出现在变更单的影响分析里。</div>
       </div>
@@ -917,11 +909,16 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 .dm-ell1 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dm-pager { flex: 1; min-height: 0; }
 .dm-detail { flex: 1; min-width: 0; }
-.dm-head { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; flex: none; }
+.dm-head > .t-20 { min-width: 0; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--detail-header-padding); flex: none; }
 .dm-sp { flex: 1; }
-.dm-tabs { padding: 0 16px; flex: none; }
+.dm-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
 .dm-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.dm-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.dm-body :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-read-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-desc :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
+.dm-desc :deep(.ant-descriptions-item-content) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 0; }
+.dm-body { flex: 1; min-height: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
 .dm-def { flex-direction: row; gap: 16px; }
 .dm-def-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .dm-def-right { width: clamp(310px, 36%, 440px); flex: none; display: flex; flex-direction: column; gap: 8px; padding-left: 16px; border-left: var(--border); }
@@ -942,7 +939,7 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 .dm-check-code { width: 36px; flex: none; }
 .dm-check-name { width: 96px; flex: none; }
 .dm-check-note { flex: 1; min-width: 0; text-align: right; }
-.dm-bar { display: flex; align-items: center; gap: 12px; flex: none; }
+.dm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; flex: none; }
 .dm-bar-sel { width: 120px; }
 .dm-bar-search { width: 240px; }
 /* 固定列宽：长文本单行省略、悬停看全文，表格不会把页面撑出横向滚动 */

@@ -1,0 +1,432 @@
+[
+  {
+    "path": "/api/qa/v1/office/assets",
+    "status": 201,
+    "body": {
+      "id": "OA-7225238146bb91c73adfec0e",
+      "name": "事件验收-会议屏-1114",
+      "kind": "meeting_panel",
+      "location": "软件验收区-A",
+      "health": "unknown",
+      "note": "软件事件、连续变更及网络恢复验收记录，不代表实物设备。",
+      "archived": false,
+      "version": 1
+    },
+    "delivery": "committed_response_dropped"
+  },
+  {
+    "path": "/api/qa/v1/office/assets",
+    "status": 200,
+    "body": {
+      "id": "OA-7225238146bb91c73adfec0e",
+      "name": "事件验收-会议屏-1114",
+      "kind": "meeting_panel",
+      "location": "软件验收区-A",
+      "health": "unknown",
+      "note": "软件事件、连续变更及网络恢复验收记录，不代表实物设备。",
+      "archived": false,
+      "version": 1
+    }
+  },
+  {
+    "path": "/api/qa/v1/office/assets/OA-7225238146bb91c73adfec0e",
+    "status": 200,
+    "body": {
+      "id": "OA-7225238146bb91c73adfec0e",
+      "name": "事件验收-会议屏-1114",
+      "kind": "meeting_panel",
+      "location": "软件验收区-B",
+      "health": "unknown",
+      "note": "软件事件、连续变更及网络恢复验收记录，不代表实物设备。",
+      "archived": false,
+      "version": 2
+    }
+  },
+  {
+    "path": "/api/qa/v1/office/assets/OA-7225238146bb91c73adfec0e",
+    "status": 200,
+    "body": {
+      "id": "OA-7225238146bb91c73adfec0e",
+      "name": "事件验收-会议屏-1114",
+      "kind": "meeting_panel",
+      "location": "软件验收区-C",
+      "health": "unknown",
+      "note": "软件事件、连续变更及网络恢复验收记录，不代表实物设备。",
+      "archived": false,
+      "version": 3
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/triggers/GT-9cf19a6c8d9ec66a02e1a3f5/receipts",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": 8,
+          "eventId": "outbox:672",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "merged",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.980485+00:00"
+        },
+        {
+          "id": 6,
+          "eventId": "outbox:671",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "merged",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.961906+00:00"
+        },
+        {
+          "id": 4,
+          "eventId": "outbox:670",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "created",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.923163+00:00"
+        }
+      ],
+      "total": 3,
+      "page": 1,
+      "size": 20
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/triggers/GT-9cf19a6c8d9ec66a02e1a3f5",
+    "status": 200,
+    "body": {
+      "id": "GT-9cf19a6c8d9ec66a02e1a3f5",
+      "name": "位置变更跟进 · 断线恢复验收",
+      "owner": "U010001",
+      "eventType": "office.asset.changed",
+      "enabled": true,
+      "version": 3,
+      "definition": {
+        "name": "位置变更跟进 · 断线恢复验收",
+        "enabled": true,
+        "eventType": "office.asset.changed",
+        "filters": {
+          "object.name": {
+            "op": "eq",
+            "value": "事件验收-会议屏-1114"
+          }
+        },
+        "watchFields": [
+          "location"
+        ],
+        "maxStartsPerWindow": 100,
+        "windowSeconds": 600,
+        "businessKey": "objectId",
+        "template": {
+          "goal": "核对本次变更设备的当前位置，并说明事件与当前台账是否一致。只交付分析报告，不修改任何业务数据。",
+          "mode": "plan",
+          "deliverable": "report",
+          "scope": [],
+          "acceptance": null,
+          "officeRequirement": null,
+          "deadline": null
+        }
+      },
+      "retired": false,
+      "lastError": null
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/triggers/GT-9cf19a6c8d9ec66a02e1a3f5",
+    "status": 200,
+    "body": {
+      "id": "GT-9cf19a6c8d9ec66a02e1a3f5",
+      "name": "位置变更跟进 · 断线恢复验收",
+      "owner": "U010001",
+      "eventType": "office.asset.changed",
+      "enabled": false,
+      "version": 4,
+      "definition": {
+        "name": "位置变更跟进 · 断线恢复验收",
+        "enabled": false,
+        "eventType": "office.asset.changed",
+        "filters": {
+          "object.name": {
+            "op": "eq",
+            "value": "事件验收-会议屏-1114"
+          }
+        },
+        "watchFields": [
+          "location"
+        ],
+        "maxStartsPerWindow": 100,
+        "windowSeconds": 600,
+        "businessKey": "objectId",
+        "template": {
+          "goal": "核对本次变更设备的当前位置，并说明事件与当前台账是否一致。只交付分析报告，不修改任何业务数据。",
+          "mode": "plan",
+          "deliverable": "report",
+          "scope": [],
+          "acceptance": null,
+          "officeRequirement": null,
+          "deadline": null
+        }
+      },
+      "retired": false,
+      "lastError": null
+    }
+  },
+  {
+    "path": "/api/qa/v1/office/assets/OA-7225238146bb91c73adfec0e",
+    "status": 200,
+    "body": {
+      "id": "OA-7225238146bb91c73adfec0e",
+      "name": "事件验收-会议屏-1114",
+      "kind": "meeting_panel",
+      "location": "软件验收区-D",
+      "health": "unknown",
+      "note": "软件事件、连续变更及网络恢复验收记录，不代表实物设备。",
+      "archived": false,
+      "version": 4
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/triggers/GT-9cf19a6c8d9ec66a02e1a3f5/receipts",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": 10,
+          "eventId": "outbox:673",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": null,
+          "state": "ignored_disabled",
+          "error": null,
+          "createdAt": "2026-11-14T01:57:19.204079+00:00"
+        },
+        {
+          "id": 8,
+          "eventId": "outbox:672",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "merged",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.980485+00:00"
+        },
+        {
+          "id": 6,
+          "eventId": "outbox:671",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "merged",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.961906+00:00"
+        },
+        {
+          "id": 4,
+          "eventId": "outbox:670",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "created",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.923163+00:00"
+        }
+      ],
+      "total": 4,
+      "page": 1,
+      "size": 20
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/triggers/GT-9cf19a6c8d9ec66a02e1a3f5",
+    "status": 200,
+    "body": {
+      "id": "GT-9cf19a6c8d9ec66a02e1a3f5",
+      "name": "位置变更跟进 · 断线恢复验收",
+      "owner": "U010001",
+      "eventType": "office.asset.changed",
+      "enabled": true,
+      "version": 5,
+      "definition": {
+        "name": "位置变更跟进 · 断线恢复验收",
+        "enabled": true,
+        "eventType": "office.asset.changed",
+        "filters": {
+          "object.name": {
+            "op": "eq",
+            "value": "事件验收-会议屏-1114"
+          }
+        },
+        "watchFields": [
+          "location"
+        ],
+        "maxStartsPerWindow": 100,
+        "windowSeconds": 600,
+        "businessKey": "objectId",
+        "template": {
+          "goal": "核对本次变更设备的当前位置，并说明事件与当前台账是否一致。只交付分析报告，不修改任何业务数据。",
+          "mode": "plan",
+          "deliverable": "report",
+          "scope": [],
+          "acceptance": null,
+          "officeRequirement": null,
+          "deadline": null
+        }
+      },
+      "retired": false,
+      "lastError": null
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/triggers/GT-9cf19a6c8d9ec66a02e1a3f5/receipts",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": 10,
+          "eventId": "outbox:673",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": null,
+          "state": "ignored_disabled",
+          "error": null,
+          "createdAt": "2026-11-14T01:57:19.204079+00:00"
+        },
+        {
+          "id": 8,
+          "eventId": "outbox:672",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "merged",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.980485+00:00"
+        },
+        {
+          "id": 6,
+          "eventId": "outbox:671",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "merged",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.961906+00:00"
+        },
+        {
+          "id": 4,
+          "eventId": "outbox:670",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "created",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.923163+00:00"
+        }
+      ],
+      "total": 4,
+      "page": 1,
+      "size": 20
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/triggers/GT-9cf19a6c8d9ec66a02e1a3f5",
+    "status": 200,
+    "body": {
+      "retired": true,
+      "historyRetained": true
+    }
+  },
+  {
+    "path": "/api/qa/v1/goals/triggers/GT-9cf19a6c8d9ec66a02e1a3f5/receipts",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": 10,
+          "eventId": "outbox:673",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": null,
+          "state": "ignored_disabled",
+          "error": null,
+          "createdAt": "2026-11-14T01:57:19.204079+00:00"
+        },
+        {
+          "id": 8,
+          "eventId": "outbox:672",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "merged",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.980485+00:00"
+        },
+        {
+          "id": 6,
+          "eventId": "outbox:671",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "merged",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.961906+00:00"
+        },
+        {
+          "id": 4,
+          "eventId": "outbox:670",
+          "businessKey": "OA-7225238146bb91c73adfec0e",
+          "taskId": "QT-59a1bfbb3d184190b33eb9a892fc9341",
+          "state": "created",
+          "error": null,
+          "createdAt": "2026-11-14T01:53:01.923163+00:00"
+        }
+      ],
+      "total": 4,
+      "page": 1,
+      "size": 20
+    }
+  },
+  {
+    "path": "/api/qa/v1/office/assets/OA-7225238146bb91c73adfec0e",
+    "status": 200,
+    "body": {
+      "id": "OA-7225238146bb91c73adfec0e",
+      "name": "事件验收-会议屏-1114",
+      "kind": "meeting_panel",
+      "location": "软件验收区-E",
+      "health": "unknown",
+      "note": "软件事件、连续变更及网络恢复验收记录，不代表实物设备。",
+      "archived": false,
+      "version": 5
+    }
+  },
+  {
+    "path": "/api/qa/v1/office/assets/OA-7225238146bb91c73adfec0e",
+    "status": 200,
+    "body": {
+      "id": "OA-7225238146bb91c73adfec0e",
+      "name": "事件验收-会议屏-1114",
+      "kind": "meeting_panel",
+      "location": "软件验收区-F",
+      "health": "unknown",
+      "note": "软件事件、连续变更及网络恢复验收记录，不代表实物设备。",
+      "archived": false,
+      "version": 6
+    }
+  },
+  {
+    "path": "/api/qa/v1/office/assets/OA-7225238146bb91c73adfec0e",
+    "status": 409,
+    "body": {
+      "code": "VERSION_CONFLICT",
+      "message": "设备已修改，请刷新",
+      "details": null,
+      "requestId": "219a56e1d61f418cac9abf3b28218ea0"
+    }
+  },
+  {
+    "path": "/api/qa/v1/office/assets/OA-7225238146bb91c73adfec0e",
+    "status": 200,
+    "body": {
+      "id": "OA-7225238146bb91c73adfec0e",
+      "name": "事件验收-会议屏-1114",
+      "kind": "meeting_panel",
+      "location": "软件验收区-F",
+      "health": "unknown",
+      "note": "软件事件、连续变更及网络恢复验收记录，不代表实物设备。",
+      "archived": true,
+      "version": 7
+    }
+  }
+]

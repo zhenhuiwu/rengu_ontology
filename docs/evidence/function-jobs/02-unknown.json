@@ -1,0 +1,148 @@
+{
+  "mode": "unknown",
+  "backendTestsRun": false,
+  "submit": {
+    "status": 201,
+    "body": {
+      "input": {
+        "delayS": 8,
+        "values": [
+          1,
+          2,
+          3
+        ],
+        "iterations": 20
+      },
+      "version": "v1.0.0",
+      "kind": "test"
+    },
+    "data": {
+      "id": "FJ-df429587cc7348558ccefe43c09f6a13",
+      "jobId": "FJ-df429587cc7348558ccefe43c09f6a13",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "queued",
+      "remoteJobId": null,
+      "invocationId": "FI-43f2703a52404e8ba6d58f6d767b98a6",
+      "progress": null,
+      "cancelRequested": false,
+      "result": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 16:48:37",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 16:51:37",
+      "allowedOperations": [
+        "query",
+        "cancel",
+        "resume"
+      ]
+    },
+    "elapsedMs": 403
+  },
+  "jobId": "FJ-df429587cc7348558ccefe43c09f6a13",
+  "state": {
+    "status": 200,
+    "data": {
+      "id": "FJ-df429587cc7348558ccefe43c09f6a13",
+      "jobId": "FJ-df429587cc7348558ccefe43c09f6a13",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "unknown",
+      "remoteJobId": null,
+      "invocationId": "FI-43f2703a52404e8ba6d58f6d767b98a6",
+      "progress": null,
+      "cancelRequested": false,
+      "result": null,
+      "errorCode": "FUNCTION_JOB_UNAVAILABLE",
+      "errorMessage": "计算服务连接中断，后续仅查询原任务",
+      "startedAt": "2026-11-07 16:48:37",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 16:51:37",
+      "allowedOperations": [
+        "query",
+        "cancel"
+      ]
+    }
+  },
+  "query": {
+    "status": 200,
+    "data": {
+      "id": "FJ-df429587cc7348558ccefe43c09f6a13",
+      "jobId": "FJ-df429587cc7348558ccefe43c09f6a13",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "running",
+      "remoteJobId": "FJ-df429587cc7348558ccefe43c09f6a13",
+      "invocationId": "FI-43f2703a52404e8ba6d58f6d767b98a6",
+      "progress": 0,
+      "cancelRequested": false,
+      "result": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 16:48:37",
+      "finishedAt": null,
+      "deadlineAt": "2026-11-07 16:51:37",
+      "allowedOperations": [
+        "query",
+        "cancel"
+      ]
+    }
+  },
+  "final": {
+    "status": 200,
+    "data": {
+      "id": "FJ-df429587cc7348558ccefe43c09f6a13",
+      "jobId": "FJ-df429587cc7348558ccefe43c09f6a13",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "succeeded",
+      "remoteJobId": "FJ-df429587cc7348558ccefe43c09f6a13",
+      "invocationId": "FI-43f2703a52404e8ba6d58f6d767b98a6",
+      "progress": 95,
+      "cancelRequested": false,
+      "result": {
+        "iterations": 20,
+        "sumSquares": 280
+      },
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 16:48:37",
+      "finishedAt": "2026-11-07 16:48:50",
+      "deadlineAt": "2026-11-07 16:51:37",
+      "allowedOperations": []
+    }
+  },
+  "evidence": {
+    "counters": {
+      "compute/FJ-df429587cc7348558ccefe43c09f6a13": 1,
+      "submit/FJ-df429587cc7348558ccefe43c09f6a13": 1
+    }
+  },
+  "passed": true,
+  "harnessCorrection": "任务编号与远程编号一致时，定位器取任务编号第一处，未重新提交。"
+}

@@ -3,7 +3,7 @@
 from sqlalchemy import and_, cast, false, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 
-from app.common.auth import row_filter
+from app.common.auth import row_filter, owns_current_workspace
 from app.common.object_identity import identity_rows, row_identity_column, row_source, source_columns
 from app.common.row_filter import apply_row_filter
 from app.common.sql_guard import ensure_governed_tables, governed_tables
@@ -16,6 +16,8 @@ async def scoped_instances(session, statement, user, kind_column, identity_colum
     deleted = getattr(getattr(kind_column, "class_", None), "deleted_at", None)
     if deleted is not None:
         statement = statement.where(deleted.is_(None))
+    if owns_current_workspace(session, user):
+        return statement
     await ensure_governed_tables(session)
     from app.modules.dynamic.rules_models import RuleHit
 
@@ -54,6 +56,9 @@ async def rule_hit_sources(session, user):
     from app.modules.governance.policy import enforce
     from app.modules.governance.query_guard import property_resources
     from app.modules.static.lineage import identity
+    if owns_current_workspace(session, user):
+        from sqlalchemy import true
+        return true()
 
     allowed = []
     codes = {mapping.object_type for mapping in governed_tables(user.ontology_id, session).values()
@@ -121,5 +126,7 @@ async def visible_references(session, user, references):
             statement = select(identities.c.identity).where(
                 identities.c.identity.in_(values[start : start + 1000]), identities.c.row_id.in_(rows)
             )
+            if reserve := session.info.get("task_reserve_read"):
+                await reserve()
             visible.update((kind, value) for value in await session.scalars(statement))
     return visible

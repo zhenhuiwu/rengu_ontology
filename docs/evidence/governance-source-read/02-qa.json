@@ -1,0 +1,889 @@
+{
+  "backendTestsRun": false,
+  "created": {
+    "status": 201,
+    "data": {
+      "id": "S0034",
+      "title": "新会话",
+      "date": "2026-11-07",
+      "scope": null,
+      "caliber": null,
+      "ownerId": "U010001",
+      "turns": []
+    }
+  },
+  "sessionId": "S0034",
+  "restored": {
+    "status": 200,
+    "data": {
+      "revision": 12
+    }
+  },
+  "answer": {
+    "status": 200,
+    "data": {
+      "id": "S0034",
+      "title": "列出所有可靠性验收设备的编号、名称和评分",
+      "date": "2026-11-07",
+      "scope": null,
+      "caliber": null,
+      "ownerId": "U010001",
+      "turns": [
+        {
+          "id": "S0034-T001",
+          "kind": "denied",
+          "code": "GOVERNANCE_DYNAMIC_DENIED",
+          "text": "当前权限或来源依据无法确认，历史回答已隐藏，请重新提问",
+          "lead": "当前权限或来源依据无法确认，历史回答已隐藏，请重新提问",
+          "bold": "",
+          "tail": "",
+          "tag": "历史回答已隐藏",
+          "pinnable": false,
+          "question": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+          "time": "2026-11-07 17:45:13"
+        },
+        {
+          "id": "S0034-T002",
+          "kind": "answer",
+          "time": "2026-11-07 17:48:26",
+          "question": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+          "answer": {
+            "card": "table",
+            "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。",
+            "basis": {
+              "perm": "已按行级权限过滤",
+              "notes": [
+                "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+              ],
+              "scope": null,
+              "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+              "timeRange": "未限定",
+              "sessionCaliber": null
+            },
+            "table": {
+              "id": "result",
+              "items": [
+                {
+                  "c0": 1,
+                  "c1": "fixture-device-1",
+                  "c2": 10
+                },
+                {
+                  "c0": 2,
+                  "c1": "fixture-device-2",
+                  "c2": 40
+                },
+                {
+                  "c0": 3,
+                  "c1": "fixture-device-3",
+                  "c2": 45
+                }
+              ],
+              "paged": false,
+              "title": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+              "total": 3,
+              "columns": [
+                {
+                  "key": "c0",
+                  "align": "right",
+                  "title": "编号"
+                },
+                {
+                  "key": "c1",
+                  "title": "名称",
+                  "dataType": "text"
+                },
+                {
+                  "key": "c2",
+                  "align": "right",
+                  "title": "评分"
+                }
+              ],
+              "summary": "共 3 行"
+            },
+            "dataAsOf": null,
+            "dataSources": [
+              {
+                "mode": "mirror",
+                "readAt": "2026-11-07 17:48:26",
+                "scanId": 40,
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "dataVersion": 30,
+                "mirrorRunId": 40,
+                "dataCheckedAt": "2026-11-07 17:02:36",
+                "dataUpdatedAt": "2026-11-07 17:02:36",
+                "bindingVersion": 1,
+                "baselinePending": false,
+                "dataPublishedAt": "2026-11-07 17:02:36",
+                "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "mirrorCompleteness": "full"
+          },
+          "sourceRead": {
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "dataSources": [
+              {
+                "mode": "mirror",
+                "readAt": "2026-11-07 17:48:26",
+                "scanId": 40,
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "dataVersion": 30,
+                "mirrorRunId": 40,
+                "dataCheckedAt": "2026-11-07 17:02:36",
+                "dataUpdatedAt": "2026-11-07 17:02:36",
+                "bindingVersion": 1,
+                "baselinePending": false,
+                "dataPublishedAt": "2026-11-07 17:02:36",
+                "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "schemaVersion": 1
+          },
+          "querySkills": [
+            {
+              "id": "ontology-semantics",
+              "revision": "e1df2e4d39e9cfd4"
+            },
+            {
+              "id": "query-continuation",
+              "revision": "43da5f08371a2af7"
+            },
+            {
+              "id": "sql-sources",
+              "revision": "dd6bb15cef831b84"
+            },
+            {
+              "id": "empty-result-grounding",
+              "revision": "a6cc6866ff7227d5"
+            }
+          ],
+          "pinnable": true
+        },
+        {
+          "id": "S0034-T003",
+          "kind": "answer",
+          "time": "2026-11-07 17:48:50",
+          "question": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+          "answer": {
+            "card": "table",
+            "text": "查询返回 共 3 行。 时间范围：未限定，按当前口径及权限范围查询。",
+            "basis": {
+              "perm": "已按行级权限过滤",
+              "notes": [
+                "已按同会话结构约束延续筛选，并应用本轮明确变更",
+                "数据来自最近完整扫描的外部镜像，后续源变更仍需同步。"
+              ],
+              "scope": null,
+              "caliber": "LLM 生成 SQL [推断]，未走 SemPlan 校验",
+              "context": {
+                "changes": {
+                  "time": null,
+                  "group": [],
+                  "limit": null,
+                  "order": [],
+                  "remove": [],
+                  "values": [],
+                  "replace": [],
+                  "timeChanged": false,
+                  "limitChanged": false,
+                  "orderChanged": false,
+                  "shapeChanged": false,
+                  "unresolvedNumeric": []
+                },
+                "summary": "沿用同会话已确认筛选，并应用本轮明确变更",
+                "sourceTurnId": "S0034-T002"
+              },
+              "timeRange": "未限定",
+              "sessionCaliber": null
+            },
+            "table": {
+              "id": "result",
+              "items": [
+                {
+                  "c0": 1,
+                  "c1": "fixture-device-1",
+                  "c2": 10
+                },
+                {
+                  "c0": 2,
+                  "c1": "fixture-device-2",
+                  "c2": 40
+                },
+                {
+                  "c0": 3,
+                  "c1": "fixture-device-3",
+                  "c2": 45
+                }
+              ],
+              "paged": false,
+              "title": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+              "total": 3,
+              "columns": [
+                {
+                  "key": "c0",
+                  "align": "right",
+                  "title": "编号"
+                },
+                {
+                  "key": "c1",
+                  "title": "名称",
+                  "dataType": "text"
+                },
+                {
+                  "key": "c2",
+                  "align": "right",
+                  "title": "评分"
+                }
+              ],
+              "summary": "共 3 行"
+            },
+            "dataAsOf": null,
+            "dataSources": [
+              {
+                "mode": "mirror",
+                "readAt": "2026-11-07 17:48:50",
+                "scanId": 40,
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "dataVersion": 30,
+                "mirrorRunId": 40,
+                "dataCheckedAt": "2026-11-07 17:02:36",
+                "dataUpdatedAt": "2026-11-07 17:02:36",
+                "bindingVersion": 1,
+                "baselinePending": false,
+                "dataPublishedAt": "2026-11-07 17:02:36",
+                "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "mirrorCompleteness": "full"
+          },
+          "sourceRead": {
+            "consistency": {
+              "mode": "shared_local_snapshot",
+              "localIsolation": "repeatable_read",
+              "crossSourceSnapshot": false
+            },
+            "dataSources": [
+              {
+                "mode": "mirror",
+                "readAt": "2026-11-07 17:48:50",
+                "scanId": 40,
+                "status": "succeeded",
+                "objectType": "ReliabilityDevice",
+                "dataVersion": 30,
+                "mirrorRunId": 40,
+                "dataCheckedAt": "2026-11-07 17:02:36",
+                "dataUpdatedAt": "2026-11-07 17:02:36",
+                "bindingVersion": 1,
+                "baselinePending": false,
+                "dataPublishedAt": "2026-11-07 17:02:36",
+                "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+                "deletionsAligned": true,
+                "mirrorCompleteness": "full"
+              }
+            ],
+            "schemaVersion": 1
+          },
+          "querySkills": [
+            {
+              "id": "ontology-semantics",
+              "revision": "e1df2e4d39e9cfd4"
+            },
+            {
+              "id": "query-continuation",
+              "revision": "43da5f08371a2af7"
+            },
+            {
+              "id": "sql-sources",
+              "revision": "dd6bb15cef831b84"
+            },
+            {
+              "id": "empty-result-grounding",
+              "revision": "a6cc6866ff7227d5"
+            }
+          ],
+          "memory": {
+            "summary": {
+              "decision": "not-requested"
+            }
+          },
+          "pinnable": true
+        }
+      ]
+    }
+  },
+  "turnId": "S0034-T003",
+  "lineage": {
+    "status": 200,
+    "data": {
+      "root": "[\"runtime\",\"query\",\"S0034-T003\"]",
+      "nodes": [
+        {
+          "id": "[\"runtime\",\"query\",\"S0034-T003\"]",
+          "kind": "query",
+          "code": "S0034-T003",
+          "name": "问数运行 S0034-T003",
+          "status": "done",
+          "version": "v2026.11.46",
+          "at": "2026-11-07 17:48:50",
+          "detail": {
+            "kind": "answer",
+            "elapsedMs": 2608,
+            "sourceEvidence": "已保存实际来源观察"
+          }
+        },
+        {
+          "id": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0034-T003\\\"]:0:87de176fee555f03\"]",
+          "kind": "source_observation",
+          "code": "[\"runtime\",\"query\",\"S0034-T003\"]:0:87de176fee555f03",
+          "name": "ReliabilityDevice · 读取水位",
+          "status": "full",
+          "version": null,
+          "at": null,
+          "detail": {
+            "objectType": "ReliabilityDevice",
+            "mode": "mirror",
+            "status": "succeeded",
+            "bindingVersion": 1,
+            "bindingSignature": "31a9485888220e6994e3131bfc1c54592f36dc9f86a95c44aa327b4181351dce",
+            "dataVersion": 30,
+            "scanId": 40,
+            "mirrorRunId": 40,
+            "mirrorCompleteness": "full",
+            "deletionsAligned": true,
+            "baselinePending": false,
+            "readAt": "2026-11-07 17:48:50",
+            "dataUpdatedAt": "2026-11-07 17:02:36",
+            "dataCheckedAt": "2026-11-07 17:02:36",
+            "dataPublishedAt": "2026-11-07 17:02:36"
+          }
+        },
+        {
+          "id": "[\"runtime\",\"source_run\",\"mirror:40\"]",
+          "kind": "source_run",
+          "code": "mirror:40",
+          "name": "同步运行 #40",
+          "status": "succeeded",
+          "version": null,
+          "at": "2026-11-07 17:02:36",
+          "detail": {
+            "complete": true
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"query\\\\\\\",\\\\\\\"S0034-T003\\\\\\\"]:0:87de176fee555f03\\\"]\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0034-T003\\\"]\",\"persisted dataSources watermark\"]",
+          "source": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0034-T003\\\"]:0:87de176fee555f03\"]",
+          "target": "[\"runtime\",\"query\",\"S0034-T003\"]",
+          "kind": "reads",
+          "evidence": "persisted dataSources watermark"
+        },
+        {
+          "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"source_run\\\",\\\"mirror:40\\\"]\",\"[\\\"runtime\\\",\\\"source_observation\\\",\\\"[\\\\\\\"runtime\\\\\\\",\\\\\\\"query\\\\\\\",\\\\\\\"S0034-T003\\\\\\\"]:0:87de176fee555f03\\\"]\",\"external_mirror_run.id = observed mirrorRunId\"]",
+          "source": "[\"runtime\",\"source_run\",\"mirror:40\"]",
+          "target": "[\"runtime\",\"source_observation\",\"[\\\"runtime\\\",\\\"query\\\",\\\"S0034-T003\\\"]:0:87de176fee555f03\"]",
+          "kind": "observed",
+          "evidence": "external_mirror_run.id = observed mirrorRunId"
+        }
+      ],
+      "unresolved": [],
+      "scope": "runtime",
+      "notes": [
+        "状态来自真实运行记录，关联只说明已记录的发生关系。执行中、失败、结果未知均不代表业务成功。",
+        "来源水位取运行保存的快照；未保存的历史运行或指标试算不会推测补齐。最多显示100个节点。"
+      ]
+    }
+  },
+  "pageCreated": {
+    "status": 201,
+    "data": {
+      "id": "P001",
+      "name": "治理缓存与导出验收",
+      "owner": "admin",
+      "ownerId": "U010001",
+      "scope": "原卡片条件 · 当前数据权限",
+      "source": "会话「列出所有可靠性验收设备的编号、名称和评分」",
+      "sourceKind": "问数工作台",
+      "cards": [
+        {
+          "key": "P001-C1",
+          "title": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+          "viz": "表格",
+          "metric": "",
+          "version": "",
+          "rows": [
+            [
+              "1",
+              "名称：fixture-device-1 · 评分：10"
+            ],
+            [
+              "2",
+              "名称：fixture-device-2 · 评分：40"
+            ],
+            [
+              "3",
+              "名称：fixture-device-3 · 评分：45"
+            ]
+          ],
+          "items": [
+            {
+              "c0": 1,
+              "c1": "fixture-device-1",
+              "c2": 10
+            },
+            {
+              "c0": 2,
+              "c1": "fixture-device-2",
+              "c2": 40
+            },
+            {
+              "c0": 3,
+              "c1": "fixture-device-3",
+              "c2": 45
+            }
+          ],
+          "total": 3,
+          "columns": [
+            {
+              "key": "c0",
+              "title": "编号"
+            },
+            {
+              "key": "c1",
+              "title": "名称",
+              "dataType": "text"
+            },
+            {
+              "key": "c2",
+              "title": "评分"
+            }
+          ],
+          "truncated": false
+        }
+      ],
+      "dataAsOf": "2026-11-07 17:45:55",
+      "lastRefresh": "2026-11-07 17:45:55",
+      "updatedAt": "2026-11-07 17:45:55",
+      "refresh": {
+        "freq": "手动",
+        "time": "--",
+        "onFail": "保留上次结果"
+      },
+      "sub": {
+        "on": false,
+        "channel": "邮件",
+        "receivers": [],
+        "when": "每次刷新后",
+        "onlyChanged": false
+      },
+      "share": {
+        "mode": "仅自己",
+        "members": [],
+        "link": false,
+        "allowExport": true
+      },
+      "status": "正常",
+      "views": 0,
+      "calibers": [
+        {
+          "label": " "
+        }
+      ],
+      "lockVersion": 1,
+      "canEdit": true,
+      "canShare": true,
+      "canRefresh": true,
+      "scheduleActive": false,
+      "subscriptionActive": false,
+      "canSchedule": true,
+      "scheduleTimezone": "Asia/Shanghai"
+    }
+  },
+  "pageId": "P001",
+  "pageBefore": {
+    "status": 200,
+    "data": {
+      "id": "P001",
+      "name": "治理缓存与导出验收",
+      "owner": "admin",
+      "ownerId": "U010001",
+      "scope": "原卡片条件 · 当前数据权限",
+      "source": "会话「列出所有可靠性验收设备的编号、名称和评分」",
+      "sourceKind": "问数工作台",
+      "cards": [
+        {
+          "key": "P001-C1",
+          "title": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+          "viz": "表格",
+          "metric": "",
+          "version": "",
+          "denied": false,
+          "columns": [
+            {
+              "key": "c0",
+              "title": "编号"
+            },
+            {
+              "key": "c1",
+              "title": "名称",
+              "dataType": "text"
+            },
+            {
+              "key": "c2",
+              "title": "评分"
+            }
+          ],
+          "items": [
+            {
+              "c0": 1,
+              "c1": "fixture-device-1",
+              "c2": 10
+            },
+            {
+              "c0": 2,
+              "c1": "fixture-device-2",
+              "c2": 40
+            },
+            {
+              "c0": 3,
+              "c1": "fixture-device-3",
+              "c2": 45
+            }
+          ],
+          "rows": [
+            [
+              "1",
+              "名称：fixture-device-1 · 评分：10"
+            ],
+            [
+              "2",
+              "名称：fixture-device-2 · 评分：40"
+            ],
+            [
+              "3",
+              "名称：fixture-device-3 · 评分：45"
+            ]
+          ],
+          "total": 3,
+          "truncated": false
+        }
+      ],
+      "dataAsOf": "2026-11-07 17:45:55",
+      "lastRefresh": "2026-11-07 17:45:55",
+      "updatedAt": "2026-11-07 17:45:55",
+      "refresh": {
+        "freq": "手动",
+        "time": "--",
+        "onFail": "保留上次结果"
+      },
+      "sub": {
+        "on": false,
+        "channel": "邮件",
+        "receivers": [],
+        "when": "每次刷新后",
+        "onlyChanged": false
+      },
+      "share": {
+        "mode": "仅自己",
+        "members": [],
+        "link": false,
+        "allowExport": true
+      },
+      "status": "正常",
+      "views": 0,
+      "calibers": [
+        {
+          "label": " "
+        }
+      ],
+      "lockVersion": 1,
+      "canEdit": true,
+      "canShare": true,
+      "canRefresh": true,
+      "scheduleActive": false,
+      "subscriptionActive": false,
+      "canSchedule": true,
+      "scheduleTimezone": "Asia/Shanghai"
+    }
+  },
+  "exportBefore": {
+    "status": 200,
+    "data": "列出所有可靠性验收设备的编号、名称和评分，不限制时间\r\n当前权限下的有界结果,最多200行,未截断\r\n编号,名称,评分\r\n1,fixture-device-1,10\r\n2,fixture-device-2,40\r\n3,fixture-device-3,45\r\n\r\n"
+  },
+  "temporaryExportRole": "R-10",
+  "removeTemporaryMember": {
+    "status": 204,
+    "data": null
+  },
+  "unbindTemporaryRole": {
+    "status": 200,
+    "data": {
+      "roleCodes": []
+    }
+  },
+  "deleteTemporaryRole": {
+    "status": 204,
+    "data": null
+  },
+  "exportRevoked": {
+    "status": 403,
+    "data": {
+      "code": "GOVERNANCE_DENIED",
+      "message": "角色未获得相应用途、操作或标签等级授权",
+      "details": {
+        "operation": "export"
+      },
+      "requestId": "5e38cbabf1194498b91d7a18d3e3124d"
+    }
+  },
+  "readAfterExportRevoked": {
+    "status": 200,
+    "data": {
+      "id": "P001",
+      "name": "治理缓存与导出验收",
+      "owner": "admin",
+      "ownerId": "U010001",
+      "scope": "原卡片条件 · 当前数据权限",
+      "source": "会话「列出所有可靠性验收设备的编号、名称和评分」",
+      "sourceKind": "问数工作台",
+      "cards": [
+        {
+          "key": "P001-C1",
+          "title": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+          "viz": "表格",
+          "metric": "",
+          "version": "",
+          "denied": false,
+          "columns": [
+            {
+              "key": "c0",
+              "title": "编号"
+            },
+            {
+              "key": "c1",
+              "title": "名称",
+              "dataType": "text"
+            },
+            {
+              "key": "c2",
+              "title": "评分"
+            }
+          ],
+          "items": [
+            {
+              "c0": 1,
+              "c1": "fixture-device-1",
+              "c2": 10
+            },
+            {
+              "c0": 2,
+              "c1": "fixture-device-2",
+              "c2": 40
+            },
+            {
+              "c0": 3,
+              "c1": "fixture-device-3",
+              "c2": 45
+            }
+          ],
+          "rows": [
+            [
+              "1",
+              "名称：fixture-device-1 · 评分：10"
+            ],
+            [
+              "2",
+              "名称：fixture-device-2 · 评分：40"
+            ],
+            [
+              "3",
+              "名称：fixture-device-3 · 评分：45"
+            ]
+          ],
+          "total": 3,
+          "truncated": false
+        }
+      ],
+      "dataAsOf": "2026-11-07 17:45:55",
+      "lastRefresh": "2026-11-07 17:45:55",
+      "updatedAt": "2026-11-07 17:45:55",
+      "refresh": {
+        "freq": "手动",
+        "time": "--",
+        "onFail": "保留上次结果"
+      },
+      "sub": {
+        "on": false,
+        "channel": "邮件",
+        "receivers": [],
+        "when": "每次刷新后",
+        "onlyChanged": false
+      },
+      "share": {
+        "mode": "仅自己",
+        "members": [],
+        "link": false,
+        "allowExport": true
+      },
+      "status": "正常",
+      "views": 0,
+      "calibers": [
+        {
+          "label": " "
+        }
+      ],
+      "lockVersion": 1,
+      "canEdit": true,
+      "canShare": true,
+      "canRefresh": true,
+      "scheduleActive": false,
+      "subscriptionActive": false,
+      "canSchedule": true,
+      "scheduleTimezone": "Asia/Shanghai"
+    }
+  },
+  "historyRevoked": {
+    "status": 200,
+    "data": {
+      "id": "S0034",
+      "title": "列出所有可靠性验收设备的编号、名称和评分",
+      "date": "2026-11-07",
+      "scope": null,
+      "caliber": null,
+      "ownerId": "U010001",
+      "turns": [
+        {
+          "id": "S0034-T001",
+          "kind": "denied",
+          "code": "GOVERNANCE_DYNAMIC_DENIED",
+          "text": "当前权限或来源依据无法确认，历史回答已隐藏，请重新提问",
+          "lead": "当前权限或来源依据无法确认，历史回答已隐藏，请重新提问",
+          "bold": "",
+          "tail": "",
+          "tag": "历史回答已隐藏",
+          "pinnable": false,
+          "question": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+          "time": "2026-11-07 17:45:13"
+        },
+        {
+          "id": "S0034-T002",
+          "kind": "denied",
+          "code": "GOVERNANCE_DYNAMIC_DENIED",
+          "text": "当前权限或来源依据无法确认，历史回答已隐藏，请重新提问",
+          "lead": "当前权限或来源依据无法确认，历史回答已隐藏，请重新提问",
+          "bold": "",
+          "tail": "",
+          "tag": "历史回答已隐藏",
+          "pinnable": false,
+          "question": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+          "time": "2026-11-07 17:48:26"
+        },
+        {
+          "id": "S0034-T003",
+          "kind": "denied",
+          "code": "GOVERNANCE_DYNAMIC_DENIED",
+          "text": "当前权限或来源依据无法确认，历史回答已隐藏，请重新提问",
+          "lead": "当前权限或来源依据无法确认，历史回答已隐藏，请重新提问",
+          "bold": "",
+          "tail": "",
+          "tag": "历史回答已隐藏",
+          "pinnable": false,
+          "question": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+          "time": "2026-11-07 17:48:50"
+        }
+      ]
+    }
+  },
+  "resultRevoked": {
+    "status": 403,
+    "data": {
+      "code": "GOVERNANCE_DYNAMIC_DENIED",
+      "message": "当前权限或来源依据无法确认，历史回答已隐藏，请重新提问",
+      "details": null,
+      "requestId": "c9dbbfb0d2b14e6999c634a2f84c17ed"
+    }
+  },
+  "eventsRevoked": {
+    "status": 403,
+    "data": {
+      "code": "GOVERNANCE_DYNAMIC_DENIED",
+      "message": "当前权限或来源依据无法确认，历史回答已隐藏，请重新提问",
+      "details": null,
+      "requestId": "ef2f831cb9b54ddfa60ca3fb809ff4a4"
+    }
+  },
+  "pageRevoked": {
+    "status": 200,
+    "data": {
+      "id": "P001",
+      "name": "治理缓存与导出验收",
+      "owner": "admin",
+      "ownerId": "U010001",
+      "scope": "原卡片条件 · 当前数据权限",
+      "source": "会话「列出所有可靠性验收设备的编号、名称和评分」",
+      "sourceKind": "问数工作台",
+      "cards": [
+        {
+          "key": "P001-C1",
+          "title": "列出所有可靠性验收设备的编号、名称和评分，不限制时间",
+          "viz": "表格",
+          "metric": "",
+          "version": "",
+          "denied": true,
+          "unavailable": "掩码属性不能通过SQL读取明文，请使用对象读取接口"
+        }
+      ],
+      "dataAsOf": "2026-11-07 17:45:55",
+      "lastRefresh": "2026-11-07 17:45:55",
+      "updatedAt": "2026-11-07 17:45:55",
+      "refresh": {
+        "freq": "手动",
+        "time": "--",
+        "onFail": "保留上次结果"
+      },
+      "sub": {
+        "on": false,
+        "channel": "邮件",
+        "receivers": [],
+        "when": "每次刷新后",
+        "onlyChanged": false
+      },
+      "share": {
+        "mode": "仅自己",
+        "members": [],
+        "link": false,
+        "allowExport": true
+      },
+      "status": "正常",
+      "views": 0,
+      "calibers": [
+        {
+          "label": " "
+        }
+      ],
+      "lockVersion": 1,
+      "canEdit": true,
+      "canShare": true,
+      "canRefresh": true,
+      "scheduleActive": false,
+      "subscriptionActive": false,
+      "canSchedule": true,
+      "scheduleTimezone": "Asia/Shanghai"
+    }
+  },
+  "passed": true
+}

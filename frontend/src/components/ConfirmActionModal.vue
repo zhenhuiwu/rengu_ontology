@@ -9,7 +9,7 @@ import { useConfirmStore } from '@/stores/confirm';
 
 const store = useConfirmStore();
 const ack = ref(false);
-watch(() => store.open, (v) => { if (v) ack.value = false; });
+watch(() => [store.open, store.req], () => { ack.value = false; }, { flush: 'sync' });
 </script>
 
 <template>
@@ -27,7 +27,7 @@ watch(() => store.open, (v) => { if (v) ack.value = false; });
   >
     <template #title><span>{{ store.req?.title }}</span><a-tag v-if="store.req?.tag" class="ca-tag">{{ store.req.tag }}</a-tag></template>
     <template v-if="store.req">
-      <div class="ca-target"><div class="t-12 c-3">操作对象</div><div class="t-16 fw-600 c-1">{{ store.req.target }}</div></div>
+      <div class="ca-target"><div class="t-12 c-3">操作对象</div><div class="ca-target-name c-1">{{ store.req.target }}</div></div>
       <a-descriptions v-if="store.req.fields?.length" :column="1" size="small" bordered :label-style="{ width: '96px' }">
         <a-descriptions-item v-for="f in store.req.fields" :key="f.label" :label="f.label">
           <span class="num">{{ f.value }}</span>
@@ -49,7 +49,9 @@ watch(() => store.open, (v) => { if (v) ack.value = false; });
 
 <style scoped>
 .ca-tag { margin-inline-start: 8px; vertical-align: 2px; }
-.ca-target { display: grid; gap: 6px; margin-bottom: 20px; overflow-wrap: anywhere; }
+.ca-target { display: grid; gap: 4px; margin-bottom: 16px; overflow-wrap: anywhere; }
+.ca-target-name { font-size: var(--font-section); font-weight: 500; line-height: 22px; }
+.ca-impact, .ca-picker-label { font-size: var(--font-body); }
 .ca-picker { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
 .ca-picker-label { width: 96px; flex: none; }
 .ca-picker-select { flex: 1; }

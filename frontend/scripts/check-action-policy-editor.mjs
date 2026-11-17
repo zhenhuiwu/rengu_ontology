@@ -21,7 +21,7 @@ assert.equal(JSON.stringify(JSON.parse(invalid.text.value)), JSON.stringify(orig
 assert.equal(invalid.validate(), false, 'unknown old fields are retained, not silently normalized');
 const edit = editor({ mode: 'confirm', overflow: 'stage' });
 assert.equal(edit.policy.value.mode, 'confirm');
-edit.mode('auto'); assert.equal(edit.validate(), false, 'auto needs an explicit daily limit');
+edit.mode('auto'); assert.equal(edit.validate(), true, 'auto allows optional limits');
 edit.limit('dailyCount', 3); assert.equal(edit.validate(), true);
 edit.text.value = JSON.stringify({ mode: 'auto', limits: { dailyCount: 3, amount: { param: 'amount', max: 0 } } });
 assert.equal(edit.validate(), true, 'zero amount cap is legal');

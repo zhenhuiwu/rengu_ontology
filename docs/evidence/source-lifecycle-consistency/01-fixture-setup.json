@@ -1,0 +1,49 @@
+{
+  "steps": [
+    {
+      "name": "save-action",
+      "result": {
+        "status": 201,
+        "data": {
+          "targetId": "atomic_lifecycle_verify",
+          "ver": "v2026.11.39",
+          "crId": "CR-0024",
+          "created": true
+        }
+      }
+    },
+    {
+      "name": "create-controlled-lifecycle",
+      "result": {
+        "status": 200,
+        "data": {
+          "ver": "v2026.11.40",
+          "version": 1
+        }
+      }
+    },
+    {
+      "name": "save-action",
+      "result": {
+        "status": 201,
+        "data": {
+          "targetId": "atomic_lifecycle_verify",
+          "ver": "v2026.11.41",
+          "crId": "CR-0025",
+          "created": true
+        }
+      }
+    }
+  ],
+  "backendTestsRun": false,
+  "fixture": {
+    "ontologyId": 10,
+    "actionId": "atomic_lifecycle_verify",
+    "objectType": "ReliabilityDeviceView",
+    "objectId": "1",
+    "systemId": "EXT-N03",
+    "lifecycleVersion": 1,
+    "actionVersion": "v2"
+  },
+  "passed": true
+}

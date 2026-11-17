@@ -9,7 +9,7 @@
 ## 0. 给 AI 的硬规则（先读这一段）
 
 1. **不要直接连接业务数据库或平台数据库来读数据。** 运行时只走本指南中的 HTTP API 或 MCP。平台只查询已经登记、发布、绑定并授权的对象。
-2. **每个业务请求都必须带 `X-Ontology-Id`。** 它是最小工作空间边界；省略时默认 `1`，但生产集成必须显式传。
+2. **每个业务请求都必须带 `X-Ontology-Id`。** 使用实际选定的工作空间编号，缺失上下文时返回 `ONTOLOGY_CONTEXT_REQUIRED`。
 3. **机器调用使用 Bearer API Key。** 人类浏览器使用登录 Cookie；API Key 形如 `rg_live_...` / `rg_test_...`，一个密钥只应授予完成本集成所需的最小 scope。
 4. **动作执行必须带 `Idempotency-Key`。** 同一个键重复提交只应产生一个执行记录。不要把“已提交”当成“已成功”，必须查询 `runId`。
 5. **MCP 的动作工具只按动作策略执行。** `auto` 可能直接执行，`confirm` 只生成待人工确认的记录，`suggest` 不导出。问数（`qa_ask`）永远只给建议，不执行。
@@ -23,12 +23,130 @@
 
 ## 1. 系统模型
 
+### 通用本体运行边界
+
+通用目标按当前本体的对象、关系、指标、函数、动作、规则、事件及流程定义运行。执行配置接受任意领域标识，新配置使用通用合同。领域名称作为元数据保存，能力选择依据实际资源定义。工作台使用当前工作空间或明确选择的工作空间，首页进入智能助手。
+
+动作修改字段由受控来源绑定及已发布属性映射决定。数据质量检查保存明确字段，类型名称与编号均不提供默认业务字段。外部系统适配器使用 `{ontologyId}/{systemCode}` 配置，事件路由使用 `{ontologyId}/{eventType}/{subscriber}` 配置，静态内部事件令牌使用按本体配置的 `RENGU_INTERNAL_EVENT_TOKENS`。机器入口优先使用 Bearer API Key。
+
+历史任务保留原合同、操作编号及回执。新任务及模型发现合同使用通用能力，旧应用工具仅用于明确保存的兼容任务。改动范围、配置兼容事项和待授权验证见[通用本体边界改造记录](26-11-17-generic-ontology-boundary.md)。
+
+旧执行历史的无工作空间键编码通过 `RENGU_LEGACY_UNSCOPED_ONTOLOGY_IDS` 显式配置。新安装默认使用带工作空间的编码，已有环境保持历史编码与原回执对应，调整该配置前核对原事件及动作编号。
+
+### 本体所有者
+
+2026-11-17按单账号使用场景调整所有者权限。已登录账号创建本体后成为所有者，自动拥有该本体内的构建、读取、计算、执行和发布能力。角色范围及治理用途对成员按配置生效，所有者通过实际本体成员身份直接使用。
+
+当前本体接口返回本体有效功能权限及平台权限，前端使用对应能力入口。用户密钥遵循声明的作用域及白名单，服务账号使用服务角色。平台共享管理使用平台身份。源码、验证状态及正常使用核对步骤见[所有者默认权限记录](26-11-17-owner-default-access.md)。
+
+### 大本体规模适配
+
+2026-11-16新增 `qa_0085_ontology_scale` 迁移及规模热点改造源码。对象候选批量读取，当前事务内复用有序权限推导，来源指纹使用目录版本和绑定摘要，事实依赖增加类型敏感选择索引及 SQL 集合失效。目标消费者按连接池预算有界并发，并保留本体扫描位置和独立维护循环。默认目标步骤并发配置为4。
+
+首次绑定装载改为批量读取 RLS、策略、唯一索引和只读授权。容量验收尚未执行，当前没有实测容量保证。版本影响、配置、剩余开销及正常业务验收矩阵见[大本体规模适配记录](26-11-16-large-ontology-adaptation.md)。
+
+### 复杂方案推演
+
+2026-11-16 新增版本化动作 `simulation` 合同及平台迁移 `semantics_0082_simulation`。方案验证扩展固定版本本地纯函数、临时对象存在性、关系变化、完整有限集合、时间包络和外部结果情景。方案内结果依赖使用 `$plan`，实际执行解析为原已完成步骤的真实证据。条件化结果使用 `conditional` 并保留情景及假设。
+
+动作类型页提供“推演合同”，目标详情提供情景与时间安排。15秒后终止推演进程。远程函数只接受已提供且符合输出合同的证据。流程耗时只汇总已发布合同，未声明的内部等待保持无法核验。支持范围、预算及真实使用验收步骤见[复杂方案推演记录](26-11-16-complex-plan-simulation.md)。
+
+### 持续维护本体事实
+
+2026-11-16 新增持续维护源码及平台迁移 `semantics_0081_facts`。通过业务条件页的“持续维护”配置当前身份、本体和数据用途下的已发布条件维护，使用原消费者分批覆盖对象并按依赖重算。事实及依赖持久化，读取时重新检查有效期、定义和权限。普通问答及目标新增 `read_condition_facts`，MCP 新增 `condition_facts`；业务验收继续独立读取。
+
+补充来源组合变更会撤回仍在有效期内的旧判断，单字段等值指标改为选择器依赖。来源事件完整性、其余聚合口径及真实验收步骤见[持续事实维护记录](26-11-16-persistent-condition-facts.md)。
+
+### 构建助手统一对话
+
+2026-11-17补充对象邻域探索、普通问答关系遍历、目标两端依赖和构建需求覆盖。构建计划保存具体问题与对应步骤，保存后从原服务读回定义，结构错误在原轮次内修正。构建合同及交接需要平台迁移 `auto_ontology_0086_coverage`、`auto_ontology_0087_handoff`，本机已通过项目迁移入口完成两项升级，功能测试及页面验收待授权。设计依据、实际覆盖及后续真实用户验收见[智能助手与构建助手改进记录](26-11-17-ontology-assistants.md)。
+
+后续补充两助手共享的对象工程检查，覆盖主键、发布、字段和读取来源。普通问答及目标使用 `inspect_readiness`，构建对话使用 `inspect`，构建读回结果包含 `engineering`。配置就绪和真实数据验证分别记录。普通问答增加重复调用收敛及可分页恢复的证据索引，历史构建阶段编号可直接用于重新读取当前定义。
+
+`POST /assistant/conversations:from-answer` 接受 `{sessionId,turnId}`，`POST /assistant/conversations:from-goal` 接受 `{taskId}`，从本人原记录交接工程补齐事项。服务端保存原问题与稳定消息标识，客户端重复发起会取得同一对话。`POST /assistant/plans/{code}:verify` 接受 `{lockVersion,readData}`，重新核对本阶段定义，明确指定 `readData=true` 时额外读取对象记录。上述入口沿用当前本体及真实用户身份。
+
+2026-11-15新增当前本体范围的统一构建对话，使用、构建和管理页面共享同一入口。`POST /api/ontology/v1/assistant:chat` 按需搜索与读取定义，支持解释、构建及原计划修订。阶段最多20项，覆盖条件、流程和来源映射适配。源码范围见[构建助手改造记录](26-11-15-build-assistant-conversation.md)。
+
+2026-11-16整体保存接入持久后台作业。`POST /assistant/plans/{id}:submit` 使用 `{lockVersion}` 和稳定 `Idempotency-Key` 提交，API 消费者逐项通过原定义服务保存。关闭浏览器后可继续推进，进程中断后保留原检查点。连接池等待不把作业标成失败。原 `:apply` 合同保留。进度、取消、同作业恢复及分页历史见[后台构建作业](26-11-16-background-build-jobs.md)。需要平台迁移 `auto_ontology_0083_build_jobs`。
+
+2026-11-16补充构建会话长期保存源码及迁移 `auto_ontology_0084_conversations`。页面使用 `/assistant/conversations` 和 `/assistant/conversations/{id}/messages`，服务端保存全文、顺序及跨阶段计划关联。用户问题在模型开始前提交，生成中断后用原 `requestId` 继续。支持分页历史、重命名、删除和按需查找早期原文。旧标签页仍存在的缓存可导入。原 `/assistant:chat` 保持兼容。实现、待授权验收及无法重建的旧缓存范围见[长期保存记录](26-11-16-build-conversation-persistence.md)。
+
+### 智能助手与执行模式
+
+2026-11-17新增普通问答与构建对话共用的后台消息队列。`/api/qa/v1/assistant-queue` 接收 `{channel,conversationId?,message,requestId,mode}`，返回持久队列记录。消息按会话顺序处理，运行中的目标、审批或外部等待通过原任务继续。过程记录提供实际步骤及公开方案摘要，完整记录可分页查询。平台迁移 `qa_0088_assistant_queue` 已应用，功能及页面验收待用户授权。
+
+2026-11-15后续重构统一导航、表单和工作区排版，保留指定品牌蓝及海军蓝色板。问答正文13px，时间及详情作为12px辅助信息；办公、条件和账号管理采用分区工作流。实际服务链路、色值锁定、页面范围及回归见[平台界面重构验收](26-11-15-platform-interface-rebuild.md)。
+
+聊天以回答为主，业务操作使用“审批模式”和“自动模式”。内部模式值继续为 `plan/auto`。查询和纯计算可直接处理，审批模式的业务写入先展示具体操作，自动模式按目标授权及已发布策略执行。原运行详情、事实和验收证据通过独立详情入口查询。
+
+工作台新事项使用 `goalMode`；当前事项修订仅在用户主动选择时携带可选 `revisionMode`。已明确的只读及审批要求仍参与当前事项检查，独立新事项重新解释其授权。缺少操作范围时直接进入业务对象选择并保留原任务及累计预算。会话使用唯一编号，任务关联核验实际会话和已保存消息。实际页面、模式、兼容及清理记录见[聊天体验验收记录](26-11-15-chat-experience-rebuild.md)。
+
+### 动作效果与方案验证
+
+目标规划会使用已发布条件、动作字段效果和生命周期合同，对有明确状态模型的步骤执行独立方案验证。`GET /api/qa/v1/goals/{id}/plan-validation` 提供当前本人目标的只读验证结果。结果为 `valid/invalid/unverifiable/unsupported/timeout`，携带版本、时间、失败原因及预计变化，实际执行仍使用原动作和流程服务。
+
+业务目标的 `wait` 决策用于等待数据变化，固定条件和累计预算保留，相关事件可在原目标内唤醒核验。原标准与方案补充条件合并处理。实际页面证据、HTTP生命周期兼容和当前范围见[方案验证实施记录](26-11-15-plan-validation-implementation.md)。
+
+### 统一业务条件（0080，分批实施）
+
+2026-11-15新增 `conditions` 能力类型，可通过现有资源发现服务取得编号及固定版本。正常登录可在“构建 → 规则与自动化 → 业务条件”维护定义。`POST /api/ontology/v1/business-conditions/{id}/evaluate` 使用 `{version:整数,objectId}` 核验实际对象，机器调用要求 `objects:read` 及当前本人相应页面/对象权限。MCP工具为 `condition_evaluate`。返回真假、未知或冲突、来源、定义版本及观察编号，缺少证据时保留无法核验状态。
+
+支持属性、逻辑组合、条件引用、固定指标口径及完整关系数量/存在性。属性合同可绑定动作、规则与生命周期，目标验收可引用固定业务条件。数据变化使相关观察失效，历史结果保留。实现、实际页面证据和后续计划见[统一语义实施记录](26-11-15-semantic-runtime-implementation.md)。
+
+### 民用目标统一循环（0073–0079，核心民用链路已验收）
+
+2026-11-14后续增加目标相关的可执行状态机制：新目标 `worldVersion=2` 先观察固定验收条件，仍须处理请求中的计算/流程工作，派发前检查真实操作条件，步骤完成后独立观察效果再推进；未知、未满足和已证实分别保存。普通问答可只读检查已发布动作的条件及预计效果。最新代码已重载，实际结果和未验收边界见[可执行本体记录](26-11-14-ontology-grounded-runtime.md)。已删除绑定可用 `GET /goals/triggers?retired=true` 查询本人历史，原回执接口继续有效。
+
+本轮代码将办公维修和资产盘点接到既有任务、函数、动作、流程与事件服务。2026-11-15已完成当前平台的双账号返修闭环、盘点原流程与持续采样、异步在途跨进程恢复和取消、事件合并后的最新状态报告、多源续问及历史缺失处理。新目标另保存 `requirementContractVersion=1`，固定用户要求的计算/流程及成功证据；读取和报告不扩大写入范围。实际证据与未承诺的容量边界见[收尾记录](26-11-15-capability-goal-loop-closeout.md)，迁移历史见[实施台账](26-11-14-capability-goal-loop-implementation.md)。
+
+- 新页面 `/use/business-goals` 管理目标、执行范围和事件绑定；办公新目标在该空间启用统一运行时后使用新合同，旧 `officeGoal` 任务保持原解释器。
+- `GET /api/ontology/v1/meta/resources?q=...&kind=...&cursor=...` 返回当前本人获授权候选；`GET /meta/resources/{kind}/{code}?path=...&offset=...` 按需读定义。完整 `/meta/capabilities` 继续兼容，机器发现仍须 Bearer `meta:read` 和本体头。
+- `PUT /api/qa/v1/goals/profile` 由空间所有者在独立民用空间配置动作、规则、流程及可修改对象类型。`POST /goals` 使用本人会话、本体头、稳定幂等键；`mode=plan|auto`，`deliverable=business|report`，`scope` 固定对象编号或集合版本，`acceptance` 保存结构化完成条件。
+- Plan 可读取和纯计算，业务写入方案等待审阅；Auto 在当前目标授权与已发布策略内推进。报告交付、方案待审阅、目标经独立验收达成分别记录；不将本目标模式延续为其他新事项的永久限制。
+- 新工具适配指标、同步/异步函数、接口、历史/分页/聚合/关系读取、规则评估与效果、动作、原流程运行。等待保存原 `jobId/runId`，恢复不新建资源；结果未知保留原记录并进入核对状态，取消未确认不显示为已取消。
+- `/goals/triggers` 提供绑定的增删改查，`/{id}/receipts` 查询处理记录。绑定执行身份为创建者，每次触发检查当前身份、权限、定义和版本。事件消费使用独立已处理标识，不能用序号游标假设事务提交顺序。
+- 办公资产和工单变更与 outbox 同事务保存。内置 `office.asset.changed` 与 `office.ticket.changed` 由业务服务发出；不能通过外部事件接口伪造。外部事件仍按原正式 schema、`eventId` 和凭据入口写入。
+- 多人登录与凭据管理：密码仅保存哈希，首次登录要求更换初始密码；重置或停用撤销会话，存量用户不自动获得凭据或权限。双账号实际协作、非受派人员反馈拒绝、重置/停用撤销原会话已验收；临时账号已停用。
+
+持续达标按实际采样证据计算，采样中断标记无法核验并重新计时，不证明未观察间隔内的全部状态。台账核验也不等于实物设备已经修复或清点。
+
+### 独立办公维修 Plan/Auto（0072）
+
+已实现范围是办公打印机、电脑、投影与会议屏的维修工单。通过独立工作空间、本人权限和固定工具白名单隔离，不向1030或其他既有业务本体开放自主执行。首次使用从 `/use/office-maintenance` 创建独立空白空间；已有对象或动作定义的空间不能安装该应用。
+
+- 能力声明位于 `GET /api/ontology/v1/meta/capabilities` 的 `applications.officeMaintenance`，包含固定操作说明、目标输入schema和方案schema。该应用使用本人登录会话；不把服务账号、机器密钥或模型输出当作人工维修、验收身份。
+- `POST /api/qa/v1/office/goals` 带本体头和幂等键。正文包含 `goal`、`mode: plan|auto`、`assetIds`（最多3台）、`outcome: assigned|closed`，以及可选 `preferredAssignee`。目标范围与核心完成标准由请求固定，模型不能缩减。
+- Plan读取当前范围并生成带依赖的方案，停在 `plan_ready`，不建立工单。`POST /office/goals/{id}:approve` 必须带当前任务版本和planHash；设备/工单在规划后变化、任务暂停/取消或方案过期时拒绝旧批准。批准后的方案需要改变时重新审阅。
+- Auto生成方案后，在固定白名单内自动执行建单、指派、提高优先级及验收后关单。已知版本或状态冲突最多自动重新规划一次，原步骤与回执保留。不能执行外部地址、任意对象、SQL或通用动作工具。
+- 实际维修反馈、验收通过/拒绝由本人会话调用 `/office/tickets/{id}/feedback`，带版本和幂等键。反馈和目标唤醒在同一事务保存；重复反馈请求只返回原回执，不重复唤醒或消费目标预算。暂停期间的反馈保留，继续任务时重新观察。AI没有这些人工反馈工具。
+- 办公操作返回runId，可通过 `/office/operations/{runId}` 查询持久成功回执。建单与回执同一数据库事务，且同一设备最多一个在办工单；网络恢复使用原键核对，不用新键重发。验收结果通过另一步读取实际工单记录判定，不根据模型总结宣布成功。
+- `/office/assets`支持登记、版本化编辑和可恢复归档；有在办工单时不能归档。成员、工单、目标和回执均受当前工作空间及功能权限约束。
+- 验收逐台核对方案承诺的维修人和优先级，不能用“已有任意维修人”代替指定人。成员目录只返回当前空间启用的 owner/editor，且同时满足智能助手查看、动作中心管理权限；批准方案和实际派工时重新检查。新凭据管理代码已补充，并核对账号是否开通；多用户权限检查不等于多人实用验收。
+- 模型人员发现按20条分页，可用持久化 `office_members` 步骤搜索姓名/编号和读取下一页，不把首页之外的人当作不存在；每轮最多6次查询，结果进入原任务记录，重新规划时重新发现。前端 `/office/members?q=...&page=...` 使用同一权限过滤。
+- `/office/status.runtime` 返回当前空间可执行队列的心跳、暂停状态和本人任务计数；`online` 只表示消费者心跳有效，`ready` 还要求空间未暂停。只读消费者和其他空间消费者不计为可执行后台，超过65秒没有心跳按离线显示。离线时目标可以排队，不谎报已开始执行。
+- 办公页面在运行中每4秒更新，空闲时每20秒更新状态；连接失败时清除旧在线标识，恢复后自动清除加载错误。工单列表的 `rejectionReason` 从已保存回执取得最近一次未通过原因，仅在返修中展示；原维修报告和回执保留，重新提交、验收通过后可继续原目标。
+
+默认最多9个计划步骤，保留现有模型/工具/读取预算；30分钟计算期限在等待人工补充、维修或验收时暂停，继续时使用剩余额度。该能力核验的是工单及人工确认记录，不等同于检测真实硬件是否修好。[本地实测与使用方式](26-11-11-unified-workbench-verification.md#2026-11-12-独立办公维修-planauto-交付)
+
+### 数据质量目标与事件触发（0071）
+
+数据质量目标支持1至12条当前正式关系。服务端固定检查范围与验收条件，逐项调用既有受控关系检查器，保存来源证据；AI只解释质量统计和数据维护建议，不决定验收是否通过，不接收原始对象行或事件载荷。此功能属于数据质量核查，不是任意业务目标的通用Auto执行。
+
+- 本人登录创建：`POST /api/qa/v1/quality-goals`，带 `Idempotency-Key`、`X-Ontology-Id`，正文为 `{"relationIds":["能力目录中的关系编号"],"requireClean":true,"requireStreaming":false,"timeBudgetMinutes":30}`。编号应先通过元数据目录或 `/quality-goals/resources?section=relations&q=名称` 发现。运行时限可选1–120分钟，原请求未传此字段时仍为15分钟，保证原幂等请求兼容。
+- `requireClean`要求没有错误级质量问题；关闭时验收要求是完成检查并报告实际问题。`requireStreaming`要求镜像证据具备正常CDC流状态，不代表零延迟或跨源原子快照。
+- 返回原任务ID，继续用既有 `/api/qa/v1/tasks/{id}` 查询、暂停、恢复或取消。`state=completed`表示本轮处理结束；业务验收以 `acceptance.status`及逐项证据为准。报告已交付与目标达成分开记录。
+- 创建事件配置：`POST /quality-goals/triggers`，在上述正文增加 `name`、`eventType`、`enabled`，同样使用幂等键。本人通过GET列表、PUT版本化编辑、POST `/{id}:pause`暂停、DELETE版本化移除；`/{id}/runs`分页查询事件与任务对应记录。配置由当前本体可编辑成员本人维护，外部生产方继续使用原事件入口和Bearer密钥，不冒充登录身份。
+- 仅选择检查关系端点上正式发布的数据同步或外部事件；实时校验用户权限、正式版本及受控来源。暂停、修改或恢复配置从新事件开始，不重放旧事件。事件与任务在同一事务内记录；重复扫描不会重复派发。事件突发合并到尚未开始的同范围任务，开始读取后到达的变化形成后续任务。
+- 来源暂未就绪时保留等待记录，最多等待15分钟再明确阻断。对象删除事件仍可检查已授权的完整关系范围，不要求被删除行继续存在。版本或权限变化停止派发，重新核对配置后再启用。
+
+数据质量目标对平台PostgreSQL表及关系型镜像使用同一只读快照内的完整聚合核查，不再受单对象200行限制；返回完整计数及每类最多20个异常身份样例，原始全量数据不进入Python或模型。文本/整数类型、空白、大小写、基数和来源完整性继续核验。非共享本地快照来源保留原有界读取方式并明确超限；普通问答及旧固定核查的200行合同未改变。累计读取/工具/模型预算仍保留，长质量核查定期续租但不延长用户设置的截止时间，暂停/权限变化会停止运行。部署与本次实测见[维护及目标闭环验收记录](26-11-11-unified-workbench-verification.md#2026-11-12-数据质量目标规模与运行时限接续)。
+
 一次集成涉及以下对象：
 
 | 概念 | 含义 | 对 AI 的接口 |
 |---|---|---|
 | 工作空间 / 本体 | 一个独立的业务语义空间，数字编号如 `6`；名称“1030”不是编号 | `X-Ontology-Id` |
-| 数据连接 | 一个只读来源连接（达梦、PostgreSQL、MySQL、金仓、Elasticsearch 等） | `/api/data/v1/datasources` |
+| 数据连接 | PostgreSQL、MySQL、达梦DM8及Elasticsearch来源连接，类型从当前元数据接口读取 | `/api/data/v1/datasources` |
 | 对象类型 | 业务实体（如平台实例、探测事件） | capabilities `objects[]` |
 | 属性 | 对象字段，带 API 名、类型、主键/标题/维度标记 | capabilities `objects[].properties[]` |
 | 共享属性 / 对象接口 | 多种具体对象通过显式字段映射复用属性合同与通用规则，不合并对象身份 | capabilities `sharedProperties`、`interfaces`、`objects[].interfaces` |
@@ -195,6 +313,7 @@ X-Ontology-Id: 6
 - 对象用 `objects[].id` 作为 `objectType`。
 - 指标用 `metrics[].id`；`trialReady:false` 的指标不能直接查询。
 - 动作参数来自 `actions[].params`，动作目标对象类型来自 `actions[].object`。
+- 动作的 `desc`、`conds`、`writeback` 为受控定义声明，不证明本次条件已通过、业务效果已发生或目标已达成；结构化执行映射与 Webhook 地址不在这些摘要中展开。
 - 事件只导出 `ingest.accepting:true` 的外来源类型；载荷字段和必填项来自 `events[].payload`。
 - 若某分节无权限，目录里可能没有该键或出现在 `omitted`；不要假设所有分节都存在。
 
@@ -224,7 +343,13 @@ Content-Type: application/json
 }
 ```
 
-支持类型：`PostgreSQL`、`达梦 DM8`、`人大金仓 KingbaseES`、`MySQL`、`Elasticsearch`、`ERP`。达梦和ES默认 `ssl:false`，其余类型默认 `ssl:true`；正式HTTPS部署仍须开启TLS并验证可信证书。ES的 `database` 表示索引范围，默认 `*`，默认端口9200；技术schema固定为 `elasticsearch`。
+当前可新建的连接类型从 `GET /api/data/v1/datasources/meta` 的 `types` 获取，包含 `PostgreSQL`、`达梦 DM8`、`MySQL`、`Elasticsearch`。金仓和ERP历史类型保留查询与维护，新建及切换进入这两种类型由服务端拒绝。金仓原有PG协议别名尚缺专用适配和端到端验收。
+
+当前能力范围、历史兼容与实际界面核验见[数据源能力清理记录](26-11-15-database-support-visibility.md)。
+
+达梦和ES默认 `ssl:false`，PostgreSQL和MySQL默认 `ssl:true`。达梦TLS身份校验当前尚不可用，启用TLS的连接会明确失败。ES的 `database` 表示索引范围，默认 `*`，端口默认9200，技术schema固定为 `elasticsearch`。
+
+同步镜像及CDC仅适用于达梦DM8和MySQL。PostgreSQL业务读取使用应用同库受控授权，ES使用原生读取。PostgreSQL和ES的新连接采用手动方式，当前同步入口按实际能力显示。达梦表单中的Oracle、SQL Server等项目属于DM兼容模式，库类型仍为达梦DM8。
 
 保存连接：
 
@@ -534,6 +659,7 @@ Content-Type: application/json
 {
   "objKind": "PltPlatform",
   "objId": "DDG-101",
+  "expectedTypeVersion": "v3",
   "params": {"ddg_id": "DDG-101", "heading_deg": 90}
 }
 ```
@@ -541,6 +667,8 @@ Content-Type: application/json
 - `objKind` / `objId` 是目标对象类型和业务编号，不是数据库主键。
 - `params` 按 `actions[].params` 的 API 名填写；必填参数缺失会返回 `422`。
 - `Idempotency-Key` 必填；同一键重复请求返回同一个执行记录（HTTP 200 而不是 201）。
+- 幂等键为 1–80 位字母、数字、下划线或连字符，作用域为本体与绑定主体；同主体密钥轮换后可继续使用原键。重复请求保持原动作、目标、参数和期望版本；内容不同返回 `409 IDEMPOTENCY_CONFLICT`。JSON 对象键重排不视为内容变化，数组顺序及布尔、数值、字符串类型变化仍算冲突。
+- `expectedTypeVersion` 从当前能力目录的 `actions[].version` 获取。新执行与锁定的当前定义版本不符时返回 `409 ACTION_DEFINITION_VERSION_MISMATCH`，不会创建运行。已有原键且内容及原版本相符时返回原记录，不重新执行当前提交条件。旧 HTTP 调用可省略此字段以兼容，但不具备调用方期望版本保护。
 - 响应：
 
 ```json
@@ -576,6 +704,8 @@ X-Ontology-Id: 6
 ```
 
 直到状态变为 `成功` / `失败` / `结果未知` / `已对账`。`结果未知` 必须人工对账，不要自动重试。
+
+机器查询回执还包含当前权限允许的 `extRef`、`reconcile`、`failReason`、`unknownReason`、`dispatchPhase`、`localEffectsState` 和 `localEffectsError`；以对账结果区分外部成功与未执行，不把“已对账”单独解释为成功。查询仍校验动作类型白名单、本体、对象行及治理权限，不返回原始参数、内部复核快照或日志。
 
 ### 4.5 事件入站
 
@@ -644,6 +774,10 @@ Content-Type: application/json
 - 本地函数使用受限纯计算；同步远程函数只调用部署授权的计算服务。外部算法依赖部署在该计算服务内，业务写入走动作合同。
 - scope：`functions:invoke`；可用 `functionTypes` 白名单限制。
 
+本地函数机器 HTTP/MCP 调用使用明确的发布快照，严格校验有效入参（包括解释器补齐的默认值）与返回值，不将字符串转换为数值。`inputSchema/outputSchema` 与执行器共用受控类型合同，支持 JSON 基础类型、`Any`、可空联合、`Optional/Union`、数组、字符串键字典和标量 `Literal`（含对应 `typing.*` 拼法）。没有默认值的可空参数仍必填，显式 `null` 不等于省略；未注解按 `Any` 处理。
+
+`version` 传入明确发布号时使用该快照；旧 HTTP 请求不传时选择当前发布号后固定读取，不执行可变代码冒充历史版本。未知业务别名、`Decimal`、非 JSON 类型或缺失发布快照会明确报错；能力目录保留该函数元数据并以 `machine.unavailable` 说明原因，不导出其可调用工具，也不影响其他定义。试跑、规则函数和远程函数保留各自既有类型策略，未全局收紧。
+
 `runtimeMode=remote_job` 使用能力目录导出的 `machine.submit/status/query/cancel`，同步`:invoke`会返回`FUNCTION_ASYNC_REQUIRED`。异步提交为`POST /api/ontology/v1/functions/{code}/jobs`，携带稳定`Idempotency-Key`和`{input,version,kind:"api"}`。先保存返回的jobId，再用`GET /api/ontology/v1/function-jobs/{jobId}`读取状态与成功结果。未知时只查询原任务，取消须等待真实终态。丢失平台提交响应可用`POST /functions/{code}/jobs:lookup`与原`requestKey`恢复。长算法通过自动化函数步骤持久等待，成功后把`步骤.output`绑定给分支和动作。[部署、迁移与完整协议](26-11-07-function-jobs.md)
 
 ---
@@ -658,6 +792,8 @@ Content-Type: application/json
 - 协议版本：`2025-06-18`（兼容 `2025-03-26`、`2024-11-05`）。
 - 鉴权：入口要求 `meta:read` scope；每个工具再要求自己的 scope。
 - 每次请求独立，不使用会话头；所有请求都要带 `Authorization` 和 `X-Ontology-Id`。
+
+只读发现入口还包括 `GET /api/ontology/v1/workspaces/current`、`/releases/current`、`/link-types`、`/link-types/{id}`、`/functions`、`/functions/{code}` 和 `/functions/{code}/versions`。新签发的 `meta:read` 密钥仅获取安全的当前已发布定义投影，不包含关系质量样本、SQL、函数源码/示例、草稿或调用记录；函数详情与版本仍检查函数白名单。旧密钥的创建时权限快照不会自动扩大，缺页权限时按正常流程重新签发，不能借新路由扩大旧授权。函数执行继续要求 `functions:invoke`，安全元数据不授予执行权。
 
 ### 5.2 客户端配置模板
 
@@ -711,11 +847,12 @@ Content-Type: application/json
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 ```
 
-工具清单由三部分组成：
+工具清单包括：
 
 1. 问数专属：`qa_ask`、`object_query`、`metric_query`。
 2. 平台导出的动作工具：`action_*`，按动作 `api` 或 `id` 生成。
 3. 平台导出的事件/函数工具：`event_*`、`fn_*`。
+4. 原动作运行查询：`get_action_run`，只读原记录，复用机器 HTTP 查询权限。它不依赖当前动作是否仍可执行；动作改为只建议或下线后，符合当前权限的原运行仍可查。
 
 不要硬编码工具名；以 `tools/list` 为准。动作工具只在调用方有 `actions:execute`、动作在密钥白名单内、动作策略不是 `suggest` 时出现；事件工具只导出可入站的外来源类型。
 
@@ -740,9 +877,11 @@ Content-Type: application/json
 ```
 
 - 问数专属工具同时返回 `content[0].text` 和 `structuredContent`。
-- 平台导出工具（动作/事件/函数）把目标接口的 JSON 放进 `content[0].text`；调用方应解析文本 JSON。
+- 平台导出工具（动作/事件/函数/回执查询）把目标接口的 JSON 放进 `content[0].text`；成功返回对象时也带 `structuredContent`，调用方可使用结构化结果或解析文本 JSON。
 - 业务错误以工具结果 `isError:true` 返回（例如 `DATA_NOT_CONFIGURED`、`ACTION_POLICY_SUGGEST_ONLY`）；协议/权限错误返回 JSON-RPC error（`-32001` 表示 scope 不足）。
-- 动作工具由 MCP 按“调用方 + 工具 + 参数 + JSON-RPC id”生成 `Idempotency-Key`；不同 JSON-RPC id 可能生成不同的键。需要跨调用严格去重时，直接在应用层使用稳定的业务幂等键，或改调机器接口并自带 `Idempotency-Key`。
+- 动作工具支持可选 `idempotencyKey`，格式与机器 HTTP 一致，原样转为请求头。同一业务操作换 JSON-RPC 编号仍须复用原键；相同内容返回原运行，不把参数或版本拼入显式键。省略时保留旧的“调用方 + 工具 + 参数 + JSON-RPC id”算法，仅兼容原调用，不能保证跨新请求编号去重。
+- 新动作工具声明要求 `expectedTypeVersion`，从目录版本枚举取值；MCP 保留调用者传入的原版本，不擅自替换为最新版本。旧调用省略时仍兼容，保护边界与机器 HTTP 相同。
+- 有 `runId` 时调用 `get_action_run` 查询原回执。结果未知时停止写入；提交响应丢失时可经原 HTTP 动作入口携带原幂等键及原内容恢复，不换键重新执行。动作工具已下线且丢失 `runId` 时，本批未新增 MCP 按键查找工具；需由原 HTTP 入口恢复或人工对账。
 
 ### 5.5 用 MCP 完成一次“查 + 办”
 
@@ -750,11 +889,66 @@ Content-Type: application/json
 1) tools/list
 2) tools/call qa_ask {"question":"DDG-101 现在状态如何？"}
 3) tools/call object_query {"objectType":"PltPlatform","filters":{"platform_id":["DDG-101"]}}
-4) tools/call action_ddgTurn {"objId":"DDG-101","objKind":"PltPlatform","params":{"ddg_id":"DDG-101","heading_deg":90}}
-5) 解析返回的 runId；用 GET /api/ontology/v1/machine/action-runs/{runId} 查询最终状态
+4) tools/call action_ddgTurn {"objId":"DDG-101","objKind":"PltPlatform","expectedTypeVersion":"<目录版本>","idempotencyKey":"erp-turn-0001","params":{"ddg_id":"DDG-101","heading_deg":90}}
+5) 解析返回的 runId；tools/call get_action_run {"runId":"<原runId>"} 查询最终状态，或使用原机器HTTP查询
 ```
 
 注意：第 4 步的 `action_ddgTurn` 名称只是示例，必须以 `tools/list` 返回的名称为准。`confirm` 策略下它只暂存，必须人工确认。
+
+---
+
+### 5.6 平台持久只读核查（S6，真人会话）
+
+工作台使用 5.8 的统一自然语言入口；普通问答保持轻量，多步工作复用原持久任务。固定类型 `relationship-integrity-v1` 继续供既有调用和内部检查使用，按正式发布的直接等值关系，核查两端主键、关联键和悬空引用；此类型的 `goal` 是核查说明，执行范围由所选关系及当前读取模式确定，不解释自由文本过滤或任意目标。支持文本/整数键及 `1 : 1 / 1 : N / N : 1`，复杂谓词、函数、`via`、自关联和多对多明确拒绝。有界 AI 目标类型见 5.7。
+
+任务属于平台持久记录写入，只供真实登录 Cookie、当前本体 owner/editor 且有 `qa-workbench` 权限的成员使用；不导出为 MCP 工具，不向机器密钥开放新 scope。所有请求仍显式带本体，浏览器写入遵守原 Origin 校验。
+
+| 接口 | 合同 |
+|---|---|
+| `POST /api/qa/v1/tasks` | `Idempotency-Key` 为 1–80 位字母、数字、`_`、`-`；body 为 `{goal,relationId?,readMode:"current"}`。新建 201、原请求恢复 200；目标/输入不同则冲突 |
+| `GET /api/qa/v1/tasks` | 本人当前本体列表；`page/size` 分页，`requestKey` 查询原创建请求，不重新 POST |
+| `GET /api/qa/v1/tasks/{id}` | 读取原任务、版本、预算、步骤和证据；刷新或断连后使用此接口恢复 |
+| `POST /tasks/{id}:input`（同 QA 前缀） | `{expectedVersion,questionId,relationId}` 补充原待答问题；旧版本或旧问题拒绝 |
+| `POST /tasks/{id}:resume` | `{expectedVersion}` 继续原失败/阻断任务，重查当前权限及发布合同，不重置预算 |
+| `POST /tasks/{id}:cancel` | `{expectedVersion}` 停止后续读取，保留已提交检查点；迟到结果受原领取令牌围栏拒绝 |
+
+返回 `id/version/state/question/steps/budget/conclusion/error/evidenceUnavailable`。状态为 `queued/running/waiting_input/blocked/budget_exhausted/completed/failed/cancelled`。`completed` 表示核查报告已交付；是否发现数据问题看结果 `summary.status`、`findings` 和来源警告，不能直接解释为数据健康或业务目标已达成。
+
+预算固定为最多 8 次逻辑对象读取、每次最多 200 行、首次领取起 15 分钟。一次逻辑读取包括计数和受限明细；预算在发送读取前持久预留，失败、中断及恢复不退还或归零，等待不延长已经启动的期限。超过行数不能截断后冒充完整结果。缺关系输入等待补充；缺绑定、部分镜像、明文/行级权限不足、缺实际来源证明或正式合同变化明确阻断。首批完整性结论要求两端完整可见，不能把不可见目标算作孤儿。
+
+镜像须明确完整发布、删除对齐、无基线待处理，并有真实数据版本与绑定签名。完整但 CDC 重连的捕获数据可以核查，必须保留实时新鲜度未知警告。当前模式不支持 `asOf`；历史读取未实现于该任务类型，不会回退当前值冒充历史。关系检查在一个逻辑读取中重读两端，检查点恢复不复活旧 PG 事务或 ES PIT；独立外部来源仍不是全局原子快照。
+
+需配套增量迁移 `qa_0068_read_tasks`、前后端代码及独立入口 `python -m app.modules.qa.task_worker`。`--once` 为一轮领取，每个任务完成一个完整检查点；正常三检查通常需要三轮。API 不自动启动该 worker，也未新增服务守护或运维监控配置。本体后台暂停时不得新建或继续推进，原记录查看及取消仍可用。部署和真实环境迁移须单独授权；用户已批准的实际实例见后文真实启用记录，不重复迁移。
+
+任务表或当前必需列尚未安装时，各任务入口在真人权限检查后返回 `503 QA_TASK_SCHEMA_NOT_READY`，请管理员审核对应增量迁移；接口不会自动建表或弱化权限。页面“重新检测任务服务”只发 GET，保留原目标与恢复 key，不重发未知创建请求。
+
+### 5.7 有界 AI 目标任务（真人会话，隔离试点已验）
+
+同一任务入口增加 `taskType:"goal-agent-v1"`，`goal` 表示用户目标与约束，`relationId` 可作真实关系线索；不传 `taskType` 继续采用原固定类型。默认 `allowActions:false`。模型仅在当前授权目录和已提交观察中选择受支持的检查、字段读取、询问或结论；服务器拒绝未知工具、自由 SQL/代码、未授权字段、伪造证据和无真实同类型目标读取依据的动作建议。直接问答仍不创建任务。
+
+AI 类型累计最多 12 次模型物理请求、12 次工具/嵌套函数派发、24 次实际对象逻辑读取，每次最多 200 行；首次领取后 15 分钟与原 3 分钟租约保持。JSON 回退、一次有界格式修正、嵌套动作条件读取和恢复均先持久扣预算，不重置；固定关系类型仍限 8 次读取。现只支持当前数据，不把缺失历史回退成当前。
+
+新增接口沿用 `/api/qa/v1/tasks/{id}` 前缀：`:message` 传 `expectedVersion/clientMessageId/text/mode`（普通 `followup` 或绑定当前 `questionId` 的 `supplement`）；`:revise` 传完整新 `goal/allowActions` 及版本、消息编号；`:pause` 传当前版本。重复消息内容不同冲突，普通追问不改变目标或授权；明确修订保留历史，原确认失效。
+
+显式允许建议后，模型也只能先提出待人工确认操作。`:confirm-action` 绑定原 `proposalId/digest/expectedVersion`，保存原运行后才复用既有动作内核；`:action-status` 只查询原运行。每次执行仍核对当前定义、策略、权限、参数与提交条件。状态增加 `paused/waiting_confirmation/waiting_action/unknown`。`UNKNOWN` 停止依赖步骤，仅用原 `runId` 查询或对账，不允许通过独立重提或新任务、新键绕过。
+
+`completed` 表示结论已交付；`report_ready/goal_verified/not_met/unverifiable` 分开表达报告、独立已核验、未达成和无法核验。成功回执不能代替后续受控读取，部分可见不能报告全量完成。输入、模型输出或工具结果出现常见 API Key/Bearer 凭据形态会拒绝持久化和模型传递；调用方仍必须主动去除所有秘密，不能把形态检查当作完整敏感数据识别。
+
+新增迁移 `qa_0069_goal_agent`、`qa_0070_goal_read_budget`，沿用同一独立 worker，未增加新机器 scope 或代理框架。只有合成场景完成受控动作验收，真实业务部署、历史读取、生产动作及实时仿真没有据此通过。完整接口、隔离初始化、模型重复用例、停止和回退见[闭环试点复验说明](26-11-11-ai-workbench-pilot-verification.md)和[交接台账 r6](26-11-10-ai-workbench-handoff.md)。
+
+正常运行使用 `python -m app.modules.qa.task_worker`（或 `make task-worker`），处理所有未暂停本体，支持查证、建议、具体确认后的执行与核验。权限、发布版本、提交条件、幂等和有效确认继续在原业务引擎检查。`--ontology <编号> --read-only` 仅为有意限定的维护/排障模式，不领取已确认的执行步骤，不能把它当作完整工作台的部署方式。此前本体 6 的限定试点记录保留作历史证据，不作为当前产品使用要求。
+
+### 5.8 统一自然语言入口（真人会话）
+
+`POST /api/qa/v1/workbench/dispatch` 接收 `{message,clientMessageId,sessionId?,expectedHead?,taskId?,expectedTaskVersion?,questionId?}`，在一次请求内复用现有直接问答或持久任务，不要求用户先选模式、关系或建议开关。真实模型依据当前消息、会话限制与原任务决定回答、开始查证、澄清、补充、追问、修订、暂停、继续或取消；后端仍独立校验当前权限、目录、证据、原版本与预算。此接口不接受确认或执行指令，不能代替具体操作的授权。
+
+同一 `clientMessageId` 重放必须保持原内容；响应未知只用 `GET /workbench/requests/{clientMessageId}` 查原请求，不能新建会话、换请求号或重置任务预算。`GET /workbench/history` 提供统一分页历史，`GET /workbench/sessions/{sessionId}` 提供原会话、关联任务和当前游标。所有入口仅供真实登录 Cookie 使用，显式本体、Origin、拥有者及页面权限边界不变，不新增机器 scope。
+
+明确的目录候选选择绑定原 `questionId`、任务及版本后直接补充原任务，不再用模型重新猜点击含义；未知/同名候选仍须澄清。复制原目标另建核查仅允许原事项已完成且用户明确重查；未完成、受阻或预算耗尽的事项不能借此重置进度和预算。
+
+新入口使用 `confirm-required` 建议模式：用户直接表达业务需求，无模式或建议开关。明确“这次只查不改”仅约束该事项；独立新事项不继承旧限制。先查再处理时自然语言更新目标并准备具体操作，不要求用户说“解除只读”。“只告诉结果”“简短回答”仅是输出偏好。建议有可用动作且权限允许时，通过具体确认卡绑定 `proposalId/digest/expectedVersion`；动作按原幂等键、原 `runId` 查询并独立核验。旧 Task API 未显式使用新建议模式时，保留 5.7 的原合同。
+
+统一入口不新增表或迁移，依赖已有 0068–0070。配套正常任务 worker 必须运行；只有维护模式 worker 时，界面上的确认不会被其消费，这属于运行配置不完整，应由维护者修复，不能要求用户改变业务提问。实际验证与历史未覆盖项见[统一入口复验记录](26-11-11-unified-workbench-verification.md)。
 
 ---
 

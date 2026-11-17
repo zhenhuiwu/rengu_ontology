@@ -8,6 +8,10 @@ import ts from 'typescript';
 
 // Execute the actual page and pagination composable with a memory router; no network or DOM.
 const require = createRequire(import.meta.url);
+const auditPage = readFileSync(new URL('../src/pages/admin/AuditLog.vue', import.meta.url), 'utf8');
+assert.match(auditPage, /aria-controls="audit-filter-panel"/);
+assert.match(auditPage, /@click="selectedRecord = record"/);
+assert.match(auditPage, /<dd>\{\{ selectedRecord\.target \}\}<\/dd>/);
 const calls = [];
 const exports = [];
 const context = vue.reactive({ ontologyId: '1' });
@@ -34,6 +38,7 @@ function load(path, sfc = false) {
   return module.exports;
 }
 mocks['./useAdaptivePageSize'] = load('composables/useAdaptivePageSize.ts');
+mocks['@/composables/useAdaptivePageSize'] = { useAdaptivePageSize: () => ({ size: vue.ref(10) }) };
 mocks['@/composables/usePagedQuery'] = load('composables/usePagedQuery.ts');
 mocks['@/composables/useDebouncedRef'] = load('composables/useDebouncedRef.ts');
 const page = load('pages/admin/AuditLog.vue', true).default;
@@ -70,5 +75,8 @@ assert.equal(state.searchKw, 'alice', 'Export check must occur before the list d
 assert.equal(exports[0].kw, 'bob', 'Export must use the latest typed search immediately');
 state.kw = ''; await state.onExport();
 assert.equal(exports[1].kw, '', 'Export must immediately use a cleared search');
+state.selectedRecord = { id: 'original-record', time: '2026-11-15 10:00:00', actor: 'Alice', action: '更新', target: '原本体中的对象完整名称', ip: '127.0.0.1', result: '成功' };
+context.ontologyId = '3'; await flush();
+assert.equal(state.selectedRecord, null, 'Switching ontology clears the original audit detail');
 app.unmount();
 console.log('PASS: debounced search, one filter reset request, immediate paging, stale workspace response ignored, current search exported.');

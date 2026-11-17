@@ -12,7 +12,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 
 from app.core.config import get_settings
-from app.modules.admin.models import AuditLog, AuditResult
+from app.modules.admin.models import AuditLog, AuditResult, SysUser
 from app.modules.admin.repo import AuditCursor, insert_audit
 from tests.function_access_support import grant_fixture_roles
 
@@ -167,7 +167,8 @@ async def test_export_returns_job_and_writes_audit(client, users, authorized):
     job = r.json()["jobId"]
     assert job.startswith("EXP-AL")
     row = await users.scalar(select(AuditLog).where(AuditLog.code == job.removeprefix("EXP-")))
-    assert row.actor == "王敏（U010001）" and row.action == "导出" and row.ip == "10.12.40.8"
+    actor = await users.scalar(select(SysUser).where(SysUser.code == "U010001"))
+    assert row.actor == f"{actor.name}（{actor.code}）" and row.action == "导出" and row.ip == "10.12.40.8"
     assert row.target == f"审计日志（{H24[0]} 至 {H24[1]}）"
     assert not row.is_seed and row.created_by == "U010001"
     # 新行出现在列表里（RENGU_FIXED_NOW 2026-10-25 15:42:00 落在近 24 小时内），动作下拉不重复

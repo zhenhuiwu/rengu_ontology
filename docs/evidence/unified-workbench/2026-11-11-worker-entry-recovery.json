@@ -1,0 +1,15 @@
+{
+  "syntheticOnly": true,
+  "observedFailure": "NoReferencedTableError: qa_task.ontology_id could not resolve ontology_workspace",
+  "trigger": "Fresh standalone worker reaches an expired task before actor imports register the workspace model",
+  "fix": "Reuse other worker entrypoints' app.db.models registration; no budget or authorization guard changed",
+  "regression": "Fresh Python subprocess resolves QaTask and QaTaskStep foreign keys without importing app.main",
+  "oldCodeFailed": true,
+  "targetedTestsPassed": 72,
+  "recoveredSession": "S0053",
+  "recoveredTask": "QT-d2a81d37292d488a9d3dd65e4555d9d5",
+  "recoveredState": "budget_exhausted",
+  "actionRunId": null,
+  "budgetReset": false,
+  "realWorkerScopeRetained": "--ontology 6 --read-only"
+}

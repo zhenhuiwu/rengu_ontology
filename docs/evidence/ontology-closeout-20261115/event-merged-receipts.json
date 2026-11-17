@@ -1,0 +1,30 @@
+{
+  "path": "/api/qa/v1/goals/triggers/GT-6beaafdbb12dbf3de1dfcbdf/receipts",
+  "status": 200,
+  "at": "2026-11-14T16:26:37.989Z",
+  "body": {
+    "items": [
+      {
+        "id": 18,
+        "eventId": "outbox:683",
+        "businessKey": "OA-6f943e8f402ed962b8c217e3",
+        "taskId": "QT-660279e8a7174daca627fb8cf990613b",
+        "state": "merged",
+        "error": null,
+        "createdAt": "2026-11-14T16:25:26.019524+00:00"
+      },
+      {
+        "id": 16,
+        "eventId": "outbox:681",
+        "businessKey": "OA-6f943e8f402ed962b8c217e3",
+        "taskId": "QT-660279e8a7174daca627fb8cf990613b",
+        "state": "created",
+        "error": null,
+        "createdAt": "2026-11-14T16:24:30.289461+00:00"
+      }
+    ],
+    "total": 2,
+    "page": 1,
+    "size": 20
+  }
+}

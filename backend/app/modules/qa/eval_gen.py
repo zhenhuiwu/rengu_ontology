@@ -111,9 +111,9 @@ async def eval_user(session: AsyncSession) -> Any:
 
 
 async def generate(session: AsyncSession, user: Any = None) -> list[str]:
-    """给当前工作空间补齐自动题，返回新加的题目编号。user 给了才出动作题（按其能力目录）。"""
+    """给当前工作空间补齐自动题，返回新加的题目编号。普通问答入口只做只读查询与纯计算，自动题聚焦指标查询。"""
     oid = require_ontology_id(session)
-    items = metric_questions(await _metrics(session)) + action_questions(await _actions(session, user))
+    items = metric_questions(await _metrics(session))
     if not items:
         return []
     texts = [q for q, _, _ in items]

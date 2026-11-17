@@ -488,6 +488,7 @@ async function advance(item: Install) {
             <a-select
               v-else
               show-search
+              option-filter-prop="label"
               :options="
                 catalog
                   .filter((x) => x.target === node.target)

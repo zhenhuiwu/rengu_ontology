@@ -9,7 +9,6 @@ import { createDefinitionCode } from '@/utils/definitionCode';
  */
 import InfoTip from '@/components/InfoTip.vue';
 import { useAppStore } from '@/stores/app';
-import { useDefinitionVersion } from '@/composables/useDefinitionVersion';
 import { currentApiContext } from '@/api/http';
 import { computed, reactive, ref, shallowRef, watch, onBeforeUnmount, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -19,19 +18,21 @@ import StartChangeModal from './parts/StartChangeModal.vue';
 import DefinitionEditor from './parts/DefinitionEditor.vue';
 import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import ObjectImportDrawer from './parts/ObjectImportDrawer.vue';
-import { recollectObjectMetadata, type MetadataDiff } from '@/api/objectImport';
+import { provisionManagedStorage, recollectObjectMetadata, type MetadataDiff } from '@/api/objectImport';
 import { loadDraftState } from './parts/useDraftView';
 import { useDraftView, draftOf } from './parts/useDraftView';
 import { useStaticCr, useRealCrRecords, draftRows, draftFields } from './parts/useStaticCr';
 import { message } from 'ant-design-vue';
 import { useConfirmStore } from '@/stores/confirm';
 import { LINKS as ALL_LINKS, LINK_OBJECTS, defaultLabel, objName } from '@/mock/links';
-import { OBJECT_PROPS, draftPropDiff, objectMeta, dbOf, ORDER_MAP_ROWS as MAP_ROWS, type ObjProp, type PropDiff } from '@/mock/objectProps';
+import { OBJECT_PROPS, objectMeta, dbOf, ORDER_MAP_ROWS as MAP_ROWS, type ObjProp } from '@/mock/objectProps';
 import { qObjType, QUALITY_CHECKS } from '@/mock/quality';
 import { legacyRevs } from '@/mock/objectHistory';
 import { definitionDetail, type DefinitionValues } from '@/api/definitionForms';
 import { applyModelChange, fetchCurrentAfterWrite, staticContextKey, isStaticReal, fetchStaticDetail, deleteObjectType, objectDeleteVersions } from '@/api/static';
 import { useStaticPage } from './parts/useStaticPage';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { fitColumns } from '@/tableColumns';
 import MetricsTab from './parts/object/MetricsTab.vue';
 import ViewsTab from './parts/object/ViewsTab.vue';
 import PermissionsTab from './parts/object/PermissionsTab.vue';
@@ -108,7 +109,36 @@ const curTab = computed(() => TABS.find((t) => t.key === tab.value));
 const tabTitle = computed(() => curTab.value?.label);
 const publishedCurrent = computed(() => TYPES.find((t) => t.id === selected.value) ?? (isStaticReal() ? undefined : TYPES[0]) ?? { id: selected.value, name: '', api: '', group: '', props: 0, count: '—', status: '草稿' });
 const definitionOpen = ref(false), newDefinition = ref(false), importOpen = ref(false);
-const metadataDiff = ref<MetadataDiff>(), metadataOpen = ref(false), metadataLoading = ref(false);
+const metadataDiff = ref<MetadataDiff>(), metadataOpen = ref(false), metadataLoading = ref(false), provisioningManaged = ref(false);
+const canProvisionManaged = computed(() => {
+  if (!isStaticReal() || readonly.value || isDraft.value) return false;
+  const tbl = srcTable.value.trim();
+  return !tbl || tbl === '--' || tbl === '—' || tbl.startsWith('ont_m_') || tbl.startsWith('public.ont_m_');
+});
+const isManagedTable = computed(() => {
+  const tbl = srcTable.value.trim();
+  return tbl.startsWith('ont_m_') || tbl.startsWith('public.ont_m_');
+});
+async function initManagedStorage() {
+  if (!canProvisionManaged.value || provisioningManaged.value || !selected.value) return;
+  const id = selected.value, key = staticContextKey();
+  provisioningManaged.value = true;
+  try {
+    const res = await provisionManagedStorage(id);
+    if (id !== selected.value || key !== staticContextKey()) return;
+    const detail = await definitionDetail('object', id);
+    if (id !== selected.value || key !== staticContextKey()) return;
+    realDetail.value = detail.fields;
+    realProps.value = { ...realProps.value, [id]: detail.properties };
+    OBJECT_PROPS[id] = detail.properties;
+    await Promise.all([propPage.reload(), mappingPage.reload()]);
+    message.success(`已就绪平台托管表 ${res.table} 并开通受控读写绑定`);
+  } catch (e) {
+    if (id === selected.value && key === staticContextKey()) message.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    provisioningManaged.value = false;
+  }
+}
 async function recollectMetadata() {
   if (readonly.value || metadataLoading.value) return;
   const id = selected.value, key = staticContextKey();
@@ -138,7 +168,6 @@ const shownStatus = (t: (typeof TYPES)[number]) => {
   if (crsOf(t.id).some((u) => u.cr.status === '审核中')) return '审核中';
   return draftOf('object', t.id) ? '草稿中' : '已发布';
 };
-const statusColor = (t: (typeof TYPES)[number]) => (shownStatus(t) === '审核中' ? 'warning' : 'default');
 const pick = (id: string) => router.replace({ query: { ...route.query, type: id, view: undefined, p: undefined, lcpage: undefined, acpage: undefined, aupage: undefined } });
 const dv = useDraftView('object', () => isStaticReal() ? selected.value : publishedCurrent.value.id);
 const { draft, isDraft: draftIsDraft, editTip, readonly, reason, setView } = dv;
@@ -147,10 +176,6 @@ const cr = useStaticCr('object', () => ({ id: isStaticReal() ? selected.value : 
 const newTarget = computed(() => !!cr.head.value?.targets.find((t) => t.kind === 'object' && t.id === selected.value)?.isNew);
 const isDraft = computed(() => draftIsDraft.value || (isStaticReal() && !readonly.value && !!draft.value && newTarget.value));
 const current = computed(() => isStaticReal() && isDraft.value ? { ...publishedCurrent.value, id: selected.value, ...draftFields(cr.items.value, 'def') } as (typeof TYPES)[number] : publishedCurrent.value);
-const shownCount = computed(() => {
-  const value = String(current.value.count ?? '');
-  return value && value !== '--' && value !== '—' ? value : '';
-});
 const canEdit = computed(() => isDraft.value && (!isStaticReal() || cr.head.value?.status === '草稿' && !cr.loading.value && !cr.error.value));
 const start = (opts: { join?: string; title?: string }) => cr.start(opts);
 const changeOpen = ref(false);
@@ -165,7 +190,7 @@ const listSize = shallowRef(LPAGE);
 const fitListSize = () => {
   const h = listEl.value?.clientHeight ?? 0;
   if (h > 0) {
-    const next = Math.max(5, Math.min(28, Math.floor((h - 16) / 38)));
+    const next = Math.max(1, Math.min(28, Math.floor((h - 16) / 36)));
     if (next !== listSize.value) listSize.value = next;
   }
 };
@@ -266,18 +291,17 @@ async function saveAdd() {
   message.success(directPropertyEdit.value ? `已新增属性“${addForm.name.trim()}”` : `已新增属性“${addForm.name.trim()}”，保存到草稿 ${draft.value?.id ?? ''}`);
 }
 /** 草稿视图里的差异：按草稿单号从 changes.ts 的 diffs 取（门店 CR-0009、会员 CR-0012） */
-const draftDiff = computed(() => (isStaticReal() ? { map: {}, other: cr.items.value.filter((r) => r.section !== 'properties').length } : draft.value ? draftPropDiff(draft.value.id, current.value.name, PROPS.value) : { map: {}, other: 0 }));
-const DIFF = computed<Record<string, PropDiff>>(() => (isStaticReal() ? isDraft.value ? Object.fromEntries(cr.items.value.filter((r) => r.section === 'properties').map((r) => [r.key, { kind: r.op === 'add' ? '新增' : r.op === 'delete' ? '删除' : '修改', field: r.field ?? '属性', before: r.beforeText ?? '', after: r.afterText ?? String((r.after as P)?.name ?? ''), row: '--' } as PropDiff])) : {} : isDraft.value ? { ...draftDiff.value.map, ...Object.fromEntries((ADDED[current.value.id] ?? []).map((p) => [p.api, { kind: '新增', field: '属性', before: '', after: `${p.name}（${p.type}）`, row: '--' } as PropDiff])) } : {}));
 const pkw = ref('');
 const ppage = ref(1);
-const PPAGE = 12;
+const propertyViewport = ref<HTMLElement | null>(null);
+const { size: PPAGE } = useAdaptivePageSize({ container: propertyViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50, onSizeChange: () => { ppage.value = 1; } });
 watch(pkw, () => { ppage.value = 1; });
 watch(() => [current.value.id, isDraft.value], () => { ppage.value = 1; mpage.value = 1; });
 // 草稿视图里有改动的属性排在最前，第一页就能看到
-const srcProps = computed(() => [...PROPS.value].sort((x, y) => Number(!!DIFF.value[y.api]) - Number(!!DIFF.value[x.api])));
+const srcProps = computed(() => PROPS.value);
 const pfiltered = computed(() => srcProps.value.filter((p) => !pkw.value || p.name.includes(pkw.value) || p.api.includes(pkw.value)));
 const propPage = useStaticPage<P>(() => selected.value ? `/object-types/${encodeURIComponent(selected.value)}/properties` : '', () => ({ kw: pkw.value, ...(isDraft.value && draft.value ? { crId: draft.value.id } : {}) }), ppage, PPAGE, () => tab.value === 'properties');
-const prows = computed(() => isStaticReal() ? propPage.items.value : pfiltered.value.slice((ppage.value - 1) * PPAGE, ppage.value * PPAGE));
+const prows = computed(() => isStaticReal() ? propPage.items.value : pfiltered.value.slice((ppage.value - 1) * PPAGE.value, ppage.value * PPAGE.value));
 // 批量编辑（仅 real 草稿可编辑时）：勾选当前页属性，统一改展示层级 / 浏览标记，整批写入 properties 段（op 由 crSave 推断）
 const bulkOn = computed(() => isStaticReal() && canEdit.value);
 const bulkKeys = ref<string[]>([]);
@@ -402,7 +426,6 @@ const overviewFields = computed(() => [
   ['主键', pkProp.value ? `${pkProp.value.name}（${pkProp.value.api}）` : '—'], ['标题属性', titleProp.value?.name || '—'],
   ['数据源', sourceSummary.value], ['同步方式', meta.value.sync || '未设置'],
   ['冲突策略', meta.value.conflict || '未设置'], ['生命周期', meta.value.lifecycle || '未设置'],
-  ['生效状态', newTarget.value ? '草稿待发布' : currentVersionText.value],
   ...(!isStaticReal() ? [['最近修改', `${lastRev.value.by} · ${lastRev.value.time}`]] : []),
 ]);
 const sourceFields = computed(() => [
@@ -420,15 +443,18 @@ const lastRev = computed(() => {
   const h = legacyRevs(current.value.id, current.value.name)[0];
   return { ver: h.version, by: h.author, time: h.time };
 });
-const definitionVersion = useDefinitionVersion(() => isDraft.value);
-const currentVersionText = computed(() => isStaticReal() ? definitionVersion.value : '已生效');
 const fullSync = computed(() => meta.value.sync.includes('全量'));
 const freshFail = computed(() => isStaticReal() ? undefined : QUALITY_CHECKS.find((c) => c.typeKey === current.value.id && c.kind === '新鲜度' && c.result === '失败'));
 const lastSync = computed(() => (fullSync.value ? '2026-10-25 02:00' : '2026-10-25 15:00'));
 const mpage = ref(1);
-const MPAGE = 12;
+const mappingViewport = ref<HTMLElement | null>(null);
+const { size: MPAGE } = useAdaptivePageSize({ container: mappingViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50, onSizeChange: () => { mpage.value = 1; } });
+const linkViewport = ref<HTMLElement | null>(null);
+const linkPage = ref(1);
+const { size: linkSize } = useAdaptivePageSize({ container: linkViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50, onSizeChange: () => { linkPage.value = 1; } });
+watch(() => current.value.id, () => { linkPage.value = 1; });
 const mappingPage = useStaticPage<(typeof MAP_ALL.value)[number]>(() => selected.value ? `/object-types/${encodeURIComponent(selected.value)}/mappings` : '', () => isDraft.value && draft.value ? { crId: draft.value.id } : {}, mpage, MPAGE, () => tab.value === 'mapping');
-const mrows = computed(() => isStaticReal() ? mappingPage.items.value : MAP_ALL.value.slice((mpage.value - 1) * MPAGE, mpage.value * MPAGE));
+const mrows = computed(() => isStaticReal() ? mappingPage.items.value : MAP_ALL.value.slice((mpage.value - 1) * MPAGE.value, mpage.value * MPAGE.value));
 watch(cr.items, () => { if (isStaticReal()) { void propPage.reload(); void mappingPage.reload(); } });
 onBeforeUnmount(() => { ++detailSeq; ++linksSeq; });
 useAssistantCurrentDefinition('object', () => selected.value, () => readonly.value || definitionOpen.value || importOpen.value || addOpen.value || bulkOpen.value || isDraft.value);
@@ -449,8 +475,6 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
           <button type="button" class="side-list-item" :class="{ active: t.id === current.id }" :title="`${t.name} · ${t.api} · ${t.group}`" @click="pick(t.id)">
             <span class="ot-row side-list-row">
               <span class="t-14 ot-name side-list-name">{{ t.name }}</span>
-              <span v-if="t.group && t.group !== '未分组'" class="t-12 c-3 ot-grp side-list-meta">{{ t.group }}</span>
-              <span v-if="shownStatus(t) !== '已发布'" class="t-12 num side-list-meta" :class="shownStatus(t) === '审核中' ? 'c-warning' : 'c-3'">{{ shownStatus(t) }}</span>
             </span>
           </button>
         </li>
@@ -466,13 +490,9 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
       <div class="ot-head">
         <div class="ot-heading">
           <div class="ot-heading-main">
-            <span class="t-20 fw-600 c-1 ot-title">{{ current.name }}</span>
-            <a-tag v-if="!(shownStatus(current) === '草稿中' && draft && !readonly)" :color="statusColor(current)">{{ shownStatus(current) }}</a-tag>
-            <a-segmented v-if="draft && !readonly && !newTarget" size="small" :value="isDraft ? 'draft' : 'published'"
-              :options="[{ label: '已发布', value: 'published' }, { label: `草稿 ${draft.id}`, value: 'draft' }]"
-              @change="(v: any) => setView(v)" />
+            <span class="t-20 fw-600 c-1 ot-title" :title="current.name">{{ current.name }}</span>
+
           </div>
-          <span class="t-12 c-3 num">{{ current.api }} · {{ PROPS.length }} 个属性<template v-if="shownCount"> · {{ shownCount }} 条</template></span>
         </div>
         <div class="ot-head-actions">
           <template v-if="tab === 'properties'">
@@ -497,25 +517,21 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
           <div v-for="[label, value] in overviewFields" :key="label" class="ot-fact">
             <dt>{{ label }}</dt><dd :title="value">{{ value }}</dd>
           </div>
-          <div class="ot-fact ot-fact-wide"><dt>描述</dt><dd class="ot-fact-description">{{ meta.desc || '—' }}</dd></div>
+          <div class="ot-fact ot-fact-wide"><dt>描述</dt><dd class="ot-fact-description" :title="meta.desc">{{ meta.desc || '—' }}</dd></div>
         </dl>
       </div>
 
       <!-- 属性 -->
       <div v-else-if="tab === 'properties'" class="ot-body">
         <a-alert v-if="propPage.error.value" type="error" :message="propPage.error.value" show-icon />
-        <a-table :columns="propCols" :data-source="prows" :loading="propPage.loading.value" :pagination="false" size="small" row-key="api" :row-selection="bulkOn ? { selectedRowKeys: bulkKeys, onChange: (keys: (string | number)[]) => { bulkKeys = keys.map(String); } } : undefined">
+        <div ref="propertyViewport" class="paged-scroll"><a-table :columns="fitColumns(propCols)" :data-source="prows" :loading="propPage.loading.value" :pagination="false" size="small" row-key="api" :row-selection="bulkOn ? { selectedRowKeys: bulkKeys, onChange: (keys: (string | number)[]) => { bulkKeys = keys.map(String); } } : undefined">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'name'">
               <span class="c-1" :title="`${record.name} · ${record.api}`">{{ record.name }}</span>
-              <a-tag v-if="DIFF[record.api]" class="ot-diff">{{ DIFF[record.api].kind }}</a-tag>
             </template>
             <template v-else-if="column.key === 'type'">{{ record.type }}<span v-if="record.enumName" class="c-3"> · {{ record.enumName }}</span></template>
             <template v-else-if="column.key === 'desc'">
-              <a-tooltip v-if="DIFF[record.api]" :title="`${draft?.id} 第 ${DIFF[record.api].row} 行 · ${DIFF[record.api].field}：${DIFF[record.api].before ? `${DIFF[record.api].before} → ` : ''}${DIFF[record.api].after}`">
-                <span class="ot-desc"><span v-if="DIFF[record.api].before" class="c-3 ot-del">{{ DIFF[record.api].before }}</span><template v-else>{{ record.desc }}；</template><span class="c-1">{{ DIFF[record.api].field.startsWith('取值') ? `${DIFF[record.api].field}：` : '' }}{{ DIFF[record.api].after }}</span></span>
-              </a-tooltip>
-              <span v-else class="ot-desc">{{ record.desc }}</span>
+              <span class="ot-desc">{{ record.desc }}</span>
             </template>
             <template v-else-if="column.key === 'flags'">
               <span class="ot-flags">
@@ -526,7 +542,7 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
               </span>
             </template>
           </template>
-        </a-table>
+        </a-table></div>
         <div class="ot-pager">
           <AppPagination v-model:page="ppage" variant="simple" :total="isStaticReal() ? propPage.total.value : pfiltered.length" :size="PPAGE" unit="条" />
         </div>
@@ -534,14 +550,15 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
 
       <!-- 关系 -->
       <div v-else-if="tab === 'links'" class="ot-body">
-        <a-table :columns="linkCols" :data-source="LINKS" :pagination="false" size="small" row-key="name">
+        <div ref="linkViewport" class="paged-scroll"><a-table :columns="fitColumns(linkCols)" :data-source="LINKS.slice((linkPage - 1) * linkSize, linkPage * linkSize)" :pagination="false" size="small" row-key="name">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'def'">
               <template v-if="LINKS.filter((l) => l.target === record.target).length > 1">{{ record.isDefault ? '默认' : '需用户指明' }}</template>
               <span v-else class="c-3">--</span>
             </template>
           </template>
-        </a-table>
+        </a-table></div>
+        <AppPagination v-model:page="linkPage" :size="linkSize" :total="LINKS.length" variant="simple" :empty="false" />
       </div>
 
       <!-- 数据源与映射 -->
@@ -555,10 +572,13 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
         <div class="ot-tool">
           <span class="t-14 fw-600">字段映射<InfoTip :text="`已映射 ${MAP_ALL.length} / 源表 ${MAP_ALL.length + meta.unused} 个字段，${meta.unused} 个未使用`" /></span>
           <span class="ot-sp" />
+          <a-tooltip v-if="isStaticReal() && canProvisionManaged" title="无需外部建表，由平台自动创建带工作空间隔离的物理表并绑定读写字段">
+            <a-button type="primary" :loading="provisioningManaged" @click="initManagedStorage">{{ isManagedTable ? '同步托管表结构' : '初始化托管表' }}</a-button>
+          </a-tooltip>
           <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : '读取源表结构并比较当前映射，不自动修改定义'"><a-button :disabled="readonly" :loading="metadataLoading" @click="recollectMetadata">重新采集元数据</a-button></a-tooltip>
           <a-button v-else @click="message.success(`已提交重新采集 ${current.name} 源表元数据，完成后映射会自动刷新`)">重新采集元数据</a-button>
         </div>
-        <a-table :columns="MAP_COLS" :data-source="mrows" :loading="mappingPage.loading.value" size="small" row-key="prop" :pagination="false" />
+        <div ref="mappingViewport" class="paged-scroll"><a-table :columns="fitColumns(MAP_COLS)" :data-source="mrows" :loading="mappingPage.loading.value" size="small" row-key="prop" :pagination="false" /></div>
         <div class="ot-pager">
           <AppPagination v-model:page="mpage" variant="simple" :total="isStaticReal() ? mappingPage.total.value : MAP_ALL.length" :size="MPAGE" unit="条" />
         </div>
@@ -601,25 +621,26 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
 .ot-items { flex: 1; min-height: 0; }
 .ot-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ot-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ot-grp { flex-shrink: 0; }
 .ot-detail { flex: 1; }
-.ot-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 20px; flex: none; }
-.ot-heading { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ot-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); padding: var(--detail-header-padding); flex: none; }
+.ot-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .ot-heading-main, .ot-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ot-heading-main { flex-wrap: nowrap; }
 .ot-head-actions { margin-left: auto; }
 .ot-head-actions :deep(.ant-btn) { white-space: nowrap; }
-.ot-title { overflow-wrap: anywhere; }
-.ot-detail > :deep(.gt) { padding-inline: 20px; }
-.ot-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; column-gap: 32px; margin: 0; flex: none; }
+.ot-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ot-detail > :deep(.gt) { padding-inline: var(--detail-inline-padding); }
+.ot-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; column-gap: var(--space-5); margin: 0; flex: none; }
 .ot-source-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.ot-fact { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: baseline; column-gap: 16px; min-width: 0; padding: 12px 0; border-bottom: var(--border); }
+.ot-fact { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: baseline; column-gap: 16px; min-width: 0; padding: 8px 0; border-bottom: var(--border); }
 .ot-fact dt { margin: 0; color: var(--g8); line-height: 22px; }
 .ot-fact dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 22px; }
 .ot-fact-wide { grid-column: 1 / -1; }
-.ot-fact .ot-fact-description { white-space: normal; overflow-wrap: anywhere; }
+.ot-fact .ot-fact-description { white-space: nowrap; }
 .ot-sp { flex: 1; }
-.ot-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
-.ot-body > .ant-table-wrapper { flex: none; }
+.ot-body { flex: 1; min-height: 0; min-width: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
+.ot-body :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ot-body :deep(.ant-table-cell .ant-tag) { margin-inline-end: 2px; }
 .ot-empty { align-items: center; justify-content: center; }
 @media (max-width: 1440px) {
   .ot-source-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -632,7 +653,7 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
 }
 .ot-tool { display: flex; align-items: center; gap: 12px; flex: none; }
 .ot-tool-search { width: 240px; max-width: 100%; }
-.ot-tool-search :deep(.ant-input), .ot-tool-search :deep(.ant-input-search-button) { height: 36px; }
+.ot-tool-search :deep(.ant-input), .ot-tool-search :deep(.ant-input-search-button) { height: var(--control-height); }
 .ot-flags :deep(.ant-tag) { margin-inline-end: 4px; }
 .ot-diff { margin-inline: 8px 0; }
 .ot-desc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

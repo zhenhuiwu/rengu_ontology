@@ -301,8 +301,12 @@ async def preflight(session, user, run, *, review: dict | None = None):
 
 async def _preflight(session, user, run, *, review: dict | None = None):
     check_func(user, "action-center", "manage")
+    from app.modules.qa import workbench_actions
+    await workbench_actions.preflight(session, run)
     from app.modules.automation.runner import preflight_action
     await preflight_action(session, run)
+    from app.modules.qa.task_actions import preflight_task_action
+    await preflight_task_action(session, run)
     from app.modules.governance.policy import enforce
     from app.modules.static.lineage import identity
     session.info["data_purpose"] = getattr(run, "data_purpose", session.info.get("data_purpose"))
@@ -535,6 +539,13 @@ async def dispatch_one(call_id, ontology_id: int):
         )
         if not code:
             return
+        from app.modules.qa.task_actions import lock_task_origin
+        visible = await session.scalar(select(ActionRun).where(ActionRun.code == code))
+        if visible is None:
+            return
+        from app.modules.qa import workbench_actions
+        await workbench_actions.lock_origin(session, visible)
+        await lock_task_origin(session, visible)
         run = await lock_run(session, code)
         call = await session.get(WritebackCall, call_id, with_for_update=True)
         if call.msg != QUEUED or run.status != ActionStatus.unknown:

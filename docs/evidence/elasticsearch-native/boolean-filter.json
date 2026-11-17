@@ -1,0 +1,116 @@
+{
+  "status": 200,
+  "data": {
+    "items": [
+      {
+        "id": "ES-00002",
+        "title": "ES验收设备2",
+        "values": {
+          "_id": "ES-00002",
+          "__es__timestamp_0b6e6f63c2a6": "2026-11-06 16:00:00",
+          "active": true,
+          "detail": "{\"owner\":\"验收员\"}",
+          "name": "ES验收设备2",
+          "observed_at": "2026-11-06 16:00:00",
+          "region": "南区",
+          "score": 2,
+          "status": "ready",
+          "tags": "[\"验收\",\"设备\"]"
+        }
+      },
+      {
+        "id": "ES-00004",
+        "title": "ES验收设备4",
+        "values": {
+          "_id": "ES-00004",
+          "__es__timestamp_0b6e6f63c2a6": "2026-11-06 16:00:00",
+          "active": true,
+          "detail": "{\"owner\":\"验收员\"}",
+          "name": "ES验收设备4",
+          "observed_at": "2026-11-06 16:00:00",
+          "region": "南区",
+          "score": 4,
+          "status": "ready",
+          "tags": "[\"验收\",\"设备\"]"
+        }
+      },
+      {
+        "id": "ES-00006",
+        "title": "ES验收设备6",
+        "values": {
+          "_id": "ES-00006",
+          "__es__timestamp_0b6e6f63c2a6": "2026-11-06 16:00:00",
+          "active": true,
+          "detail": "{\"owner\":\"验收员\"}",
+          "name": "ES验收设备6",
+          "observed_at": "2026-11-06 16:00:00",
+          "region": "北区",
+          "score": 6,
+          "status": "ready",
+          "tags": "[\"验收\",\"设备\"]"
+        }
+      },
+      {
+        "id": "ES-00008",
+        "title": "ES验收设备8",
+        "values": {
+          "_id": "ES-00008",
+          "__es__timestamp_0b6e6f63c2a6": "2026-11-06 16:00:00",
+          "active": true,
+          "detail": "{\"owner\":\"验收员\"}",
+          "name": "ES验收设备8",
+          "observed_at": "2026-11-06 16:00:00",
+          "region": "南区",
+          "score": 8,
+          "status": "ready",
+          "tags": "[\"验收\",\"设备\"]"
+        }
+      },
+      {
+        "id": "ES-00010",
+        "title": "ES验收设备10",
+        "values": {
+          "_id": "ES-00010",
+          "__es__timestamp_0b6e6f63c2a6": "2026-11-06 16:00:00",
+          "active": true,
+          "detail": "{\"owner\":\"验收员\"}",
+          "name": "ES验收设备10",
+          "observed_at": "2026-11-06 16:00:00",
+          "region": "南区",
+          "score": 10,
+          "status": "ready",
+          "tags": "[\"验收\",\"设备\"]"
+        }
+      }
+    ],
+    "total": 5012,
+    "page": 1,
+    "size": 5,
+    "titleProp": "name",
+    "bound": true,
+    "boundProps": [
+      "_id",
+      "__es__timestamp_0b6e6f63c2a6",
+      "active",
+      "detail",
+      "name",
+      "observed_at",
+      "region",
+      "score",
+      "status",
+      "tags"
+    ],
+    "facets": [],
+    "canExport": false,
+    "dataVersion": "current",
+    "mirrorCompleteness": null,
+    "dataSource": {
+      "mode": "native",
+      "readMode": "native",
+      "sourceType": "Elasticsearch",
+      "objectType": "EsAcceptanceDevice",
+      "datasourceId": "DS-001",
+      "index": "rengu-ontology-es-check-c5ac8ce4"
+    }
+  }
+}

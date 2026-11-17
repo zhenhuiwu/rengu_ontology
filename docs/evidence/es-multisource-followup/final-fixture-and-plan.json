@@ -1,0 +1,60 @@
+{
+  "sourceRows": 4,
+  "ids": [
+    "M1-OLD",
+    "M1-NEW",
+    "M2",
+    "M999"
+  ],
+  "fieldAuthorizationRestored": true,
+  "workspaceWorkersPaused": true,
+  "twoHopProof": {
+    "status": 200,
+    "data": {
+      "turnId": "S0023-T010",
+      "steps": [
+        {
+          "id": "base",
+          "object": "ReliabilityDevice",
+          "name": "可靠性验收设备",
+          "condition": null,
+          "latest": null,
+          "navigation": null,
+          "rows": 3,
+          "readAt": "2026-11-07 00:03:24"
+        },
+        {
+          "id": "view",
+          "object": "ReliabilityDeviceView",
+          "name": "可靠性验收设备视图",
+          "condition": null,
+          "latest": null,
+          "navigation": {
+            "fromStep": "base",
+            "relationId": "L-ES-BASE-VIEW"
+          },
+          "rows": 3,
+          "readAt": "2026-11-07 00:03:24"
+        },
+        {
+          "id": "obs",
+          "object": "MirrorDeviceObservation",
+          "name": "镜像设备 ES 状态",
+          "condition": null,
+          "latest": {
+            "key": "device_id",
+            "time": "observed_at"
+          },
+          "navigation": {
+            "fromStep": "view",
+            "relationId": "L-ES-VIEW-OBS"
+          },
+          "rows": 2,
+          "readAt": "2026-11-07 00:03:25"
+        }
+      ],
+      "filters": [],
+      "complete": true
+    }
+  }
+}

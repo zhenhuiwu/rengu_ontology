@@ -1,0 +1,2247 @@
+{
+  "id": "QT-6becf3dcf6c2491c8febb5a0115e71ed",
+  "version": 92,
+  "goal": "完成本次办公资产台账盘点：通过已发布的资产对象接口读取选中两台打印机，核对设备编号、类别、位置；计算位置缺失数量指标，再把接口记录交给已有的逐项盘点流程，由流程内诊断函数逐项检查。验收要求：本次选中资产的位置非空比例为100%，且位置缺失指标为0，并在每10秒采样、持续30秒的观察窗口内均满足。保留来源、原流程编号和逐项证据。这里只核对软件台账，不代表实物盘点；不要创建维修工单或改动其他资产。",
+  "relationId": null,
+  "readMode": "current",
+  "inspectionType": "goal-agent-v1",
+  "taskType": "goal-agent-v1",
+  "goalRevision": 1,
+  "qualityGoal": null,
+  "officeGoal": null,
+  "goalRuntime": {
+    "done": {},
+    "goal": "完成本次办公资产台账盘点：通过已发布的资产对象接口读取选中两台打印机，核对设备编号、类别、位置；计算位置缺失数量指标，再把接口记录交给已有的逐项盘点流程，由流程内诊断函数逐项检查。验收要求：本次选中资产的位置非空比例为100%，且位置缺失指标为0，并在每10秒采样、持续30秒的观察窗口内均满足。保留来源、原流程编号和逐项证据。这里只核对软件台账，不代表实物盘点；不要创建维修工单或改动其他资产。",
+    "mode": "auto",
+    "phase": "planning",
+    "scope": [
+      {
+        "objectIds": [
+          "OA-4d1fe3d2ae13dd0a2f61e85b",
+          "OA-723422f600e092d65f029952"
+        ],
+        "collection": null,
+        "objectType": "oa_795827e4"
+      }
+    ],
+    "domain": "office-maintenance",
+    "events": [],
+    "answers": [],
+    "version": 2,
+    "deadline": "2026-11-21T00:51:59.888301+00:00",
+    "question": null,
+    "lastIssue": {
+      "code": "QA_LLM_FAILED",
+      "message": "大模型返回 402"
+    },
+    "acceptance": null,
+    "waitChecks": 0,
+    "corrections": 0,
+    "deliverable": "business",
+    "dependencies": {
+      "functions:FN-002": {
+        "id": "FN-002",
+        "kind": "functions",
+        "version": "397cac9b5f52bbd1a9d2bcee4dd5f879eb8761a54c22a0474b294045458d3d97"
+      },
+      "objects:oa_795827e4": {
+        "id": "oa_795827e4",
+        "kind": "objects",
+        "fields": [
+          "archived",
+          "code",
+          "health",
+          "kind",
+          "location",
+          "name"
+        ],
+        "version": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd",
+        "rowAccessHash": "6d9695b0f6f0de8c737c15a199b1658001af6e4ef0d756109efffbd0c69ad4c9",
+        "identityVersion": "70ee70c79e61fae91bc9120b3851f5cf73248b5d47c479e260db789b47dcc30c"
+      },
+      "automations:AF-ASSET-795827e4": {
+        "id": "AF-ASSET-795827e4",
+        "kind": "automations",
+        "version": "01ed134f9fb8c2ad40dde8410004477364ddc66a51c808731d5e98d1c09ee2e7"
+      },
+      "interfaces:if_office_795827e4": {
+        "id": "if_office_795827e4",
+        "kind": "interfaces",
+        "version": "d92930dc67818cae24ba686c0a6eec01665edb3c7a4e540bf1b4d122fc8a6b00"
+      },
+      "automations:AF-OFFICE-795827e4": {
+        "id": "AF-OFFICE-795827e4",
+        "kind": "automations",
+        "version": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd"
+      },
+      "automations:AF-INVENTORY-795827e4": {
+        "id": "AF-INVENTORY-795827e4",
+        "kind": "automations",
+        "version": "8da05bcc548ab5dfca307a911b66c8b3613aa153681b86d8048a504bd02fe4dd"
+      },
+      "metrics:M-795827e4-missing_locations": {
+        "id": "M-795827e4-missing_locations",
+        "kind": "metrics",
+        "version": "fc71f1fe2f75f013b31c63c1b38225a2ec3d4161e299bc617927d89a638bf3a1"
+      }
+    },
+    "officeTargets": {},
+    "previousPlans": [
+      {
+        "done": {},
+        "plan": null,
+        "planHash": null
+      },
+      {
+        "done": {},
+        "plan": null,
+        "planHash": null
+      }
+    ],
+    "planGeneration": 0,
+    "acceptanceState": {},
+    "remainingSeconds": 1439.577206,
+    "officeRequirement": null,
+    "authorizationSignature": "1aa55414db55f53f069a8afd08d784fb453a6c168d2630f5a80dc84c69dc795e"
+  },
+  "olderStepsCursor": null,
+  "nextWakeAt": null,
+  "acceptance": null,
+  "origin": null,
+  "conversationId": null,
+  "allowActions": false,
+  "actionSuggestions": false,
+  "readOnlyConstraint": false,
+  "messages": [],
+  "revisions": [
+    {
+      "at": "2026-11-14 08:51:59",
+      "goal": "完成本次办公资产台账盘点：通过已发布的资产对象接口读取选中两台打印机，核对设备编号、类别、位置；计算位置缺失数量指标，再把接口记录交给已有的逐项盘点流程，由流程内诊断函数逐项检查。验收要求：本次选中资产的位置非空比例为100%，且位置缺失指标为0，并在每10秒采样、持续30秒的观察窗口内均满足。保留来源、原流程编号和逐项证据。这里只核对软件台账，不代表实物盘点；不要创建维修工单或改动其他资产。",
+      "revision": 1
+    }
+  ],
+  "acceptedMessageIds": [],
+  "pendingAction": null,
+  "suggestedAction": null,
+  "actionRun": null,
+  "verificationOutcome": null,
+  "state": "failed",
+  "question": null,
+  "steps": [
+    {
+      "id": "r1s001",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "search_resources",
+          "arguments": {
+            "query": "办公资产 盘点 位置缺失 打印机"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s002",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "search_resources",
+        "arguments": {
+          "query": "办公资产 盘点 位置缺失 打印机"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "query": "办公资产 盘点 位置缺失 打印机"
+        },
+        "operationKey": "190bdc6cf35d49395b6940f981fded77c3e7da7ea74dd4548804852c7920318c"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "items": [
+          {
+            "id": "office.asset.changed",
+            "kind": "events",
+            "name": "办公资产发生变化",
+            "version": "native-v1",
+            "resourceVersion": "f4e7c273fdb170a7c2e59690dd7f57b69804ce112b985d868618578fde693f08"
+          },
+          {
+            "id": "oa_795827e4",
+            "kind": "objects",
+            "name": "办公资产",
+            "version": null,
+            "resourceVersion": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd"
+          },
+          {
+            "id": "ot_795827e4",
+            "kind": "objects",
+            "name": "维修工单",
+            "version": null,
+            "resourceVersion": "ea3088079c99512233905eb79d312f6f76f0d3ffc2f0ef2fb61ef290e5e359ea"
+          },
+          {
+            "id": "M-795827e4-faults",
+            "kind": "metrics",
+            "name": "办公设备故障数量",
+            "version": "v1",
+            "resourceVersion": "9d0bc37b6b624c018705eead24f8488047a46154b8cf98fee55426ecb1013af5"
+          },
+          {
+            "id": "M-795827e4-missing_locations",
+            "kind": "metrics",
+            "name": "办公资产位置缺失数量",
+            "version": "v1",
+            "resourceVersion": "fc71f1fe2f75f013b31c63c1b38225a2ec3d4161e299bc617927d89a638bf3a1"
+          },
+          {
+            "id": "FN-001",
+            "kind": "functions",
+            "name": "办公台账异常评估",
+            "version": "v1.0.0",
+            "resourceVersion": "239f326506c1375b0412ed754f3f52a39fcd837727fdb2ce417f830dddaccc00"
+          },
+          {
+            "id": "AF-OFFICE-795827e4",
+            "kind": "automations",
+            "name": "办公异常核查流程",
+            "version": 1,
+            "resourceVersion": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd",
+            "executionAllowed": true
+          },
+          {
+            "id": "sp_795827e4_location",
+            "kind": "sharedProperties",
+            "name": "办公位置",
+            "version": null,
+            "resourceVersion": "00305859a98b419c233dd618e8bcc30f9ef4fba2602e161cfc1310075e44d9c9"
+          },
+          {
+            "id": "if_office_795827e4",
+            "kind": "interfaces",
+            "name": "可盘点办公资产",
+            "version": 1,
+            "resourceVersion": "d92930dc67818cae24ba686c0a6eec01665edb3c7a4e540bf1b4d122fc8a6b00"
+          },
+          {
+            "id": "FN-002",
+            "kind": "functions",
+            "name": "资产台账位置核对",
+            "version": "v1.0.0",
+            "resourceVersion": "397cac9b5f52bbd1a9d2bcee4dd5f879eb8761a54c22a0474b294045458d3d97"
+          }
+        ],
+        "query": "办公资产 盘点 位置缺失 打印机",
+        "omitted": [],
+        "complete": false,
+        "nextCursor": "eyJhZnRlciI6IDQ5OCwgImNvbnRleHQiOiAiY2ViYzBlOTk2ZTZjMzcwOGJkMzY0ZDAxMTU2NzEwYTI3ODFhNDlkNDRkZGIwOWY3ZTkyZDE5Mjg0MzVjZjAxOSJ9",
+        "visibility": "authorized"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s003",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "read_definition",
+          "arguments": {
+            "id": "if_office_795827e4",
+            "kind": "interfaces"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s004",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "read_definition",
+        "arguments": {
+          "id": "if_office_795827e4",
+          "kind": "interfaces"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "if_office_795827e4",
+          "kind": "interfaces"
+        },
+        "operationKey": "3e21d5802c891760c828c87d0ca09b4c731109272a46842a1284b24ee0a9c221"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "if_office_795827e4",
+        "data": {
+          "id": "if_office_795827e4",
+          "name": "可盘点办公资产",
+          "query": {
+            "path": "/api/qa/v1/interfaces/if_office_795827e4/search",
+            "method": "POST",
+            "inputSchema": {
+              "type": "object",
+              "$defs": {
+                "InterfaceSort": {
+                  "type": "object",
+                  "title": "InterfaceSort",
+                  "required": [
+                    "propertyId"
+                  ],
+                  "properties": {
+                    "direction": {
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "type": "string",
+                      "title": "Direction",
+                      "default": "asc"
+                    },
+                    "propertyId": {
+                      "type": "string",
+                      "title": "Propertyid",
+                      "maxLength": 64,
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "InterfaceFilter": {
+                  "type": "object",
+                  "title": "InterfaceFilter",
+                  "required": [
+                    "propertyId",
+                    "op"
+                  ],
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "eq",
+                        "ne",
+                        "gt",
+                        "gte",
+                        "lt",
+                        "lte",
+                        "in",
+                        "notIn",
+                        "isNull",
+                        "notNull"
+                      ],
+                      "type": "string",
+                      "title": "Op"
+                    },
+                    "value": {
+                      "title": "Value",
+                      "default": null
+                    },
+                    "propertyId": {
+                      "type": "string",
+                      "title": "Propertyid",
+                      "maxLength": 64,
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "InterfaceAggregate": {
+                  "type": "object",
+                  "title": "InterfaceAggregate",
+                  "required": [
+                    "id",
+                    "op"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "title": "Id",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                    },
+                    "op": {
+                      "enum": [
+                        "count",
+                        "sum",
+                        "avg",
+                        "min",
+                        "max"
+                      ],
+                      "type": "string",
+                      "title": "Op"
+                    },
+                    "propertyId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 64,
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Propertyid",
+                      "default": null
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "InterfaceConditions": {
+                  "type": "object",
+                  "title": "InterfaceConditions",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/$defs/InterfaceFilter"
+                          },
+                          {
+                            "$ref": "#/$defs/InterfaceConditions"
+                          }
+                        ]
+                      },
+                      "title": "Items",
+                      "maxItems": 50,
+                      "minItems": 1
+                    },
+                    "logic": {
+                      "enum": [
+                        "and",
+                        "or"
+                      ],
+                      "type": "string",
+                      "title": "Logic",
+                      "default": "and"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "title": "InterfaceSearch",
+              "properties": {
+                "page": {
+                  "type": "integer",
+                  "title": "Page",
+                  "default": 1,
+                  "minimum": 1
+                },
+                "size": {
+                  "type": "integer",
+                  "title": "Size",
+                  "default": 10,
+                  "maximum": 200,
+                  "minimum": 1
+                },
+                "sort": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/InterfaceSort"
+                  },
+                  "title": "Sort",
+                  "maxItems": 5
+                },
+                "where": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/InterfaceConditions"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/InterfaceFilter"
+                  },
+                  "title": "Filters",
+                  "maxItems": 50
+                },
+                "groupBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Groupby",
+                  "maxItems": 5
+                },
+                "aggregates": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/InterfaceAggregate"
+                  },
+                  "title": "Aggregates",
+                  "maxItems": 10
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "parents": [],
+          "version": 1,
+          "properties": [
+            {
+              "id": "sp_795827e4_code",
+              "name": "设备编号",
+              "type": "string",
+              "unit": "",
+              "required": true,
+              "description": ""
+            },
+            {
+              "id": "sp_795827e4_name",
+              "name": "设备名称",
+              "type": "string",
+              "unit": "",
+              "required": true,
+              "description": ""
+            },
+            {
+              "id": "sp_795827e4_location",
+              "name": "办公位置",
+              "type": "string",
+              "unit": "",
+              "required": true,
+              "description": ""
+            },
+            {
+              "id": "sp_795827e4_health",
+              "name": "设备状况",
+              "type": "string",
+              "unit": "",
+              "required": true,
+              "description": ""
+            }
+          ],
+          "resourceKind": "interfaces",
+          "implementations": [
+            {
+              "name": "办公资产",
+              "mapping": {
+                "sp_795827e4_code": "code",
+                "sp_795827e4_name": "name",
+                "sp_795827e4_health": "health",
+                "sp_795827e4_location": "location"
+              },
+              "objectType": "oa_795827e4"
+            }
+          ],
+          "resourceVersion": "d92930dc67818cae24ba686c0a6eec01665edb3c7a4e540bf1b4d122fc8a6b00"
+        },
+        "path": [],
+        "total": 9,
+        "section": "interfaces",
+        "nextOffset": null,
+        "fingerprint": "d92930dc67818cae24ba686c0a6eec01665edb3c7a4e540bf1b4d122fc8a6b00"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s005",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "read_definition",
+          "arguments": {
+            "id": "AF-OFFICE-795827e4",
+            "kind": "automations"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s006",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "read_definition",
+        "arguments": {
+          "id": "AF-OFFICE-795827e4",
+          "kind": "automations"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "AF-OFFICE-795827e4",
+          "kind": "automations"
+        },
+        "operationKey": "146e0beb1b7f839dc6b415cf2a298fa1bb2393eae427685916d8eb3198a8a659"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "AF-OFFICE-795827e4",
+        "data": {
+          "id": "AF-OFFICE-795827e4",
+          "name": "办公异常核查流程",
+          "version": 1,
+          "definition": {
+            "steps": [
+              {
+                "id": "assess",
+                "kind": "function",
+                "name": "计算办公异常待办",
+                "next": null,
+                "calls": [],
+                "items": null,
+                "params": {
+                  "fault_count": {
+                    "path": "fault_count",
+                    "value": null,
+                    "source": "input"
+                  },
+                  "missing_locations": {
+                    "path": "missing_locations",
+                    "value": null,
+                    "source": "input"
+                  }
+                },
+                "target": "FN-001",
+                "version": "v1.0.0",
+                "objectId": null,
+                "condition": null,
+                "otherwise": null,
+                "collection": null,
+                "concurrency": 1,
+                "repeatCount": 1,
+                "compensation": null
+              },
+              {
+                "id": "route",
+                "kind": "branch",
+                "name": "按实际异常决定是否需要处理",
+                "next": "__end__",
+                "calls": [],
+                "items": null,
+                "params": {},
+                "target": "",
+                "version": "",
+                "objectId": null,
+                "condition": {
+                  "op": "gt",
+                  "left": {
+                    "path": "assess.output.pendingCount",
+                    "value": null,
+                    "source": "step"
+                  },
+                  "right": {
+                    "path": "",
+                    "value": 0,
+                    "source": "literal"
+                  }
+                },
+                "otherwise": "__end__",
+                "collection": null,
+                "concurrency": 1,
+                "repeatCount": 1,
+                "compensation": null
+              }
+            ],
+            "inputs": [
+              {
+                "api": "fault_count",
+                "name": "故障设备数量",
+                "type": "integer",
+                "required": true
+              },
+              {
+                "api": "missing_locations",
+                "name": "位置缺失数量",
+                "type": "integer",
+                "required": true
+              }
+            ],
+            "failure": "stop",
+            "validitySeconds": 3600
+          },
+          "resourceKind": "automations",
+          "resourceVersion": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd"
+        },
+        "path": [],
+        "total": 6,
+        "section": "automations",
+        "nextOffset": null,
+        "fingerprint": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd",
+        "executionAllowed": true
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s007",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "read_definition",
+          "arguments": {
+            "id": "oa_795827e4",
+            "kind": "objects"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s008",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "read_definition",
+        "arguments": {
+          "id": "oa_795827e4",
+          "kind": "objects"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "oa_795827e4",
+          "kind": "objects"
+        },
+        "operationKey": "dbcac9dd70020451deb9845150058a80eddd87f8f1cafcaf4a80ce84a05cea37"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "oa_795827e4",
+        "data": {
+          "id": "oa_795827e4",
+          "api": "oa_795827e4",
+          "name": "办公资产",
+          "group": "办公资产",
+          "rowAccess": "all",
+          "primaryKey": "code",
+          "properties": [
+            {
+              "pk": true,
+              "api": "code",
+              "name": "设备编号",
+              "type": "string",
+              "title": false,
+              "sortable": true,
+              "dimension": false,
+              "filterable": true,
+              "description": "",
+              "bindingVersion": "75adc55e3d0e43647dbde264d4b4f4d8d46956306f3cb9d8ebbecb93a309c182"
+            },
+            {
+              "pk": false,
+              "api": "name",
+              "name": "设备名称",
+              "type": "string",
+              "title": true,
+              "sortable": true,
+              "dimension": false,
+              "filterable": true,
+              "description": "",
+              "bindingVersion": "e0501ffbef177ad803c555b3db38f0218a512ab0f27f65d32faa84fd72768850"
+            },
+            {
+              "pk": false,
+              "api": "kind",
+              "name": "设备类别",
+              "type": "string",
+              "title": false,
+              "sortable": true,
+              "dimension": true,
+              "filterable": true,
+              "description": "",
+              "bindingVersion": "91ca2feae3e12db494a7d6f72062c5740a37b0d50cc7727b7c7cf43ae36e8e72"
+            },
+            {
+              "pk": false,
+              "api": "location",
+              "name": "办公位置",
+              "type": "string",
+              "title": false,
+              "sortable": true,
+              "dimension": false,
+              "filterable": true,
+              "description": "",
+              "bindingVersion": "e4d897da9bb486dd085d9e9569adf20e1dfa6cf65c58257569c824d6619b88b5"
+            },
+            {
+              "pk": false,
+              "api": "health",
+              "name": "设备状况",
+              "type": "string",
+              "title": false,
+              "sortable": true,
+              "dimension": true,
+              "filterable": true,
+              "description": "设备状况：unknown尚未确认、normal正常、fault故障",
+              "bindingVersion": "e9eddc11529da52db5d0c03644db983d66b8e62600940102da56c27e9f838a23"
+            },
+            {
+              "pk": false,
+              "api": "archived",
+              "name": "是否归档",
+              "type": "boolean",
+              "title": false,
+              "sortable": true,
+              "dimension": false,
+              "filterable": true,
+              "description": "",
+              "bindingVersion": "9df6f0067bc8ae5582e8920bdebd95db336a8843d32aedb17948e4e61490b7b7"
+            }
+          ],
+          "description": "读取本空间办公应用的实际业务记录；人工反馈仍由办公业务入口提交。",
+          "resourceKind": "objects",
+          "identityVersion": "70ee70c79e61fae91bc9120b3851f5cf73248b5d47c479e260db789b47dcc30c",
+          "resourceVersion": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd"
+        },
+        "path": [],
+        "total": 11,
+        "section": "objects",
+        "nextOffset": null,
+        "fingerprint": "12b568316b6a81d2cfaecc3b681ddc1716b4ed2f79e0f9ed238af4c815f11fdd"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s009",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "read_definition",
+          "arguments": {
+            "id": "FN-002",
+            "kind": "functions"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s010",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "read_definition",
+        "arguments": {
+          "id": "FN-002",
+          "kind": "functions"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "FN-002",
+          "kind": "functions"
+        },
+        "operationKey": "845b6569c272b16c8735861014e93adfa7265f1f047344021447a8fea29a1c08"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "FN-002",
+        "data": {
+          "id": "FN-002",
+          "name": "inventory_record_795827e4",
+          "title": "资产台账位置核对",
+          "inputs": [
+            {
+              "desc": "",
+              "name": "record",
+              "type": "dict",
+              "required": true
+            },
+            {
+              "desc": "",
+              "name": "location_key",
+              "type": "str",
+              "required": true
+            }
+          ],
+          "machine": {
+            "invoke": {
+              "path": "/api/ontology/v1/machine/functions/FN-002:invoke",
+              "scope": "functions:invoke",
+              "method": "POST"
+            }
+          },
+          "outputs": [
+            {
+              "desc": "",
+              "name": "result",
+              "type": "dict"
+            }
+          ],
+          "runtime": "受限纯计算表达式",
+          "version": "v1.0.0",
+          "description": "输入已授权对象接口的一条真实记录及位置共享属性编号；核对位置是否填写，不代表实物已经清点。",
+          "inputSchema": {
+            "type": "object",
+            "required": [
+              "record",
+              "location_key"
+            ],
+            "properties": {
+              "record": {
+                "type": "object"
+              },
+              "location_key": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "runtimeMode": "local",
+          "outputSchema": {
+            "type": "object"
+          },
+          "resourceKind": "functions",
+          "resourceLabels": [],
+          "resourceVersion": "397cac9b5f52bbd1a9d2bcee4dd5f879eb8761a54c22a0474b294045458d3d97"
+        },
+        "path": [],
+        "total": 15,
+        "section": "functions",
+        "nextOffset": null,
+        "fingerprint": "397cac9b5f52bbd1a9d2bcee4dd5f879eb8761a54c22a0474b294045458d3d97"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s011",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "read_definition",
+          "arguments": {
+            "id": "M-795827e4-missing_locations",
+            "kind": "metrics"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s012",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "read_definition",
+        "arguments": {
+          "id": "M-795827e4-missing_locations",
+          "kind": "metrics"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "M-795827e4-missing_locations",
+          "kind": "metrics"
+        },
+        "operationKey": "a46ea028f4e5f9513f312ab549c0e3ff0953c1b566379f06010c624d8bb824ea"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "M-795827e4-missing_locations",
+        "data": {
+          "id": "M-795827e4-missing_locations",
+          "api": "office_795827e4_missing_locations",
+          "dims": [],
+          "name": "办公资产位置缺失数量",
+          "unit": "台",
+          "group": "办公管理",
+          "query": {
+            "path": "/api/qa/v1/metrics/M-795827e4-missing_locations/query",
+            "method": "POST",
+            "scopes": [
+              "meta:read",
+              "objects:read"
+            ],
+            "inputSchema": {
+              "type": "object",
+              "$defs": {
+                "JsonValue": {}
+              },
+              "title": "MetricQueryIn",
+              "properties": {
+                "at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "At",
+                  "default": null
+                },
+                "asOf": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Asof",
+                  "default": null
+                },
+                "days": {
+                  "type": "integer",
+                  "title": "Days",
+                  "default": 30,
+                  "maximum": 93,
+                  "minimum": 1
+                },
+                "page": {
+                  "type": "integer",
+                  "title": "Page",
+                  "default": 1,
+                  "minimum": 1
+                },
+                "size": {
+                  "type": "integer",
+                  "title": "Size",
+                  "default": 10,
+                  "maximum": 200,
+                  "minimum": 1
+                },
+                "period": {
+                  "enum": [
+                    "none",
+                    "day",
+                    "week",
+                    "month"
+                  ],
+                  "type": "string",
+                  "title": "Period",
+                  "default": "none"
+                },
+                "filters": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/JsonValue"
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Filters",
+                  "default": null
+                },
+                "groupBy": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 6
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Groupby",
+                  "default": null
+                },
+                "snapshot": {
+                  "type": "boolean",
+                  "title": "Snapshot",
+                  "default": true
+                },
+                "metricVersion": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^v[1-9][0-9]{0,14}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Metricversion",
+                  "default": null
+                },
+                "releaseVersion": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 64,
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Releaseversion",
+                  "default": null
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "issues": [],
+          "version": "v1",
+          "definition": {
+            "api": "office_795827e4_missing_locations",
+            "dims": [],
+            "name": "办公资产位置缺失数量",
+            "unit": "台",
+            "group": "办公管理",
+            "owner": "admin",
+            "status": "已发布",
+            "execDef": {
+              "defaultRange": null,
+              "relationPlan": null
+            },
+            "formula": "COUNT(oa_795827e4.code) WHERE oa_795827e4.location = '' AND oa_795827e4.archived = false",
+            "variants": []
+          },
+          "dimensions": [],
+          "trialReady": true,
+          "hasTimeField": false,
+          "resourceKind": "metrics",
+          "resourceVersion": "fc71f1fe2f75f013b31c63c1b38225a2ec3d4161e299bc617927d89a638bf3a1"
+        },
+        "path": [],
+        "total": 15,
+        "section": "metrics",
+        "nextOffset": null,
+        "fingerprint": "fc71f1fe2f75f013b31c63c1b38225a2ec3d4161e299bc617927d89a638bf3a1"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s013",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "query_objects",
+          "arguments": {
+            "size": 50,
+            "fields": [
+              "code",
+              "name",
+              "kind",
+              "location",
+              "health",
+              "archived"
+            ],
+            "objectIds": [
+              "OA-4d1fe3d2ae13dd0a2f61e85b",
+              "OA-723422f600e092d65f029952"
+            ],
+            "objectType": "oa_795827e4"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s014",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "query_objects",
+        "arguments": {
+          "size": 50,
+          "fields": [
+            "code",
+            "name",
+            "kind",
+            "location",
+            "health",
+            "archived"
+          ],
+          "objectIds": [
+            "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "OA-723422f600e092d65f029952"
+          ],
+          "objectType": "oa_795827e4"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "size": 50,
+          "fields": [
+            "code",
+            "name",
+            "kind",
+            "location",
+            "health",
+            "archived"
+          ],
+          "objectIds": [
+            "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "OA-723422f600e092d65f029952"
+          ],
+          "objectType": "oa_795827e4"
+        },
+        "operationKey": "e37cea9f5330cf4f588388a4f3f920d624570a70f1e64a0e9616c120b434bf6e"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "asOf": null,
+        "page": 1,
+        "rows": [
+          {
+            "code": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "kind": "printer",
+            "name": "链路验收-打印机-1114",
+            "health": "normal",
+            "archived": false,
+            "location": "软件验收区"
+          },
+          {
+            "code": "OA-723422f600e092d65f029952",
+            "kind": "printer",
+            "name": "验收打印机（合成设备）",
+            "health": "unknown",
+            "archived": false,
+            "location": "流程验收区"
+          }
+        ],
+        "size": 50,
+        "total": 2,
+        "columns": [
+          {
+            "key": "code",
+            "title": "设备编号"
+          },
+          {
+            "key": "name",
+            "title": "设备名称"
+          },
+          {
+            "key": "kind",
+            "title": "设备类别"
+          },
+          {
+            "key": "location",
+            "title": "办公位置"
+          },
+          {
+            "key": "health",
+            "title": "设备状况"
+          },
+          {
+            "key": "archived",
+            "title": "是否归档"
+          }
+        ],
+        "sources": [
+          {
+            "table": "office_business_assets",
+            "readAt": "2026-11-14 08:54:06",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "complete": true,
+        "nextPage": null,
+        "readMode": "current",
+        "timeZone": "Asia/Shanghai",
+        "warnings": [],
+        "fieldTypes": {
+          "code": "string",
+          "kind": "string",
+          "name": "string",
+          "health": "string",
+          "archived": "boolean",
+          "location": "string"
+        },
+        "objectType": "oa_795827e4",
+        "observedAt": "2026-11-14T00:54:06.473817+00:00",
+        "primaryKey": "code",
+        "sourceRead": {
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-14 08:54:06",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "schemaVersion": 1
+        },
+        "consistency": {
+          "mode": "shared_local_snapshot",
+          "localIsolation": "repeatable_read",
+          "crossSourceSnapshot": false
+        }
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s015",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "search_resources",
+          "arguments": {
+            "kind": "automations",
+            "query": "逐项盘点 资产 位置核对 流程"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s016",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "search_resources",
+        "arguments": {
+          "kind": "automations",
+          "query": "逐项盘点 资产 位置核对 流程"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "kind": "automations",
+          "query": "逐项盘点 资产 位置核对 流程"
+        },
+        "operationKey": "06ecd1fd974770096fd1dfe22d8ead625b35c9267c867f99d22ec5e3da478038"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "items": [
+          {
+            "id": "AF-OFFICE-795827e4",
+            "kind": "automations",
+            "name": "办公异常核查流程",
+            "version": 1,
+            "resourceVersion": "1e17ece7cb97306ed9da13bee48f2090c3091c4252524113c8cd7403603d3cbd",
+            "executionAllowed": true
+          },
+          {
+            "id": "AF-ASSET-795827e4",
+            "kind": "automations",
+            "name": "资产台账单项核对",
+            "version": 1,
+            "resourceVersion": "01ed134f9fb8c2ad40dde8410004477364ddc66a51c808731d5e98d1c09ee2e7",
+            "executionAllowed": false
+          },
+          {
+            "id": "AF-INVENTORY-795827e4",
+            "kind": "automations",
+            "name": "资产盘点台账核查流程",
+            "version": 1,
+            "resourceVersion": "8da05bcc548ab5dfca307a911b66c8b3613aa153681b86d8048a504bd02fe4dd",
+            "executionAllowed": true
+          }
+        ],
+        "query": "逐项盘点 资产 位置核对 流程",
+        "omitted": [],
+        "complete": true,
+        "nextCursor": null,
+        "visibility": "authorized"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s017",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "read_definition",
+          "arguments": {
+            "id": "AF-INVENTORY-795827e4",
+            "kind": "automations"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s018",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "read_definition",
+        "arguments": {
+          "id": "AF-INVENTORY-795827e4",
+          "kind": "automations"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "AF-INVENTORY-795827e4",
+          "kind": "automations"
+        },
+        "operationKey": "6732b4b711c004c0b10088227a39933ad5e642f91755c363646cb2a94adebb2d"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "AF-INVENTORY-795827e4",
+        "data": {
+          "id": "AF-INVENTORY-795827e4",
+          "name": "资产盘点台账核查流程",
+          "version": 1,
+          "definition": {
+            "steps": [
+              {
+                "id": "assets",
+                "kind": "foreach",
+                "name": "逐项核对台账位置",
+                "next": null,
+                "calls": [
+                  {
+                    "inputs": {
+                      "record": {
+                        "path": "item",
+                        "value": null,
+                        "source": "context"
+                      },
+                      "location_key": {
+                        "path": "location_key",
+                        "value": null,
+                        "source": "input"
+                      }
+                    },
+                    "target": "AF-ASSET-795827e4",
+                    "version": 1
+                  }
+                ],
+                "items": {
+                  "path": "records",
+                  "value": null,
+                  "source": "input"
+                },
+                "params": {},
+                "target": "",
+                "version": "",
+                "objectId": null,
+                "condition": null,
+                "otherwise": null,
+                "collection": null,
+                "concurrency": 2,
+                "repeatCount": 1,
+                "compensation": null
+              }
+            ],
+            "inputs": [
+              {
+                "api": "records",
+                "name": "本次已读取资产记录",
+                "type": "array",
+                "required": true
+              },
+              {
+                "api": "location_key",
+                "name": "位置共享属性",
+                "type": "string",
+                "required": true
+              }
+            ],
+            "failure": "stop",
+            "validitySeconds": 3600
+          },
+          "resourceKind": "automations",
+          "resourceVersion": "8da05bcc548ab5dfca307a911b66c8b3613aa153681b86d8048a504bd02fe4dd"
+        },
+        "path": [],
+        "total": 6,
+        "section": "automations",
+        "nextOffset": null,
+        "fingerprint": "8da05bcc548ab5dfca307a911b66c8b3613aa153681b86d8048a504bd02fe4dd",
+        "executionAllowed": true
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s019",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "cancelled",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "plan",
+          "plan": {
+            "steps": [
+              {
+                "id": "read_interface",
+                "name": "通过已发布接口读取两台打印机台账",
+                "tool": "query_interface",
+                "arguments": {
+                  "id": "if_office_795827e4",
+                  "input": {
+                    "page": 1,
+                    "size": 10,
+                    "filters": [
+                      {
+                        "op": "in",
+                        "value": [
+                          "OA-4d1fe3d2ae13dd0a2f61e85b",
+                          "OA-723422f600e092d65f029952"
+                        ],
+                        "propertyId": "sp_795827e4_code"
+                      }
+                    ]
+                  },
+                  "version": 1
+                },
+                "dependsOn": []
+              },
+              {
+                "id": "read_missing_metric",
+                "name": "读取办公资产位置缺失数量指标",
+                "tool": "query_metric",
+                "arguments": {
+                  "id": "M-795827e4-missing_locations",
+                  "input": {
+                    "page": 1,
+                    "size": 1,
+                    "snapshot": true
+                  },
+                  "version": "v1"
+                },
+                "dependsOn": []
+              },
+              {
+                "id": "run_inventory",
+                "name": "将接口记录交由资产盘点台账核查流程逐项诊断",
+                "tool": "start_automation",
+                "arguments": {
+                  "id": "AF-INVENTORY-795827e4",
+                  "input": {
+                    "records": {
+                      "$evidence": {
+                        "path": [
+                          "items"
+                        ],
+                        "stepId": "read_interface"
+                      }
+                    },
+                    "location_key": "sp_795827e4_location"
+                  },
+                  "version": 1
+                },
+                "dependsOn": [
+                  "read_interface"
+                ]
+              }
+            ],
+            "summary": "仅做软件台账核对，不创建维修工单、不改动其他资产。已核实：对象类型 oa_795827e4；发布接口 if_office_795827e4 v1（可盘点办公资产）；位置共享属性 sp_795827e4_location；位置缺失指标 M-795827e4-missing_locations v1（口径为 location='' 且 archived=false 的资产计数）；原逐项盘点流程 AF-INVENTORY-795827e4 v1，其 foreach 逐条调用 AF-ASSET-795827e4 v1，最终由 FN-002 v1.0.0 诊断位置。步骤先通过接口读取两台打印机，再读取位置缺失指标，然后把接口记录交给原流程逐项核对。来源、原流程编号和逐项证据保留在步骤/证据中；已完成的对象直读 r1s014 作为交叉来源。验收在30秒窗口内每10秒采样，要求两台选中资产位置均非空（比例100%）且位置缺失指标为0。",
+            "acceptance": {
+              "op": "eq",
+              "kind": "sustained",
+              "field": null,
+              "match": {},
+              "query": {},
+              "metric": null,
+              "measure": "count",
+              "outcome": "closed",
+              "version": null,
+              "assetIds": [],
+              "assignee": null,
+              "children": [
+                {
+                  "op": "eq",
+                  "kind": "all",
+                  "field": null,
+                  "match": {},
+                  "query": {},
+                  "metric": null,
+                  "measure": "count",
+                  "outcome": "closed",
+                  "version": null,
+                  "assetIds": [],
+                  "assignee": null,
+                  "children": [
+                    {
+                      "op": "eq",
+                      "kind": "collection",
+                      "field": "location",
+                      "match": {},
+                      "query": {
+                        "fields": [
+                          "location"
+                        ],
+                        "objectIds": [
+                          "OA-4d1fe3d2ae13dd0a2f61e85b",
+                          "OA-723422f600e092d65f029952"
+                        ]
+                      },
+                      "metric": null,
+                      "measure": "ratio",
+                      "outcome": "closed",
+                      "version": null,
+                      "assetIds": [],
+                      "assignee": null,
+                      "children": [],
+                      "expected": 1,
+                      "objectId": null,
+                      "priority": "normal",
+                      "objectType": "oa_795827e4",
+                      "maxGapSeconds": 120,
+                      "durationSeconds": 60,
+                      "intervalSeconds": 60,
+                      "freshnessSeconds": 300
+                    },
+                    {
+                      "op": "ne",
+                      "kind": "object",
+                      "field": "location",
+                      "match": {},
+                      "query": {},
+                      "metric": null,
+                      "measure": "count",
+                      "outcome": "closed",
+                      "version": null,
+                      "assetIds": [],
+                      "assignee": null,
+                      "children": [],
+                      "expected": "",
+                      "objectId": "OA-4d1fe3d2ae13dd0a2f61e85b",
+                      "priority": "normal",
+                      "objectType": "oa_795827e4",
+                      "maxGapSeconds": 120,
+                      "durationSeconds": 60,
+                      "intervalSeconds": 60,
+                      "freshnessSeconds": 300
+                    },
+                    {
+                      "op": "ne",
+                      "kind": "object",
+                      "field": "location",
+                      "match": {},
+                      "query": {},
+                      "metric": null,
+                      "measure": "count",
+                      "outcome": "closed",
+                      "version": null,
+                      "assetIds": [],
+                      "assignee": null,
+                      "children": [],
+                      "expected": "",
+                      "objectId": "OA-723422f600e092d65f029952",
+                      "priority": "normal",
+                      "objectType": "oa_795827e4",
+                      "maxGapSeconds": 120,
+                      "durationSeconds": 60,
+                      "intervalSeconds": 60,
+                      "freshnessSeconds": 300
+                    },
+                    {
+                      "op": "eq",
+                      "kind": "metric",
+                      "field": null,
+                      "match": {},
+                      "query": {},
+                      "metric": "M-795827e4-missing_locations",
+                      "measure": "count",
+                      "outcome": "closed",
+                      "version": "v1",
+                      "assetIds": [],
+                      "assignee": null,
+                      "children": [],
+                      "expected": 0,
+                      "objectId": null,
+                      "priority": "normal",
+                      "objectType": null,
+                      "maxGapSeconds": 120,
+                      "durationSeconds": 60,
+                      "intervalSeconds": 60,
+                      "freshnessSeconds": 300
+                    }
+                  ],
+                  "expected": null,
+                  "objectId": null,
+                  "priority": "normal",
+                  "objectType": null,
+                  "maxGapSeconds": 120,
+                  "durationSeconds": 60,
+                  "intervalSeconds": 60,
+                  "freshnessSeconds": 300
+                }
+              ],
+              "expected": null,
+              "objectId": null,
+              "priority": "normal",
+              "objectType": null,
+              "maxGapSeconds": 15,
+              "durationSeconds": 30,
+              "intervalSeconds": 10,
+              "freshnessSeconds": 300
+            }
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": "18854671095bcfccfb39c227b40d97732f433d6008013915e907f898aca75ee6"
+      },
+      "errorCode": "GOAL_EVIDENCE_MISSING",
+      "errorMessage": "请引用本版目标已完成的真实证据"
+    },
+    {
+      "id": "r1s020",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "query_interface",
+          "arguments": {
+            "id": "if_office_795827e4",
+            "input": {
+              "page": 1,
+              "size": 10,
+              "filters": [
+                {
+                  "op": "in",
+                  "value": [
+                    "OA-4d1fe3d2ae13dd0a2f61e85b",
+                    "OA-723422f600e092d65f029952"
+                  ],
+                  "propertyId": "sp_795827e4_code"
+                }
+              ]
+            },
+            "version": 1
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s021",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "query_interface",
+        "arguments": {
+          "id": "if_office_795827e4",
+          "input": {
+            "page": 1,
+            "size": 10,
+            "filters": [
+              {
+                "op": "in",
+                "value": [
+                  "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "OA-723422f600e092d65f029952"
+                ],
+                "propertyId": "sp_795827e4_code"
+              }
+            ]
+          },
+          "version": 1
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "if_office_795827e4",
+          "input": {
+            "page": 1,
+            "size": 10,
+            "filters": [
+              {
+                "op": "in",
+                "value": [
+                  "OA-4d1fe3d2ae13dd0a2f61e85b",
+                  "OA-723422f600e092d65f029952"
+                ],
+                "propertyId": "sp_795827e4_code"
+              }
+            ]
+          },
+          "version": 1
+        },
+        "operationKey": "aa418a56a3d92dd9b24cf22c7efd999e804c52e6c19a438ce6c5a2f878b839ab"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "page": 1,
+        "size": 10,
+        "items": [
+          {
+            "id": "OA-4d1fe3d2ae13dd0a2f61e85b",
+            "values": {
+              "sp_795827e4_code": "OA-4d1fe3d2ae13dd0a2f61e85b",
+              "sp_795827e4_name": "链路验收-打印机-1114",
+              "sp_795827e4_health": "normal",
+              "sp_795827e4_location": "软件验收区"
+            },
+            "objectType": "oa_795827e4"
+          },
+          {
+            "id": "OA-723422f600e092d65f029952",
+            "values": {
+              "sp_795827e4_code": "OA-723422f600e092d65f029952",
+              "sp_795827e4_name": "验收打印机（合成设备）",
+              "sp_795827e4_health": "unknown",
+              "sp_795827e4_location": "流程验收区"
+            },
+            "objectType": "oa_795827e4"
+          }
+        ],
+        "total": 2,
+        "columns": [
+          {
+            "key": "sp_795827e4_code",
+            "type": "string",
+            "title": "设备编号",
+            "sortable": true,
+            "filterable": true
+          },
+          {
+            "key": "sp_795827e4_name",
+            "type": "string",
+            "title": "设备名称",
+            "sortable": true,
+            "filterable": true
+          },
+          {
+            "key": "sp_795827e4_location",
+            "type": "string",
+            "title": "办公位置",
+            "sortable": true,
+            "filterable": true
+          },
+          {
+            "key": "sp_795827e4_health",
+            "type": "string",
+            "title": "设备状况",
+            "sortable": true,
+            "filterable": true
+          }
+        ],
+        "sources": [
+          {
+            "table": "office_business_assets",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "complete": true,
+        "nextPage": null,
+        "timeZone": "Asia/Shanghai",
+        "warnings": [],
+        "observedAt": "2026-11-14T00:58:02.629866+00:00",
+        "sourceRead": {
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-14 08:58:02",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "schemaVersion": 1
+        },
+        "consistency": {
+          "mode": "shared_local_snapshot",
+          "localIsolation": "repeatable_read",
+          "crossSourceSnapshot": false
+        },
+        "interfaceId": "if_office_795827e4",
+        "interfaceVersion": 1
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s022",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "query_metric",
+          "arguments": {
+            "id": "M-795827e4-missing_locations",
+            "input": {},
+            "version": "v1"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s023",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "query_metric",
+        "arguments": {
+          "id": "M-795827e4-missing_locations",
+          "input": {},
+          "version": "v1"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "M-795827e4-missing_locations",
+          "input": {},
+          "version": "v1"
+        },
+        "operationKey": "1a22eba6192ede0a8d1504cc1d77a253ed93587dd6b32ad97db4e649a67d7b45"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "M-795827e4-missing_locations",
+        "crId": null,
+        "page": 1,
+        "rows": [
+          {
+            "date": "当前",
+            "value": "0"
+          }
+        ],
+        "size": 10,
+        "scope": "当前快照 · 当前用户可见数据",
+        "total": 1,
+        "formula": "COUNT(\"oa_795827e4\".\"code\") WHERE \"oa_795827e4\".\"location\" = '' AND \"oa_795827e4\".\"archived\" = FALSE",
+        "sources": [
+          {
+            "table": "office_business_assets",
+            "readAt": "2026-11-14 08:58:17",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "version": "v1",
+        "complete": true,
+        "dataMode": "current",
+        "nextPage": null,
+        "timeZone": "Asia/Shanghai",
+        "warnings": [],
+        "dataCutoff": null,
+        "observedAt": "2026-11-14T00:58:17.942473+00:00",
+        "sourceRead": {
+          "consistency": {
+            "mode": "shared_local_snapshot",
+            "localIsolation": "repeatable_read",
+            "crossSourceSnapshot": false
+          },
+          "dataSources": [
+            {
+              "table": "office_business_assets",
+              "readAt": "2026-11-14 08:58:17",
+              "readMode": "sql",
+              "objectType": "oa_795827e4",
+              "sourceType": "PostgreSQL"
+            }
+          ],
+          "schemaVersion": 1
+        },
+        "consistency": {
+          "mode": "shared_local_snapshot",
+          "localIsolation": "repeatable_read",
+          "crossSourceSnapshot": false
+        },
+        "dataSources": [
+          {
+            "table": "office_business_assets",
+            "readAt": "2026-11-14 08:58:17",
+            "readMode": "sql",
+            "objectType": "oa_795827e4",
+            "sourceType": "PostgreSQL"
+          }
+        ],
+        "definitionVersion": "v1",
+        "executionContractDigest": "ddd9ea5e426f7f8e697182e662dc4bb117f777ed5ea37cad584d24283a46d347"
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s024",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "decision": {
+          "kind": "tool",
+          "tool": "read_definition",
+          "arguments": {
+            "id": "AF-ASSET-795827e4",
+            "kind": "automations"
+          }
+        },
+        "eventRevision": 0,
+        "approvalSnapshot": null
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s025",
+      "name": "goal_tool",
+      "operation": "goal_tool",
+      "params": {
+        "tool": "read_definition",
+        "arguments": {
+          "id": "AF-ASSET-795827e4",
+          "kind": "automations"
+        },
+        "planStepId": null,
+        "argumentRefs": {
+          "id": "AF-ASSET-795827e4",
+          "kind": "automations"
+        },
+        "operationKey": "091fe060d08af86126f8107604d4cda48f313a578adbd5d3f8b6f12b720f58e6"
+      },
+      "goalRevision": 1,
+      "state": "completed",
+      "attempts": 1,
+      "result": {
+        "id": "AF-ASSET-795827e4",
+        "data": {
+          "id": "AF-ASSET-795827e4",
+          "name": "资产台账单项核对",
+          "version": 1,
+          "definition": {
+            "steps": [
+              {
+                "id": "check",
+                "kind": "function",
+                "name": "核对位置登记",
+                "next": null,
+                "calls": [],
+                "items": null,
+                "params": {
+                  "record": {
+                    "path": "record",
+                    "value": null,
+                    "source": "input"
+                  },
+                  "location_key": {
+                    "path": "location_key",
+                    "value": null,
+                    "source": "input"
+                  }
+                },
+                "target": "FN-002",
+                "version": "v1.0.0",
+                "objectId": null,
+                "condition": null,
+                "otherwise": null,
+                "collection": null,
+                "concurrency": 1,
+                "repeatCount": 1,
+                "compensation": null
+              }
+            ],
+            "inputs": [
+              {
+                "api": "record",
+                "name": "资产接口记录",
+                "type": "object",
+                "required": true
+              },
+              {
+                "api": "location_key",
+                "name": "位置共享属性",
+                "type": "string",
+                "required": true
+              }
+            ],
+            "failure": "stop",
+            "validitySeconds": 3600
+          },
+          "resourceKind": "automations",
+          "resourceVersion": "01ed134f9fb8c2ad40dde8410004477364ddc66a51c808731d5e98d1c09ee2e7"
+        },
+        "path": [],
+        "total": 6,
+        "section": "automations",
+        "nextOffset": null,
+        "fingerprint": "01ed134f9fb8c2ad40dde8410004477364ddc66a51c808731d5e98d1c09ee2e7",
+        "executionAllowed": false
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    {
+      "id": "r1s026",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "cancelled",
+      "attempts": 1,
+      "result": null,
+      "errorCode": "GOAL_DECISION_INVALID",
+      "errorMessage": "无法形成符合目标合同的下一步，请补充目标条件"
+    },
+    {
+      "id": "r1s027",
+      "name": "goal_plan",
+      "operation": "goal_plan",
+      "params": {},
+      "goalRevision": 1,
+      "state": "failed",
+      "attempts": 1,
+      "result": null,
+      "errorCode": "QA_LLM_FAILED",
+      "errorMessage": "大模型返回 402"
+    }
+  ],
+  "conclusion": null,
+  "budget": {
+    "limit": 512,
+    "used": 4,
+    "remaining": 508,
+    "expiresAt": null,
+    "durationMinutes": 30,
+    "modelLimit": 64,
+    "modelUsed": 17,
+    "modelRemaining": 47,
+    "toolLimit": 256,
+    "toolUsed": 12,
+    "toolRemaining": 244
+  },
+  "error": {
+    "code": "QA_LLM_FAILED",
+    "message": "大模型返回 402"
+  },
+  "evidenceUnavailable": null,
+  "createdAt": "2026-11-14 08:51:59",
+  "updatedAt": "2026-11-14 09:02:09"
+}

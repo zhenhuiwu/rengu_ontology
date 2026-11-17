@@ -1,0 +1,29 @@
+{
+  "observedVia": "existing authorized browser session at 127.0.0.1:5280",
+  "sessionId": "S0032",
+  "ontologyId": 6,
+  "input": "检查平台和装备之间有没有关联错误，并给出核查结论。",
+  "testOnlyPhrasesRequired": false,
+  "modeSwitchRequired": false,
+  "conversationUnlockRequired": false,
+  "observedResult": {
+    "state": "completed",
+    "sourceRows": 59,
+    "targetRows": 9,
+    "checkedRows": 68,
+    "nullForeignKeys": 0,
+    "duplicateTargetKeys": 0,
+    "orphans": 0,
+    "freshness": "CDC reconnecting; current captured-data result only"
+  },
+  "followup": "这个本体里我可以对平台做哪些操作？请按实际已配置的动作说明。",
+  "followupAnswered": true,
+  "reportAnchoredBeforeLaterAnswer": true,
+  "runtime": {
+    "taskWorkerCommand": "python -B -m app.modules.qa.task_worker",
+    "readOnlyMaintenanceMode": false,
+    "ontologyScope": "all non-paused workspaces, original authorization checks apply"
+  },
+  "newBusinessActionConfirmedByAgent": false,
+  "allBusinessScenariosValidated": false
+}

@@ -1,5 +1,6 @@
 /** 列上的像素宽度只表示相对权重。换成占表宽的百分比后，各列比例不随窗口变化。没写宽度的列按 160 计入。 */
-export function fitColumns<T extends { width?: number | string }>(cols: readonly T[]): T[] {
+type WeightedColumn = { width?: number | string; [key: string]: unknown };
+export function fitColumns<T extends WeightedColumn>(cols: readonly T[]): T[] {
   const weight = (width: number | string | undefined) => {
     if (typeof width === 'number' && width > 0) return width;
     if (typeof width === 'string' && width.endsWith('%')) return Number.parseFloat(width) || 160;

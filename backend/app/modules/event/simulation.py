@@ -168,8 +168,6 @@ async def simulate(
             ontology_id = require_ontology_id(session)
             key = f"{type_id}/{check.name}"
             route = configured.get(f"{ontology_id}/{key}")
-            if route is None and ontology_id == 1:
-                route = configured.get(key)
             route = route or {}
             if (
                 check.matched is not True

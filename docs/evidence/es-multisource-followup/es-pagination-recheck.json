@@ -1,0 +1,107 @@
+[
+  {
+    "page": 1,
+    "elapsedMs": 198,
+    "total": 10025,
+    "items": [
+      {
+        "id": "ES-00099",
+        "score": 99
+      },
+      {
+        "id": "ES-00199",
+        "score": 99
+      },
+      {
+        "id": "ES-00299",
+        "score": 99
+      },
+      {
+        "id": "ES-00399",
+        "score": 99
+      },
+      {
+        "id": "ES-00499",
+        "score": 99
+      }
+    ],
+    "source": {
+      "mode": "native",
+      "readMode": "native",
+      "sourceType": "Elasticsearch",
+      "objectType": "EsAcceptanceDevice",
+      "datasourceId": "DS-001",
+      "index": "rengu-ontology-es-check-c5ac8ce4"
+    }
+  },
+  {
+    "page": 2,
+    "elapsedMs": 167,
+    "total": 10025,
+    "items": [
+      {
+        "id": "ES-00599",
+        "score": 99
+      },
+      {
+        "id": "ES-00699",
+        "score": 99
+      },
+      {
+        "id": "ES-00799",
+        "score": 99
+      },
+      {
+        "id": "ES-00899",
+        "score": 99
+      },
+      {
+        "id": "ES-00999",
+        "score": 99
+      }
+    ],
+    "source": {
+      "mode": "native",
+      "readMode": "native",
+      "sourceType": "Elasticsearch",
+      "objectType": "EsAcceptanceDevice",
+      "datasourceId": "DS-001",
+      "index": "rengu-ontology-es-check-c5ac8ce4"
+    }
+  },
+  {
+    "page": 2005,
+    "elapsedMs": 576,
+    "total": 10025,
+    "items": [
+      {
+        "id": "ES-09600",
+        "score": 0
+      },
+      {
+        "id": "ES-09700",
+        "score": 0
+      },
+      {
+        "id": "ES-09800",
+        "score": 0
+      },
+      {
+        "id": "ES-09900",
+        "score": 0
+      },
+      {
+        "id": "ES-10000",
+        "score": 0
+      }
+    ],
+    "source": {
+      "mode": "native",
+      "readMode": "native",
+      "sourceType": "Elasticsearch",
+      "objectType": "EsAcceptanceDevice",
+      "datasourceId": "DS-001",
+      "index": "rengu-ontology-es-check-c5ac8ce4"
+    }
+  }
+]

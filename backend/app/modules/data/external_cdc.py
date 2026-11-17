@@ -434,7 +434,17 @@ async def _retain_row_fact(session, sub, obj, event, event_mapping, *, by):
     from app.modules.dynamic.lifecycle_runtime import retain_observed_change
 
     before, after = event['before'], event['after']
+    from app.modules.semantics.service import invalidate
     typed_before, typed_after = cdc_events.typed_images(event, sub.capture['readColumns'])
+    image = after if after is not None else before
+    old = {p.api_name: typed_before[p.source_column] for p in obj.properties if typed_before and p.source_column in typed_before} if before is not None else None
+    new = {p.api_name: typed_after[p.source_column] for p in obj.properties if typed_after and p.source_column in typed_after} if after is not None else None
+    fields = [key for key in old.keys() | new.keys() if old.get(key) != new.get(key)] if old is not None and new is not None else None
+    if before is not None and after is not None and before[sub.capture['primaryKey']] != after[sub.capture['primaryKey']]:
+        await invalidate(session, obj.code, before[sub.capture['primaryKey']], before=old, after=None)
+        await invalidate(session, obj.code, after[sub.capture['primaryKey']], before=None, after=new)
+    else:
+        await invalidate(session, obj.code, image[sub.capture['primaryKey']], fields, before=old, after=new)
     if before is not None and after is not None:
         await retain_observed_change(session, obj, str(after[sub.capture['primaryKey']]),
             {p.api_name: typed_before[p.source_column] for p in obj.properties if p.source_column in typed_before},

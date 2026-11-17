@@ -13,7 +13,7 @@ function load(path, imports, globals = {}, expose = '') {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   });
   const exports = {};
-  runInNewContext(outputText, { exports, URLSearchParams, Headers, AbortController, Response, DOMException, console, ...globals, require: (name) => {
+  runInNewContext(outputText, { exports, URLSearchParams, Headers, AbortController, Response, DOMException, console, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }, ...globals, require: (name) => {
     assert.ok(name in imports, `Missing dependency ${name}`);
     return imports[name];
   } });
@@ -28,21 +28,18 @@ let real = true;
 let context = { demoAs: 'U010001', ver: 'v1', previewAs: 'U010006' };
 const calls = [];
 let respond = () => new Response('CSV', { headers: { 'Content-Type': 'text/csv' } });
-const http = load('api/http.ts', { './config': { isReal: () => real, SWITCH_PREFIX: { admin: 'admin' } } }, {
+const http = load('api/http.ts', { vue, './config': { isReal: () => real, SWITCH_PREFIX: { admin: 'admin' } } }, {
   fetch: async (url, options) => { calls.push({ url, options }); return respond(url); },
 });
 http.setApiContext(() => context);
 const api = http.apiClient('admin');
 assert.equal(await (await api.getBlob('/file', { query: { x: 1 } })).text(), 'CSV');
-assert.equal(calls[0].options.headers.get('X-Demo-As'), 'U010001');
+assert.equal(calls[0].options.headers.get('X-Demo-As'), null, 'context identity is a cookie, not an X-Demo-As header');
 assert.equal(calls[0].url, '/api/admin/v1/file?x=1&ver=v1&previewAs=U010006');
 context = { demoAs: 'viewer' };
 for (const headers of [{ 'X-Demo-As': 'admin' }, { 'x-demo-as': 'admin' }, { 'X-Demo-As': '' }]) {
   await api.getBlob('/file', { headers });
-  const sent = Object.fromEntries(calls.at(-1).options.headers);
-  const names = Object.keys(sent).filter((name) => name.toLowerCase() === 'x-demo-as');
-  assert.equal(names.length, 1);
-  assert.equal(sent[names[0]], Object.values(headers)[0], 'explicit identity, even empty, must win');
+  assert.equal(calls.at(-1).options.headers.get('X-Demo-As'), null, 'callers cannot supply X-Demo-As');
 }
 respond = () => new Response(JSON.stringify({ code: 'NO_PERMISSION', message: '拒绝' }), { status: 403 });
 await assert.rejects(api.getBlob('/file'), (e) => e instanceof http.ApiError && e.code === 'NO_PERMISSION');
@@ -82,7 +79,10 @@ const page = load('pages/admin/AuditLog.vue', {
   vue, dayjs: { default: dayjs }, 'ant-design-vue': { message: { error: (e) => errors.push(e), info() {}, success() {} } },
   '@/api/http': http, '@/components/AppPagination.vue': {},
   '@/composables/useReadonly': { useReadonly: () => ({ readonly, reason: vue.ref('') }) },
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(20) }) },
   '@/composables/usePagedQuery': { useCursorQuery: () => ({ cursor: vue.ref(null), size: 20 }) },
+  '@/composables/useDebouncedRef': { useDebouncedRef: source => source },
+  '@/tableColumns': { fitColumns: columns => columns },
   '@/api/admin': {
     adminApiOn: () => true,
     mockAuditActions: () => [], queryAuditLogsMock: () => empty, queryAuditLogs: async () => empty,

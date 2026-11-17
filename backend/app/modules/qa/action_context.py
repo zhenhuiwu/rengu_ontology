@@ -7,6 +7,7 @@ from copy import deepcopy
 
 from app.core.errors import AppError
 from app.modules.action.checker import param_valid, structured_params
+from app.modules.action.condition_expr import Unavailable
 from app.modules.qa.query_context import explicit_reset, history_turns, neutral_turn
 
 
@@ -66,7 +67,7 @@ def previous_action(conversation, release, ontology_id, owner_id, *, runtime=Non
             return None
         try:
             params = structured_params(card.get("params"))
-        except AppError:
+        except (AppError, Unavailable):
             return None
         return {
             "sourceTurnId": turn.code, "sourceCardHash": card_hash(card),
@@ -149,7 +150,7 @@ def revision_plan(value, previous, catalog):
         if any(key not in definitions or not param_valid(definitions[key]["type"], val)
                for key, val in params.items()):
             return None, "参数API或值与当前动作定义的类型不符，请给出类型正确的值。未暂存或执行。"
-    except AppError:
+    except (AppError, Unavailable):
         return None, error
     return {
         "type": action["id"], "typeVersion": action["version"], "name": action["name"],
@@ -202,7 +203,7 @@ def revision(question, previous, catalog):
                 for key, val in params.items()) or not param_valid(param["type"], value)):
             return None, "参数值与当前动作定义的类型不符，请给出明确且类型正确的值。未暂存或执行。"
         params = structured_params({**params, param["api"]: value})
-    except AppError:
+    except (AppError, Unavailable):
         return None, error
     return {
         "type": action["id"], "typeVersion": action["version"], "name": action["name"],

@@ -173,7 +173,7 @@ def _in(col: str, values: tuple[str, ...]) -> str:
 
 
 class QaSession(CodeMixin, MutableTableMixin, Base):
-    """问数会话（W1–W5）。code = S0001。"""
+    """问数会话（W1–W5），新编号使用S加UUID，兼容已有S0001格式。"""
 
     __tablename__ = "qa_session"
     __table_args__ = (

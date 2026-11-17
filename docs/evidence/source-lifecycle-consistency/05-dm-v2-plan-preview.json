@@ -1,0 +1,890 @@
+{
+  "sourceWrites": false,
+  "backendTestsRun": false,
+  "steps": [
+    {
+      "code": "DepDeployPoint",
+      "before": {
+        "status": 200,
+        "data": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T08:13:19.023501+00:00",
+          "leaseUntil": null,
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:46:21.570000+00:00",
+          "lastObservedAt": "2026-11-07T08:13:19.023501+00:00",
+          "lastAppliedAt": "2026-11-06T00:38:07.256880+00:00",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T08:13:19.023501+00:00"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "2d4b4d3d17db4347bd9524ea951effab",
+          "bootstrapFenced": true,
+          "appliedCount": 4712,
+          "workerHeartbeatAt": "2026-11-07T08:13:19.942885+00:00",
+          "workerError": null
+        }
+      },
+      "probe": {
+        "status": 200,
+        "data": {
+          "supported": true,
+          "captureMode": "trigger",
+          "nativeLogAvailable": false,
+          "requiresSourceWrite": true,
+          "message": "可预览原生类型完整行镜像捕获；安装权限尚未验证，须明确安装选表触发器",
+          "details": {
+            "triggerSupported": true,
+            "nativeLogPackageInstalled": true,
+            "nativeLogConfigured": false,
+            "archiveEnabled": false,
+            "logicalLogMode": "0",
+            "lobLogParsing": false,
+            "ddlPermissionVerified": false,
+            "mechanism": "transactional-trigger-row-image",
+            "captureSchemaVersion": 2,
+            "requiresNativeColumnTypes": true
+          }
+        }
+      },
+      "plan": {
+        "status": 200,
+        "data": {
+          "capture": {
+            "schemaVersion": 2,
+            "schema": "smrw",
+            "table": "dep_deploy_point",
+            "primaryKey": "point_id",
+            "primaryKind": "string",
+            "readColumns": [
+              "array_group",
+              "array_type",
+              "deploy_time",
+              "depth_m",
+              "lat",
+              "lon",
+              "owner_platform_id",
+              "point_id",
+              "seq_no",
+              "status"
+            ],
+            "structureSignature": "494f129a2efcbcbd2e8790b72f05ec49283df8e02d2b34019964980c3c6579f2",
+            "bindingSignature": "48e0908dc3c84a13db91f51e75e54d843e176e6a83ebdd54a94413e64bc4415f",
+            "generation": "468f24a5cfbc46ffac49c382b072d4fc",
+            "resources": {
+              "metadata": "RGCDC_M_468f24a5cfbc46ffac49c382b072d4fc",
+              "journal": "RGCDC_J_468f24a5cfbc46ffac49c382b072d4fc",
+              "trigger": "RGCDC_T_468f24a5cfbc46ffac49c382b072d4fc"
+            },
+            "imageColumnTypes": {
+              "array_group": "VARCHAR(16 CHAR)",
+              "array_type": "VARCHAR(32 CHAR)",
+              "deploy_time": "TIMESTAMP(6)",
+              "depth_m": "DOUBLE",
+              "lat": "DOUBLE",
+              "lon": "DOUBLE",
+              "owner_platform_id": "VARCHAR(32 CHAR)",
+              "point_id": "VARCHAR(32 CHAR)",
+              "seq_no": "INTEGER",
+              "status": "VARCHAR(16 CHAR)"
+            }
+          },
+          "sql": [
+            "CREATE TABLE \"smrw\".\"RGCDC_M_468f24a5cfbc46ffac49c382b072d4fc\" AS SELECT\nCAST('468f24a5cfbc46ffac49c382b072d4fc' AS VARCHAR(32)) AS \"generation\",\nCAST('b755e27488373481d55fd360b0423d3523db4727d7e5ff04fc2446d1abb1fd50' AS VARCHAR(64)) AS \"config_hash\"\nFROM DUAL",
+            "CREATE TABLE \"smrw\".\"RGCDC_J_468f24a5cfbc46ffac49c382b072d4fc\" (\n\"event_id\" BIGINT IDENTITY(1,1) PRIMARY KEY,\n\"generation\" VARCHAR(32) DEFAULT '468f24a5cfbc46ffac49c382b072d4fc' NOT NULL,\n\"operation\" CHAR(1) NOT NULL,\n\"old_key\" VARCHAR(32 CHAR), \"new_key\" VARCHAR(32 CHAR),\n\"captured_at\" TIMESTAMP(6) NOT NULL,\n\"before_0\" VARCHAR(16 CHAR),\n\"after_0\" VARCHAR(16 CHAR),\n\"before_1\" VARCHAR(32 CHAR),\n\"after_1\" VARCHAR(32 CHAR),\n\"before_2\" TIMESTAMP(6),\n\"after_2\" TIMESTAMP(6),\n\"before_3\" DOUBLE,\n\"after_3\" DOUBLE,\n\"before_4\" DOUBLE,\n\"after_4\" DOUBLE,\n\"before_5\" DOUBLE,\n\"after_5\" DOUBLE,\n\"before_6\" VARCHAR(32 CHAR),\n\"after_6\" VARCHAR(32 CHAR),\n\"before_7\" VARCHAR(32 CHAR),\n\"after_7\" VARCHAR(32 CHAR),\n\"before_8\" INTEGER,\n\"after_8\" INTEGER,\n\"before_9\" VARCHAR(16 CHAR),\n\"after_9\" VARCHAR(16 CHAR))",
+            "CREATE TRIGGER \"smrw\".\"RGCDC_T_468f24a5cfbc46ffac49c382b072d4fc\" AFTER INSERT OR UPDATE OR DELETE ON \"smrw\".\"dep_deploy_point\" FOR EACH ROW\nBEGIN\nIF INSERTING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_468f24a5cfbc46ffac49c382b072d4fc\" (\"generation\", \"operation\", \"captured_at\", \"new_key\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\", \"after_5\", \"after_6\", \"after_7\", \"after_8\", \"after_9\") VALUES ('468f24a5cfbc46ffac49c382b072d4fc', 'I', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :NEW.\"point_id\", :NEW.\"array_group\", :NEW.\"array_type\", :NEW.\"deploy_time\", :NEW.\"depth_m\", :NEW.\"lat\", :NEW.\"lon\", :NEW.\"owner_platform_id\", :NEW.\"point_id\", :NEW.\"seq_no\", :NEW.\"status\");\nELSIF DELETING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_468f24a5cfbc46ffac49c382b072d4fc\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"before_5\", \"before_6\", \"before_7\", \"before_8\", \"before_9\") VALUES ('468f24a5cfbc46ffac49c382b072d4fc', 'D', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"point_id\", :OLD.\"array_group\", :OLD.\"array_type\", :OLD.\"deploy_time\", :OLD.\"depth_m\", :OLD.\"lat\", :OLD.\"lon\", :OLD.\"owner_platform_id\", :OLD.\"point_id\", :OLD.\"seq_no\", :OLD.\"status\");\nELSE\nINSERT INTO \"smrw\".\"RGCDC_J_468f24a5cfbc46ffac49c382b072d4fc\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"new_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"before_5\", \"before_6\", \"before_7\", \"before_8\", \"before_9\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\", \"after_5\", \"after_6\", \"after_7\", \"after_8\", \"after_9\") VALUES ('468f24a5cfbc46ffac49c382b072d4fc', 'U', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"point_id\", :NEW.\"point_id\", :OLD.\"array_group\", :OLD.\"array_type\", :OLD.\"deploy_time\", :OLD.\"depth_m\", :OLD.\"lat\", :OLD.\"lon\", :OLD.\"owner_platform_id\", :OLD.\"point_id\", :OLD.\"seq_no\", :OLD.\"status\", :NEW.\"array_group\", :NEW.\"array_type\", :NEW.\"deploy_time\", :NEW.\"depth_m\", :NEW.\"lat\", :NEW.\"lon\", :NEW.\"owner_platform_id\", :NEW.\"point_id\", :NEW.\"seq_no\", :NEW.\"status\");\nEND IF;\nEND;"
+          ],
+          "planDigest": "d45477ef78c15dd94029b9d9f990dbea139247a126dae69a1629039b8ef8ff78",
+          "bootstrapFenceSql": "LOCK TABLE \"smrw\".\"dep_deploy_point\" IN EXCLUSIVE MODE NOWAIT",
+          "bootstrapFenceRequired": true,
+          "mechanism": "transactional-trigger-row-image",
+          "sourceCommitPosition": null,
+          "unsupportedOperations": [
+            "TRUNCATE",
+            "trigger-bypassing-load",
+            "administrator-capture-tampering"
+          ],
+          "rowImagesAvailable": true,
+          "sourceWriteImpact": "行镜像日志与业务变更同事务写入；日志写入失败会使业务变更失败",
+          "requiresExplicitInstall": true,
+          "sourceTransactionAtomicMirror": false,
+          "previewOnly": true,
+          "requiresPause": true
+        }
+      },
+      "after": {
+        "status": 200,
+        "data": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T08:13:22.895241+00:00",
+          "leaseUntil": "2026-11-07T08:14:52.895241+00:00",
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:46:21.570000+00:00",
+          "lastObservedAt": "2026-11-07T08:13:22.238881+00:00",
+          "lastAppliedAt": "2026-11-06T00:38:07.256880+00:00",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T08:13:22.238881+00:00"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "2d4b4d3d17db4347bd9524ea951effab",
+          "bootstrapFenced": true,
+          "appliedCount": 4712,
+          "workerHeartbeatAt": "2026-11-07T08:13:22.464256+00:00",
+          "workerError": null
+        }
+      }
+    },
+    {
+      "code": "EqpEquipment",
+      "before": {
+        "status": 200,
+        "data": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T08:13:23.155057+00:00",
+          "leaseUntil": null,
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:46:17.836000+00:00",
+          "lastObservedAt": "2026-11-07T08:13:23.155057+00:00",
+          "lastAppliedAt": "2026-11-06T00:38:07.226381+00:00",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T08:13:23.155057+00:00"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "25877bd9f3734e0fa0795f5f49ae986a",
+          "bootstrapFenced": true,
+          "appliedCount": 902,
+          "workerHeartbeatAt": "2026-11-07T08:13:22.464256+00:00",
+          "workerError": null
+        }
+      },
+      "probe": {
+        "status": 200,
+        "data": {
+          "supported": true,
+          "captureMode": "trigger",
+          "nativeLogAvailable": false,
+          "requiresSourceWrite": true,
+          "message": "可预览原生类型完整行镜像捕获；安装权限尚未验证，须明确安装选表触发器",
+          "details": {
+            "triggerSupported": true,
+            "nativeLogPackageInstalled": true,
+            "nativeLogConfigured": false,
+            "archiveEnabled": false,
+            "logicalLogMode": "0",
+            "lobLogParsing": false,
+            "ddlPermissionVerified": false,
+            "mechanism": "transactional-trigger-row-image",
+            "captureSchemaVersion": 2,
+            "requiresNativeColumnTypes": true
+          }
+        }
+      },
+      "plan": {
+        "status": 200,
+        "data": {
+          "capture": {
+            "schemaVersion": 2,
+            "schema": "smrw",
+            "table": "eqp_equipment",
+            "primaryKey": "equip_id",
+            "primaryKind": "string",
+            "readColumns": [
+              "category",
+              "depth_m",
+              "detect_radius_km",
+              "endurance_h",
+              "equip_id",
+              "equip_name",
+              "false_alarm_rate",
+              "payload_desc",
+              "position_accuracy_pct",
+              "remark",
+              "speed_kn"
+            ],
+            "structureSignature": "7455640fed6ccd128cd7ccbd813f4f854d1b5966fc0bae2374cce0a468a07192",
+            "bindingSignature": "301b4932a7ecfd62d5d7e7f991fb6ec5de9dd4a0c330d00e3107607ac0013afd",
+            "generation": "fe97f0b7b8ae4873a0ed45421906be38",
+            "resources": {
+              "metadata": "RGCDC_M_fe97f0b7b8ae4873a0ed45421906be38",
+              "journal": "RGCDC_J_fe97f0b7b8ae4873a0ed45421906be38",
+              "trigger": "RGCDC_T_fe97f0b7b8ae4873a0ed45421906be38"
+            },
+            "imageColumnTypes": {
+              "category": "VARCHAR(32 CHAR)",
+              "depth_m": "DOUBLE",
+              "detect_radius_km": "DOUBLE",
+              "endurance_h": "DOUBLE",
+              "equip_id": "VARCHAR(32 CHAR)",
+              "equip_name": "VARCHAR(100 CHAR)",
+              "false_alarm_rate": "DOUBLE",
+              "payload_desc": "VARCHAR(500 CHAR)",
+              "position_accuracy_pct": "DOUBLE",
+              "remark": "VARCHAR(500 CHAR)",
+              "speed_kn": "DOUBLE"
+            }
+          },
+          "sql": [
+            "CREATE TABLE \"smrw\".\"RGCDC_M_fe97f0b7b8ae4873a0ed45421906be38\" AS SELECT\nCAST('fe97f0b7b8ae4873a0ed45421906be38' AS VARCHAR(32)) AS \"generation\",\nCAST('658911f0a91ff9e437f3c4f349bee65530e63961ef3445508fc1060750a5d134' AS VARCHAR(64)) AS \"config_hash\"\nFROM DUAL",
+            "CREATE TABLE \"smrw\".\"RGCDC_J_fe97f0b7b8ae4873a0ed45421906be38\" (\n\"event_id\" BIGINT IDENTITY(1,1) PRIMARY KEY,\n\"generation\" VARCHAR(32) DEFAULT 'fe97f0b7b8ae4873a0ed45421906be38' NOT NULL,\n\"operation\" CHAR(1) NOT NULL,\n\"old_key\" VARCHAR(32 CHAR), \"new_key\" VARCHAR(32 CHAR),\n\"captured_at\" TIMESTAMP(6) NOT NULL,\n\"before_0\" VARCHAR(32 CHAR),\n\"after_0\" VARCHAR(32 CHAR),\n\"before_1\" DOUBLE,\n\"after_1\" DOUBLE,\n\"before_2\" DOUBLE,\n\"after_2\" DOUBLE,\n\"before_3\" DOUBLE,\n\"after_3\" DOUBLE,\n\"before_4\" VARCHAR(32 CHAR),\n\"after_4\" VARCHAR(32 CHAR),\n\"before_5\" VARCHAR(100 CHAR),\n\"after_5\" VARCHAR(100 CHAR),\n\"before_6\" DOUBLE,\n\"after_6\" DOUBLE,\n\"before_7\" VARCHAR(500 CHAR),\n\"after_7\" VARCHAR(500 CHAR),\n\"before_8\" DOUBLE,\n\"after_8\" DOUBLE,\n\"before_9\" VARCHAR(500 CHAR),\n\"after_9\" VARCHAR(500 CHAR),\n\"before_10\" DOUBLE,\n\"after_10\" DOUBLE)",
+            "CREATE TRIGGER \"smrw\".\"RGCDC_T_fe97f0b7b8ae4873a0ed45421906be38\" AFTER INSERT OR UPDATE OR DELETE ON \"smrw\".\"eqp_equipment\" FOR EACH ROW\nBEGIN\nIF INSERTING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_fe97f0b7b8ae4873a0ed45421906be38\" (\"generation\", \"operation\", \"captured_at\", \"new_key\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\", \"after_5\", \"after_6\", \"after_7\", \"after_8\", \"after_9\", \"after_10\") VALUES ('fe97f0b7b8ae4873a0ed45421906be38', 'I', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :NEW.\"equip_id\", :NEW.\"category\", :NEW.\"depth_m\", :NEW.\"detect_radius_km\", :NEW.\"endurance_h\", :NEW.\"equip_id\", :NEW.\"equip_name\", :NEW.\"false_alarm_rate\", :NEW.\"payload_desc\", :NEW.\"position_accuracy_pct\", :NEW.\"remark\", :NEW.\"speed_kn\");\nELSIF DELETING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_fe97f0b7b8ae4873a0ed45421906be38\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"before_5\", \"before_6\", \"before_7\", \"before_8\", \"before_9\", \"before_10\") VALUES ('fe97f0b7b8ae4873a0ed45421906be38', 'D', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"equip_id\", :OLD.\"category\", :OLD.\"depth_m\", :OLD.\"detect_radius_km\", :OLD.\"endurance_h\", :OLD.\"equip_id\", :OLD.\"equip_name\", :OLD.\"false_alarm_rate\", :OLD.\"payload_desc\", :OLD.\"position_accuracy_pct\", :OLD.\"remark\", :OLD.\"speed_kn\");\nELSE\nINSERT INTO \"smrw\".\"RGCDC_J_fe97f0b7b8ae4873a0ed45421906be38\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"new_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"before_5\", \"before_6\", \"before_7\", \"before_8\", \"before_9\", \"before_10\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\", \"after_5\", \"after_6\", \"after_7\", \"after_8\", \"after_9\", \"after_10\") VALUES ('fe97f0b7b8ae4873a0ed45421906be38', 'U', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"equip_id\", :NEW.\"equip_id\", :OLD.\"category\", :OLD.\"depth_m\", :OLD.\"detect_radius_km\", :OLD.\"endurance_h\", :OLD.\"equip_id\", :OLD.\"equip_name\", :OLD.\"false_alarm_rate\", :OLD.\"payload_desc\", :OLD.\"position_accuracy_pct\", :OLD.\"remark\", :OLD.\"speed_kn\", :NEW.\"category\", :NEW.\"depth_m\", :NEW.\"detect_radius_km\", :NEW.\"endurance_h\", :NEW.\"equip_id\", :NEW.\"equip_name\", :NEW.\"false_alarm_rate\", :NEW.\"payload_desc\", :NEW.\"position_accuracy_pct\", :NEW.\"remark\", :NEW.\"speed_kn\");\nEND IF;\nEND;"
+          ],
+          "planDigest": "4120204f2f2d66f169edcdf08af511674c064d18e9c5952f55567f64ce70bdf8",
+          "bootstrapFenceSql": "LOCK TABLE \"smrw\".\"eqp_equipment\" IN EXCLUSIVE MODE NOWAIT",
+          "bootstrapFenceRequired": true,
+          "mechanism": "transactional-trigger-row-image",
+          "sourceCommitPosition": null,
+          "unsupportedOperations": [
+            "TRUNCATE",
+            "trigger-bypassing-load",
+            "administrator-capture-tampering"
+          ],
+          "rowImagesAvailable": true,
+          "sourceWriteImpact": "行镜像日志与业务变更同事务写入；日志写入失败会使业务变更失败",
+          "requiresExplicitInstall": true,
+          "sourceTransactionAtomicMirror": false,
+          "previewOnly": true,
+          "requiresPause": true
+        }
+      },
+      "after": {
+        "status": 200,
+        "data": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T08:13:27.482448+00:00",
+          "leaseUntil": "2026-11-07T08:14:57.482448+00:00",
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:46:17.836000+00:00",
+          "lastObservedAt": "2026-11-07T08:13:26.919543+00:00",
+          "lastAppliedAt": "2026-11-06T00:38:07.226381+00:00",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T08:13:26.919543+00:00"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "25877bd9f3734e0fa0795f5f49ae986a",
+          "bootstrapFenced": true,
+          "appliedCount": 902,
+          "workerHeartbeatAt": "2026-11-07T08:13:27.053846+00:00",
+          "workerError": null
+        }
+      }
+    },
+    {
+      "code": "EvalAssessment",
+      "before": {
+        "status": 200,
+        "data": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T08:13:27.748235+00:00",
+          "leaseUntil": null,
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:46:17.612000+00:00",
+          "lastObservedAt": "2026-11-07T08:13:27.748235+00:00",
+          "lastAppliedAt": "2026-11-06T00:38:07.207572+00:00",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T08:13:27.748235+00:00"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "cff95a7b18d14ce39c9e90410ce64009",
+          "bootstrapFenced": true,
+          "appliedCount": 72,
+          "workerHeartbeatAt": "2026-11-07T08:13:27.053846+00:00",
+          "workerError": null
+        }
+      },
+      "probe": {
+        "status": 200,
+        "data": {
+          "supported": true,
+          "captureMode": "trigger",
+          "nativeLogAvailable": false,
+          "requiresSourceWrite": true,
+          "message": "可预览原生类型完整行镜像捕获；安装权限尚未验证，须明确安装选表触发器",
+          "details": {
+            "triggerSupported": true,
+            "nativeLogPackageInstalled": true,
+            "nativeLogConfigured": false,
+            "archiveEnabled": false,
+            "logicalLogMode": "0",
+            "lobLogParsing": false,
+            "ddlPermissionVerified": false,
+            "mechanism": "transactional-trigger-row-image",
+            "captureSchemaVersion": 2,
+            "requiresNativeColumnTypes": true
+          }
+        }
+      },
+      "plan": {
+        "status": 200,
+        "data": {
+          "capture": {
+            "schemaVersion": 2,
+            "schema": "smrw",
+            "table": "eval_assessment",
+            "primaryKey": "eval_id",
+            "primaryKind": "string",
+            "readColumns": [
+              "command_flow_min",
+              "cross_fix_count",
+              "eval_id",
+              "eval_time",
+              "false_alarm_count",
+              "first_detect_km",
+              "first_detect_time",
+              "glider_energy_pct",
+              "link_avail_rate",
+              "mean_cep_km",
+              "scenario_id",
+              "summary",
+              "uav_fly_min"
+            ],
+            "structureSignature": "76bc5f7ccaae483276b51fc426a639493751e0ae02c0415c2b9a05cc4d1eb560",
+            "bindingSignature": "eb41a569dd5edb6a21a2ba330a4c6e2bc53da381a5fcf7a796dc0ba7051f248a",
+            "generation": "3e387a4f2f1f4d5db98977733989d2b5",
+            "resources": {
+              "metadata": "RGCDC_M_3e387a4f2f1f4d5db98977733989d2b5",
+              "journal": "RGCDC_J_3e387a4f2f1f4d5db98977733989d2b5",
+              "trigger": "RGCDC_T_3e387a4f2f1f4d5db98977733989d2b5"
+            },
+            "imageColumnTypes": {
+              "command_flow_min": "DOUBLE",
+              "cross_fix_count": "INTEGER",
+              "eval_id": "VARCHAR(32 CHAR)",
+              "eval_time": "TIMESTAMP(6)",
+              "false_alarm_count": "INTEGER",
+              "first_detect_km": "DOUBLE",
+              "first_detect_time": "TIMESTAMP(6)",
+              "glider_energy_pct": "DOUBLE",
+              "link_avail_rate": "DOUBLE",
+              "mean_cep_km": "DOUBLE",
+              "scenario_id": "VARCHAR(32 CHAR)",
+              "summary": "VARCHAR(2000 CHAR)",
+              "uav_fly_min": "DOUBLE"
+            }
+          },
+          "sql": [
+            "CREATE TABLE \"smrw\".\"RGCDC_M_3e387a4f2f1f4d5db98977733989d2b5\" AS SELECT\nCAST('3e387a4f2f1f4d5db98977733989d2b5' AS VARCHAR(32)) AS \"generation\",\nCAST('33d26078bf73586af631b93e1613387b09754051897f85fcedec2a63d90ee2b7' AS VARCHAR(64)) AS \"config_hash\"\nFROM DUAL",
+            "CREATE TABLE \"smrw\".\"RGCDC_J_3e387a4f2f1f4d5db98977733989d2b5\" (\n\"event_id\" BIGINT IDENTITY(1,1) PRIMARY KEY,\n\"generation\" VARCHAR(32) DEFAULT '3e387a4f2f1f4d5db98977733989d2b5' NOT NULL,\n\"operation\" CHAR(1) NOT NULL,\n\"old_key\" VARCHAR(32 CHAR), \"new_key\" VARCHAR(32 CHAR),\n\"captured_at\" TIMESTAMP(6) NOT NULL,\n\"before_0\" DOUBLE,\n\"after_0\" DOUBLE,\n\"before_1\" INTEGER,\n\"after_1\" INTEGER,\n\"before_2\" VARCHAR(32 CHAR),\n\"after_2\" VARCHAR(32 CHAR),\n\"before_3\" TIMESTAMP(6),\n\"after_3\" TIMESTAMP(6),\n\"before_4\" INTEGER,\n\"after_4\" INTEGER,\n\"before_5\" DOUBLE,\n\"after_5\" DOUBLE,\n\"before_6\" TIMESTAMP(6),\n\"after_6\" TIMESTAMP(6),\n\"before_7\" DOUBLE,\n\"after_7\" DOUBLE,\n\"before_8\" DOUBLE,\n\"after_8\" DOUBLE,\n\"before_9\" DOUBLE,\n\"after_9\" DOUBLE,\n\"before_10\" VARCHAR(32 CHAR),\n\"after_10\" VARCHAR(32 CHAR),\n\"before_11\" VARCHAR(2000 CHAR),\n\"after_11\" VARCHAR(2000 CHAR),\n\"before_12\" DOUBLE,\n\"after_12\" DOUBLE)",
+            "CREATE TRIGGER \"smrw\".\"RGCDC_T_3e387a4f2f1f4d5db98977733989d2b5\" AFTER INSERT OR UPDATE OR DELETE ON \"smrw\".\"eval_assessment\" FOR EACH ROW\nBEGIN\nIF INSERTING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_3e387a4f2f1f4d5db98977733989d2b5\" (\"generation\", \"operation\", \"captured_at\", \"new_key\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\", \"after_5\", \"after_6\", \"after_7\", \"after_8\", \"after_9\", \"after_10\", \"after_11\", \"after_12\") VALUES ('3e387a4f2f1f4d5db98977733989d2b5', 'I', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :NEW.\"eval_id\", :NEW.\"command_flow_min\", :NEW.\"cross_fix_count\", :NEW.\"eval_id\", :NEW.\"eval_time\", :NEW.\"false_alarm_count\", :NEW.\"first_detect_km\", :NEW.\"first_detect_time\", :NEW.\"glider_energy_pct\", :NEW.\"link_avail_rate\", :NEW.\"mean_cep_km\", :NEW.\"scenario_id\", :NEW.\"summary\", :NEW.\"uav_fly_min\");\nELSIF DELETING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_3e387a4f2f1f4d5db98977733989d2b5\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"before_5\", \"before_6\", \"before_7\", \"before_8\", \"before_9\", \"before_10\", \"before_11\", \"before_12\") VALUES ('3e387a4f2f1f4d5db98977733989d2b5', 'D', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"eval_id\", :OLD.\"command_flow_min\", :OLD.\"cross_fix_count\", :OLD.\"eval_id\", :OLD.\"eval_time\", :OLD.\"false_alarm_count\", :OLD.\"first_detect_km\", :OLD.\"first_detect_time\", :OLD.\"glider_energy_pct\", :OLD.\"link_avail_rate\", :OLD.\"mean_cep_km\", :OLD.\"scenario_id\", :OLD.\"summary\", :OLD.\"uav_fly_min\");\nELSE\nINSERT INTO \"smrw\".\"RGCDC_J_3e387a4f2f1f4d5db98977733989d2b5\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"new_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"before_5\", \"before_6\", \"before_7\", \"before_8\", \"before_9\", \"before_10\", \"before_11\", \"before_12\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\", \"after_5\", \"after_6\", \"after_7\", \"after_8\", \"after_9\", \"after_10\", \"after_11\", \"after_12\") VALUES ('3e387a4f2f1f4d5db98977733989d2b5', 'U', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"eval_id\", :NEW.\"eval_id\", :OLD.\"command_flow_min\", :OLD.\"cross_fix_count\", :OLD.\"eval_id\", :OLD.\"eval_time\", :OLD.\"false_alarm_count\", :OLD.\"first_detect_km\", :OLD.\"first_detect_time\", :OLD.\"glider_energy_pct\", :OLD.\"link_avail_rate\", :OLD.\"mean_cep_km\", :OLD.\"scenario_id\", :OLD.\"summary\", :OLD.\"uav_fly_min\", :NEW.\"command_flow_min\", :NEW.\"cross_fix_count\", :NEW.\"eval_id\", :NEW.\"eval_time\", :NEW.\"false_alarm_count\", :NEW.\"first_detect_km\", :NEW.\"first_detect_time\", :NEW.\"glider_energy_pct\", :NEW.\"link_avail_rate\", :NEW.\"mean_cep_km\", :NEW.\"scenario_id\", :NEW.\"summary\", :NEW.\"uav_fly_min\");\nEND IF;\nEND;"
+          ],
+          "planDigest": "eac1e71e20317ffffea5b4fcd7b38245ac76f99150328e63a32a9b9a26b8bba9",
+          "bootstrapFenceSql": "LOCK TABLE \"smrw\".\"eval_assessment\" IN EXCLUSIVE MODE NOWAIT",
+          "bootstrapFenceRequired": true,
+          "mechanism": "transactional-trigger-row-image",
+          "sourceCommitPosition": null,
+          "unsupportedOperations": [
+            "TRUNCATE",
+            "trigger-bypassing-load",
+            "administrator-capture-tampering"
+          ],
+          "rowImagesAvailable": true,
+          "sourceWriteImpact": "行镜像日志与业务变更同事务写入；日志写入失败会使业务变更失败",
+          "requiresExplicitInstall": true,
+          "sourceTransactionAtomicMirror": false,
+          "previewOnly": true,
+          "requiresPause": true
+        }
+      },
+      "after": {
+        "status": 200,
+        "data": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T08:13:31.394487+00:00",
+          "leaseUntil": null,
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:46:17.612000+00:00",
+          "lastObservedAt": "2026-11-07T08:13:31.394487+00:00",
+          "lastAppliedAt": "2026-11-06T00:38:07.207572+00:00",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T08:13:31.394487+00:00"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "cff95a7b18d14ce39c9e90410ce64009",
+          "bootstrapFenced": true,
+          "appliedCount": 72,
+          "workerHeartbeatAt": "2026-11-07T08:13:30.624398+00:00",
+          "workerError": null
+        }
+      }
+    },
+    {
+      "code": "ObjRelation",
+      "before": {
+        "status": 200,
+        "data": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T08:13:31.396904+00:00",
+          "leaseUntil": null,
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:53:37.082000+00:00",
+          "lastObservedAt": "2026-11-07T08:13:31.396904+00:00",
+          "lastAppliedAt": "2026-11-06T00:38:54.475088+00:00",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T08:13:31.396904+00:00"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "bb5a9fae852a4ff787d121b2471b0397",
+          "bootstrapFenced": true,
+          "appliedCount": 30608,
+          "workerHeartbeatAt": "2026-11-07T08:13:30.624398+00:00",
+          "workerError": null
+        }
+      },
+      "probe": {
+        "status": 200,
+        "data": {
+          "supported": true,
+          "captureMode": "trigger",
+          "nativeLogAvailable": false,
+          "requiresSourceWrite": true,
+          "message": "可预览原生类型完整行镜像捕获；安装权限尚未验证，须明确安装选表触发器",
+          "details": {
+            "triggerSupported": true,
+            "nativeLogPackageInstalled": true,
+            "nativeLogConfigured": false,
+            "archiveEnabled": false,
+            "logicalLogMode": "0",
+            "lobLogParsing": false,
+            "ddlPermissionVerified": false,
+            "mechanism": "transactional-trigger-row-image",
+            "captureSchemaVersion": 2,
+            "requiresNativeColumnTypes": true
+          }
+        }
+      },
+      "plan": {
+        "status": 200,
+        "data": {
+          "capture": {
+            "schemaVersion": 2,
+            "schema": "smrw",
+            "table": "obj_relation",
+            "primaryKey": "rel_id",
+            "primaryKind": "string",
+            "readColumns": [
+              "create_time",
+              "dst_id",
+              "properties",
+              "rel_id",
+              "scenario_id",
+              "src_id",
+              "type_id"
+            ],
+            "structureSignature": "a075246ede5d35368121df597bb69fc6c0d9c41f68af2d0e58814d8a08a47fae",
+            "bindingSignature": "c61800c1df12cdf60ff33ab7b60cf4aab96ae90462d7a13dc349635d578d36d9",
+            "generation": "4ca68540784c4b989a1148ff93968528",
+            "resources": {
+              "metadata": "RGCDC_M_4ca68540784c4b989a1148ff93968528",
+              "journal": "RGCDC_J_4ca68540784c4b989a1148ff93968528",
+              "trigger": "RGCDC_T_4ca68540784c4b989a1148ff93968528"
+            },
+            "imageColumnTypes": {
+              "create_time": "TIMESTAMP(6)",
+              "dst_id": "VARCHAR(64 CHAR)",
+              "properties": "VARCHAR(500 CHAR)",
+              "rel_id": "VARCHAR(32 CHAR)",
+              "scenario_id": "VARCHAR(32 CHAR)",
+              "src_id": "VARCHAR(64 CHAR)",
+              "type_id": "VARCHAR(32 CHAR)"
+            }
+          },
+          "sql": [
+            "CREATE TABLE \"smrw\".\"RGCDC_M_4ca68540784c4b989a1148ff93968528\" AS SELECT\nCAST('4ca68540784c4b989a1148ff93968528' AS VARCHAR(32)) AS \"generation\",\nCAST('e037e38753230b5134366125bd062fd7aecd3624beeedac66844d00f29ee9a32' AS VARCHAR(64)) AS \"config_hash\"\nFROM DUAL",
+            "CREATE TABLE \"smrw\".\"RGCDC_J_4ca68540784c4b989a1148ff93968528\" (\n\"event_id\" BIGINT IDENTITY(1,1) PRIMARY KEY,\n\"generation\" VARCHAR(32) DEFAULT '4ca68540784c4b989a1148ff93968528' NOT NULL,\n\"operation\" CHAR(1) NOT NULL,\n\"old_key\" VARCHAR(32 CHAR), \"new_key\" VARCHAR(32 CHAR),\n\"captured_at\" TIMESTAMP(6) NOT NULL,\n\"before_0\" TIMESTAMP(6),\n\"after_0\" TIMESTAMP(6),\n\"before_1\" VARCHAR(64 CHAR),\n\"after_1\" VARCHAR(64 CHAR),\n\"before_2\" VARCHAR(500 CHAR),\n\"after_2\" VARCHAR(500 CHAR),\n\"before_3\" VARCHAR(32 CHAR),\n\"after_3\" VARCHAR(32 CHAR),\n\"before_4\" VARCHAR(32 CHAR),\n\"after_4\" VARCHAR(32 CHAR),\n\"before_5\" VARCHAR(64 CHAR),\n\"after_5\" VARCHAR(64 CHAR),\n\"before_6\" VARCHAR(32 CHAR),\n\"after_6\" VARCHAR(32 CHAR))",
+            "CREATE TRIGGER \"smrw\".\"RGCDC_T_4ca68540784c4b989a1148ff93968528\" AFTER INSERT OR UPDATE OR DELETE ON \"smrw\".\"obj_relation\" FOR EACH ROW\nBEGIN\nIF INSERTING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_4ca68540784c4b989a1148ff93968528\" (\"generation\", \"operation\", \"captured_at\", \"new_key\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\", \"after_5\", \"after_6\") VALUES ('4ca68540784c4b989a1148ff93968528', 'I', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :NEW.\"rel_id\", :NEW.\"create_time\", :NEW.\"dst_id\", :NEW.\"properties\", :NEW.\"rel_id\", :NEW.\"scenario_id\", :NEW.\"src_id\", :NEW.\"type_id\");\nELSIF DELETING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_4ca68540784c4b989a1148ff93968528\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"before_5\", \"before_6\") VALUES ('4ca68540784c4b989a1148ff93968528', 'D', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"rel_id\", :OLD.\"create_time\", :OLD.\"dst_id\", :OLD.\"properties\", :OLD.\"rel_id\", :OLD.\"scenario_id\", :OLD.\"src_id\", :OLD.\"type_id\");\nELSE\nINSERT INTO \"smrw\".\"RGCDC_J_4ca68540784c4b989a1148ff93968528\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"new_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"before_5\", \"before_6\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\", \"after_5\", \"after_6\") VALUES ('4ca68540784c4b989a1148ff93968528', 'U', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"rel_id\", :NEW.\"rel_id\", :OLD.\"create_time\", :OLD.\"dst_id\", :OLD.\"properties\", :OLD.\"rel_id\", :OLD.\"scenario_id\", :OLD.\"src_id\", :OLD.\"type_id\", :NEW.\"create_time\", :NEW.\"dst_id\", :NEW.\"properties\", :NEW.\"rel_id\", :NEW.\"scenario_id\", :NEW.\"src_id\", :NEW.\"type_id\");\nEND IF;\nEND;"
+          ],
+          "planDigest": "da156573edfd3fe7410f91f344133fb3fdebdec4c51270342e727fdb3d082e2c",
+          "bootstrapFenceSql": "LOCK TABLE \"smrw\".\"obj_relation\" IN EXCLUSIVE MODE NOWAIT",
+          "bootstrapFenceRequired": true,
+          "mechanism": "transactional-trigger-row-image",
+          "sourceCommitPosition": null,
+          "unsupportedOperations": [
+            "TRUNCATE",
+            "trigger-bypassing-load",
+            "administrator-capture-tampering"
+          ],
+          "rowImagesAvailable": true,
+          "sourceWriteImpact": "行镜像日志与业务变更同事务写入；日志写入失败会使业务变更失败",
+          "requiresExplicitInstall": true,
+          "sourceTransactionAtomicMirror": false,
+          "previewOnly": true,
+          "requiresPause": true
+        }
+      },
+      "after": {
+        "status": 200,
+        "data": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T08:13:36.285428+00:00",
+          "leaseUntil": "2026-11-07T08:15:06.285428+00:00",
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T11:53:37.082000+00:00",
+          "lastObservedAt": "2026-11-07T08:13:35.614207+00:00",
+          "lastAppliedAt": "2026-11-06T00:38:54.475088+00:00",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T08:13:35.614207+00:00"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "bb5a9fae852a4ff787d121b2471b0397",
+          "bootstrapFenced": true,
+          "appliedCount": 30608,
+          "workerHeartbeatAt": "2026-11-07T08:13:35.863747+00:00",
+          "workerError": null
+        }
+      }
+    },
+    {
+      "code": "RelType",
+      "before": {
+        "status": 200,
+        "data": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T08:13:37.213528+00:00",
+          "leaseUntil": "2026-11-07T08:15:07.213528+00:00",
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T08:21:47.776000+00:00",
+          "lastObservedAt": "2026-11-07T08:13:35.852124+00:00",
+          "lastAppliedAt": "2026-11-05T08:21:49.332284+00:00",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T08:13:35.852124+00:00"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "6085d47db5074108ba5a5f50d8147ddc",
+          "bootstrapFenced": true,
+          "appliedCount": 61,
+          "workerHeartbeatAt": "2026-11-07T08:13:35.863747+00:00",
+          "workerError": null
+        }
+      },
+      "probe": {
+        "status": 200,
+        "data": {
+          "supported": true,
+          "captureMode": "trigger",
+          "nativeLogAvailable": false,
+          "requiresSourceWrite": true,
+          "message": "可预览原生类型完整行镜像捕获；安装权限尚未验证，须明确安装选表触发器",
+          "details": {
+            "triggerSupported": true,
+            "nativeLogPackageInstalled": true,
+            "nativeLogConfigured": false,
+            "archiveEnabled": false,
+            "logicalLogMode": "0",
+            "lobLogParsing": false,
+            "ddlPermissionVerified": false,
+            "mechanism": "transactional-trigger-row-image",
+            "captureSchemaVersion": 2,
+            "requiresNativeColumnTypes": true
+          }
+        }
+      },
+      "plan": {
+        "status": 200,
+        "data": {
+          "capture": {
+            "schemaVersion": 2,
+            "schema": "smrw",
+            "table": "rel_type",
+            "primaryKey": "type_id",
+            "primaryKind": "string",
+            "readColumns": [
+              "descript",
+              "dst_class",
+              "src_class",
+              "type_id",
+              "type_name"
+            ],
+            "structureSignature": "76af5b3528b547eb3ec1d09dd18a8254eff80aee79ceec0e0ee5652be9cb3ea3",
+            "bindingSignature": "987d891014558dd7a77ddba433353352a4819385e181d466be41162e143aa48f",
+            "generation": "0b7a2382a94a4435b882acf59dde74ab",
+            "resources": {
+              "metadata": "RGCDC_M_0b7a2382a94a4435b882acf59dde74ab",
+              "journal": "RGCDC_J_0b7a2382a94a4435b882acf59dde74ab",
+              "trigger": "RGCDC_T_0b7a2382a94a4435b882acf59dde74ab"
+            },
+            "imageColumnTypes": {
+              "descript": "VARCHAR(200 CHAR)",
+              "dst_class": "VARCHAR(32 CHAR)",
+              "src_class": "VARCHAR(32 CHAR)",
+              "type_id": "VARCHAR(32 CHAR)",
+              "type_name": "VARCHAR(64 CHAR)"
+            }
+          },
+          "sql": [
+            "CREATE TABLE \"smrw\".\"RGCDC_M_0b7a2382a94a4435b882acf59dde74ab\" AS SELECT\nCAST('0b7a2382a94a4435b882acf59dde74ab' AS VARCHAR(32)) AS \"generation\",\nCAST('3469eb4e6b1e8ee7fb6248ff4207422906b5c5cb14421b5e6bdd3b719be6200b' AS VARCHAR(64)) AS \"config_hash\"\nFROM DUAL",
+            "CREATE TABLE \"smrw\".\"RGCDC_J_0b7a2382a94a4435b882acf59dde74ab\" (\n\"event_id\" BIGINT IDENTITY(1,1) PRIMARY KEY,\n\"generation\" VARCHAR(32) DEFAULT '0b7a2382a94a4435b882acf59dde74ab' NOT NULL,\n\"operation\" CHAR(1) NOT NULL,\n\"old_key\" VARCHAR(32 CHAR), \"new_key\" VARCHAR(32 CHAR),\n\"captured_at\" TIMESTAMP(6) NOT NULL,\n\"before_0\" VARCHAR(200 CHAR),\n\"after_0\" VARCHAR(200 CHAR),\n\"before_1\" VARCHAR(32 CHAR),\n\"after_1\" VARCHAR(32 CHAR),\n\"before_2\" VARCHAR(32 CHAR),\n\"after_2\" VARCHAR(32 CHAR),\n\"before_3\" VARCHAR(32 CHAR),\n\"after_3\" VARCHAR(32 CHAR),\n\"before_4\" VARCHAR(64 CHAR),\n\"after_4\" VARCHAR(64 CHAR))",
+            "CREATE TRIGGER \"smrw\".\"RGCDC_T_0b7a2382a94a4435b882acf59dde74ab\" AFTER INSERT OR UPDATE OR DELETE ON \"smrw\".\"rel_type\" FOR EACH ROW\nBEGIN\nIF INSERTING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_0b7a2382a94a4435b882acf59dde74ab\" (\"generation\", \"operation\", \"captured_at\", \"new_key\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\") VALUES ('0b7a2382a94a4435b882acf59dde74ab', 'I', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :NEW.\"type_id\", :NEW.\"descript\", :NEW.\"dst_class\", :NEW.\"src_class\", :NEW.\"type_id\", :NEW.\"type_name\");\nELSIF DELETING THEN\nINSERT INTO \"smrw\".\"RGCDC_J_0b7a2382a94a4435b882acf59dde74ab\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\") VALUES ('0b7a2382a94a4435b882acf59dde74ab', 'D', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"type_id\", :OLD.\"descript\", :OLD.\"dst_class\", :OLD.\"src_class\", :OLD.\"type_id\", :OLD.\"type_name\");\nELSE\nINSERT INTO \"smrw\".\"RGCDC_J_0b7a2382a94a4435b882acf59dde74ab\" (\"generation\", \"operation\", \"captured_at\", \"old_key\", \"new_key\", \"before_0\", \"before_1\", \"before_2\", \"before_3\", \"before_4\", \"after_0\", \"after_1\", \"after_2\", \"after_3\", \"after_4\") VALUES ('0b7a2382a94a4435b882acf59dde74ab', 'U', SYS_EXTRACT_UTC(CURRENT_TIMESTAMP), :OLD.\"type_id\", :NEW.\"type_id\", :OLD.\"descript\", :OLD.\"dst_class\", :OLD.\"src_class\", :OLD.\"type_id\", :OLD.\"type_name\", :NEW.\"descript\", :NEW.\"dst_class\", :NEW.\"src_class\", :NEW.\"type_id\", :NEW.\"type_name\");\nEND IF;\nEND;"
+          ],
+          "planDigest": "d38197d75fd6995280ee3b7075fe34753eb9ca58214e53906d7b13bfcd85972b",
+          "bootstrapFenceSql": "LOCK TABLE \"smrw\".\"rel_type\" IN EXCLUSIVE MODE NOWAIT",
+          "bootstrapFenceRequired": true,
+          "mechanism": "transactional-trigger-row-image",
+          "sourceCommitPosition": null,
+          "unsupportedOperations": [
+            "TRUNCATE",
+            "trigger-bypassing-load",
+            "administrator-capture-tampering"
+          ],
+          "rowImagesAvailable": true,
+          "sourceWriteImpact": "行镜像日志与业务变更同事务写入；日志写入失败会使业务变更失败",
+          "requiresExplicitInstall": true,
+          "sourceTransactionAtomicMirror": false,
+          "previewOnly": true,
+          "requiresPause": true
+        }
+      },
+      "after": {
+        "status": 200,
+        "data": {
+          "phase": "streaming",
+          "enabled": true,
+          "installed": true,
+          "captureMode": "trigger",
+          "supported": true,
+          "serverId": null,
+          "captureSchemaVersion": 1,
+          "rowImagesAvailable": false,
+          "historyCapability": "current_state_only",
+          "captureUpgradeRequired": true,
+          "migrationRequired": false,
+          "version": 1,
+          "subscriptionVersion": 1,
+          "heartbeatAt": "2026-11-07T08:13:40.447437+00:00",
+          "leaseUntil": "2026-11-07T08:15:10.447437+00:00",
+          "workerActive": true,
+          "pendingAckCount": 0,
+          "pendingCount": 0,
+          "lastSourceEventAt": "2026-11-05T08:21:47.776000+00:00",
+          "lastObservedAt": "2026-11-07T08:13:39.871013+00:00",
+          "lastAppliedAt": "2026-11-05T08:21:49.332284+00:00",
+          "lastCommitAt": null,
+          "sourceCommitPosition": null,
+          "sourcePendingAgeSeconds": null,
+          "observedSourcePosition": null,
+          "positionObservation": {
+            "state": "caught_up",
+            "basis": "pending_queue",
+            "observedAt": "2026-11-07T08:13:39.871013+00:00"
+          },
+          "error": null,
+          "errorCode": null,
+          "restartRequired": false,
+          "recoveryAction": null,
+          "sourceGeneration": "6085d47db5074108ba5a5f50d8147ddc",
+          "bootstrapFenced": true,
+          "appliedCount": 61,
+          "workerHeartbeatAt": "2026-11-07T08:13:40.023028+00:00",
+          "workerError": null
+        }
+      }
+    }
+  ],
+  "working": 5,
+  "passed": true
+}

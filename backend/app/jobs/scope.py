@@ -9,18 +9,18 @@ from app.common.ontology import set_ontology_scope
 from app.db.session import get_sessionmaker
 
 
-async def workspace_ids() -> list[int]:
+async def workspace_ids(*, include_paused=False) -> list[int]:
     from app.modules.ontology.models import OntologyWorkspace
 
     async with get_sessionmaker()() as session:
-        return list(await session.scalars(select(OntologyWorkspace.id).where(OntologyWorkspace.deleted_at.is_(None), OntologyWorkspace.workers_paused.is_(False)).order_by(OntologyWorkspace.id)))
+        return list(await session.scalars(select(OntologyWorkspace.id).where(OntologyWorkspace.deleted_at.is_(None), True if include_paused else OntologyWorkspace.workers_paused.is_(False)).order_by(OntologyWorkspace.id)))
 
 
-def scoped_sessions(ontology_id: int):
+def scoped_sessions(ontology_id: int, *, worker=True):
     @asynccontextmanager
     async def session_scope():
         async with get_sessionmaker()() as session:
-            session.info["workspace_worker"] = True
+            session.info["workspace_worker"] = worker
             await set_ontology_scope(session, ontology_id)
             from app.modules.governance.query_guard import request_session
             context = {"session": session, "active": True}

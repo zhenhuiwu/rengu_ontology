@@ -29,6 +29,6 @@ assert.ok(!(await render({ ...denied, result: 'PRIVATE_OUTPUT' })).includes('PRI
 const legacyHtml = await render({ status: 'succeeded', result: { score: 1 } });
 assert.ok(legacyHtml.includes('计算结果') && legacyHtml.includes('score'), 'older backends without the field keep their result display');
 const nullHtml = await render({ status: 'succeeded', result: null, resultUnavailable: null });
-assert.ok(nullHtml.includes('<pre>null</pre>'), 'an authorized null result remains a valid output');
+assert.ok(nullHtml.includes('>null</pre>'), 'an authorized null result remains a valid output');
 assert.ok(!(await render({ status: 'running', result: null })).includes('计算结果'));
 console.log('function job protected, legacy and authorized-null result rendering passed');

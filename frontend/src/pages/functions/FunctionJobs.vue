@@ -1,15 +1,23 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { currentApiContext, type RequestOptions } from '@/api/http';
-import { controlFunctionJob, getFunctionJob, listFunctionJobs, type FunctionJob, type FunctionJobOperation } from '@/api/functions';
+import { reviewFunctionJobNotAccepted, controlFunctionJob, getFunctionJob, listFunctionJobs, type FunctionJob, type FunctionJobOperation } from '@/api/functions';
 import { useReadonly } from '@/composables/useReadonly';
+import { useAuthStore } from '@/stores/auth';
+import { useAppStore } from '@/stores/app';
 import AppPagination from '@/components/AppPagination.vue';
 import RuntimeLineage from '@/pages/ontology/Lineage.vue';
+import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { fitColumns } from '@/tableColumns';
 
+const auth=useAuthStore(),reviewNote=ref(''),reviewChecked=ref(false);
+const app=useAppStore();
 const props = defineProps<{ functionId?: string; jobId?: string; refreshKey?: string; drawerZIndex?: number }>();
 const emit = defineEmits<{ select: [id: string] }>();
 const { readonly, reason } = useReadonly();
 const rows = ref<FunctionJob[]>([]), total = ref(0), page = ref(1), status = ref('');
+const tableEl = ref<HTMLElement | null>(null);
+const { size: pageSize } = useAdaptivePageSize({ container: tableEl, rowHeight: 58, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, onSizeChange: () => { page.value = 1; } });
 const loading = ref(false), detailLoading = ref(false), busy = ref(false), error = ref(''), detailError = ref('');
 const job = ref<FunctionJob>(), lineage = ref(false);
 const labels: Record<string, string> = { queued: '排队中', submitting: '提交中', running: '运行中', cancel_requested: '取消待确认', succeeded: '成功', failed: '失败', cancelled: '已取消', unknown: '结果未知' };
@@ -34,7 +42,7 @@ async function loadList() {
   const c = capture(), id = props.functionId, seq = ++listSeq;
   loading.value = true; error.value = '';
   try {
-    const result = await listFunctionJobs(id, { page: page.value, size: 10, status: status.value }, c.options);
+    const result = await listFunctionJobs(id, { page: page.value, size: pageSize.value, status: status.value }, c.options);
     if (!c.current() || seq !== listSeq || id !== props.functionId) return;
     rows.value = result.items; total.value = result.total; page.value = result.page;
   } catch (cause) { if (c.current() && seq === listSeq) error.value = (cause as Error).message; }
@@ -64,28 +72,35 @@ async function operate(operation: FunctionJobOperation) {
   } catch (cause) { if (c.current() && seq === operationSeq && id === props.jobId) detailError.value = (cause as Error).message; }
   finally { if (c.current() && seq === operationSeq) { busy.value = false; schedule(); } }
 }
+async function confirmNotAccepted(){
+  if(!job.value || !reviewChecked.value || reviewNote.value.trim().length<20 || readonly.value || busy.value)return;
+  const c=capture(),id=job.value.id;busy.value=true;detailError.value='';stopPoll();
+  try{const result=await reviewFunctionJobNotAccepted(job.value,reviewNote.value,c.options);if(c.current()&&props.jobId===id){job.value=result;reviewNote.value='';reviewChecked.value=false;}}
+  catch(e){if(c.current())detailError.value=e instanceof Error?e.message:'核对未保存';}
+  finally{if(c.current())busy.value=false;}
+}
 const can = (operation: FunctionJobOperation) => job.value?.allowedOperations.includes(operation);
 const progress = computed(() => typeof job.value?.progress === 'number' ? job.value.progress : undefined);
 watch(() => JSON.stringify([context(), props.functionId, status.value]), () => { listSeq++; rows.value = []; total.value = 0; page.value = 1; }, { flush: 'sync' });
-watch(() => JSON.stringify([context(), props.functionId, status.value, page.value, props.refreshKey]), () => { void loadList(); }, { immediate: true });
+watch(() => JSON.stringify([context(), props.functionId, status.value, page.value, pageSize.value, props.refreshKey]), () => { void loadList(); }, { immediate: true });
 watch(() => JSON.stringify([context(), props.functionId, props.jobId]), () => {
-  stopPoll(); detailSeq++; operationSeq++; busy.value = false; detailLoading.value = false; job.value = undefined; detailError.value = ''; lineage.value = false;
+  stopPoll(); detailSeq++; operationSeq++; busy.value = false; detailLoading.value = false; job.value = undefined; detailError.value = ''; lineage.value = false;reviewNote.value='';reviewChecked.value=false;
   if (props.jobId) void loadDetail(); else schedule();
 }, { immediate: true, flush: 'sync' });
 onBeforeUnmount(() => { alive = false; listSeq++; detailSeq++; operationSeq++; stopPoll(); });
-const columns = [{ title: '任务编号', key: 'id', width: 230 }, { title: '部署目标', key: 'target', width: 260 }, { title: '状态 / 进度', key: 'status', width: 150 }, { title: '开始时间', dataIndex: 'startedAt', width: 180 }, { title: '任务期限', dataIndex: 'deadlineAt', width: 180 }];
+const columns = fitColumns([{ title: '任务编号', key: 'id', width: 230 }, { title: '部署目标', key: 'target', width: 260 }, { title: '状态 / 进度', key: 'status', width: 150 }, { title: '开始时间', dataIndex: 'startedAt', width: 180 }, { title: '任务期限', dataIndex: 'deadlineAt', width: 180 }]).map(column => ({ ...column, ellipsis: true }));
 </script>
 
 <template>
   <div v-if="functionId" class="function-jobs">
     <div class="job-toolbar"><a-select v-model:value="status" aria-label="任务状态" class="job-status" :options="[{value:'',label:'全部状态'}, ...Object.entries(labels).map(([value,label]) => ({value,label}))]" /><a-button :loading="loading" @click="loadList">刷新</a-button></div>
     <a-alert v-if="error" type="error" :message="error" show-icon />
-    <div class="job-table paged-scroll"><a-table size="small" row-key="id" :loading="loading" :data-source="rows" :columns="columns" :pagination="false" :scroll="{x:1000}" table-layout="fixed"><template #bodyCell="{column,record}">
+    <div ref="tableEl" class="job-table paged-scroll"><a-table size="small" row-key="id" :loading="loading" :data-source="rows" :columns="columns" :pagination="false" table-layout="fixed"><template #bodyCell="{column,record}">
       <a-button v-if="column.key==='id'" type="link" class="job-link num" :title="record.id" @click="emit('select',record.id)">{{record.id}}</a-button>
       <div v-else-if="column.key==='target'" class="job-cell"><span class="job-ellipsis" :title="record.targetKey">{{record.targetKey}}</span><small class="t-12 job-ellipsis" :title="[record.revision,...record.resourceLabels].join(' · ')">{{[record.revision,...record.resourceLabels].join(' · ')}}</small></div>
       <div v-else-if="column.key==='status'" class="job-cell"><a-tag :color="color(record.status)">{{labels[record.status]}}</a-tag><small v-if="record.progress!=null" class="t-12 num">{{record.progress}}%</small></div>
     </template></a-table></div>
-    <AppPagination v-model:page="page" variant="simple" :total="total" :size="10" :empty="false" unit="个任务" />
+    <AppPagination v-model:page="page" variant="simple" :total="total" :size="pageSize" :empty="false" unit="个任务" />
   </div>
   <a-drawer :open="!!jobId" title="异步函数任务" :z-index="props.drawerZIndex ?? 1000" :width="'min(760px, 100vw)'" @close="emit('select','')">
     <div class="job-detail">
@@ -117,7 +132,7 @@ const columns = [{ title: '任务编号', key: 'id', width: 230 }, { title: '部
           </a-descriptions>
         </section>
         <a-space wrap class="job-actions"><a-tooltip :title="reason"><a-button v-if="can('query')" :disabled="readonly||busy" :loading="busy" @click="operate('query')">查询原远程任务</a-button></a-tooltip><a-popconfirm v-if="can('cancel')" title="向原远程任务请求取消，并等待服务确认？" @confirm="operate('cancel')"><a-button danger :disabled="readonly||busy">请求取消</a-button></a-popconfirm><a-popconfirm v-if="can('resume')" title="服务端已证明任务从未外发，恢复原任务派发？" @confirm="operate('resume')"><a-button :disabled="readonly||busy">恢复原任务</a-button></a-popconfirm><a-button v-if="job.invocationId" @click="lineage=true">运行血缘</a-button></a-space>
-        <a-alert v-if="job.resultUnavailable" type="warning" message="结果暂不可读取" :description="job.resultUnavailable" show-icon />
+        <section v-if="job.status==='unknown' && job.controlEvidence?.lastQuery?.status==='not_found' && !job.remoteJobId && (app.workspace?.role==='owner'||auth.user?.functionPermissions?.functions==='manage')" class="job-section"><h4 class="t-14">登记未受理核对</h4><p>仅收到“未找到”不能证明未执行。请先在计算服务端核对原请求，再登记依据；原任务和查询回执保留。</p><a-textarea v-model:value="reviewNote" :rows="3" :maxlength="2000" :disabled="readonly||busy" placeholder="说明核对的服务记录与依据，不要填写凭据" /><a-checkbox v-model:checked="reviewChecked" :disabled="readonly||busy">我已在服务端确认原请求未被受理</a-checkbox><a-button :disabled="readonly||busy||!reviewChecked||reviewNote.trim().length<20" :loading="busy" @click="confirmNotAccepted">保存核对结果，终结原请求</a-button></section><section v-if="job.controlEvidence?.review" class="job-section"><h4 class="t-14">人工核对记录</h4><p>{{job.controlEvidence.review.note}}</p><small>{{job.controlEvidence.review.by}} · {{job.controlEvidence.review.at}}</small></section><a-alert v-if="job.resultUnavailable" type="warning" message="结果暂不可读取" :description="job.resultUnavailable" show-icon />
         <section v-if="job.status==='succeeded'&&!job.resultUnavailable" class="job-section"><h4 class="t-14">计算结果</h4><pre class="t-12">{{JSON.stringify(job.result,null,2)}}</pre></section>
       </template>
     </div>
@@ -128,10 +143,7 @@ const columns = [{ title: '任务编号', key: 'id', width: 230 }, { title: '部
 <style scoped>
 .function-jobs { flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:16px; }
 .job-toolbar { display:flex;flex:none;justify-content:space-between;align-items:center;gap:16px; }
-.job-toolbar :deep(.ant-btn),.job-detail :deep(.ant-btn) { height:36px;padding-inline:16px; }
-.job-toolbar :deep(.ant-select-selector) { height:36px;align-items:center; }
 .job-toolbar :deep(.ant-tag) { margin:0; }
-.job-table :deep(.ant-table-cell) { padding:12px 16px; }
 .job-table :deep(.ant-table-thead > tr > th) { color:var(--g8);font-weight:400; }
 .job-link { display:block;max-width:100%;height:auto;padding:0;text-align:left; }
 .job-link :deep(span),.job-ellipsis { display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
@@ -139,8 +151,8 @@ const columns = [{ title: '任务编号', key: 'id', width: 230 }, { title: '部
 .job-cell { min-width:0;line-height:22px; }
 .job-cell small { margin-top:2px; }
 .job-status { width:152px; }
-.job-detail { display:flex;flex-direction:column;gap:24px; }
-.job-section h4 { margin:0 0 12px;font-weight:600; }
+.job-detail { display:flex;flex-direction:column;gap:var(--space-4); }
+.job-section h4 { margin:0 0 var(--space-3);font-size:var(--font-section);line-height:22px;font-weight:var(--fw-strong); }
 .job-section :deep(.ant-descriptions-item-label) { color:var(--g8); }
 .job-value { overflow-wrap:anywhere; }
 .job-labels { display:flex;flex-wrap:wrap;gap:6px; }

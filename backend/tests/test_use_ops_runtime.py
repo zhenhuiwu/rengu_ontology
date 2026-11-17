@@ -616,6 +616,7 @@ def test_store_primary_mapping_still_rejects_protected_and_undeclared_columns():
     from app.modules.biz.governance import STORE_GOV
 
     prop = SimpleNamespace(
+        api_name="store_id",
         backing_column="store_no",
         source_column="store_id",
         is_sensitive=False,

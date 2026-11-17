@@ -18,11 +18,24 @@ const imports = {
   '@/api/action': { actionContextKey: () => 'scope2', crWriteOn: () => true },
   '@/composables/useReadonly': { useReadonly: () => ({ readonly: vue.ref(false), reason: vue.ref('') }) },
   '@/stores/confirm': { useConfirmStore: () => ({}) },
+  '@/api/static': { getObjectType: async () => null, listObjectTypes: async () => ({ items: [], total: 0 }) },
+  '@/utils/definitionCode': { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`, isGeneratedCode: () => false, functionCodeName: () => undefined },
+  '@/tableColumns': { fitColumns: columns => columns },
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
+  '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(10) }) },
+  '@/composables/useDrawer': { useDrawer: () => ({ open: vue.ref(false) }) },
+  '@/composables/useDebouncedRef': { useDebouncedRef: value => vue.ref(value) },
+  '@/stores/app': { useAppStore: () => ({}) },
+  '@/utils/eventOutcome': { eventOutcomeText: value => value },
+  '@/theme': { GRAY: '#999' },
+  '@/mock/paginate': { paginate: items => ({ items, total: items.length }) },
+  '@/mock/format': { fmtInt: String },
+  '@/mock/dynamic': { RULES: [] },
 };
 const exports = {}, scope = vue.effectScope();
 scope.run(() => runInNewContext(js, {
   exports, require: name => { assert.ok(name in imports, name); return imports[name]; },
-  defineProps: () => ({ kind: 'event', options: {}, rowForms: {} }), defineModel: () => vue.ref(false),
+  defineProps: () => ({ kind: 'event', options: {}, rowForms: {} }), defineModel: () => vue.ref(false), defineEmits: () => () => {},
 }));
 const { form, choices } = exports.page;
 await exports.page.load();

@@ -22,6 +22,7 @@ import { staticContextKey } from '@/api/static';
 import { useReadonly } from '@/composables/useReadonly';
 import { confirmDiscard, useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { fitColumns } from '@/tableColumns';
 import { usePreviewStore } from '@/stores/preview';
 import { useConfirmStore } from '@/stores/confirm';
 import { loadMyProfile } from '@/api/profile';
@@ -56,13 +57,17 @@ const definition = ref<InterfaceDefinition>();
 const viewport = ref<HTMLElement>();
 const adaptive = useAdaptivePageSize({
   container: viewport,
-  rowHeight: 64,
+  rowHeight: 36,
   rowSelector: '.interface-row, .ant-table-tbody > tr',
-  reserve: () => 0,
+  reserve: () => 16,
   max: 100,
   initialSize: 10,
   onSizeChange: () => { page.value = 1; },
 });
+const propertyViewport = ref<HTMLElement | null>(null);
+const propertyPage = ref(1);
+const propertyPaging = useAdaptivePageSize({ container: propertyViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50, onSizeChange: () => { propertyPage.value = 1; } });
+watch(selected, () => { propertyPage.value = 1; });
 let listSequence = 0, detailSequence = 0, editSequence = 0, profileSequence = 0, libraryCountSeq = 0;
 
 const editorOpen = ref(false);
@@ -390,28 +395,29 @@ const propColumns = [
   </Teleport>
 
   <div class="interface-layout">
-    <aside class="panel interface-sidebar">
+    <aside class="panel side-list interface-sidebar">
       <div class="search">
         <a-input-search v-model:value="kw" placeholder="搜索接口名称或编号" allow-clear />
       </div>
       <a-alert v-if="error" type="error" show-icon :message="error" />
-      <div ref="viewport" class="scroll-area interface-directory">
+      <div ref="viewport" class="side-list-items interface-directory">
         <a-spin :spinning="loading">
           <button
             v-for="row in interfaces"
             :key="row.id"
             type="button"
-            class="interface-row"
-            :class="{ selected: row.id === selected }"
+            class="side-list-item interface-row"
+            :class="{ active: row.id === selected, selected: row.id === selected }"
+            :title="`${row.name} · ${row.id}`"
+            :aria-pressed="row.id === selected"
             @click="pick(row.id)"
           >
-            <span class="fw-600">{{ row.name }}</span>
-            <span class="c-3 t-12">{{ row.id }}</span>
+            <span class="side-list-name">{{ row.name }}</span>
           </button>
           <div v-if="!loading && !interfaces.length && !error" class="interface-empty c-3">暂无接口</div>
         </a-spin>
       </div>
-      <AppPagination v-model:page="page" v-model:size="adaptive.size.value" variant="simple" :total="total" :empty="false" />
+      <div class="side-list-foot"><AppPagination v-model:page="page" v-model:size="adaptive.size.value" variant="simple" :total="total" :empty="false" /></div>
     </aside>
 
     <section class="panel interface-detail">
@@ -421,27 +427,26 @@ const propColumns = [
       </a-result>
       <template v-else-if="definition">
         <div class="detail-heading">
-          <div>
-            <h2 class="t-20">{{ definition.name }}</h2>
-            <span class="t-12 c-3">{{ definition.id }}</span>
-            <p v-if="definition.description" class="c-2 description">{{ definition.description }}</p>
+          <div class="detail-identity">
+            <h2 :title="definition.name">{{ definition.name }}</h2>
           </div>
-          <a-space>
+          <a-space class="detail-actions" wrap>
             <a-button :disabled="readonly || busy" @click="editDefinition(definition)">编辑接口</a-button>
             <a-button danger :disabled="readonly || busy" @click="remove(definition)">删除</a-button>
           </a-space>
         </div>
         <a-tabs v-model:activeKey="tab" class="detail-tabs"><a-tab-pane key="properties" tab="属性"/><a-tab-pane key="implementations" tab="实现对象"/><a-tab-pane key="rules" tab="通用规则"/><a-tab-pane key="data" tab="对象数据"/></a-tabs>
         <div class="detail-content">
-          <div v-if="tab === 'properties'" class="paged-scroll">
-            <a-table size="small" :pagination="false" row-key="id" :data-source="definition.resolvedProperties" :columns="propColumns">
+          <div v-if="tab === 'properties'" ref="propertyViewport" class="paged-scroll">
+            <a-table size="small" :pagination="false" row-key="id" :data-source="definition.resolvedProperties.slice((propertyPage - 1) * propertyPaging.size.value, propertyPage * propertyPaging.size.value)" :columns="fitColumns(propColumns)" table-layout="fixed">
               <template #bodyCell="{ column, record }">
                 <span v-if="column.key === 'type'">{{ propertyTypeLabel(record.type) }}</span>
                 <span v-else-if="column.key === 'required'">{{ record.required ? '是' : '否' }}</span>
               </template>
             </a-table>
           </div>
-          <InterfaceMappings v-else-if="tab === 'implementations'" :definition="definition" :readonly="readonly" @saved="refresh" />
+          <AppPagination v-if="tab === 'properties'" v-model:page="propertyPage" :size="propertyPaging.size.value" :total="definition.resolvedProperties.length" variant="simple" :empty="false" />
+          <InterfaceMappings v-if="tab === 'implementations'" :definition="definition" :readonly="readonly" @saved="refresh" />
           <InterfaceRules v-else-if="tab === 'rules'" :definition="definition" :readonly="readonly" @saved="refresh" />
           <InterfaceData v-else-if="tab === 'data'" :definition="definition" />
         </div>
@@ -575,40 +580,29 @@ const propColumns = [
 </template>
 
 <style scoped>
-.interface-layout { flex: 1; min-height: 0; min-width: 0; display: flex; gap: 12px; }
-.interface-empty { padding: 24px 16px; text-align: center; }
-.interface-sidebar { width: 280px; flex: none; }
-.search { padding: 12px; flex: none; }
+.interface-layout { flex: 1; min-height: 0; min-width: 0; display: flex; gap: var(--gap); }
+.interface-empty { padding: var(--space-4); text-align: center; }
+.search { padding: var(--space-3) var(--space-3) var(--space-2); flex: none; }
 .interface-directory { flex: 1; }
-.interface-row {
-  width: 100%; min-height: 64px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
-  gap: 4px; padding: 8px 16px; border: 0; border-bottom: var(--border); background: var(--g1); color: var(--g10);
-  cursor: pointer; text-align: left; font: inherit;
-}
-.interface-row:hover { background: var(--g2); }
-.interface-row.selected { background: var(--brand-bg); box-shadow: inset 3px 0 var(--brand); }
-.interface-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.interface-row > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .interface-detail { flex: 1; }
-.detail-heading { padding: 20px 24px 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; flex: none; }
-.detail-heading h2 { margin: 0 0 4px; }
-.description { margin: 8px 0 0; max-width: 75ch; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 66px; overflow: auto; }
-.detail-tabs { padding: 0 24px; flex: none; }
+.detail-heading { padding: var(--detail-header-padding); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--space-3) var(--space-4); flex: none; }
+.detail-identity { flex: 1; min-width: 0; }
+.detail-heading h2 { margin: 0 0 var(--space-1); font-size: var(--font-page); font-weight: var(--fw-strong); line-height: var(--line-page); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-actions { flex: none; margin-left: auto; }
+.detail-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
 .detail-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.detail-content { padding: 16px 24px; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.detail-content :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-content { padding: var(--detail-body-padding); flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .detail-loading { margin: auto; }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
-.form-error { margin-bottom: 16px; }
-.property-picker-row { display: flex; gap: 8px; align-items: center; }
+.form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--space-4); }
+.form-error { margin-bottom: var(--space-4); }
+.property-picker-row { display: flex; gap: var(--space-2); align-items: center; }
 .property-picker-select { flex: 1; min-width: 0; }
-.selected-property { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: var(--border); }
-.selected-property > div { display: flex; flex-direction: column; gap: 4px; }
-.property-empty { padding: 24px 0; }
-@media (max-width: 900px) {
-  .interface-sidebar { width: 220px; }
-  .detail-heading { padding: 16px 16px 0; flex-wrap: wrap; }
-  .detail-tabs { padding: 0 16px; }
-  .detail-content { padding: 16px; }
+.selected-property { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: var(--border); }
+.selected-property > div { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); overflow-wrap: anywhere; }
+.property-empty { padding: var(--space-4) 0; }
+@media (max-width: 1200px) {
+  .detail-heading, .detail-content :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 @media (max-width: 700px) {
   .interface-layout { flex-direction: column; }

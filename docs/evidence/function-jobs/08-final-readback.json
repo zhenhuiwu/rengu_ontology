@@ -1,0 +1,156 @@
+{
+  "backendTestsRun": false,
+  "duplicate": {
+    "status": 200,
+    "data": {
+      "id": "FJ-627e27ab327d41a5a943c3e956b1070d",
+      "jobId": "FJ-627e27ab327d41a5a943c3e956b1070d",
+      "functionId": "FN-001",
+      "version": "v1.0.0",
+      "runtimeMode": "remote_job",
+      "targetKey": "cpu_reference_jobs",
+      "revision": "cpu-v1",
+      "resourceLabels": [
+        "CPU"
+      ],
+      "status": "succeeded",
+      "remoteJobId": "FJ-627e27ab327d41a5a943c3e956b1070d",
+      "invocationId": "FI-32051e0dae164c3a9c98c12735b5e252",
+      "progress": 50,
+      "cancelRequested": false,
+      "result": {
+        "iterations": 2,
+        "sumSquares": 50
+      },
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-11-07 17:07:15",
+      "finishedAt": "2026-11-07 17:07:22",
+      "deadlineAt": "2026-11-07 17:10:15",
+      "allowedOperations": []
+    }
+  },
+  "conflict": {
+    "status": 409,
+    "data": {
+      "code": "IDEMPOTENCY_CONFLICT",
+      "message": "同一任务幂等键对应的请求内容不同",
+      "details": null,
+      "requestId": "5ff61e9b0cb74272bf2a409f34556720"
+    }
+  },
+  "lineage": {
+    "status": 200,
+    "data": {
+      "root": "[\"runtime\",\"function\",\"FI-32051e0dae164c3a9c98c12735b5e252\"]",
+      "nodes": [
+        {
+          "id": "[\"runtime\",\"function\",\"FI-32051e0dae164c3a9c98c12735b5e252\"]",
+          "kind": "function",
+          "code": "FI-32051e0dae164c3a9c98c12735b5e252",
+          "name": "FN-001 · 调用",
+          "status": "succeeded",
+          "version": "v1.0.0",
+          "at": "2026-11-07 17:07:15",
+          "detail": {
+            "runtimeMode": "remote_job",
+            "kind": "test",
+            "callCount": 1,
+            "successCount": 1,
+            "failureCount": 0,
+            "errorCode": null
+          }
+        },
+        {
+          "id": "[\"runtime\",\"function_job\",\"FJ-627e27ab327d41a5a943c3e956b1070d\"]",
+          "kind": "function_job",
+          "code": "FJ-627e27ab327d41a5a943c3e956b1070d",
+          "name": "FN-001 · 持久任务",
+          "status": "succeeded",
+          "version": "v1.0.0",
+          "at": "2026-11-07 17:07:15",
+          "detail": {
+            "runtimeMode": "remote_job",
+            "targetKey": "cpu_reference_jobs",
+            "revision": "cpu-v1",
+            "resourceLabels": [
+              "CPU"
+            ],
+            "progress": 50,
+            "errorCode": null,
+            "deadlineAt": "2026-11-07 17:10:15"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"function_job\\\",\\\"FJ-627e27ab327d41a5a943c3e956b1070d\\\"]\",\"[\\\"runtime\\\",\\\"function\\\",\\\"FI-32051e0dae164c3a9c98c12735b5e252\\\"]\",\"fn_job.invocation_id\"]",
+          "source": "[\"runtime\",\"function_job\",\"FJ-627e27ab327d41a5a943c3e956b1070d\"]",
+          "target": "[\"runtime\",\"function\",\"FI-32051e0dae164c3a9c98c12735b5e252\"]",
+          "kind": "observed",
+          "evidence": "fn_job.invocation_id"
+        },
+        {
+          "id": "[\"runtime-edge\",\"[\\\"runtime\\\",\\\"function\\\",\\\"FI-32051e0dae164c3a9c98c12735b5e252\\\"]\",\"[\\\"runtime\\\",\\\"function_job\\\",\\\"FJ-627e27ab327d41a5a943c3e956b1070d\\\"]\",\"fn_job.invocation_id\"]",
+          "source": "[\"runtime\",\"function\",\"FI-32051e0dae164c3a9c98c12735b5e252\"]",
+          "target": "[\"runtime\",\"function_job\",\"FJ-627e27ab327d41a5a943c3e956b1070d\"]",
+          "kind": "observed",
+          "evidence": "fn_job.invocation_id"
+        }
+      ],
+      "unresolved": [],
+      "scope": "runtime",
+      "notes": [
+        "状态来自真实运行记录，关联只说明已记录的发生关系。执行中、失败、结果未知均不代表业务成功。",
+        "来源水位取运行保存的快照；未保存的历史运行或指标试算不会推测补齐。最多显示100个节点。"
+      ]
+    }
+  },
+  "workspace10": {
+    "status": 200,
+    "data": {
+      "workersPaused": true,
+      "id": 10,
+      "code": "flow-reliability-20261106",
+      "name": "流程可靠性合成验收",
+      "description": "验证待确认动作过期、问数确认取消及前端配置恢复；仅复用本机合成示例源。",
+      "domain": "合成办公设备",
+      "isDefault": false,
+      "role": "owner",
+      "directPublishEnabled": true
+    }
+  },
+  "workspace1": {
+    "status": 200,
+    "data": {
+      "workersPaused": true,
+      "id": 1,
+      "code": "retail",
+      "name": "零售经营本体",
+      "description": "既有领域定义、版本和业务记录完整保留于此工作空间",
+      "domain": "retail",
+      "isDefault": true,
+      "role": "owner",
+      "directPublishEnabled": true
+    }
+  },
+  "workspace8": {
+    "status": 200,
+    "data": {
+      "workersPaused": true,
+      "id": 8,
+      "code": "capability-fixture-20261103",
+      "name": "通用能力合成验收",
+      "description": "仅使用独立本机合成数据，验证函数、指标、同步和受控写回。",
+      "domain": "合成设备",
+      "isDefault": false,
+      "role": "owner",
+      "directPublishEnabled": true
+    }
+  },
+  "health": {
+    "frontend": 200,
+    "api": 200
+  },
+  "passed": true
+}

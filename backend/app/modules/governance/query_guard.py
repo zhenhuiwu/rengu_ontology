@@ -158,6 +158,9 @@ def _order_resources(scope, governed, properties):
 
 
 async def check_sql(session, user, tree, governed, *, allow_masked=False, output_operation=None):
+    from app.common.auth import owns_current_workspace
+    if owns_current_workspace(session, user):
+        return
     from app.modules.data.object_composition import enforce_sources
     await enforce_sources(session, user, [governed[t.name].object_type for scope in traverse_scope(tree) for t in scope.tables if t.name in governed])
     if not (await load_definition(session))["resources"]:
@@ -233,6 +236,9 @@ async def check_statement(statement, user, object_type, columns):
     if not context["active"]:
         raise Forbidden("数据请求上下文已结束", code="GOVERNANCE_CONTEXT_CLOSED")
     session = context["session"]
+    from app.common.auth import owns_current_workspace
+    if owns_current_workspace(session, user):
+        return
     from app.modules.data.object_composition import enforce_sources
     await enforce_sources(session, user, [object_type])
     if not (await load_definition(session))["resources"]:
@@ -292,6 +298,12 @@ async def check_orm_read(session, statement):
     context = request_session.get()
     if context is not None and context["session"] is session and not context["active"]:
         raise Forbidden("数据请求上下文已结束", code="GOVERNANCE_CONTEXT_CLOSED")
+    from app.core.config import get_settings
+    if not get_settings().governance_policy_enabled:
+        return
+    from app.common.auth import owns_current_workspace
+    if owns_current_workspace(session, user):
+        return
     session.info["governance_check_running"] = True
     try:
         if (await load_definition(session))["resources"]:

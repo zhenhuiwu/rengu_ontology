@@ -35,6 +35,8 @@ const deps={
  '@/api/action':{actionApi:{isReal:()=>false},actionTypes:()=>[],eventTypes:()=>[],paramsOf:()=>[]},
  '@/api/static':{isStaticReal:()=>false,OBJECT_TYPE_LIST:[]},
  '@/composables/usePagedQuery':{usePagedQuery:()=>({page:vue.ref(1),size:vue.ref(10),defaultSize:10})},
+ '@/composables/useAdaptivePageSize':{useAdaptivePageSize:()=>({size:vue.ref(1),measure(){}})},
+ '@/tableColumns':{fitColumns:cols=>cols},
  '@/composables/useReadonly':{useReadonly:()=>({readonly:vue.computed(()=>!!ctx.ver||!!ctx.previewAs),reason:vue.ref('只读')})},
  '@/composables/useAssistantDraft':{useAssistantCurrentDefinition(){}},
  '@/composables/useDefinitionDelete':{useDefinitionDelete:()=>({})},
@@ -69,4 +71,16 @@ older.resolve({samples:[],marker:'older'});await first;assert.equal(page.running
 const unmounted=defer();replayRead=()=>unmounted.promise;const dying=page.fetchReplay();const oldErrors=errors.length;scope.stop();unmounted.reject(Error('after unmount'));await dying;assert.equal(errors.length,oldErrors);assert.equal(page.remote.replay,null,'a new replay clears the previous result and unmounted failures cannot restore it');
 assert.doesNotMatch(sfc.descriptor.template.content,/已暂存的动作|stagedPending|staged\.slice|ru-act-right|key="versions"|compareVersion|restoreVersion/);
 assert.doesNotMatch(sfc.descriptor.scriptSetup.content,/listRuleActionRuns|\bstagedOf\b|\bloadStaged\b|\bwatchRuleTabData\b|\bruleTabDataKey\b|remote\.staged\b/);
+assert.match(sfc.descriptor.template.content, /ref="mappingViewport"/);
+assert.match(sfc.descriptor.template.content, /:data-source="visibleMappings"/);
+assert.match(sfc.descriptor.scriptSetup.content, /measureMappings\(\)/);
+const conditionEditor=readFileSync(new URL('../src/pages/ontology/parts/RuleDefinitionEditor.vue',import.meta.url),'utf8');
+assert.match(conditionEditor, /:data-source="visibleConditions"/);
+assert.match(conditionEditor, /openCondition\(record\._index\)/);
+assert.match(conditionEditor, /removeCondition\(record\._index\)/);
+assert.match(conditionEditor, /conditionPage.value = Math.floor/);
+const linkSource=readFileSync(new URL('../src/pages/ontology/LinkTypesBody.vue',import.meta.url),'utf8');
+assert.match(linkSource, /ref="usageViewport"/);
+assert.match(linkSource, /:data-source="visiblePaths"/);
+assert.match(linkSource, /:data-source="visibleOrphans"/);
 console.log('Rules SFC passed: 10/page, empty DB, selected draft buffer, totals/clamp, identity/version/preview guards, failed detail, latest replay and unmount.');
