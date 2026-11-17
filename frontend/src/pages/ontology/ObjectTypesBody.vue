@@ -1,28 +1,29 @@
 <script setup lang="ts">
+/**
+ * 对象类型（Stripe / Attio 层次卡片工作台）：
+ *   第 1 级：?mode=list 或空库时展示全宽 CatalogPage（含筛选与底部分页）
+ *   第 2 级：默认直接进入宽敞双层 DetailPage，标题旁 EntitySwitcher 弹出搜索/分组/分页切换，纯中文 5 列属性表
+ *   第 3 级（&sub=）：编辑定义（DefinitionEditor）、从数据源导入（ObjectImportDrawer）、数据源与同步（source）、生命周期（lifecycle）、关联指标与视图（usage）
+ */
 import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
 import Disclosure from '@/components/Disclosure.vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import SourceColumn from '@/components/SourceColumn.vue';
 import StatusDot from '@/components/StatusDot.vue';
+import TypeBadge from '@/components/TypeBadge.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
-import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import DetailPage from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 import { PROPERTY_TYPE_OPTIONS, typeLabel } from '@/utils/typeLabels';
-
-/**
- * 对象类型（三级页面结构）：
- *   第 1 级 目录页（无 ?type=）：全宽对象类型表格 + 搜索筛选 + 分页（默认 20 条）。
- *   第 2 级 详情页（?type=）：名称与状态、一行关键事实、不超过 2 个常驻按钮 + 更多菜单、平铺一级页签（属性 / 关联关系 / 可执行动作 / 自动化规则 / 权限与设置）。
- *   第 3 级 子界面（&sub=）：编辑定义（DefinitionEditor）、从数据源导入（ObjectImportDrawer）、数据源与同步（source）、生命周期（lifecycle）、关联指标与视图（usage）。
- */
 import { useAppStore } from '@/stores/app';
 import { currentApiContext } from '@/api/http';
-import { computed, reactive, ref, shallowRef, watch, onBeforeUnmount } from 'vue';
+import { computed, reactive, ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
-import DraftBanner from './parts/DraftBanner.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
+import DraftBanner from './parts/DraftBanner.vue';
 import DefinitionEditor from './parts/DefinitionEditor.vue';
 import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import ObjectImportDrawer from './parts/ObjectImportDrawer.vue';
@@ -71,7 +72,7 @@ const MOCK_TYPES = [
   { id: 'shipment', name: '出库单', api: 'Shipment', group: '供应链', props: 15, count: '1,197,226', status: '已发布' },
   { id: 'employee', name: '员工', api: 'Employee', group: '组织', props: 13, count: '7,382', status: '已发布' },
 ];
-/** 真接口：GET /object-types 的已访问页及所选详情缓存（不是完整目录）；mock：页内常量 */
+/** 真接口：GET /object-types 的已访问页及所选详情缓存；mock：页内常量 */
 const TYPES: typeof MOCK_TYPES = isStaticReal() ? reactive([]) : MOCK_TYPES;
 const firstId = ref('');
 const realProps = ref<Record<string, ObjProp[]>>({});
@@ -82,6 +83,12 @@ const router = useRouter();
 const navigate = (query: LocationQueryRaw, push = false) =>
   (push && router.push ? router.push({ query }) : router.replace({ query }));
 
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+
+const listMode = computed(() => route.query.mode === 'list');
 const selected = computed(() => typeof route.query.type === 'string' ? route.query.type : '');
 const rawTab = computed(() => typeof route.query.tab === 'string' ? route.query.tab : '');
 const sub = computed(() => {
@@ -89,12 +96,22 @@ const sub = computed(() => {
   if (selected.value && rawTab.value in LEGACY_SUB_MAP) return LEGACY_SUB_MAP[rawTab.value];
   return '';
 });
+// 仅在非目录模式且已有真实首项时落到默认详情，空库保持 ''
+const activeId = computed(() =>
+  selected.value || (!sub.value && !listMode.value ? (firstId.value || (!isStaticReal() ? TYPES[0]?.id : '') || '') : ''),
+);
 const tab = computed({
   get: () => (DETAIL_TABS as readonly string[]).includes(rawTab.value) ? rawTab.value : 'properties',
-  set: (v) => navigate({ ...route.query, sub: undefined, tab: v === 'properties' ? undefined : v, p: undefined }),
+  set: (v) => navigate({
+    ...route.query,
+    ...(activeId.value ? { type: activeId.value } : {}),
+    sub: undefined,
+    tab: v === 'properties' ? undefined : v,
+    p: undefined,
+  }),
 });
 
-const publishedCurrent = computed(() => TYPES.find((t) => t.id === selected.value) ?? { id: selected.value, name: '', api: '', group: '', props: 0, count: '—', status: '草稿' });
+const publishedCurrent = computed(() => TYPES.find((t) => t.id === activeId.value) ?? { id: activeId.value, name: '', api: '', group: '', props: 0, count: '—', status: '草稿' });
 const definitionOpen = ref(false), newDefinition = ref(false), importOpen = ref(false);
 const usageSection = ref<'metrics' | 'views'>('metrics');
 watch(rawTab, (t) => { if (t === 'views') usageSection.value = 'views'; else if (t === 'metrics') usageSection.value = 'metrics'; }, { immediate: true });
@@ -111,21 +128,21 @@ const isManagedTable = computed(() => {
 });
 
 async function initManagedStorage() {
-  if (!canProvisionManaged.value || provisioningManaged.value || !selected.value) return;
-  const id = selected.value, key = staticContextKey();
+  if (!canProvisionManaged.value || provisioningManaged.value || !activeId.value) return;
+  const id = activeId.value, key = staticContextKey();
   provisioningManaged.value = true;
   try {
     const res = await provisionManagedStorage(id);
-    if (id !== selected.value || key !== staticContextKey()) return;
+    if (id !== activeId.value || key !== staticContextKey()) return;
     const detail = await definitionDetail('object', id);
-    if (id !== selected.value || key !== staticContextKey()) return;
+    if (id !== activeId.value || key !== staticContextKey()) return;
     realDetail.value = detail.fields;
     realProps.value = { ...realProps.value, [id]: detail.properties };
     OBJECT_PROPS[id] = detail.properties;
     await Promise.all([propPage.reload(), mappingPage.reload()]);
     message.success(`已就绪平台托管表 ${res.table} 并开通受控读写绑定`);
   } catch (e) {
-    if (id === selected.value && key === staticContextKey()) message.error(e instanceof Error ? e.message : String(e));
+    if (id === activeId.value && key === staticContextKey()) message.error(e instanceof Error ? e.message : String(e));
   } finally {
     provisioningManaged.value = false;
   }
@@ -133,16 +150,16 @@ async function initManagedStorage() {
 
 async function recollectMetadata() {
   if (readonly.value || metadataLoading.value) return;
-  const id = selected.value, key = staticContextKey();
+  const id = activeId.value, key = staticContextKey();
   metadataLoading.value = true;
   try {
     const result = await recollectObjectMetadata(id);
-    if (id !== selected.value || key !== staticContextKey()) return;
+    if (id !== activeId.value || key !== staticContextKey()) return;
     metadataDiff.value = result; metadataOpen.value = true;
-  } catch (e) { if (id === selected.value && key === staticContextKey()) message.error(e instanceof Error ? e.message : String(e)); }
+  } catch (e) { if (id === activeId.value && key === staticContextKey()) message.error(e instanceof Error ? e.message : String(e)); }
   finally { metadataLoading.value = false; }
 }
-watch(() => `${selected.value}:${staticContextKey()}`, () => { metadataOpen.value = false; metadataDiff.value = undefined; });
+watch(() => `${activeId.value}:${staticContextKey()}`, () => { metadataOpen.value = false; metadataDiff.value = undefined; });
 
 function openDefinition(isNew = false) {
   if (readonly.value || !isStaticReal()) return;
@@ -162,14 +179,14 @@ useAssistantDraft(['object'], () => readonly.value || definitionOpen.value, (dra
 
 async function definitionSaved(result: { id: string; crId: string; published?: boolean }) {
   if (result.published) {
-    await navigate({ ...route.query, type: result.id, sub: undefined, view: undefined });
+    await navigate({ ...route.query, mode: undefined, type: result.id, sub: undefined, view: undefined });
     await Promise.all([objectPage.reload(), propPage.reload(), mappingPage.reload()]);
     return;
   }
   const key = staticContextKey();
   await loadDraftState(true);
   if (key !== staticContextKey()) return;
-  await navigate({ ...route.query, type: result.id, sub: undefined, view: 'draft' });
+  await navigate({ ...route.query, mode: undefined, type: result.id, sub: undefined, view: 'draft' });
   if (key === staticContextKey()) { await cr.reload(); if (key === staticContextKey()) await workflow.reload(); }
 }
 
@@ -186,23 +203,34 @@ const shownStatus = (t: (typeof TYPES)[number]) => {
 };
 const statusTone = (s: string) =>
   s === '已发布' ? 'normal' : s.startsWith('草稿') ? 'draft' : s === '已驳回' ? 'error' : 'warning';
+const statusOf = (row: (typeof TYPES)[number]) => {
+  const text = shownStatus(row);
+  return { text, tone: statusTone(text) as 'normal' | 'draft' | 'warning' | 'error' | 'running' };
+};
 
 const pick = (id: string) => navigate({
-  ...route.query, type: id, sub: undefined, tab: undefined, view: undefined, p: undefined, lcpage: undefined, acpage: undefined, aupage: undefined,
+  ...route.query, mode: undefined, type: id, sub: undefined, tab: undefined, view: undefined, p: undefined, lcpage: undefined, acpage: undefined, aupage: undefined,
 }, true);
-const toCatalog = () => navigate({
-  ...route.query, type: undefined, sub: undefined, tab: undefined, view: undefined, p: undefined, lcpage: undefined, acpage: undefined, aupage: undefined,
+const openList = () => navigate({
+  ...route.query, mode: 'list', sub: undefined, tab: undefined,
 }, true);
 const openSub = (name?: string) => navigate({
-  ...route.query, sub: name || undefined, ...(LEGACY_SUB_MAP[rawTab.value] ? { tab: undefined } : {}),
+  ...route.query,
+  mode: undefined,
+  type: name ? (activeId.value || undefined) : (selected.value || activeId.value || undefined),
+  sub: name || undefined,
+  ...(LEGACY_SUB_MAP[rawTab.value] ? { tab: undefined } : {}),
 }, true);
+const addLink = () => {
+  void router.push({ path: '/build/ontology/link-types', query: { ontology: route.query.ontology, form: 'new', from: current.value.id } });
+};
 
-const dv = useDraftView('object', () => isStaticReal() ? selected.value : publishedCurrent.value.id);
+const dv = useDraftView('object', () => isStaticReal() ? activeId.value : publishedCurrent.value.id);
 const { draft, isDraft: draftIsDraft, editTip, readonly, reason } = dv;
-const cr = useStaticCr('object', () => ({ id: isStaticReal() ? selected.value : publishedCurrent.value.id, name: publishedCurrent.value.name }), dv, workflow.reload);
-const newTarget = computed(() => !!cr.head.value?.targets.find((t) => t.kind === 'object' && t.id === selected.value)?.isNew);
+const cr = useStaticCr('object', () => ({ id: isStaticReal() ? activeId.value : publishedCurrent.value.id, name: publishedCurrent.value.name }), dv, workflow.reload);
+const newTarget = computed(() => !!cr.head.value?.targets.find((t) => t.kind === 'object' && t.id === activeId.value)?.isNew);
 const isDraft = computed(() => draftIsDraft.value || (isStaticReal() && !readonly.value && !!draft.value && newTarget.value));
-const current = computed(() => isStaticReal() && isDraft.value ? { ...publishedCurrent.value, id: selected.value, ...draftFields(cr.items.value, 'def') } as (typeof TYPES)[number] : publishedCurrent.value);
+const current = computed(() => isStaticReal() && isDraft.value ? { ...publishedCurrent.value, id: activeId.value, ...draftFields(cr.items.value, 'def') } as (typeof TYPES)[number] : publishedCurrent.value);
 const canEdit = computed(() => isDraft.value && (!isStaticReal() || cr.head.value?.status === '草稿' && !cr.loading.value && !cr.error.value));
 const start = (opts: { join?: string; title?: string }) => cr.start(opts);
 const changeOpen = ref(false);
@@ -217,7 +245,7 @@ const lpage = ref(1);
 watch([kw, groupFilter, listSize], () => { lpage.value = 1; });
 const visibleTypes = computed(() => {
   const added = isStaticReal() ? cr.head.value?.targets.filter((t) => t.kind === 'object' && t.isNew && !TYPES.some((o) => o.id === t.id)) ?? [] : [];
-  return [...TYPES, ...added.map((t) => ({ id: t.id, name: t.id === selected.value ? current.value.name || t.name || '' : t.name || t.id, api: t.id === selected.value ? current.value.api || t.id : t.id, group: t.id === selected.value ? current.value.group : '', props: t.id === selected.value ? PROPS.value.length : 0, count: '—', status: '草稿' }))];
+  return [...TYPES, ...added.map((t) => ({ id: t.id, name: t.id === activeId.value ? current.value.name || t.name || '' : t.name || t.id, api: t.id === activeId.value ? current.value.api || t.id : t.id, group: t.id === activeId.value ? current.value.group : '', props: t.id === activeId.value ? PROPS.value.length : 0, count: '—', status: '草稿' }))];
 });
 const groupOptions = computed(() => {
   const groups = [...new Set(visibleTypes.value.map(t => t.group).filter(Boolean))];
@@ -237,12 +265,65 @@ const list = computed(() => isStaticReal()
   : filtered.value.slice((lpage.value - 1) * listSize.value, lpage.value * listSize.value));
 const listTotal = computed(() => isStaticReal() ? objectPage.total.value : filtered.value.length);
 
-const catalogColumns = [
-  { title: '对象名称', key: 'name', ellipsis: true },
-  { title: '业务分组', key: 'group', width: 180, ellipsis: true },
-  { title: '属性数', key: 'props', width: 110, align: 'right' as const },
-  { title: '状态', key: 'status', width: 150 },
+const switcherItems = computed<EntitySwitcherItem[]>(() => list.value.map((row) => {
+  const st = statusOf(row);
+  return {
+    id: row.id,
+    name: row.name,
+    group: row.group,
+    countText: `${row.props} 属性`,
+    statusText: st.text,
+    statusTone: st.tone,
+  };
+}));
+
+const CATALOG_COLS = [
+  { title: '对象名称', key: 'name', width: 170, ellipsis: true },
+  { title: '业务分组', dataIndex: 'group', width: 108, ellipsis: true },
+  { title: '属性数', dataIndex: 'props', width: 82 },
+  { title: '创建人', key: 'owner', width: 112, ellipsis: true },
+  { title: '更新时间', key: 'time', width: 162, ellipsis: true },
+  { title: '备注', key: 'desc', ellipsis: true },
+  { title: '状态', key: 'status', width: 118 },
 ];
+
+const catalogExtras = ref<Record<string, { owner?: string; time?: string; desc?: string }>>({});
+let catalogExtrasSeq = 0;
+watch([listMode, staticContextKey], async () => {
+  if (!listMode.value || !isStaticReal()) return;
+  const my = ++catalogExtrasSeq, key = staticContextKey();
+  try {
+    const [brief, caps] = await Promise.all([
+      fetchStaticDetail<Array<{ key: string; owner?: string; cutoff?: string }>>('/object-types/brief').catch(() => []),
+      fetchStaticDetail<{ objects?: Array<{ id: string; description?: string }> }>('/meta/capabilities').catch(() => ({ objects: [] })),
+    ]);
+    if (my !== catalogExtrasSeq || key !== staticContextKey()) return;
+    const next: Record<string, { owner?: string; time?: string; desc?: string }> = {};
+    for (const b of brief ?? []) next[b.key] = { ...next[b.key], owner: b.owner, time: b.cutoff };
+    for (const o of caps?.objects ?? []) next[o.id] = { ...next[o.id], desc: o.description };
+    catalogExtras.value = next;
+  } catch { /* 非阻断辅助字段 */ }
+}, { immediate: true });
+
+function catalogMeta(record: (typeof TYPES)[number]) {
+  if (!isStaticReal()) {
+    const qItem = qObjType(record.id);
+    const mItem = objectMeta(record.id, record.name, record.group);
+    const rev = crsOf(record.id)[0]?.cr;
+    return {
+      owner: rev?.owner || qItem?.owner || '—',
+      time: rev?.updatedAt || qItem?.cutoff || '—',
+      desc: mItem.desc || '—',
+    };
+  }
+  const ex = catalogExtras.value[record.id];
+  const crMatch = crsOf(record.id, workflow.rows.value)[0]?.cr;
+  return {
+    owner: crMatch?.owner || ex?.owner || '—',
+    time: crMatch?.updatedAt || ex?.time || '—',
+    desc: ex?.desc || '—',
+  };
+}
 
 // —— 属性 ——
 type P = ObjProp;
@@ -335,7 +416,7 @@ watch(pkw, () => { ppage.value = 1; });
 watch(() => [current.value.id, isDraft.value], () => { ppage.value = 1; mpage.value = 1; });
 const srcProps = computed(() => PROPS.value);
 const pfiltered = computed(() => srcProps.value.filter((p) => !pkw.value || p.name.includes(pkw.value) || p.api.includes(pkw.value) || (p.desc ?? '').includes(pkw.value)));
-const propPage = useStaticPage<P>(() => selected.value ? `/object-types/${encodeURIComponent(selected.value)}/properties` : '', () => ({ kw: pkw.value, ...(isDraft.value && draft.value ? { crId: draft.value.id } : {}) }), ppage, PPAGE, () => !!selected.value && !sub.value && tab.value === 'properties');
+const propPage = useStaticPage<P>(() => activeId.value ? `/object-types/${encodeURIComponent(activeId.value)}/properties` : '', () => ({ kw: pkw.value, ...(isDraft.value && draft.value ? { crId: draft.value.id } : {}) }), ppage, PPAGE, () => !!activeId.value && !sub.value && !listMode.value && tab.value === 'properties');
 const prows = computed(() => isStaticReal() ? propPage.items.value : pfiltered.value.slice((ppage.value - 1) * PPAGE.value, ppage.value * PPAGE.value));
 const propTotal = computed(() => isStaticReal() ? propPage.total.value : pfiltered.value.length);
 
@@ -369,27 +450,27 @@ async function saveBulk() {
   message.success(`已批量修改 ${rows.length} 个属性，保存到草稿 ${draft.value?.id ?? ''}`);
 }
 
-function propRoleText(p: P & { filterable?: boolean; searchable?: boolean; sortable?: boolean; required?: boolean }) {
-  const parts = [
-    p.pk && '主键 · 必填',
-    !p.pk && p.required && '必填',
-    p.title && '标题展示',
-    p.searchable && '可搜索',
-    p.filterable && '可筛选',
-    p.sortable && '可排序',
-    p.dim && '可分组',
-    p.sensitive && '敏感',
-  ].filter(Boolean);
-  return parts.join(' · ');
-}
-
-const propCols = [
-  { title: '属性名称', key: 'name', width: 200, ellipsis: true },
-  { title: '数据类型', key: 'type', width: 150, ellipsis: true },
-  { title: '业务角色与约束', key: 'roles', width: 200, ellipsis: true },
-  { title: '来源字段', key: 'source', width: 180, ellipsis: true },
+const PROP_COLS = [
+  { title: '属性名称', key: 'name', width: 225, ellipsis: true },
+  { title: '数据类型', key: 'type', width: 156, ellipsis: true },
+  { title: '属性分组', key: 'group', width: 120, ellipsis: true },
+  { title: '约束与能力', key: 'caps', width: 260, ellipsis: true },
   { title: '业务说明', key: 'desc', dataIndex: 'desc', ellipsis: true },
 ];
+const propSelection = computed(() => bulkOn.value
+  ? { selectedRowKeys: bulkKeys.value, onChange: (keys: (string | number)[]) => { bulkKeys.value = keys.map(String); } }
+  : undefined);
+
+function capabilityTags(p: P & { filterable?: boolean; searchable?: boolean; sortable?: boolean; required?: boolean }) {
+  const tags: { text: string; tone: 'neutral' | 'warn' }[] = [];
+  if (p.pk || p.required) tags.push({ text: '必填', tone: 'neutral' });
+  if (p.searchable) tags.push({ text: '可搜索', tone: 'neutral' });
+  if (p.filterable) tags.push({ text: '可筛选', tone: 'neutral' });
+  if (p.sortable) tags.push({ text: '可排序', tone: 'neutral' });
+  if (p.dim) tags.push({ text: '可分组', tone: 'neutral' });
+  if (p.sensitive) tags.push({ text: '敏感', tone: 'warn' });
+  return tags;
+}
 
 // —— 关联关系 ——
 const CARD_LABELS: Record<string, string> = { '1:1': '一对一', '1:N': '一对多', 'N:1': '多对一', 'N:M': '多对多' };
@@ -397,18 +478,18 @@ const cardText = (card?: string) => card ? (CARD_LABELS[card.replace(/\s+/g, '')
 const realLinks = ref<(typeof ALL_LINKS[number] & { toName?: string })[]>([]);
 const relationProperties = ref<Record<string, { api: string; name: string }[]>>({});
 let linksSeq = 0;
-watch(() => JSON.stringify([selected.value, tab.value, sub.value, staticContextKey()]), async () => {
-  const n = ++linksSeq, key = staticContextKey(), id = selected.value;
-  if (!isStaticReal() || !id || sub.value || tab.value !== 'links') return;
+watch(() => JSON.stringify([activeId.value, tab.value, sub.value, listMode.value, staticContextKey()]), async () => {
+  const n = ++linksSeq, key = staticContextKey(), id = activeId.value;
+  if (!isStaticReal() || !id || sub.value || listMode.value || tab.value !== 'links') return;
   realLinks.value = []; relationProperties.value = {};
   try {
     const [rows, catalog] = await Promise.all([
       fetchStaticDetail<typeof realLinks.value>(`/object-types/${encodeURIComponent(id)}/links`),
       fetchStaticDetail<{ properties: typeof relationProperties.value }>('/link-types/catalog').catch(() => null),
     ]);
-    if (n === linksSeq && key === staticContextKey() && id === selected.value) { realLinks.value = rows; relationProperties.value = catalog?.properties ?? {}; }
+    if (n === linksSeq && key === staticContextKey() && id === activeId.value) { realLinks.value = rows; relationProperties.value = catalog?.properties ?? {}; }
   }
-  catch (e) { if (n === linksSeq && key === staticContextKey() && id === selected.value) message.error(e instanceof Error ? e.message : String(e)); }
+  catch (e) { if (n === linksSeq && key === staticContextKey() && id === activeId.value) message.error(e instanceof Error ? e.message : String(e)); }
 }, { immediate: true });
 
 const LINKS = computed(() => (isStaticReal() ? realLinks.value : ALL_LINKS).filter((l) => l.from === current.value.id && l.status === '已发布').map((l) => ({
@@ -416,14 +497,18 @@ const LINKS = computed(() => (isStaticReal() ? realLinks.value : ALL_LINKS).filt
   key: l.card === 'N : M' ? `通过 ${l.via || '中间对象'} 关联` : l.fromProp && l.toProp ? `${current.value.name} · ${relationProperties.value[l.from]?.find(p => p.api === l.fromProp)?.name || l.fromProp} = ${(l as { toName?: string }).toName || objName(l.to)} · ${relationProperties.value[l.to]?.find(p => p.api === l.toProp)?.name || l.toProp}` : '未配置关联属性',
   reverse: l.reverse, isDefault: defaultLabel(l.id) !== '需用户指明',
 })));
-const linkCols = [
-  { title: '关系名称', dataIndex: 'name', width: 160, ellipsis: true },
-  { title: '目标对象', dataIndex: 'target', width: 140, ellipsis: true },
-  { title: '对应方式', key: 'card', width: 100 },
+
+const LINK_COLS = [
+  { title: '关系名称', key: 'name', dataIndex: 'name', width: 170, ellipsis: true },
+  { title: '目标对象', key: 'target', dataIndex: 'target', width: 150, ellipsis: true },
+  { title: '对应方式', key: 'card', width: 110 },
   { title: '关联条件', dataIndex: 'key', ellipsis: true },
-  { title: '反向名称', dataIndex: 'reverse', width: 140, ellipsis: true },
-  { title: '问数默认路径', key: 'def', width: 120 },
+  { title: '反向名称', dataIndex: 'reverse', width: 150, ellipsis: true },
+  { title: '问数默认路径', key: 'def', width: 130 },
 ];
+function isMultiLinkTarget(target: string) {
+  return LINKS.value.filter((l) => l.target === target).length > 1;
+}
 
 // —— 数据源与同步（第 3 级子界面）——
 const MAP_COLS = [
@@ -442,16 +527,16 @@ const MAP_ALL = computed(() => PROPS.value.map((p) => (!isStaticReal() && curren
 const realDetail = ref<Partial<DefinitionValues>>({});
 const detailError = ref('');
 let detailSeq = 0;
-const objectDetailKey = () => JSON.stringify([selected.value, staticContextKey(), app.ontologyVersion, route.query.view,
+const objectDetailKey = () => JSON.stringify([activeId.value, staticContextKey(), app.ontologyVersion, route.query.view,
   route.query.view === 'draft' || newTarget.value ? workflow.loading.value : false,
   draft.value?.id, cr.loading.value, cr.error.value, newTarget.value]);
 watch(objectDetailKey, async () => {
-  const my = ++detailSeq, id = selected.value, key = staticContextKey(); realDetail.value = {}; detailError.value = '';
-  if (!isStaticReal() || !selected.value || newTarget.value || (route.query.view === 'draft' && workflow.loading.value)
+  const my = ++detailSeq, id = activeId.value, key = staticContextKey(); realDetail.value = {}; detailError.value = '';
+  if (!isStaticReal() || !activeId.value || newTarget.value || (route.query.view === 'draft' && workflow.loading.value)
     || (draft.value && (cr.loading.value || !cr.head.value || cr.error.value))) return;
   try {
     const result = await definitionDetail('object', id);
-    if (my !== detailSeq || id !== selected.value || key !== staticContextKey()) return;
+    if (my !== detailSeq || id !== activeId.value || key !== staticContextKey()) return;
     realDetail.value = result.fields;
     realProps.value = { ...realProps.value, [id]: result.properties };
     OBJECT_PROPS[id] = result.properties;
@@ -459,7 +544,7 @@ watch(objectDetailKey, async () => {
     const head = { id, name: result.fields.name, api: result.fields.api, group: result.fields.group, props: result.properties.length, count: i >= 0 ? TYPES[i].count : '—', status: String(result.fields.status ?? '已发布') };
     if (i >= 0) TYPES[i] = head; else TYPES.push(head);
   }
-  catch (e) { if (my === detailSeq && id === selected.value && key === staticContextKey() && !newTarget.value) detailError.value = e instanceof Error ? e.message : String(e); }
+  catch (e) { if (my === detailSeq && id === activeId.value && key === staticContextKey() && !newTarget.value) detailError.value = e instanceof Error ? e.message : String(e); }
 }, { immediate: true });
 
 const meta = computed(() => isStaticReal()
@@ -471,23 +556,25 @@ const qo = computed(() => {
   return { owner: String(fields.owner ?? '—'), source: String(fields.sourceName ?? fields.source ?? '—'), cutoff: String(fields.cutoff ?? '—') };
 });
 const sourceDb = computed(() => isStaticReal() ? String(realDetail.value.db ?? '—') : dbOf(qo.value?.source));
-const sourceSummary = computed(() => {
+const cleanSourceLabel = computed(() => {
   const source = qo.value?.source;
-  const tbl = srcTable.value;
-  const hasSource = source && source !== '—' && source !== '--';
-  const hasTable = tbl && tbl !== '—' && tbl !== '--';
-  if (!hasSource && !hasTable) return '未设置';
-  if (hasSource && hasTable) return `${source} · ${tbl}`;
-  return hasSource ? source! : tbl;
+  if (source && source !== '—' && source !== '--') return source;
+  const tbl = srcTable.value.trim();
+  if (!tbl || tbl === '--' || tbl === '—') return '未绑定';
+  if (tbl.startsWith('ont_m_') || tbl.startsWith('public.ont_m_')) return '平台托管存储';
+  return '已绑定数据表';
+});
+const syncAndOwner = computed(() => {
+  const parts = [
+    meta.value.sync && meta.value.sync !== '未设置' ? meta.value.sync : '',
+    qo.value?.owner && qo.value.owner !== '—' ? qo.value.owner : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '未配置';
 });
 const titleProp = computed(() => PROPS.value.find((p) => p.title));
-
-const headerFacts = computed(() => [
-  ['主键', pkProp.value?.name || '未设置'],
-  ['标题字段', titleProp.value?.name || '未设置'],
-  ['数据来源', sourceSummary.value],
-  ...(qo.value?.owner && qo.value.owner !== '—' ? [['负责人', qo.value.owner]] : []),
-]);
+const currentStatus = computed(() => statusOf(current.value));
+const showDraftBanner = computed(() => !!(isDraft.value && draft.value && (!isStaticReal() || cr.head.value?.status === '草稿')));
+const canAddProp = computed(() => directPropertyEdit.value || (!isStaticReal() && canEdit.value));
 
 const governanceFields = computed(() => [
   ['业务域', meta.value.domain || current.value.group || '未设置'],
@@ -526,10 +613,11 @@ const linkPage = ref(1);
 const { size: linkSize } = useAdaptivePageSize({ container: linkViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 100, onSizeChange: () => { linkPage.value = 1; } });
 watch(() => current.value.id, () => { linkPage.value = 1; });
 
-const mappingPage = useStaticPage<(typeof MAP_ALL.value)[number]>(() => selected.value ? `/object-types/${encodeURIComponent(selected.value)}/mappings` : '', () => isDraft.value && draft.value ? { crId: draft.value.id } : {}, mpage, MPAGE, () => !!selected.value && sub.value === 'source');
+const mappingPage = useStaticPage<(typeof MAP_ALL.value)[number]>(() => activeId.value ? `/object-types/${encodeURIComponent(activeId.value)}/mappings` : '', () => isDraft.value && draft.value ? { crId: draft.value.id } : {}, mpage, MPAGE, () => !!activeId.value && sub.value === 'source');
 const mrows = computed(() => isStaticReal() ? mappingPage.items.value : MAP_ALL.value.slice((mpage.value - 1) * MPAGE.value, mpage.value * MPAGE.value));
+const pagedLinks = computed(() => LINKS.value.slice((linkPage.value - 1) * linkSize.value, linkPage.value * linkSize.value));
 
-const detailTabs = computed<DetailTab[]>(() => [
+const detailTabs = computed(() => [
   { key: 'properties', label: '属性', count: PROPS.value.length || undefined },
   { key: 'links', label: '关联关系', count: LINKS.value.length || undefined },
   { key: 'actions', label: '可执行动作' },
@@ -562,9 +650,13 @@ function onMoreSelect(key: string) {
   if (key === 'delete') { void deleteCurrentObject(); }
 }
 
+function catalogRowProps(record: { id: string }) {
+  return { tabindex: 0, class: 'ot-row-click', onClick: () => pick(record.id), onKeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(record.id); } } };
+}
+
 watch(cr.items, () => { if (isStaticReal()) { void propPage.reload(); void mappingPage.reload(); } });
 onBeforeUnmount(() => { ++detailSeq; ++linksSeq; });
-useAssistantCurrentDefinition('object', () => selected.value, () => readonly.value || definitionOpen.value || importOpen.value || addOpen.value || bulkOpen.value || isDraft.value);
+useAssistantCurrentDefinition('object', () => activeId.value, () => readonly.value || definitionOpen.value || importOpen.value || addOpen.value || bulkOpen.value || isDraft.value);
 </script>
 
 <template>
@@ -572,41 +664,14 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
   <DefinitionEditor :assistant-draft="newDefinition ? assistantDraft : undefined" v-model:open="definitionOpen" kind="object"
     :target-id="newDefinition ? undefined : current.id" :cr-id="newDefinition || !isDraft ? undefined : draft?.id"
     :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'object' && t.id === current.id)?.isNew"
-    :back-label="newDefinition || !selected ? '返回对象类型' : '返回对象详情'" @saved="definitionSaved" />
+    :back-label="newDefinition || !activeId ? '返回对象类型' : '返回对象详情'" @saved="definitionSaved" />
 
   <!-- 第 3 级：从数据源导入子界面 -->
   <ObjectImportDrawer v-model:open="importOpen" @saved="definitionSaved" />
 
   <template v-if="!definitionOpen && !importOpen">
-    <!-- 第 1 级：对象类型目录 -->
-    <CatalogPage v-if="!selected" title="对象类型">
-      <template #filters>
-        <a-select v-if="groupOptions.length > 1" v-model:value="groupFilter" :options="groupOptions" class="ot-group-sel" />
-        <a-input-search v-model:value="kw" placeholder="搜索对象名称..." allow-clear class="ot-search-input" />
-      </template>
-      <template #actions>
-        <a-tooltip :title="readonly ? reason : ''"><a-button :disabled="readonly || !isStaticReal()" @click="openImport">从数据源导入</a-button></a-tooltip>
-        <a-tooltip :title="readonly ? reason : ''"><a-button type="primary" :disabled="readonly || !isStaticReal()" @click="openDefinition(true)">新建对象类型</a-button></a-tooltip>
-      </template>
-
-      <a-alert v-if="objectPage.error.value" type="error" :message="objectPage.error.value" show-icon class="ot-inline-alert" />
-      <a-table :columns="catalogColumns" :data-source="list" :loading="objectPage.loading.value" :pagination="false" row-key="id" size="middle"
-        :custom-row="(record: any) => ({ onClick: () => pick(record.id), class: 'ot-click-row' })">
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'name'"><span class="ot-row-title">{{ record.name }}</span></template>
-          <template v-else-if="column.key === 'group'"><span class="c-2">{{ record.group || '—' }}</span></template>
-          <template v-else-if="column.key === 'props'"><span class="num c-2">{{ record.props ?? '—' }}</span></template>
-          <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(shownStatus(record))" :text="shownStatus(record)" /></template>
-        </template>
-      </a-table>
-
-      <template #footer>
-        <AppPagination v-model:page="lpage" v-model:size="listSize" :total="listTotal" unit="个" :empty="false" />
-      </template>
-    </CatalogPage>
-
     <!-- 第 3 级：数据源与同步子界面 -->
-    <SubPage v-else-if="sub === 'source'" :title="`数据源与同步 · ${current.name || selected}`" back-label="返回对象详情" readonly @back="openSub()">
+    <SubPage v-if="sub === 'source'" :title="`数据源与同步 · ${current.name || activeId}`" back-label="返回对象详情" readonly @back="openSub()">
       <template #actions>
         <a-tooltip v-if="isStaticReal() && canProvisionManaged" title="由平台创建带工作空间隔离的托管表并开通读写绑定">
           <a-button type="primary" :loading="provisioningManaged" @click="initManagedStorage">{{ isManagedTable ? '同步托管表结构' : '初始化托管表' }}</a-button>
@@ -647,12 +712,12 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
     </SubPage>
 
     <!-- 第 3 级：生命周期与状态流转子界面 -->
-    <SubPage v-else-if="sub === 'lifecycle'" :title="`生命周期 · ${current.name || selected}`" back-label="返回对象详情" readonly @back="openSub()">
+    <SubPage v-else-if="sub === 'lifecycle'" :title="`生命周期 · ${current.name || activeId}`" back-label="返回对象详情" readonly @back="openSub()">
       <ObjBehaviorLifecycle :key="`lc:${current.id}`" :object-id="current.id" :readonly="isStaticReal() ? readonly : !canEdit" />
     </SubPage>
 
     <!-- 第 3 级：关联指标与视图子界面 -->
-    <SubPage v-else-if="sub === 'usage'" :title="`关联指标与视图 · ${current.name || selected}`" back-label="返回对象详情" readonly @back="openSub()">
+    <SubPage v-else-if="sub === 'usage'" :title="`关联指标与视图 · ${current.name || activeId}`" back-label="返回对象详情" readonly @back="openSub()">
       <template #actions>
         <a-button :type="usageSection === 'metrics' ? 'primary' : 'default'" @click="usageSection = 'metrics'">关联指标</a-button>
         <a-button :type="usageSection === 'views' ? 'primary' : 'default'" @click="usageSection = 'views'">关联视图</a-button>
@@ -661,122 +726,208 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
       <ViewsTab v-else :key="`v:${current.id}`" :object-id="current.id" :readonly="!canEdit" />
     </SubPage>
 
-    <!-- 第 2 级：对象详情页 -->
-    <DetailPage v-else v-model:tab="tab" :title="current.name || selected" back-label="对象类型" :tabs="detailTabs" @back="toCatalog">
-      <template #status>
-        <span v-if="meta.desc" class="ot-title-desc" :title="meta.desc">{{ meta.desc }}</span>
-        <StatusDot :tone="statusTone(shownStatus(current))" :text="shownStatus(current)" />
-      </template>
-
-      <template #actions>
-        <a-button @click="openSub('source')">数据源与同步</a-button>
-        <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''">
-          <a-button :disabled="readonly" @click="openDefinition()">编辑对象</a-button>
+    <template v-else>
+      <Teleport v-if="extraMounted" to="#page-extra">
+        <a-tooltip :title="readonly ? reason : ''">
+          <a-button :disabled="readonly || !isStaticReal()" @click="openImport">从数据源导入</a-button>
         </a-tooltip>
-        <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
-      </template>
+        <a-tooltip :title="readonly ? reason : ''">
+          <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true)">新建对象类型</a-button>
+        </a-tooltip>
+      </Teleport>
 
-      <template #meta>
-        <DraftBanner v-if="isDraft && draft && (!isStaticReal() || cr.head.value?.status === '草稿')" :draft="draft"
-          class="ot-draft-banner" @submit="cr.submit" @discard="discardDraft" />
-        <div class="ot-fact-bar">
-          <span v-for="[label, value] in headerFacts" :key="label" class="ot-fact-item">
-            <span class="ot-fact-label">{{ label }}：</span><span class="ot-fact-val" :title="value">{{ value }}</span>
-          </span>
-          <StatusDot v-if="meta.sync && meta.sync !== '未设置'" tone="running" :text="meta.sync" />
-        </div>
-      </template>
-
-      <template #toolbar>
-        <template v-if="tab === 'properties'">
-          <a-input-search v-model:value="pkw" placeholder="搜索属性名称..." allow-clear aria-label="搜索属性" class="ot-tool-search" />
-          <a-button v-if="bulkOn && bulkKeys.length" @click="openBulk">批量编辑（{{ bulkKeys.length }}）</a-button>
-          <a-tooltip :title="directPropertyEdit ? '' : editTip">
-            <a-button type="primary" :disabled="!(directPropertyEdit || (!isStaticReal() && canEdit))" @click="openAdd">+ 新增属性</a-button>
+      <!-- 第 1 级：目录视图（仅在 ?mode=list 或工作空间暂无对象时展示） -->
+      <CatalogPage v-if="listMode || !activeId" title="对象类型">
+        <template #filters>
+          <a-select v-model:value="groupFilter" :options="groupOptions" aria-label="按业务分组筛选" class="ot-group-select" />
+          <a-input-search v-model:value="kw" placeholder="搜索对象名称..." allow-clear aria-label="搜索对象名称" class="ot-search" />
+        </template>
+        <template #actions>
+          <a-button v-if="activeId" @click="pick(activeId)">返回对象详情</a-button>
+          <a-tooltip :title="readonly ? reason : ''">
+            <a-button :disabled="readonly || !isStaticReal()" @click="openImport">从数据源导入</a-button>
+          </a-tooltip>
+          <a-tooltip :title="readonly ? reason : ''">
+            <a-button type="primary" :disabled="readonly || !isStaticReal()" @click="openDefinition(true)">新建对象类型</a-button>
           </a-tooltip>
         </template>
-        <a-tooltip v-else-if="tab === 'links'" :title="readonly ? reason : ''">
-          <a-button type="primary" :disabled="readonly" @click="router.push({ path: '/build/ontology/link-types', query: { ontology: route.query.ontology, form: 'new', from: current.id } })">+ 新增关系</a-button>
-        </a-tooltip>
-      </template>
+        <a-alert v-if="objectPage.error.value" type="error" :message="objectPage.error.value" show-icon class="ot-alert" />
+        <a-table :columns="fitColumns(CATALOG_COLS)" :data-source="list" :loading="objectPage.loading.value" :pagination="false" row-key="id" :custom-row="catalogRowProps">
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'name'">
+              <span class="ot-cat-name">{{ record.name }}</span>
+            </template>
+            <template v-else-if="column.key === 'owner'">
+              <span class="c-2">{{ catalogMeta(record).owner }}</span>
+            </template>
+            <template v-else-if="column.key === 'time'">
+              <span class="num c-2">{{ catalogMeta(record).time }}</span>
+            </template>
+            <template v-else-if="column.key === 'desc'">
+              <span class="ot-desc-cell" :title="catalogMeta(record).desc">{{ catalogMeta(record).desc }}</span>
+            </template>
+            <template v-else-if="column.key === 'status'">
+              <StatusDot :tone="statusOf(record).tone" :text="statusOf(record).text" />
+            </template>
+          </template>
+        </a-table>
+        <template #footer>
+          <AppPagination v-model:page="lpage" v-model:size="listSize" :total="listTotal" unit="个对象" :empty="false" />
+        </template>
+      </CatalogPage>
 
-      <a-alert v-if="detailError" type="error" :message="detailError" show-icon class="ot-inline-alert" />
+      <!-- 第 2 级：默认直达宽敞双层层次卡片详情页 + 弹出切换 -->
+      <DetailPage v-else v-model:tab="tab" :title="current.name || activeId" :tabs="detailTabs" :seed="current.group || activeId">
+        <template v-if="showDraftBanner && draft" #banner>
+          <DraftBanner :draft="draft" @submit="cr.submit" @discard="discardDraft" />
+        </template>
 
-      <!-- 属性 -->
-      <div v-if="tab === 'properties'" class="ot-tab-pane">
-        <a-alert v-if="propPage.error.value" type="error" :message="propPage.error.value" show-icon class="ot-inline-alert" />
-        <div ref="propertyViewport" class="paged-scroll">
-          <a-table :columns="fitColumns(propCols)" :data-source="prows" :loading="propPage.loading.value" :pagination="false" size="middle" row-key="api"
-            :row-selection="bulkOn ? { selectedRowKeys: bulkKeys, onChange: (keys: (string | number)[]) => { bulkKeys = keys.map(String); } } : undefined">
+        <template #switcher>
+          <EntitySwitcher
+            :current-name="current.name || activeId"
+            :active-id="activeId"
+            :current-group="current.group"
+            :items="switcherItems"
+            :loading="objectPage.loading.value"
+            :total="listTotal"
+            :page="lpage"
+            :size="listSize"
+            :kw="kw"
+            :group-filter="groupFilter"
+            :group-options="groupOptions"
+            search-placeholder="搜索对象名称..."
+            empty-text="没有匹配的对象类型"
+            aria-label="切换对象类型"
+            unit="个"
+            list-label="查看目录"
+            @pick="pick"
+            @update:kw="kw = $event"
+            @update:group-filter="groupFilter = $event"
+            @update:page="lpage = $event"
+            @update:size="listSize = $event"
+            @back-to-list="openList"
+          >
+            <template #footer>
+              <a-button size="small" :disabled="readonly || !isStaticReal()" @click="openImport">导入</a-button>
+              <a-button type="primary" size="small" :disabled="readonly || !isStaticReal()" @click="openDefinition(true)">新建对象</a-button>
+            </template>
+          </EntitySwitcher>
+        </template>
+
+        <template #status>
+          <span v-if="current.group" class="ot-group-chip">{{ current.group }}</span>
+          <StatusDot :tone="currentStatus.tone" :text="currentStatus.text" />
+        </template>
+
+        <template #actions>
+          <a-button @click="openSub('source')">数据源与同步</a-button>
+          <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''">
+            <a-button type="primary" :disabled="readonly" @click="openDefinition()">编辑对象</a-button>
+          </a-tooltip>
+          <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+        </template>
+
+        <template v-if="meta.desc" #description>
+          <span class="ot-desc-inline" :title="meta.desc">{{ meta.desc }}</span>
+        </template>
+
+        <template #meta>
+          <div class="ot-inline-meta">
+            <span class="ot-meta-item">主键：<strong :title="pkProp?.name">{{ pkProp?.name || '未设置' }}</strong></span>
+            <span class="ot-meta-sep" aria-hidden="true">·</span>
+            <span class="ot-meta-item">标题字段：<strong :title="titleProp?.name">{{ titleProp?.name || '未设置' }}</strong></span>
+            <span class="ot-meta-sep" aria-hidden="true">·</span>
+            <span class="ot-meta-item">数据来源：<strong :title="cleanSourceLabel">{{ cleanSourceLabel }}</strong></span>
+            <span class="ot-meta-sep" aria-hidden="true">·</span>
+            <span class="ot-meta-item">同步与负责人：<strong :title="syncAndOwner">{{ syncAndOwner }}</strong></span>
+          </div>
+        </template>
+
+        <template #toolbar>
+          <template v-if="tab === 'properties'">
+            <a-input-search v-model:value="pkw" placeholder="筛选属性名称或说明..." allow-clear aria-label="筛选属性" class="ot-sub-search" />
+            <a-button v-if="bulkOn && bulkKeys.length" @click="openBulk">批量编辑（{{ bulkKeys.length }}）</a-button>
+            <a-tooltip :title="canAddProp ? '' : editTip">
+              <a-button :disabled="!canAddProp" @click="openAdd">新增属性</a-button>
+            </a-tooltip>
+          </template>
+          <a-tooltip v-else-if="tab === 'links'" :title="readonly ? reason : ''">
+            <a-button :disabled="readonly" @click="addLink">新增关系</a-button>
+          </a-tooltip>
+        </template>
+
+        <a-alert v-if="detailError" type="error" :message="detailError" show-icon class="ot-alert" />
+        <a-alert v-if="objectPage.error.value" type="error" :message="objectPage.error.value" show-icon class="ot-alert" />
+        <a-alert v-if="tab === 'properties' && propPage.error.value" type="error" :message="propPage.error.value" show-icon class="ot-alert" />
+
+        <div v-if="tab === 'properties'" ref="propertyViewport" class="paged-scroll">
+          <a-table :columns="fitColumns(PROP_COLS)" :data-source="prows" :loading="propPage.loading.value" :pagination="false" row-key="api" :row-selection="propSelection">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'name'">
-                <span class="ot-row-title" :title="record.name">{{ record.name }}</span>
+                <span class="ot-name-cell">
+                  <span class="ot-name-text" :title="record.name">{{ record.name }}</span>
+                  <span v-if="record.pk" class="ot-badge pk" title="对象唯一主键">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="5.5" cy="8.5" r="2.8" />
+                      <path d="M8.3 8.5H14M12 8.5v2" />
+                    </svg>
+                    主键
+                  </span>
+                  <span v-else-if="record.title" class="ot-badge title" title="对象展示标题">标题</span>
+                </span>
               </template>
               <template v-else-if="column.key === 'type'">
-                <span class="c-2">{{ typeLabel(record.type) }}</span><span v-if="record.enumName" class="ot-muted"> · {{ record.enumName }}</span>
+                <TypeBadge :type="record.type" :extra="record.enumName" />
               </template>
-              <template v-else-if="column.key === 'roles'">
-                <span v-if="record.pk" class="ot-pk-role">{{ propRoleText(record) }}</span>
-                <span v-else-if="propRoleText(record)" class="c-2">{{ propRoleText(record) }}</span>
+              <template v-else-if="column.key === 'group'">
+                <span class="ot-group-text">{{ record.group || '基础' }}</span>
+              </template>
+              <template v-else-if="column.key === 'caps'">
+                <div v-if="capabilityTags(record).length" class="ot-caps">
+                  <span v-for="tag in capabilityTags(record)" :key="tag.text" class="ot-cap-chip" :class="{ warn: tag.tone === 'warn' }">{{ tag.text }}</span>
+                </div>
                 <span v-else class="ot-muted">—</span>
-              </template>
-              <template v-else-if="column.key === 'source'">
-                <SourceColumn :name="record.source === '--' ? '' : record.source" />
               </template>
               <template v-else-if="column.key === 'desc'">
-                <span class="ot-desc" :title="record.desc">{{ record.desc || '—' }}</span>
+                <span class="ot-desc-cell" :title="record.desc">{{ record.desc || '—' }}</span>
               </template>
             </template>
           </a-table>
         </div>
-      </div>
 
-      <!-- 关联关系 -->
-      <div v-else-if="tab === 'links'" class="ot-tab-pane">
-        <div ref="linkViewport" class="paged-scroll">
-          <a-table :columns="fitColumns(linkCols)" :data-source="LINKS.slice((linkPage - 1) * linkSize, linkPage * linkSize)" :pagination="false" size="middle" row-key="name">
+        <div v-else-if="tab === 'links'" ref="linkViewport" class="paged-scroll">
+          <a-table :columns="fitColumns(LINK_COLS)" :data-source="pagedLinks" :pagination="false" row-key="name">
             <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'card'">{{ cardText(record.card) }}</template>
+              <template v-if="column.key === 'name'"><span class="ot-name-text" :title="record.name">{{ record.name }}</span></template>
+              <template v-else-if="column.key === 'target'"><span class="ot-target-chip">{{ record.target }}</span></template>
+              <template v-else-if="column.key === 'card'"><span class="ot-card-chip">{{ cardText(record.card) }}</span></template>
               <template v-else-if="column.key === 'def'">
-                <template v-if="LINKS.filter((l) => l.target === record.target).length > 1">{{ record.isDefault ? '默认路径' : '需用户指明' }}</template>
+                <span v-if="isMultiLinkTarget(record.target)" class="ot-cap-chip">{{ record.isDefault ? '默认路径' : '需用户指明' }}</span>
                 <span v-else class="ot-muted">—</span>
               </template>
             </template>
           </a-table>
         </div>
-      </div>
 
-      <!-- 可执行动作 -->
-      <ObjBehaviorActions v-else-if="tab === 'actions'" :key="`act:${current.id}`" :object-id="current.id" :readonly="!canEdit" />
+        <div v-else-if="tab === 'actions'" class="ot-full-pane">
+          <ObjBehaviorActions :key="`act:${current.id}`" :object-id="current.id" :readonly="!canEdit" />
+        </div>
 
-      <!-- 自动化规则 -->
-      <ObjBehaviorAutomation v-else-if="tab === 'automation'" :key="`auto:${current.id}`" :object-id="current.id" :readonly="!canEdit" />
+        <div v-else-if="tab === 'automation'" class="ot-full-pane">
+          <ObjBehaviorAutomation :key="`auto:${current.id}`" :object-id="current.id" :readonly="!canEdit" />
+        </div>
 
-      <!-- 权限与设置 -->
-      <div v-else-if="tab === 'permissions'" class="ot-settings-pane">
-        <PermissionsTab :key="`perm:${current.id}`" :object-id="current.id" :readonly="!canEdit" />
-        <section class="ot-dev-section">
-          <h3 class="ot-h3">治理与开发者信息</h3>
-          <dl class="ot-kv-grid">
-            <div v-for="[label, value] in governanceFields" :key="label" class="ot-kv-row">
-              <dt>{{ label }}</dt><dd :title="value">{{ value }}</dd>
-            </div>
-            <div class="ot-kv-row">
-              <dt>调用标识</dt>
-              <dd class="ot-code-cell">
-                <code class="num">{{ current.api || '—' }}</code>
-                <button v-if="current.api" type="button" class="ui-text-btn" @click="copyIdentifier">复制</button>
-              </dd>
-            </div>
-          </dl>
-        </section>
-      </div>
+        <div v-else-if="tab === 'permissions'" class="ot-full-pane">
+          <PermissionsTab :key="`perm:${current.id}`" :object-id="current.id" :readonly="!canEdit"
+            :governance-fields="governanceFields" :api-code="current.api" />
+        </div>
 
-      <template v-if="tab === 'properties' || tab === 'links'" #footer>
-        <AppPagination v-if="tab === 'properties'" v-model:page="ppage" v-model:size="PPAGE" :total="propTotal" unit="条" :empty="false" />
-        <AppPagination v-else v-model:page="linkPage" v-model:size="linkSize" :total="LINKS.length" unit="条" :empty="false" />
-      </template>
-    </DetailPage>
+        <template v-if="tab === 'properties' || tab === 'links'" #footer>
+          <AppPagination v-if="tab === 'properties'" v-model:page="ppage" v-model:size="PPAGE" :total="propTotal" unit="条" :empty="false" />
+          <AppPagination v-else v-model:page="linkPage" v-model:size="linkSize" :total="LINKS.length" unit="条" :empty="false" />
+        </template>
+      </DetailPage>
+    </template>
   </template>
 
   <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="start" />
@@ -784,7 +935,7 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
   <!-- 单层轻量弹窗（宽度 <= 560px） -->
   <a-modal v-model:open="metadataOpen" title="源表结构差异" :footer="null" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }">
     <template v-if="metadataDiff">
-      <p class="t-14 ot-desc" :title="`${metadataDiff.schema}.${metadataDiff.table}`">{{ metadataDiff.schema }}.{{ metadataDiff.table }}</p>
+      <p class="t-14 ot-desc-cell" :title="`${metadataDiff.schema}.${metadataDiff.table}`">{{ metadataDiff.schema }}.{{ metadataDiff.table }}</p>
       <a-table size="small" :pagination="{ pageSize: 10, hideOnSinglePage: true }" row-key="name"
         :columns="[{ title: '变化', dataIndex: 'change', width: 100 }, { title: '源列', dataIndex: 'name' }, { title: '物理类型', dataIndex: 'type', width: 150 }]"
         :data-source="[...metadataDiff.added.map(c => ({ ...c, change: '新增列' })), ...metadataDiff.deleted.map(name => ({ name, type: '—', change: '删除列' }))]" />
@@ -818,40 +969,69 @@ useAssistantCurrentDefinition('object', () => selected.value, () => readonly.val
 </template>
 
 <style scoped>
-.ot-group-sel { width: 150px; }
-.ot-search-input { width: 220px; }
-.ot-tool-search { width: 220px; max-width: 100%; }
-.ot-row-title { color: var(--text-1); font-weight: 500; }
-:deep(.ot-click-row) { cursor: pointer; }
-.ot-inline-alert { margin: 12px 24px 0; }
-.ot-title-desc { min-width: 0; max-width: 480px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--font-body); font-weight: 400; }
-.ot-draft-banner { margin-bottom: 8px; }
-.ot-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
-.ot-fact-item { display: inline-flex; align-items: baseline; min-width: 0; max-width: 380px; }
-.ot-fact-label { flex: none; color: var(--text-3); }
-.ot-fact-val { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ot-tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.ot-tab-pane :deep(.ant-table-wrapper) { padding: 0 12px; }
-.ot-tab-pane :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ot-pk-role { color: var(--brand); font-weight: 500; }
-html[data-chrome="navy"] .ot-pk-role { color: #93C5FD; }
 .ot-muted { color: var(--text-3); }
-.ot-desc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
-.ot-sub-wrap { max-width: 1120px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
-.ot-sub-section { padding: 12px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+.ot-alert { margin: 12px 24px 0; }
+.ot-group-select { width: 148px; }
+.ot-search { width: 220px; }
+.ot-sub-search { width: 230px; }
+.ot-cat-name { font-weight: 500; color: var(--text-1); }
+:deep(.ot-row-click) { cursor: pointer; }
+.ot-group-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--soft-chip-bg);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ot-desc-inline { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ot-inline-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.ot-meta-item { display: inline-flex; align-items: baseline; gap: 2px; font-size: 12px; color: var(--text-3); max-width: 320px; }
+.ot-meta-item strong { font-weight: 500; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ot-meta-sep { color: var(--divider-subtle); opacity: 0.9; }
+.ot-full-pane { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+.ot-name-cell { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.ot-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-1); }
+.ot-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 500; line-height: 1; }
+.ot-badge svg { width: 11px; height: 11px; }
+.ot-badge.pk { background: var(--brand-chip-bg); color: var(--brand-chip-text); }
+.ot-badge.title { background: var(--soft-chip-bg); color: var(--text-2); }
+.ot-group-text { font-size: 13px; color: var(--text-2); }
+.ot-caps { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; overflow: hidden; }
+.ot-cap-chip,
+.ot-card-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: var(--soft-chip-bg);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1;
+}
+.ot-cap-chip.warn { background: rgba(212, 107, 8, 0.1); color: var(--warning); }
+html[data-chrome="navy"] .ot-cap-chip.warn { background: rgba(251, 191, 36, 0.14); color: #fcd34d; }
+.ot-target-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; background: var(--soft-chip-bg); color: var(--text-1); font-size: 13px; font-weight: 500; }
+.ot-desc-cell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 13px; }
+
+.ot-sub-wrap { max-width: 1120px; padding: 18px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.ot-sub-section { padding: 12px 0 20px; border-bottom: 1px solid var(--divider-subtle); display: flex; flex-direction: column; gap: 12px; }
 .ot-sub-section:last-child { border-bottom: 0; }
 .ot-sub-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .ot-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }
 .ot-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; margin: 0; }
-.ot-kv-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
-.ot-kv-row dt { margin: 0; color: var(--text-3); }
-.ot-kv-row dd { margin: 0; min-width: 0; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ot-settings-pane { display: flex; flex-direction: column; padding-bottom: 28px; }
-.ot-dev-section { max-width: 960px; padding: 20px 24px 0; margin-top: 8px; border-top: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+.ot-kv-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; column-gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--divider-subtle); }
+.ot-kv-row dt { margin: 0; color: var(--text-3); font-size: 13px; }
+.ot-kv-row dd { margin: 0; min-width: 0; color: var(--text-1); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ot-code-cell { display: inline-flex; align-items: center; gap: 10px; }
 .ot-code-item { margin-bottom: 0 !important; }
-@media (max-width: 960px) {
-  .ot-title-desc { display: none; }
+@media (max-width: 980px) {
   .ot-kv-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

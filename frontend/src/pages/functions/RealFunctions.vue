@@ -3,9 +3,12 @@ import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import Disclosure from '@/components/Disclosure.vue';
 import StatusDot from '@/components/StatusDot.vue';
+import TypeBadge from '@/components/TypeBadge.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
+import { UnorderedListOutlined } from '@ant-design/icons-vue';
 import { createDefinitionCode, functionCodeName } from '@/utils/definitionCode';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
@@ -52,12 +55,20 @@ const fail = (e: unknown) => isApiError(e) ? `${e.message}（${e.code}）` : e i
 const items = ref<FunctionRow[]>([]), total = ref(0), lpage = ref(1), kw = ref(''), statusF = ref('全部');
 const loading = ref(false), loadError = ref(''), fn = ref<FunctionRow>(), detailError = ref('');
 const detailContext = ref('');
+const firstId = ref('');
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+const listMode = computed(() => q('mode') === 'list');
+const activeId = computed(() => q('fn') || (!listMode.value && q('form') !== 'new' ? firstId.value : ''));
+const returnId = computed(() => q('fn') || firstId.value);
 const listEl = ref<HTMLElement | null>(null);
 const { size: PAGE_SIZE } = useAdaptivePageSize({ container: listEl, rowHeight: 36, rowSelector: '.fn-item', reserve: 16, min: 5, max: 40, initialSize: 10, onSizeChange: () => { lpage.value = 1; } });
 const listScope = ref('');
 
 const DETAIL_TABS = ['def', 'io', 'references'] as const;
-const debugSubOpen = computed(() => !!q('fn') && (q('sub') === 'debug' || ['test', 'invocations', 'jobs'].includes(q('tab'))));
+const debugSubOpen = computed(() => !!activeId.value && (q('sub') === 'debug' || ['test', 'invocations', 'jobs'].includes(q('tab'))));
 const debugView = computed<'debug' | 'jobs'>({
   get: () => ((q('tab') === 'jobs' || q('dview') === 'jobs') && fn.value?.runtimeMode === 'remote_job' ? 'jobs' : 'debug'),
   set: (v) => {
@@ -75,7 +86,7 @@ const tab = computed({
     if (raw === 'config') return 'io';
     return (DETAIL_TABS as readonly string[]).includes(raw) ? raw : 'def';
   },
-  set: (v: string) => setQuery({ sub: undefined, tab: v === 'def' ? undefined : v }),
+  set: (v: string) => setQuery({ ...(activeId.value ? { fn: activeId.value } : {}), mode: undefined, sub: undefined, tab: v === 'def' ? undefined : v }),
 });
 
 const inputViewport = ref<HTMLElement | null>(null), schemaViewport = ref<HTMLElement | null>(null), referenceViewport = ref<HTMLElement | null>(null);
@@ -92,6 +103,7 @@ const formTab = ref('basic');
 watch(() => [fn.value?.id, fn.value?.runtimeMode], () => {
   if (fn.value && fn.value.runtimeMode !== 'remote_job' && q('tab') === 'jobs') void setQuery({ tab: undefined, job: undefined });
 });
+watch(context, () => { firstId.value = ''; }, { flush: 'sync' });
 let listSeq = 0, detailSeq = 0;
 async function loadList() {
   const c = captured(), seq = ++listSeq;
@@ -102,37 +114,39 @@ async function loadList() {
     const data = await listFunctions({ kw: kw.value, status: statusF.value, page: lpage.value, size: PAGE_SIZE.value }, c.options);
     if (!c.current() || seq !== listSeq) return;
     items.value = data.items; total.value = data.total;
+    if (!firstId.value && !kw.value && statusF.value === '全部' && data.items[0]?.id) firstId.value = data.items[0].id;
+    else if (!firstId.value && data.items[0]?.id) firstId.value = data.items[0].id;
     if (lpage.value !== data.page) lpage.value = data.page;
   } catch (e) { if (c.current() && seq === listSeq) loadError.value = fail(e); }
   finally { if (c.current() && seq === listSeq) loading.value = false; }
 }
 async function loadDetail() {
-  const c = captured(), id = q('fn'), seq = ++detailSeq;
+  const c = captured(), id = activeId.value, seq = ++detailSeq;
   fn.value = undefined; detailContext.value = ''; detailError.value = ''; testOut.value = null; testError.value = ''; testInput.value = '{}';
   if (!id) return;
   try {
     const data = await getFunction(id, c.options);
-    if (!c.current() || seq !== detailSeq || id !== q('fn')) return;
+    if (!c.current() || seq !== detailSeq || id !== activeId.value) return;
     fn.value = data; detailContext.value = c.key; resetTest();
   } catch (e) { if (c.current() && seq === detailSeq) detailError.value = fail(e); }
 }
 watch([kw, statusF, PAGE_SIZE], () => { lpage.value = 1; });
 watch(() => JSON.stringify([context(), kw.value, statusF.value, lpage.value, PAGE_SIZE.value]), () => { void loadList(); }, { immediate: true });
-watch(() => JSON.stringify([context(), q('fn')]), () => { void loadDetail(); });
-watch(() => JSON.stringify([context(), q('fn')]), (_, previous) => { if (previous && q('job')) void setQuery({ job: undefined }); }, { flush: 'sync' });
+watch(() => JSON.stringify([context(), activeId.value]), () => { void loadDetail(); });
+watch(() => JSON.stringify([context(), activeId.value]), (_, previous) => { if (previous && q('job')) void setQuery({ job: undefined }); }, { flush: 'sync' });
 
 const testInput = ref('{}'), testOut = ref<{ output: unknown; ms: number; at: string } | null>(null), testError = ref(''), running = ref(false);
 const remoteInput = ref<Record<string, unknown>>({});
 type PendingJob = { requestKey: string; functionId: string; version: string; context: string; submittedAt: string };
 const pendingJobIntent = ref<PendingJob>();
 const pendingJobError = ref('');
-const jobStorageKey = () => `ui-vue:function-job:${JSON.stringify([currentApiContext().demoAs, currentApiContext().ontologyId, q('fn')])}`;
+const jobStorageKey = () => `ui-vue:function-job:${JSON.stringify([currentApiContext().demoAs, currentApiContext().ontologyId, activeId.value])}`;
 let testSeq = 0;
-watch(() => JSON.stringify([context(), q('fn')]), () => {
+watch(() => JSON.stringify([context(), activeId.value]), () => {
   testSeq++; running.value = false; pendingJobIntent.value = undefined; pendingJobError.value = '';
   try {
     const saved = JSON.parse(sessionStorage.getItem(jobStorageKey()) ?? 'null');
-    if (saved && typeof saved.requestKey === 'string' && typeof saved.version === 'string' && typeof saved.submittedAt === 'string' && saved.context === context() && saved.functionId === q('fn')) pendingJobIntent.value = saved;
+    if (saved && typeof saved.requestKey === 'string' && typeof saved.version === 'string' && typeof saved.submittedAt === 'string' && saved.context === context() && saved.functionId === activeId.value) pendingJobIntent.value = saved;
   } catch { pendingJobError.value = '无法读取原提交恢复信息'; }
 }, { flush: 'sync', immediate: true });
 async function lookupSubmission() {
@@ -211,7 +225,7 @@ async function runTest() {
   }
   catch (e) { message.error(e instanceof Error && e.message.startsWith('参数') ? e.message : '输入须为合法的 JSON 对象'); return; }
   const c = captured(), id = fn.value.id, inputText = JSON.stringify(input), version = fn.value.version, mode = fn.value.runtimeMode, seq = ++testSeq;
-  const current = () => c.current() && seq === testSeq && id === q('fn') && fn.value?.version === version;
+  const current = () => c.current() && seq === testSeq && id === activeId.value && fn.value?.version === version;
   running.value = true; testOut.value = null; testError.value = '';
   try {
     if (mode === 'remote_job') {
@@ -329,10 +343,10 @@ async function receiveAssistantDraft() {
     const edit = proposal.edit;
     try {
       const fresh = await getFunction(edit.targetId, c.options);
-      if (!current() || path !== route.fullPath || formText !== JSON.stringify(form) || q('fn') !== edit.targetId || fresh.lockVersion !== edit.lockVersion || fresh.version !== edit.version) { message.error('函数定义或上下文已变化，请重新生成建议'); return; }
+      if (!current() || path !== route.fullPath || formText !== JSON.stringify(form) || activeId.value !== edit.targetId || fresh.lockVersion !== edit.lockVersion || fresh.version !== edit.version) { message.error('函数定义或上下文已变化，请重新生成建议'); return; }
       fn.value = fresh; detailContext.value = key;
-      await setQuery({ form: 'edit' }); await nextTick();
-      if (!current() || q('fn') !== edit.targetId || q('form') !== 'edit') return;
+      await setQuery({ ...(activeId.value ? { fn: activeId.value } : {}), mode: undefined, form: 'edit' }); await nextTick();
+      if (!current() || activeId.value !== edit.targetId || q('form') !== 'edit') return;
       if (fresh.runtimeMode?.startsWith('remote_')) { message.warning('远程函数请在表单中选择获准目标及修订'); return; }
       Object.assign(form, sourceForm(fresh));
       formInit.value = JSON.stringify(form); formContext.value = key;
@@ -365,7 +379,7 @@ onBeforeUnmount(() => window.removeEventListener('assistant-prefill', receiveAss
 const closeForm = async () => { if (saving.value) return; if (formDirty.value && !(await confirmDiscard())) return; await setQuery({ form: undefined }); };
 type Intent = { kind: 'save'; name: string; body: FunctionSave; fresh: boolean; id?: string; formText: string };
 const intent = ref<Intent>(), intentContext = ref('');
-function currentIntent(value: Intent, key: string) { return alive && key === context() && value.formText === JSON.stringify(form) && (value.fresh || value.id === q('fn')); }
+function currentIntent(value: Intent, key: string) { return alive && key === context() && value.formText === JSON.stringify(form) && (value.fresh || value.id === activeId.value); }
 async function persist(value: Intent) {
   if (saving.value) return;
   if (readonly.value || !currentIntent(value, intentContext.value)) { saveError.value = '当前上下文或表单已变化，输入已保留；请重新打开表单后再保存。'; return; }
@@ -378,7 +392,7 @@ async function persist(value: Intent) {
     if (result.status !== '已发布') throw new Error('函数未发布，请查看当前状态');
     invalidateStaticAfterWrite(result.ver);
     formInit.value = JSON.stringify(form);
-    await setQuery({ fn: result.id, form: undefined });
+    await setQuery({ fn: result.id, mode: undefined, form: undefined });
     message.success('函数已保存并生效');
     await Promise.all([loadList(), loadDetail()]);
   } catch (e) { saveError.value = fail(e); if (c.current()) message.error(saveError.value); }
@@ -425,8 +439,8 @@ async function saveCode() {
 watch(formOpen, (open) => { if (open && !isNew.value && codeDirty.value) form.code = codeDraft.value; });
 
 const signature = computed(() => fn.value ? `def ${fn.value.name}(${fn.value.inputs.map(p => `${p.name}: ${p.type}`).join(', ')}) -> ${fn.value.output.type}` : '');
-const inputColumns = fitColumns([{ title: '参数', dataIndex: 'name', width: 240, ellipsis: true }, { title: '类型', dataIndex: 'type', width: 200, ellipsis: true }, { title: '说明', dataIndex: 'desc', width: 400, ellipsis: true }]);
-const contractColumns = fitColumns([{ title: '字段', dataIndex: 'name', width: 320, ellipsis: true }, { title: '类型', dataIndex: 'type', width: 180, ellipsis: true }, { title: '说明', dataIndex: 'desc', width: 340, ellipsis: true }]);
+const inputColumns = fitColumns([{ title: '参数', dataIndex: 'name', width: 240, ellipsis: true }, { title: '类型', key: 'type', dataIndex: 'type', width: 200, ellipsis: true }, { title: '说明', dataIndex: 'desc', width: 400, ellipsis: true }]);
+const contractColumns = fitColumns([{ title: '字段', dataIndex: 'name', width: 320, ellipsis: true }, { title: '类型', key: 'type', dataIndex: 'type', width: 180, ellipsis: true }, { title: '说明', dataIndex: 'desc', width: 340, ellipsis: true }]);
 function contractRows(schema: FunctionSchema | undefined, prefix: string): { name: string; type: string; desc: string }[] {
   if (!schema) return [];
   const rows: { name: string; type: string; desc: string }[] = [{ name: prefix, type: schema.type, desc: schema.description ?? '' }];
@@ -443,18 +457,30 @@ const statusTone = (s?: string) => (s === '已发布' ? 'normal' : s === '草稿
 const shownStatus = computed(() => fn.value?.status || '已发布');
 const activeInputSchema = computed(() => (isLlm.value ? fn.value?.llm?.inputSchema : fn.value?.remote?.inputSchema));
 const customCatalogRow = (record: FunctionRow) => ({
-  onClick: () => guard(() => pushQuery({ fn: record.id, form: undefined, tab: undefined, sub: undefined })),
+  onClick: () => pickFn(record.id),
   class: 'fn-click-row',
 });
 const refRowKey = (row: { kind: string; name: string }) => `${row.kind}:${row.name}`;
 const refColumns = [{ title: '类型', dataIndex: 'kind', width: '25%', ellipsis: true }, { title: '名称', dataIndex: 'name', ellipsis: true }];
 
 const catalogColumns = [
-  { title: '函数名称', key: 'title', ellipsis: true },
-  { title: '执行方式', key: 'mode', width: 160 },
-  { title: '返回类型', key: 'output', width: 140, ellipsis: true },
-  { title: '状态', key: 'status', width: 120 },
+  { title: '函数名称', key: 'title', width: 200, ellipsis: true },
+  { title: '执行方式', key: 'mode', width: 130 },
+  { title: '返回类型', key: 'output', width: 130, ellipsis: true },
+  { title: '负责人', key: 'owner', width: 110, ellipsis: true },
+  { title: '更新时间', key: 'updatedAt', width: 160, ellipsis: true },
+  { title: '备注', key: 'desc', ellipsis: true },
+  { title: '状态', key: 'status', width: 110 },
 ];
+
+const switcherItems = computed<EntitySwitcherItem[]>(() => items.value.map((row) => ({
+  id: row.id,
+  name: row.title || row.name,
+  group: runtimeLabel(row.runtimeMode),
+  countText: row.inputs?.length ? `${row.inputs.length} 参数` : undefined,
+  statusText: row.status || '已发布',
+  statusTone: statusTone(row.status),
+})));
 
 const detailTabs = computed<DetailTab[]>(() => [
   { key: 'def', label: '定义' },
@@ -472,9 +498,10 @@ const headerFacts = computed(() => {
   ];
 });
 
-const toCatalog = () => guard(() => pushQuery({ fn: undefined, sub: undefined, tab: undefined, form: undefined, job: undefined, dview: undefined }));
+const pickFn = (id: string) => guard(() => pushQuery({ fn: id, mode: undefined, form: undefined, tab: undefined, sub: undefined, job: undefined, dview: undefined }));
+const toCatalog = () => guard(() => pushQuery({ fn: undefined, mode: 'list', sub: undefined, tab: undefined, form: undefined, job: undefined, dview: undefined }));
 const closeDebugSub = () => guard(() => pushQuery({ sub: undefined, tab: undefined, job: undefined, dview: undefined }));
-const openDebugSub = (mode: 'debug' | 'jobs' = 'debug') => pushQuery({ sub: 'debug', tab: undefined, dview: mode === 'jobs' ? 'jobs' : undefined });
+const openDebugSub = (mode: 'debug' | 'jobs' = 'debug') => pushQuery({ ...(activeId.value ? { fn: activeId.value } : {}), mode: undefined, sub: 'debug', tab: undefined, dview: mode === 'jobs' ? 'jobs' : undefined });
 
 async function copyIdentifier(text?: string) {
   const idText = text || fn.value?.name;
@@ -495,6 +522,7 @@ const deletion = useDefinitionDelete('function', {
   afterDelete: async (id, current) => {
     ++detailSeq;
     fn.value = undefined; detailError.value = '';
+    if (firstId.value === id) firstId.value = '';
     items.value = items.value.filter(item => item.id !== id);
     await setQuery({ fn: undefined, sub: undefined, form: undefined, dview: undefined });
     if (current()) await loadList();
@@ -519,9 +547,16 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
 </script>
 
 <template>
+  <Teleport v-if="extraMounted && !formOpen && !debugSubOpen" to="#page-extra">
+    <a-button v-if="!listMode && activeId" @click="toCatalog">
+      <template #icon><UnorderedListOutlined /></template>
+      全部函数 ({{ total }})
+    </a-button>
+  </Teleport>
+
   <!-- 第 3 级 A：新建 / 编辑函数子界面 -->
   <SubPage v-if="formOpen" :title="isNew ? '新建函数' : `编辑函数 · ${fn?.title || fn?.name || ''}`"
-    :back-label="isNew || !q('fn') ? '返回函数列表' : '返回函数详情'" :dirty="formDirty" :saving="saving"
+    :back-label="isNew || !activeId ? '返回函数列表' : '返回函数详情'" :dirty="formDirty" :saving="saving"
     :can-save="!readonly && formDirty && (isNew || !!fn)" :readonly="readonly"
     @back="closeForm" @cancel="closeForm" @save="save">
     <div class="fn-sub-wrap">
@@ -588,13 +623,14 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
     </div>
   </SubPage>
 
-  <!-- 第 1 级：函数目录 -->
-  <CatalogPage v-else-if="!q('fn')" title="函数">
+  <!-- 第 1 级：函数目录（?mode=list 或空库） -->
+  <CatalogPage v-else-if="listMode || !activeId" title="函数">
     <template #filters>
       <a-select v-model:value="statusF" aria-label="函数状态" class="fn-status-sel" :options="['全部', '已发布', '草稿', '已停用'].map(v => ({ value: v, label: v === '全部' ? '全部状态' : v }))" />
       <a-input-search v-model:value="kw" placeholder="搜索函数名称..." aria-label="搜索函数" allow-clear class="fn-search-input" />
     </template>
     <template #actions>
+      <a-button v-if="listMode && returnId" @click="pickFn(returnId)">返回函数详情</a-button>
       <a-tooltip :title="reason">
         <a-button type="primary" :disabled="readonly || saving" @click="guard(() => setQuery({ form: 'new' }))">新建函数</a-button>
       </a-tooltip>
@@ -606,7 +642,13 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'title'"><span class="fn-row-title">{{ record.title || record.name }}</span></template>
         <template v-else-if="column.key === 'mode'"><span class="c-2">{{ runtimeLabel(record.runtimeMode) }}</span></template>
-        <template v-else-if="column.key === 'output'"><code class="num">{{ record.output?.type || '—' }}</code></template>
+        <template v-else-if="column.key === 'output'">
+          <TypeBadge v-if="record.output?.type" :type="record.output.type" />
+          <span v-else class="c-3">—</span>
+        </template>
+        <template v-else-if="column.key === 'owner'"><span class="c-2">{{ record.owner || '—' }}</span></template>
+        <template v-else-if="column.key === 'updatedAt'"><span class="num c-2">{{ record.updatedAt || '—' }}</span></template>
+        <template v-else-if="column.key === 'desc'"><span class="c-2" :title="record.desc">{{ record.desc || '—' }}</span></template>
         <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(record.status)" :text="record.status || '已发布'" /></template>
       </template>
     </a-table>
@@ -617,7 +659,7 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
   </CatalogPage>
 
   <!-- 第 3 级 B：代码编辑与调试同屏子界面 -->
-  <SubPage v-else-if="debugSubOpen" :title="`代码编辑与调试 · ${fn?.title || fn?.name || q('fn')}`" back-label="返回函数详情"
+  <SubPage v-else-if="debugSubOpen" :title="`代码编辑与调试 · ${fn?.title || fn?.name || activeId}`" back-label="返回函数详情"
     :dirty="codeDirty" :saving="saving" :can-save="codeDirty && !readonly" :readonly="remote || readonly"
     :save-text="isLlm ? '保存 Prompt' : '保存代码'"
     @back="closeDebugSub" @cancel="codeDraft = codeBase" @save="saveCode">
@@ -707,16 +749,47 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
   </SubPage>
 
   <!-- 第 2 级：函数详情页 -->
-  <DetailPage v-else v-model:tab="tab" :title="fn?.title || fn?.name || q('fn')" back-label="函数" :tabs="detailTabs" @back="toCatalog">
+  <DetailPage v-else v-model:tab="tab" :title="fn?.title || fn?.name || activeId" :tabs="detailTabs" :seed="fn?.runtimeMode || activeId">
+    <template #switcher>
+      <EntitySwitcher
+        :current-name="fn?.title || fn?.name || activeId"
+        :active-id="activeId"
+        :current-group="fn ? runtimeLabel(fn.runtimeMode) : ''"
+        :items="switcherItems"
+        :loading="loading"
+        :total="total"
+        :page="lpage"
+        :size="PAGE_SIZE"
+        :kw="kw"
+        :group-filter="statusF"
+        :group-options="['全部', '已发布', '草稿', '已停用'].map(v => ({ value: v, label: v === '全部' ? '全部状态' : v }))"
+        search-placeholder="搜索函数名称..."
+        aria-label="切换函数"
+        unit="个"
+        list-label="查看全部函数目录"
+        @pick="pickFn"
+        @update:kw="kw = $event"
+        @update:group-filter="statusF = $event"
+        @update:page="lpage = $event"
+        @update:size="PAGE_SIZE = $event"
+        @back-to-list="toCatalog"
+      >
+        <template #footer>
+          <a-button size="small" type="primary" :disabled="readonly || saving" @click="guard(() => setQuery({ form: 'new' }))">新建函数</a-button>
+        </template>
+      </EntitySwitcher>
+    </template>
+
     <template #status>
-      <span v-if="fn?.desc" class="fn-title-desc" :title="fn.desc">{{ fn.desc }}</span>
       <StatusDot :tone="statusTone(shownStatus)" :text="shownStatus" />
     </template>
+
+    <template v-if="fn?.desc" #description>{{ fn.desc }}</template>
 
     <template #actions>
       <a-button @click="openDebugSub('debug')">代码编辑与调试</a-button>
       <a-tooltip :title="reason">
-        <a-button type="primary" :disabled="readonly || saving" @click="setQuery({ form: 'edit' })">编辑函数</a-button>
+        <a-button type="primary" :disabled="readonly || saving" @click="setQuery({ ...(activeId ? { fn: activeId } : {}), mode: undefined, form: 'edit' })">编辑函数</a-button>
       </a-tooltip>
       <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
     </template>
@@ -792,20 +865,28 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
             </div>
           </div>
           <div ref="schemaViewport" class="fn-table-viewport paged-scroll">
-            <a-table size="middle" row-key="name" table-layout="fixed" :pagination="false" :columns="contractColumns" :data-source="displayedSchema.slice((schemaPage - 1) * schemaSize, schemaPage * schemaSize)" />
+            <a-table size="middle" row-key="name" table-layout="fixed" :pagination="false" :columns="contractColumns" :data-source="displayedSchema.slice((schemaPage - 1) * schemaSize, schemaPage * schemaSize)">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'type'"><TypeBadge :type="record.type" /></template>
+              </template>
+            </a-table>
           </div>
         </template>
         <template v-else>
           <section class="fn-sub-section fn-input-section">
             <h3 class="fn-h3">输入参数</h3>
             <div ref="inputViewport" class="fn-table-viewport paged-scroll">
-              <a-table size="middle" row-key="name" table-layout="fixed" :pagination="false" :data-source="fn.inputs.slice((inputPage - 1) * inputSize, inputPage * inputSize)" :columns="inputColumns" :locale="{ emptyText: '无需输入参数' }" />
+              <a-table size="middle" row-key="name" table-layout="fixed" :pagination="false" :data-source="fn.inputs.slice((inputPage - 1) * inputSize, inputPage * inputSize)" :columns="inputColumns" :locale="{ emptyText: '无需输入参数' }">
+                <template #bodyCell="{ column, record }">
+                  <template v-if="column.key === 'type'"><TypeBadge :type="record.type" /></template>
+                </template>
+              </a-table>
             </div>
           </section>
           <section class="fn-sub-section">
             <h3 class="fn-h3">返回值</h3>
             <dl class="fn-facts">
-              <div><dt>返回类型</dt><dd><code class="num" :title="fn.output.type">{{ fn.output.type }}</code></dd></div>
+              <div><dt>返回类型</dt><dd><TypeBadge :type="fn.output.type" /></dd></div>
               <div><dt>返回值说明</dt><dd :title="fn.output.desc">{{ fn.output.desc || '—' }}</dd></div>
             </dl>
           </section>

@@ -5,13 +5,14 @@
  *      ?conf=1 只看冲突，?try= 试一试的说法，?all=1 试一试在全部维度中匹配，?view=draft 草稿视图，?ver= 历史版本（只读）。
  * 草稿逻辑用公共的 useDraftView('dimension')：已发布只读，唯一入口“发起变更”；草稿里的改动用灰色“新增 / 修改”标出。
  */
-import { computed, reactive, ref, shallowRef, watch, onBeforeUnmount } from 'vue';
+import { computed, onMounted, reactive, ref, shallowRef, watch, onBeforeUnmount } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
@@ -79,11 +80,19 @@ const fmtInt = (n: number) => n.toLocaleString('en-US');
 
 const baseline = shallowRef<DimItem[]>(isStaticReal() ? [] : DIM_ITEMS);
 const firstId = ref('');
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+const listMode = computed(() => route.query.mode === 'list');
 const selectedId = computed(() => typeof route.query.dim === 'string' ? route.query.dim : '');
 const items = reactive<DimItem[]>(baseline.value.map((d) => ({
   ...d, values: d.values.map((v) => ({ ...v, synonyms: [...v.synonyms] })), mappings: d.mappings.map((m) => ({ ...m })),
   qa: { ...d.qa },
 })));
+const activeId = computed(() =>
+  selectedId.value || (!listMode.value ? (firstId.value || (!isStaticReal() ? items[0]?.id : '') || '') : ''),
+);
 const ver = computed(() => (readonly.value ? app.viewVersion : null));
 /** 在某个历史版本里是否有效：since ≤ 版本 < until */
 const live = (x: { since?: string; until?: string }, v: string | null) => (!v ? !x.until : (!x.since || x.since <= v) && (!x.until || v < x.until));
@@ -119,31 +128,49 @@ const dimensionPage = useStaticPage<DimItem & { valueCount?: number }>(() => '/d
 watch(dimensionPage.items, (rows) => { if (isStaticReal() && !firstId.value && rows.length) firstId.value = rows[0].id; });
 const list = computed(() => isStaticReal() ? dimensionPage.items.value : filtered.value.slice((lpage.value - 1) * LPAGE.value, lpage.value * LPAGE.value));
 const listTotal = computed(() => isStaticReal() ? dimensionPage.total.value : filtered.value.length);
-const cur = computed(() => selectedId.value
-  ? (isStaticReal() ? items.find((d) => d.id === selectedId.value) : visible.value.find((d) => d.id === selectedId.value))
+const cur = computed(() => activeId.value
+  ? (isStaticReal() ? items.find((d) => d.id === activeId.value) : visible.value.find((d) => d.id === activeId.value))
   : undefined);
+
+const switcherItems = computed<EntitySwitcherItem[]>(() => list.value.map((row) => {
+  const st = shownDimStatus(row);
+  return {
+    id: row.id,
+    name: row.name,
+    group: row.kind === '码表' ? '枚举字典' : '分析维度',
+    countText: row.objectName || undefined,
+    statusText: st,
+    statusTone: statusTone(st),
+  };
+}));
+function catalogRowProps(record: { id: string }) {
+  return { onClick: () => pick(record.id), class: 'dm-click-row' };
+}
+function usageRowKey(r: { type: string; name: string }) {
+  return r.type + r.name;
+}
 
 const tab = computed({
   get: () => ['def', 'values', 'synonyms', 'usage'].includes(String(route.query.tab)) ? String(route.query.tab) : 'def',
-  set: (v) => guard(() => { editing.value = false; setQ({ tab: v === 'def' ? undefined : v, vp: undefined }); }),
+  set: (v) => guard(() => { editing.value = false; setQ({ ...(activeId.value ? { dim: activeId.value } : {}), mode: undefined, tab: v === 'def' ? undefined : v, vp: undefined }); }),
 });
 const pick = (id: string) => guard(() => {
   editing.value = false;
   checksOpen.value = false;
   levelsOpen.value = false;
   tryOpen.value = false;
-  void setQ({ dim: id, tab: undefined, view: undefined, lv: undefined, vq: undefined, vs: undefined, vp: undefined, conf: undefined, drawer: undefined, drawer2: undefined }, true);
+  void setQ({ mode: undefined, dim: id, tab: undefined, view: undefined, lv: undefined, vq: undefined, vs: undefined, vp: undefined, conf: undefined, drawer: undefined, drawer2: undefined }, true);
 });
 const toCatalog = () => guard(() => {
   editing.value = false;
   checksOpen.value = false;
   levelsOpen.value = false;
   tryOpen.value = false;
-  void setQ({ dim: undefined, tab: undefined, view: undefined, lv: undefined, vq: undefined, vs: undefined, vp: undefined, conf: undefined, drawer: undefined, drawer2: undefined }, true);
+  void setQ({ mode: 'list', tab: undefined, view: undefined, lv: undefined, vq: undefined, vs: undefined, vp: undefined, conf: undefined, drawer: undefined, drawer2: undefined }, true);
 });
 
 // —— 草稿（公共 useDraftView，kind = dimension）——
-const targetId = () => isStaticReal() ? selectedId.value : cur.value?.id ?? '';
+const targetId = () => isStaticReal() ? activeId.value : cur.value?.id ?? '';
 const dv = useDraftView('dimension', targetId);
 const { draft, isDraft: draftIsDraft, setView } = dv;
 const changeOpen = ref(false);
@@ -597,17 +624,17 @@ watch([baseline, cr.items, cr.head, isDraft, cr.loading], () => {
 let definitionSeq = 0;
 const definitionError = ref('');
 async function loadDefinition() {
-  const n = ++definitionSeq, key = staticContextKey(), id = selectedId.value;
+  const n = ++definitionSeq, key = staticContextKey(), id = activeId.value;
   definitionError.value = '';
   if (!isStaticReal() || !id || newTarget.value
     || (draft.value && (cr.loading.value || !cr.head.value || cr.error.value))) return;
   try {
     const data = await fetchStaticDetail<DimItem>(`/dimensions/${encodeURIComponent(id)}`, { full: true });
-    if (n !== definitionSeq || key !== staticContextKey() || id !== selectedId.value) return;
+    if (n !== definitionSeq || key !== staticContextKey() || id !== activeId.value) return;
     baseline.value = [...baseline.value.filter((d) => d.id !== id), data];
-  } catch (e) { if (n === definitionSeq && key === staticContextKey() && id === selectedId.value && !newTarget.value) definitionError.value = e instanceof Error ? e.message : String(e); }
+  } catch (e) { if (n === definitionSeq && key === staticContextKey() && id !== '' && id === activeId.value && !newTarget.value) definitionError.value = e instanceof Error ? e.message : String(e); }
 }
-watch(() => JSON.stringify([selectedId.value, staticContextKey(), route.query.view,
+watch(() => JSON.stringify([activeId.value, staticContextKey(), route.query.view,
   draft.value?.id, cr.loading.value, cr.error.value, newTarget.value]), loadDefinition, { immediate: true });
 watch(cr.items, () => { if (isStaticReal()) { void valuesPage.reload(); void mapsPage.reload(); } });
 onBeforeUnmount(() => { ++definitionSeq; });
@@ -656,7 +683,7 @@ function onMoreSelect(key: string) {
   if (key === 'delete') { void deleteCurrent(); }
 }
 
-useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' : 'dimension', () => selectedId.value, () => readonly.value || definitionOpen.value || editing.value || vOpen.value || mOpen.value || isDraft.value);
+useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' : 'dimension', () => activeId.value, () => readonly.value || definitionOpen.value || editing.value || vOpen.value || mOpen.value || isDraft.value);
 </script>
 
 <template>
@@ -664,17 +691,27 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
   <DefinitionEditor :assistant-draft="newDefinition ? assistantDraft : undefined" v-model:open="definitionOpen" kind="dimension"
     :initial-kind="definitionKind" :target-id="newDefinition ? undefined : cur?.id" :cr-id="newDefinition || !isDraft ? undefined : draft?.id"
     :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'dimension' && t.id === cur?.id)?.isNew"
-    :back-label="newDefinition || !selectedId ? '返回维度与字典' : '返回详情'" @saved="definitionSaved" />
+    :back-label="newDefinition || !activeId ? '返回维度与字典' : '返回详情'" @saved="definitionSaved" />
 
   <template v-if="!definitionOpen">
-    <!-- 第 1 级：维度与字典目录 -->
-    <CatalogPage v-if="!selectedId" title="维度与字典">
+    <Teleport v-if="extraMounted && !editing" to="#page-extra">
+      <a-tooltip :title="readonly ? reason : ''">
+        <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '码表')">新建枚举字典</a-button>
+      </a-tooltip>
+      <a-tooltip :title="readonly ? reason : ''">
+        <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '维度')">新建分析维度</a-button>
+      </a-tooltip>
+    </Teleport>
+
+    <!-- 第 1 级：维度与字典目录（仅 ?mode=list 或空库时展示） -->
+    <CatalogPage v-if="listMode || !activeId" title="维度与字典">
       <template #filters>
         <a-select v-model:value="kind" :options="KIND_OPTIONS" class="dm-kind-sel" />
         <a-select v-if="GROUP_OPTIONS.length > 1" v-model:value="grp" :options="GROUP_OPTIONS" class="dm-group-sel" />
-        <a-input-search :value="kw" placeholder="搜索名称、对象或取值..." allow-clear class="dm-search-input" @change="(e: any) => (kw = e.target.value)" />
+        <a-input-search v-model:value="kw" placeholder="搜索名称、对象或取值..." allow-clear class="dm-search-input" />
       </template>
       <template #actions>
+        <a-button v-if="activeId" @click="pick(activeId)">返回详情</a-button>
         <a-tooltip :title="readonly ? reason : ''">
           <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '码表')">新建枚举字典</a-button>
         </a-tooltip>
@@ -685,7 +722,7 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 
       <a-alert v-if="dimensionPage.error.value" type="error" :message="dimensionPage.error.value" show-icon class="dm-inline-alert" />
       <a-table :columns="catalogColumns" :data-source="list" :loading="dimensionPage.loading.value" :pagination="false" row-key="id" size="middle"
-        :custom-row="(record: any) => ({ onClick: () => pick(record.id), class: 'dm-click-row' })">
+        :custom-row="catalogRowProps">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'"><span class="dm-row-title">{{ record.name }}</span></template>
           <template v-else-if="column.key === 'kind'"><span class="c-2">{{ record.kind === '码表' ? '枚举字典' : '分析维度' }}</span></template>
@@ -717,25 +754,63 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
       </div>
     </SubPage>
 
-    <!-- 第 2 级：维度 / 字典详情 -->
-    <DetailPage v-else v-model:tab="tab" :title="cur?.name || selectedId" back-label="维度与字典" :tabs="detailTabs" @back="toCatalog">
+    <!-- 第 2 级：维度 / 字典详情（直达双层层次卡片 + 弹出切换） -->
+    <DetailPage v-else v-model:tab="tab" :title="cur?.name || activeId" :tabs="detailTabs" :seed="cur?.kind || activeId">
+      <template v-if="isDraft && draft && (!isStaticReal() || cr.head.value?.status === '草稿')" #banner>
+        <DraftBanner :draft="draft" @submit="cr.submit" @discard="cr.discard" />
+      </template>
+
+      <template #switcher>
+        <EntitySwitcher
+          :current-name="cur?.name || activeId"
+          :active-id="activeId"
+          :current-group="cur?.kind === '码表' ? '枚举字典' : '分析维度'"
+          :items="switcherItems"
+          :loading="dimensionPage.loading.value"
+          :total="listTotal"
+          :page="lpage"
+          :size="LPAGE"
+          :kw="kw"
+          :group-filter="kind"
+          :group-options="[{ value: 'all', label: '全部' }, { value: '维度', label: '分析维度' }, { value: '码表', label: '枚举字典' }]"
+          search-placeholder="搜索维度或字典..."
+          empty-text="没有匹配的定义"
+          aria-label="切换维度或字典"
+          unit="项"
+          list-label="查看目录"
+          @pick="pick"
+          @update:kw="kw = $event"
+          @update:group-filter="kind = $event"
+          @update:page="lpage = $event"
+          @update:size="LPAGE = $event"
+          @back-to-list="toCatalog"
+        >
+          <template #footer>
+            <a-button size="small" :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '码表')">新建字典</a-button>
+            <a-button type="primary" size="small" :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '维度')">新建维度</a-button>
+          </template>
+        </EntitySwitcher>
+      </template>
+
       <template #status>
-        <span v-if="curDesc" class="dm-title-desc" :title="curDesc">{{ curDesc }}</span>
+        <span v-if="cur" class="dm-kind-chip">{{ cur.kind === '码表' ? '枚举字典' : '分析维度' }}</span>
         <StatusDot v-if="cur" :tone="statusTone(shownDimStatus(cur))" :text="shownDimStatus(cur)" />
       </template>
 
       <template #actions>
         <a-button @click="tryOpen = true">匹配试测</a-button>
         <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''">
-          <a-button :disabled="readonly" @click="openDefinition()">编辑定义</a-button>
+          <a-button type="primary" :disabled="readonly" @click="openDefinition()">编辑定义</a-button>
         </a-tooltip>
         <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
       </template>
 
-      <template #meta>
-        <DraftBanner v-if="isDraft && draft && (!isStaticReal() || cr.head.value?.status === '草稿')" :draft="draft"
-          class="dm-draft-banner" @submit="cr.submit" @discard="cr.discard" />
-        <div v-if="cur" class="dm-fact-bar">
+      <template v-if="curDesc" #description>
+        <p class="dm-hero-desc">{{ curDesc }}</p>
+      </template>
+
+      <template v-if="cur" #meta>
+        <div class="dm-fact-bar">
           <span><span class="dm-fact-label">类型：</span><span class="dm-fact-val">{{ cur.kind === '码表' ? '枚举字典' : '分析维度' }}</span></span>
           <span>
             <span class="dm-fact-label">来源对象：</span>
@@ -751,15 +826,15 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
         <template v-if="tab === 'values'">
           <a-select v-if="multiLevel" v-model:value="lv" :options="LV_OPTIONS" class="dm-bar-sel" />
           <a-select v-model:value="vs" :options="VS_OPTIONS" class="dm-bar-sel" />
-          <a-input-search :value="vq" placeholder="搜索名称或同义词..." allow-clear class="dm-bar-search" @change="(e: any) => (vq = e.target.value)" />
+          <a-input-search v-model:value="vq" placeholder="搜索名称或同义词..." allow-clear class="dm-bar-search" />
           <a-tooltip :title="editTip">
-            <a-button type="primary" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openValue()">+ 新增取值</a-button>
+            <a-button :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openValue()">新增取值</a-button>
           </a-tooltip>
         </template>
         <template v-else-if="tab === 'synonyms'">
           <a-checkbox v-model:checked="conf">只看有歧义{{ conflictCount ? `（${conflictCount}）` : '' }}</a-checkbox>
           <a-tooltip :title="editTip">
-            <a-button type="primary" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openMap">+ 新增说法</a-button>
+            <a-button :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openMap">新增说法</a-button>
           </a-tooltip>
         </template>
       </template>
@@ -874,7 +949,7 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
           <template #action><a-button size="small" @click="loadUsage">重试</a-button></template>
         </a-alert>
         <div ref="usageViewport" class="paged-scroll">
-          <a-table :columns="fitColumns(usageCols)" :data-source="isStaticReal() ? usageRows : usageRows.slice((up - 1) * usageSize, up * usageSize)" :loading="isStaticReal() && usageState === 'loading'" :pagination="false" size="middle" :row-key="(r: any) => r.type + r.name">
+          <a-table :columns="fitColumns(usageCols)" :data-source="isStaticReal() ? usageRows : usageRows.slice((up - 1) * usageSize, up * usageSize)" :loading="isStaticReal() && usageState === 'loading'" :pagination="false" size="middle" :row-key="usageRowKey">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'name'">
                 <ObjRef v-if="record.hover" :kind="record.hover.kind" :id="record.hover.id">{{ record.name }}</ObjRef>
@@ -971,6 +1046,11 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 .dm-bar-sel { width: 124px; }
 .dm-bar-search { width: 210px; }
 .dm-row-title { color: var(--text-1); font-weight: 500; }
+.dm-kind-chip {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
+  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
+}
+.dm-hero-desc { margin: 0 0 0 48px; color: var(--text-2); font-size: var(--font-body); line-height: 1.6; }
 :deep(.dm-click-row) { cursor: pointer; }
 .dm-inline-alert { margin: 12px 24px 0; }
 .dm-empty-pad { padding: 20px 24px; }

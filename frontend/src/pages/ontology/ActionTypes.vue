@@ -9,7 +9,7 @@ import ConditionReferencePicker from './parts/ConditionReferencePicker.vue';
 import ActionHttpMappingEditor from './ActionHttpMappingEditor.vue';
 import HttpEndpointSelect from './parts/HttpEndpointSelect.vue';
 import ActionSimulationEditor from './parts/ActionSimulationEditor.vue';
-import { computed, reactive, ref, shallowRef, watch, onScopeDispose } from 'vue';
+import { computed, onMounted, reactive, ref, shallowRef, watch, onScopeDispose } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { QuestionCircleOutlined } from '@ant-design/icons-vue';
@@ -19,8 +19,10 @@ import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import Disclosure from '@/components/Disclosure.vue';
 import EditableTable, { type EditableColumn } from '@/components/EditableTable.vue';
 import StatusDot from '@/components/StatusDot.vue';
+import TypeBadge from '@/components/TypeBadge.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
@@ -125,23 +127,29 @@ if (real) {
 }
 
 const live = computed(() => real);
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+const listMode = computed(() => route.query.mode === 'list');
 const selected = computed(() => (typeof route.query.action === 'string' ? route.query.action : ''));
 const emptyAction: ActionType = { id: '', name: '', api: '', group: '', status: '已发布', version: '', target: '', targetApi: '', owner: '', desc: '', runners: '', approval: '', sysId: null, endpoint: '', idemKey: '', usedBy: [], system: '', timeout: '', retry: '', idempotent: false };
-const cur = computed<ActionType>(() => {
-  if (!selected.value) return emptyAction;
-  const all = actionTypes();
-  return all.find((a) => a.id === selected.value) ?? (real ? emptyAction : emptyAction);
-});
-const ready = computed(() => !real || snapshotReady() && (!cur.value.id || actionDetailReady(cur.value.id, isDraft.value)));
 const groups = computed(() => (live.value ? realList.key === actionContextKey() ? realList.groups : ['全部'] : ACTION_GROUPS));
 const list = computed<ActionTypeRow[]>(() => (live.value ? realList.key === actionContextKey() ? realList.items : [] : paginate(filtered.value, { page: lpage.value, size: listSize.value }).items));
 const listTotal = computed(() => (live.value ? realList.key === actionContextKey() ? realList.total : 0 : filtered.value.length));
+const activeId = computed(() => selected.value || (!listMode.value ? (list.value[0]?.id || '') : ''));
+const cur = computed<ActionType>(() => {
+  if (!activeId.value) return emptyAction;
+  const all = actionTypes();
+  return all.find((a) => a.id === activeId.value) ?? emptyAction;
+});
+const ready = computed(() => !real || snapshotReady() && (!cur.value.id || actionDetailReady(cur.value.id, isDraft.value)));
 
 /* 第 2 级与第 3 级路由 */
 const DETAIL_TABS = ['params', 'conds', 'writeback', 'used'] as const;
 const rawTab = computed(() => (typeof route.query.tab === 'string' ? route.query.tab : ''));
 const sub = computed(() => {
-  if (!selected.value) return '';
+  if (!activeId.value) return '';
   const s = typeof route.query.sub === 'string' ? route.query.sub : '';
   if (s) return s;
   if (['monitor', 'runs'].includes(rawTab.value)) return 'runs';
@@ -154,6 +162,8 @@ const tab = computed({
   },
   set: (v) => navigate({
     ...route.query,
+    ...(activeId.value ? { action: activeId.value } : {}),
+    mode: undefined,
     sub: ['monitor', 'runs'].includes(v) ? 'runs' : undefined,
     tab: v === 'params' ? undefined : v,
     ppage: undefined, psize: undefined, rpage: undefined, rsize: undefined,
@@ -255,17 +265,19 @@ const openChange = (name: string, isNew = false) => {
 
 /* 三级跳转 */
 const pick = (id: string) => de.guard(() => navigate({
-  ...route.query, action: id, sub: undefined, tab: undefined, view: undefined, rview: undefined,
+  ...route.query, mode: undefined, action: id, sub: undefined, tab: undefined, view: undefined, rview: undefined,
   drawer: undefined, drawer2: undefined, ppage: undefined, psize: undefined, rpage: undefined, rsize: undefined, rs: undefined,
 }, true));
 const toCatalog = () => de.guard(() => navigate({
-  ...route.query, action: undefined, sub: undefined, tab: undefined, view: undefined, rview: undefined,
+  ...route.query, mode: 'list', sub: undefined, tab: undefined, view: undefined, rview: undefined,
   ppage: undefined, psize: undefined, rpage: undefined, rsize: undefined, rs: undefined,
 }, true));
 const openSub = (name?: 'edit' | 'runs', extra: Record<string, string | undefined> = {}) => {
   if (!name) trialOpen.value = false;
   return navigate({
     ...route.query,
+    ...(activeId.value ? { action: activeId.value } : {}),
+    mode: undefined,
     sub: name || undefined,
     tab: name ? undefined : (['monitor', 'runs'].includes(rawTab.value) ? undefined : route.query.tab),
     rview: name === 'runs' ? extra.rview : undefined,
@@ -336,7 +348,7 @@ const editSaving = ref(false);
 const editRevision = ref(0);
 const editRowKeys = new WeakMap<object, number>();
 let nextEditRowKey = 1;
-const editRowKey = (row: object) => {
+const editRowKey = <T extends object>(row: T) => {
   if (!editRowKeys.has(row)) editRowKeys.set(row, nextEditRowKey++);
   return editRowKeys.get(row)!;
 };
@@ -842,6 +854,16 @@ const catalogColumns = [
   { title: '状态', key: 'status', width: 130 },
 ];
 const customCatalogRow = (record: ActionTypeRow) => ({ onClick: () => pick(record.id), class: 'at-click-row' });
+const switcherItems = computed<EntitySwitcherItem[]>(() => list.value.map((row) => ({
+  id: row.id,
+  name: row.name,
+  group: row.group || '未分组',
+  countText: row.target || undefined,
+  statusText: row.status || '已发布',
+  statusTone: statusTone(row.status || '已发布'),
+})));
+const switcherGroup = computed({ get: () => group.value === '全部' ? '' : group.value, set: (v: string) => { group.value = v || '全部'; } });
+const switcherGroupOptions = computed(() => [{ value: '', label: '全部' }, ...groups.value.filter(g => g !== '全部').map(g => ({ value: g, label: g }))]);
 
 useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value || createOpen.value || dirty.value || editSubDirty.value || isDraft.value);
 </script>
@@ -851,13 +873,20 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
   <NewActionEventForm v-if="real" :assistant-draft="assistantDraft" v-model:open="createOpen" kind="action" :options="createOptions" :row-forms="FORMS" @saved="onCreated" />
 
   <template v-if="!createOpen">
-    <!-- 第 1 级：动作目录 -->
-    <CatalogPage v-if="!selected" title="动作类型">
+    <Teleport v-if="extraMounted && sub !== 'edit' && sub !== 'runs'" to="#page-extra">
+      <a-tooltip :title="!real ? '需要真实接口' : readonly ? reason : ''">
+        <a-button :disabled="readonly || !real" @click="openChange('新建动作类型', true)">新建动作类型</a-button>
+      </a-tooltip>
+    </Teleport>
+
+    <!-- 第 1 级：动作目录（仅 ?mode=list 或空库时展示） -->
+    <CatalogPage v-if="listMode || !activeId" title="动作类型">
       <template #filters>
         <a-select v-if="groups.length > 1" v-model:value="group" :options="groups.map((g) => ({ value: g, label: g === '全部' ? '全部业务分组' : g }))" class="at-group-sel" />
         <a-input-search v-model:value="kw" placeholder="搜索动作名称..." allow-clear class="at-search-input" />
       </template>
       <template #actions>
+        <a-button v-if="activeId" @click="pick(activeId)">返回动作详情</a-button>
         <a-tooltip :title="!real ? '需要真实接口' : readonly ? reason : ''">
           <a-button type="primary" :disabled="readonly || !real" @click="openChange('新建动作类型', true)">新建动作类型</a-button>
         </a-tooltip>
@@ -1100,10 +1129,45 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
       </div>
     </SubPage>
 
-    <!-- 第 2 级：动作详情页 -->
-    <DetailPage v-else v-model:tab="tab" :title="cur.name || selected" back-label="动作类型" :tabs="detailTabs" @back="toCatalog">
+    <!-- 第 2 级：动作详情页（直达双层层次卡片 + 弹出切换） -->
+    <DetailPage v-else v-model:tab="tab" :title="cur.name || activeId" :tabs="detailTabs" :seed="cur.group || activeId">
+      <template v-if="isDraft && bannerDraft" #banner>
+        <DraftBanner :draft="bannerDraft" @submit="de.submit()" @discard="onDiscard()" />
+      </template>
+
+      <template #switcher>
+        <EntitySwitcher
+          :current-name="cur.name || activeId"
+          :active-id="activeId"
+          :current-group="cur.group"
+          :items="switcherItems"
+          :loading="real && !snapshotReady()"
+          :total="listTotal"
+          :page="lpage"
+          :size="listSize"
+          :kw="kw"
+          :group-filter="switcherGroup"
+          :group-options="switcherGroupOptions"
+          search-placeholder="搜索动作名称..."
+          empty-text="没有匹配的动作类型"
+          aria-label="切换动作类型"
+          unit="个"
+          list-label="查看目录"
+          @pick="pick"
+          @update:kw="kw = $event"
+          @update:group-filter="switcherGroup = $event"
+          @update:page="lpage = $event"
+          @update:size="listSize = $event"
+          @back-to-list="toCatalog"
+        >
+          <template #footer>
+            <a-button type="primary" size="small" :disabled="readonly || !real" @click="openChange('新建动作类型', true)">新建动作</a-button>
+          </template>
+        </EntitySwitcher>
+      </template>
+
       <template #status>
-        <span v-if="cur.desc" class="at-title-desc" :title="cur.desc">{{ cur.desc }}</span>
+        <span v-if="cur.group" class="at-group-chip">{{ cur.group }}</span>
         <StatusDot :tone="statusTone(cur.status || '已发布')" :text="cur.status || '已发布'" />
       </template>
 
@@ -1123,8 +1187,11 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
         <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
       </template>
 
+      <template v-if="cur.desc" #description>
+        <p class="at-hero-desc">{{ cur.desc }}</p>
+      </template>
+
       <template #meta>
-        <DraftBanner v-if="isDraft && bannerDraft" :draft="bannerDraft" class="at-draft-banner" @submit="de.submit()" @discard="onDiscard()" />
         <div class="at-fact-bar">
           <span v-for="[label, value] in headerFacts" :key="label" class="at-fact-item">
             <span class="ot-fact-label">{{ label }}：</span><span class="at-fact-val" :title="value">{{ value }}</span>
@@ -1144,7 +1211,7 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
               :locale="{ emptyText: real && (!ready || paramsLoading) ? '正在读取参数…' : '暂无参数' }">
               <template #bodyCell="{ column, record }">
                 <template v-if="column.key === 'name'"><span class="at-row-title">{{ record.name }}</span></template>
-                <template v-else-if="column.key === 'type'"><span class="c-2">{{ formatParamType(record.type) }}</span></template>
+                <template v-else-if="column.key === 'type'"><TypeBadge :type="record.type" :text="formatParamType(record.type)" /></template>
                 <template v-else-if="column.key === 'required'">{{ record.required ? '是' : '否' }}</template>
                 <template v-else-if="column.key === 'def'">{{ isComputedDef(record.def) ? '函数计算' : (record.def || '—') }}</template>
               </template>
@@ -1263,6 +1330,11 @@ useAssistantCurrentDefinition('action', () => cur.value.id, () => readonly.value
 .at-group-sel { width: 150px; }
 .at-search-input { width: 220px; }
 .at-row-title { color: var(--text-1); font-weight: 500; }
+.at-group-chip {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
+  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
+}
+.at-hero-desc { margin: 0 0 0 48px; color: var(--text-2); font-size: var(--font-body); line-height: 1.6; }
 :deep(.at-click-row) { cursor: pointer; }
 .at-inline-alert { margin: 12px 24px 0; }
 .at-title-desc { min-width: 0; max-width: 440px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--font-body); font-weight: 400; }

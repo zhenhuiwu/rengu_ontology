@@ -5,13 +5,16 @@ import { EllipsisOutlined } from '@ant-design/icons-vue';
 export interface ActionMenuItem { key: string; label: string; danger?: boolean; disabled?: boolean; tip?: string }
 defineProps<{ items: ActionMenuItem[]; label?: string; disabled?: boolean }>();
 const emit = defineEmits<{ select: [key: string] }>();
+function onMenuClick(info: { key: string | number }) {
+  emit('select', String(info.key));
+}
 </script>
 
 <template>
   <a-dropdown :trigger="['click']" :disabled="disabled || !items.length" placement="bottomRight">
     <a-button class="am-trigger" :aria-label="label || '更多操作'" :title="label || '更多操作'"><EllipsisOutlined /></a-button>
     <template #overlay>
-      <a-menu @click="({ key }: { key: string | number }) => emit('select', String(key))">
+      <a-menu @click="onMenuClick">
         <a-menu-item v-for="item in items" :key="item.key" :disabled="item.disabled" :danger="item.danger" :title="item.disabled ? item.tip : undefined">
           {{ item.label }}
         </a-menu-item>
@@ -21,5 +24,5 @@ const emit = defineEmits<{ select: [key: string] }>();
 </template>
 
 <style scoped>
-.am-trigger { padding-inline: 8px; }
+.am-trigger { padding-inline: 8px; border-radius: 7px; }
 </style>

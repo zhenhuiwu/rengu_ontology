@@ -5,13 +5,14 @@
  * URL：?k= 选中条目，?tab= 页签，?q= / ?type= / ?st= 列表筛选，?view=draft 草稿视图，?ver= 历史版本只读。
  * 草稿逻辑用公共的 useDraftView('knowledge')：已发布只读，唯一入口“发起变更”；新建知识、停用都记入变更单，随整版发布生效。
  */
-import { computed, nextTick, reactive, ref, shallowRef, watch, onBeforeUnmount } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
@@ -48,7 +49,15 @@ const nowText = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d
 const baseline = shallowRef<KEntry[]>(isStaticReal() ? [] : KNOWLEDGE);
 const entries = reactive<KEntry[]>(baseline.value.map((e) => ({ ...e })));
 const firstId = ref('');
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+const listMode = computed(() => route.query.mode === 'list');
 const selectedId = computed(() => typeof route.query.k === 'string' ? route.query.k : '');
+const activeId = computed(() =>
+  selectedId.value || (!listMode.value ? (firstId.value || (!isStaticReal() ? entries[0]?.id : '') || '') : ''),
+);
 /** 查看历史版本时只列出该版本已发布的条目，状态按该版本算 */
 const visible = computed(() => {
   const ver = app.viewVersion;
@@ -101,27 +110,48 @@ watch(knowledgePage.items, (rows) => { if (isStaticReal() && !firstId.value && r
 const list = computed(() => isStaticReal() ? knowledgePage.items.value : filtered.value.slice((lpage.value - 1) * listSize.value, lpage.value * listSize.value));
 const listTotal = computed(() => isStaticReal() ? knowledgePage.total.value : filtered.value.length);
 
-const cur = computed(() => selectedId.value
-  ? (isStaticReal() ? entries.find((e) => e.id === selectedId.value) : visible.value.find((e) => e.id === selectedId.value))
+const cur = computed(() => activeId.value
+  ? (isStaticReal() ? entries.find((e) => e.id === activeId.value) : visible.value.find((e) => e.id === activeId.value))
   : undefined);
+
+const switcherItems = computed<EntitySwitcherItem[]>(() => list.value.map((row) => {
+  const st = shownStatus(row);
+  return {
+    id: row.id,
+    name: row.name,
+    group: row.type,
+    countText: row.synonyms?.length ? `${row.synonyms.length} 同义词` : undefined,
+    statusText: st,
+    statusTone: statusTone(st),
+  };
+}));
+function catalogRowProps(record: { id: string }) {
+  return { onClick: () => pick(record.id), class: 'gl-click-row' };
+}
+function scopeRowKey(row: { kind: string; id: string }) {
+  return row.kind + row.id;
+}
+function calRowKey(row: { name: string; start: string }) {
+  return row.name + row.start;
+}
 
 const tab = computed({
   get: () => ['content', 'scope', 'calendar', 'qa', 'refs'].includes(String(route.query.tab)) ? String(route.query.tab) : 'content',
-  set: (v) => guard(() => { editing.value = false; setQ({ tab: v === 'content' ? undefined : v }); }),
+  set: (v) => guard(() => { editing.value = false; setQ({ ...(activeId.value ? { k: activeId.value } : {}), mode: undefined, tab: v === 'content' ? undefined : v }); }),
 });
 const pick = (id: string) => guard(() => {
   editing.value = false;
   tryOpen.value = false;
-  void setQ({ k: id, tab: undefined, view: undefined, drawer: undefined, drawer2: undefined }, true);
+  void setQ({ mode: undefined, k: id, tab: undefined, view: undefined, drawer: undefined, drawer2: undefined }, true);
 });
 const toCatalog = () => guard(() => {
   editing.value = false;
   tryOpen.value = false;
-  void setQ({ k: undefined, tab: undefined, view: undefined, drawer: undefined, drawer2: undefined }, true);
+  void setQ({ mode: 'list', tab: undefined, view: undefined, drawer: undefined, drawer2: undefined }, true);
 });
 
 // —— 草稿（公共 useDraftView，kind = knowledge）——
-const targetId = () => isStaticReal() ? selectedId.value : cur.value?.id ?? '';
+const targetId = () => isStaticReal() ? activeId.value : cur.value?.id ?? '';
 const dv = useDraftView('knowledge', targetId);
 const { draft, setView } = dv;
 // real 模式先写库（发起 / 加入、保存到草稿、停用、提交、放弃），见 parts/useStaticCr.ts
@@ -469,20 +499,20 @@ watch([baseline, cr.items, cr.head, isDraft, cr.loading], () => {
 
 let definitionSeq = 0;
 const definitionError = ref('');
-const knowledgeDetailKey = () => JSON.stringify([selectedId.value, staticContextKey(), route.query.view,
+const knowledgeDetailKey = () => JSON.stringify([activeId.value, staticContextKey(), route.query.view,
   route.query.view === 'draft' || draftOnly.value ? workflow.loading.value : false,
   draft.value?.id, cr.loading.value, cr.error.value, cr.head.value?.targets]);
 watch(knowledgeDetailKey, async () => {
-  const n = ++definitionSeq, key = staticContextKey(), id = selectedId.value;
+  const n = ++definitionSeq, key = staticContextKey(), id = activeId.value;
   definitionError.value = '';
   if (!isStaticReal() || !id || (route.query.view === 'draft' && workflow.loading.value)
     || (draft.value && (cr.loading.value || !cr.head.value || cr.error.value))
     || cr.head.value?.targets.some((t) => t.kind === 'knowledge' && t.id === id && t.isNew)) return;
   try {
     const data = await fetchStaticDetail<KEntry>(`/knowledge/${encodeURIComponent(id)}`);
-    if (n !== definitionSeq || key !== staticContextKey() || id !== selectedId.value) return;
+    if (n !== definitionSeq || key !== staticContextKey() || id !== activeId.value) return;
     baseline.value = [...baseline.value.filter((e) => e.id !== id), { ...data, refs: [] }];
-  } catch (e) { if (n === definitionSeq && key === staticContextKey() && id === selectedId.value && !cr.head.value?.targets.some((t) => t.kind === 'knowledge' && t.id === id && t.isNew)) definitionError.value = e instanceof Error ? e.message : String(e); }
+  } catch (e) { if (n === definitionSeq && key === staticContextKey() && id === activeId.value && !cr.head.value?.targets.some((t) => t.kind === 'knowledge' && t.id === id && t.isNew)) definitionError.value = e instanceof Error ? e.message : String(e); }
 }, { immediate: true });
 watch([() => cur.value?.id, staticContextKey], () => { tryOpen.value = false; });
 onBeforeUnmount(() => { ++definitionSeq; ++ruleSeq; ++candidateSeq; });
@@ -544,7 +574,7 @@ const newDirty = computed(() => newOpen.value && Boolean(form.name.trim() || for
 const newGuard = useUnsavedGuard(newDirty);
 const cancelNew = () => newGuard(() => { newOpen.value = false; });
 
-useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonly.value || newOpen.value || editing.value || saving.value || isDraft.value);
+useAssistantCurrentDefinition('knowledge', () => activeId.value, () => readonly.value || newOpen.value || editing.value || saving.value || isDraft.value);
 </script>
 
 <template>
@@ -582,60 +612,103 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
     </div>
   </SubPage>
 
-  <!-- 第 1 级：业务知识目录 -->
-  <CatalogPage v-else-if="!selectedId" title="业务知识">
-    <template #filters>
-      <a-select v-model:value="ktype" :options="TYPE_OPTIONS" class="gl-type-sel" />
-      <a-select v-model:value="st" :options="ST_OPTIONS" class="gl-st-sel" />
-      <a-input-search :value="kw" placeholder="搜索名称或同义词..." allow-clear class="gl-search-input" @change="(e: any) => (kw = e.target.value)" />
-    </template>
-    <template #actions>
+  <!-- 第 1 / 2 级 -->
+  <template v-else>
+    <Teleport v-if="extraMounted" to="#page-extra">
       <a-tooltip :title="readonly ? reason : ''">
-        <a-button type="primary" :disabled="readonly" @click="openChange('新建业务知识', true)">新建知识</a-button>
+        <a-button :disabled="readonly" @click="openChange('新建业务知识', true)">新建知识</a-button>
       </a-tooltip>
-    </template>
+    </Teleport>
 
-    <a-alert v-if="knowledgePage.error.value" type="error" :message="knowledgePage.error.value" show-icon class="gl-inline-alert" />
-    <a-table :columns="catalogColumns" :data-source="list" :loading="knowledgePage.loading.value" :pagination="false" row-key="id" size="middle"
-      :custom-row="(record: any) => ({ onClick: () => pick(record.id), class: 'gl-click-row' })">
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'name'"><span class="gl-row-title">{{ record.name }}</span></template>
-        <template v-else-if="column.key === 'type'"><span class="c-2">{{ record.type }}</span></template>
-        <template v-else-if="column.key === 'synonyms'"><span class="c-2">{{ record.synonyms?.length ? record.synonyms.join('、') : '—' }}</span></template>
-        <template v-else-if="column.key === 'owner'"><span class="c-2">{{ record.owner || '—' }}</span></template>
-        <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(shownStatus(record))" :text="shownStatus(record)" /></template>
+    <!-- 第 1 级：业务知识目录（仅 ?mode=list 或空库时展示） -->
+    <CatalogPage v-if="listMode || !activeId" title="业务知识">
+      <template #filters>
+        <a-select v-model:value="ktype" :options="TYPE_OPTIONS" class="gl-type-sel" />
+        <a-select v-model:value="st" :options="ST_OPTIONS" class="gl-st-sel" />
+        <a-input-search v-model:value="kw" placeholder="搜索名称或同义词..." allow-clear class="gl-search-input" />
       </template>
-    </a-table>
+      <template #actions>
+        <a-button v-if="activeId" @click="pick(activeId)">返回知识详情</a-button>
+        <a-tooltip :title="readonly ? reason : ''">
+          <a-button type="primary" :disabled="readonly" @click="openChange('新建业务知识', true)">新建知识</a-button>
+        </a-tooltip>
+      </template>
 
-    <template #footer>
-      <AppPagination v-model:page="lpage" v-model:size="listSize" :total="listTotal" unit="条" :empty="false" />
-    </template>
-  </CatalogPage>
+      <a-alert v-if="knowledgePage.error.value" type="error" :message="knowledgePage.error.value" show-icon class="gl-inline-alert" />
+      <a-table :columns="catalogColumns" :data-source="list" :loading="knowledgePage.loading.value" :pagination="false" row-key="id" size="middle"
+        :custom-row="catalogRowProps">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'"><span class="gl-row-title">{{ record.name }}</span></template>
+          <template v-else-if="column.key === 'type'"><span class="c-2">{{ record.type }}</span></template>
+          <template v-else-if="column.key === 'synonyms'"><span class="c-2">{{ record.synonyms?.length ? record.synonyms.join('、') : '—' }}</span></template>
+          <template v-else-if="column.key === 'owner'"><span class="c-2">{{ record.owner || '—' }}</span></template>
+          <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(shownStatus(record))" :text="shownStatus(record)" /></template>
+        </template>
+      </a-table>
 
-  <!-- 第 2 级：知识详情 -->
-  <DetailPage v-else v-model:tab="tab" :title="view.name || selectedId" back-label="业务知识" :tabs="detailTabs" @back="toCatalog">
-    <template #status>
-      <StatusDot v-if="cur" :tone="statusTone(shownStatus(cur))" :text="shownStatus(cur)" />
-    </template>
+      <template #footer>
+        <AppPagination v-model:page="lpage" v-model:size="listSize" :total="listTotal" unit="条" :empty="false" />
+      </template>
+    </CatalogPage>
 
-    <template #actions>
-      <a-button @click="tryOpen = true">解析试测</a-button>
-      <a-tooltip v-if="readonly" :title="reason"><a-button disabled>编辑知识</a-button></a-tooltip>
-      <a-button v-else-if="!isStaticReal() && !draft && cur" @click="openChange(cur.name)">发起变更</a-button>
-      <a-button v-else-if="!isStaticReal() && draft && !isDraft" @click="setView('draft')">继续编辑草稿</a-button>
-      <a-tooltip v-else :title="editTip"><a-button :disabled="!canEdit" @click="beginEdit">编辑知识</a-button></a-tooltip>
-      <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
-    </template>
+    <!-- 第 2 级：知识详情（直达双层层次卡片 + 弹出切换） -->
+    <DetailPage v-else v-model:tab="tab" :title="view.name || activeId" :tabs="detailTabs" :seed="view.type || activeId">
+      <template v-if="!isStaticReal() && isDraft && draft" #banner>
+        <DraftBanner :draft="draft" @submit="cr.submit" @discard="draftOnly ? message.info('这条知识只在草稿里，放弃请到变更单处理') : cr.discard()" />
+      </template>
 
-    <template #meta>
-      <DraftBanner v-if="!isStaticReal() && isDraft && draft" :draft="draft" class="gl-draft-banner"
-        @submit="cr.submit" @discard="draftOnly ? message.info('这条知识只在草稿里，放弃请到变更单处理') : cr.discard()" />
-      <div v-if="cur" class="gl-fact-bar">
-        <span><span class="gl-fact-label">类型：</span><span class="gl-fact-val">{{ view.type }}</span></span>
-        <span v-if="view.synonyms.length"><span class="gl-fact-label">同义词：</span><span class="gl-fact-val">{{ view.synonyms.join('、') }}</span></span>
-        <span v-if="view.owner"><span class="gl-fact-label">负责人：</span><span class="gl-fact-val">{{ view.owner }}</span></span>
-      </div>
-    </template>
+      <template #switcher>
+        <EntitySwitcher
+          :current-name="view.name || activeId"
+          :active-id="activeId"
+          :current-group="view.type"
+          :items="switcherItems"
+          :loading="knowledgePage.loading.value"
+          :total="listTotal"
+          :page="lpage"
+          :size="listSize"
+          :kw="kw"
+          :group-filter="ktype"
+          :group-options="TYPE_OPTIONS"
+          search-placeholder="搜索名称或同义词..."
+          empty-text="没有匹配的业务知识"
+          aria-label="切换业务知识"
+          unit="条"
+          list-label="查看目录"
+          @pick="pick"
+          @update:kw="kw = $event"
+          @update:group-filter="ktype = $event"
+          @update:page="lpage = $event"
+          @update:size="listSize = $event"
+          @back-to-list="toCatalog"
+        >
+          <template #footer>
+            <a-button type="primary" size="small" :disabled="readonly" @click="openChange('新建业务知识', true)">新建知识</a-button>
+          </template>
+        </EntitySwitcher>
+      </template>
+
+      <template #status>
+        <span v-if="cur" class="gl-type-chip">{{ view.type }}</span>
+        <StatusDot v-if="cur" :tone="statusTone(shownStatus(cur))" :text="shownStatus(cur)" />
+      </template>
+
+      <template #actions>
+        <a-button @click="tryOpen = true">解析试测</a-button>
+        <a-tooltip v-if="readonly" :title="reason"><a-button disabled>编辑知识</a-button></a-tooltip>
+        <a-button v-else-if="!isStaticReal() && !draft && cur" type="primary" @click="openChange(cur.name)">发起变更</a-button>
+        <a-button v-else-if="!isStaticReal() && draft && !isDraft" type="primary" @click="setView('draft')">继续编辑草稿</a-button>
+        <a-tooltip v-else :title="editTip"><a-button type="primary" :disabled="!canEdit" @click="beginEdit">编辑知识</a-button></a-tooltip>
+        <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+      </template>
+
+      <template v-if="cur" #meta>
+        <div class="gl-fact-bar">
+          <span><span class="gl-fact-label">类型：</span><span class="gl-fact-val">{{ view.type }}</span></span>
+          <span v-if="view.synonyms.length"><span class="gl-fact-label">同义词：</span><span class="gl-fact-val">{{ view.synonyms.join('、') }}</span></span>
+          <span v-if="view.owner"><span class="gl-fact-label">负责人：</span><span class="gl-fact-val">{{ view.owner }}</span></span>
+        </div>
+      </template>
 
     <a-alert v-if="deletion.error.value || definitionError" type="error" :message="deletion.error.value || definitionError" show-icon class="gl-inline-alert" />
 
@@ -669,7 +742,7 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
     <!-- 适用范围 -->
     <div v-else-if="tab === 'scope'" class="gl-tab-pane">
       <div ref="detailViewport" class="paged-scroll">
-        <a-table :columns="scopeColumns" :data-source="appliesView.slice((detailPage - 1) * detailSize, detailPage * detailSize)" size="middle" table-layout="fixed" :pagination="false" :row-key="(row: KApply) => row.kind + row.id">
+        <a-table :columns="scopeColumns" :data-source="appliesView.slice((detailPage - 1) * detailSize, detailPage * detailSize)" size="middle" table-layout="fixed" :pagination="false" :row-key="scopeRowKey">
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'kind'">{{ record.kind === 'metric' ? '指标' : '对象类型' }}</span>
             <span v-else-if="column.key === 'name'" :title="record.name">
@@ -684,7 +757,7 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
     <!-- 日历区间 -->
     <div v-else-if="tab === 'calendar'" class="gl-tab-pane">
       <div ref="detailViewport" class="paged-scroll">
-        <a-table :columns="calendarColumns" :data-source="cur.periods?.slice((detailPage - 1) * detailSize, detailPage * detailSize) || []" :pagination="false" size="middle" table-layout="fixed" :row-key="(row: any) => row.name + row.start" />
+        <a-table :columns="calendarColumns" :data-source="cur.periods?.slice((detailPage - 1) * detailSize, detailPage * detailSize) || []" :pagination="false" size="middle" table-layout="fixed" :row-key="calRowKey" />
       </div>
     </div>
 
@@ -735,12 +808,13 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
       </div>
     </div>
 
-    <template v-if="cur && (tab === 'scope' || tab === 'calendar' || tab === 'refs')" #footer>
-      <AppPagination v-if="tab === 'scope'" v-model:page="detailPage" v-model:size="detailSize" :total="appliesView.length" unit="项" :empty="false" />
-      <AppPagination v-else-if="tab === 'calendar'" v-model:page="detailPage" v-model:size="detailSize" :total="cur.periods?.length || 0" unit="项" :empty="false" />
-      <AppPagination v-else v-model:page="rpage" v-model:size="REF_PAGE" :total="refTotal" unit="项" :empty="false" />
-    </template>
-  </DetailPage>
+      <template v-if="cur && (tab === 'scope' || tab === 'calendar' || tab === 'refs')" #footer>
+        <AppPagination v-if="tab === 'scope'" v-model:page="detailPage" v-model:size="detailSize" :total="appliesView.length" unit="项" :empty="false" />
+        <AppPagination v-else-if="tab === 'calendar'" v-model:page="detailPage" v-model:size="detailSize" :total="cur.periods?.length || 0" unit="项" :empty="false" />
+        <AppPagination v-else v-model:page="rpage" v-model:size="REF_PAGE" :total="refTotal" unit="项" :empty="false" />
+      </template>
+    </DetailPage>
+  </template>
 
   <!-- 单层轻量抽屉（560px） -->
   <a-drawer v-if="cur" v-model:open="tryOpen" :title="`解析试测 · ${view.name}`" :width="'min(560px, 100vw)'">
@@ -772,6 +846,10 @@ useAssistantCurrentDefinition('knowledge', () => selectedId.value, () => readonl
 .gl-st-sel { width: 120px; }
 .gl-search-input { width: 220px; }
 .gl-row-title { color: var(--text-1); font-weight: 500; }
+.gl-type-chip {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
+  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
+}
 :deep(.gl-click-row) { cursor: pointer; }
 .gl-inline-alert { margin: 12px 24px 0; }
 .gl-alert { margin-bottom: 8px; }

@@ -6,7 +6,7 @@ import InfoTip from '@/components/InfoTip.vue';
  * 规则在“规则与自动化”页维护、走自己的变更单；这里只读汇总。
  * URL：?aupage= 命中列表页码，?aurule= 命中列表按规则筛选。
  */
-import { computed, reactive, watch, onScopeDispose } from 'vue';
+import { computed, reactive, ref, watch, onScopeDispose } from 'vue';
 import { useRoute, useRouter, RouterLink } from 'vue-router';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
@@ -119,31 +119,60 @@ const hitCols = [
   { title: '结果', key: 'result', width: 110 },
   { title: '告警', key: 'alert', width: 170 },
 ];
+const activeView = ref<'rules' | 'events' | 'hits'>('rules');
+const rulePage = ref(1);
+const ruleSize = ref(10);
+const eventPage = ref(1);
+const eventSize = ref(10);
+watch(() => props.objectId, () => { rulePage.value = 1; eventPage.value = 1; });
+const pagedRules = computed(() => rules.value.slice((rulePage.value - 1) * ruleSize.value, rulePage.value * ruleSize.value));
+const pagedEvents = computed(() => events.value.slice((eventPage.value - 1) * eventSize.value, eventPage.value * eventSize.value));
+const hitObjKind = (record: unknown) => (record as Hit).objKind;
+const hitDims = (record: unknown) => ((record as Hit).dims ?? []).filter((x) => x.objKind !== (record as Hit).objKind);
 const ruleName = (id: string) => rules.value.find((r) => r.id === id)?.name ?? id;
 const resultBadge = (_s: string) => 'default' as const;
 const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${(real ? data.value?.eventNames[r.trigger.eventId!] : eventTypeById(r.trigger.eventId!)?.name) ?? r.trigger.eventId}` : `定时 · ${r.trigger.text}`);
 </script>
 
 <template>
-  <div class="ot-body bu">
+  <div class="bu">
     <div v-if="historyUnsupported" class="bu-empty">暂无历史记录</div>
     <div v-else-if="remote.loading" class="bu-empty">加载中…</div>
     <div v-else-if="remote.error" class="bu-empty" role="alert">自动化汇总加载失败：{{ remote.error }} <button type="button" class="ui-text-btn" @click="loadAutomation">重试</button></div>
     <template v-else-if="rules.length || events.length">
       <div class="bu-bar">
-        <span class="t-14 fw-600 c-1">作用在{{ objName }}上的规则 {{ rules.length }} · 事件类型 {{ events.length }}</span>
-        <InfoTip :text="`在“规则与自动化”页维护规则${histRo ? `（${reason}）` : ''}`" />
-        <span class="t-12 c-2">近 7 天命中 <span class="num">{{ fmt(totals.hits) }}</span> 次，产生告警 <span class="num">{{ fmt(totals.alerts) }}</span> 条，暂存动作待确认
-          <span class="num" :class="totals.pending ? 'tl-attention' : ''">{{ totals.pending }}</span></span>
+        <div class="bu-subtabs" role="tablist" aria-label="自动化视图">
+          <button type="button" role="tab" class="bu-subtab" :class="{ active: activeView === 'rules' }" :aria-selected="activeView === 'rules'" @click="activeView = 'rules'">
+            <span>自动化规则</span>
+            <span class="bu-badge num">{{ rules.length }}</span>
+          </button>
+          <button type="button" role="tab" class="bu-subtab" :class="{ active: activeView === 'events' }" :aria-selected="activeView === 'events'" @click="activeView = 'events'">
+            <span>关联事件类型</span>
+            <span class="bu-badge num">{{ events.length }}</span>
+          </button>
+          <button type="button" role="tab" class="bu-subtab" :class="{ active: activeView === 'hits' }" :aria-selected="activeView === 'hits'" @click="activeView = 'hits'">
+            <span>近 7 天命中</span>
+            <span v-if="totals.hits" class="bu-badge num">{{ fmt(totals.hits) }}</span>
+          </button>
+        </div>
         <span class="bu-sp" />
-        <RouterLink class="t-14" to="/build/ontology/rules">去规则与自动化</RouterLink>
+        <template v-if="activeView === 'hits'">
+          <InfoTip text="被去重的命中不产生告警" />
+          <a-select v-model:value="ruleFilter" size="small" class="bu-sel" :options="[{ value: '全部', label: '全部规则' }, ...rules.map((r) => ({ value: r.id, label: `${r.id} ${r.name}` }))]" />
+        </template>
+        <template v-else>
+          <span class="t-12 c-3">近 7 天命中 <strong class="num">{{ fmt(totals.hits) }}</strong> · 告警 <strong class="num">{{ fmt(totals.alerts) }}</strong> · 待确认 <strong class="num" :class="totals.pending ? 'tl-attention' : ''">{{ totals.pending }}</strong></span>
+          <InfoTip :text="`在“规则与自动化”页维护规则${histRo ? `（${reason}）` : ''}`" />
+          <RouterLink class="t-13" to="/build/ontology/rules">去规则与自动化</RouterLink>
+        </template>
       </div>
-      <div class="bu-top">
-        <div class="bu-rules">
-          <a-table size="small" :columns="ruleCols" :data-source="rules" row-key="id" :pagination="false" :locale="{ emptyText: `还没有作用在${objName}上的规则` }">
+
+      <template v-if="activeView === 'rules'">
+        <div class="bu-table-wrap">
+          <a-table size="middle" :columns="ruleCols" :data-source="pagedRules" row-key="id" :pagination="false" :locale="{ emptyText: `还没有作用在${objName}上的规则` }">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'name'">
-                <RouterLink :to="{ path: '/build/ontology/rules', query: { rule: record.id } }" :title="`${record.id} ${record.name} · ${record.level}级`"><span class="num">{{ record.id }}</span> {{ record.name }}</RouterLink>
+                <RouterLink :to="{ path: '/build/ontology/rules', query: { rule: record.id } }" :title="`${record.id} ${record.name} · ${record.level}级`">{{ record.name }}</RouterLink>
               </template>
               <template v-else-if="column.key === 'owner'">{{ record.owner }}</template>
               <template v-else-if="column.key === 'status'"><a-tooltip :title="ruleStatus(record).cr ? `所在变更单 ${ruleStatus(record).cr}` : undefined"><a-badge :status="ruleStatus(record).badge" :text="ruleStatus(record).text" /></a-tooltip></template>
@@ -165,8 +194,14 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
             </template>
           </a-table>
         </div>
-        <div class="bu-events">
-          <a-table size="small" :columns="evCols" :data-source="events" row-key="id" :pagination="false" :locale="{ emptyText: `还没有${objName}的事件类型` }">
+        <div class="bu-foot-pager">
+          <AppPagination v-model:page="rulePage" v-model:size="ruleSize" variant="full" :total="rules.length" :default-size="10" unit="条" :empty="false" />
+        </div>
+      </template>
+
+      <template v-else-if="activeView === 'events'">
+        <div class="bu-table-wrap">
+          <a-table size="middle" :columns="evCols" :data-source="pagedEvents" row-key="id" :pagination="false" :locale="{ emptyText: `还没有${objName}的事件类型` }">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'name'">
                 <RouterLink :to="{ path: '/build/ontology/event-types', query: { event: record.id } }" :title="record.api">{{ record.name }}</RouterLink>
@@ -177,34 +212,35 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
             </template>
           </a-table>
         </div>
-      </div>
+        <div class="bu-foot-pager">
+          <AppPagination v-model:page="eventPage" v-model:size="eventSize" variant="full" :total="events.length" :default-size="10" unit="个" :empty="false" />
+        </div>
+      </template>
 
-      <div class="bu-bar">
-        <span class="t-14 fw-600 c-1">近 7 天命中</span>
-        <InfoTip text="被去重的命中不产生告警" />
-        <span class="bu-sp" />
-        <a-select v-model:value="ruleFilter" size="small" class="bu-sel" :options="[{ value: '全部', label: '全部规则' }, ...rules.map((r) => ({ value: r.id, label: `${r.id} ${r.name}` }))]" />
-      </div>
-      <div class="bu-hits">
-        <a-alert v-if="hitPage.error" type="error" :message="hitPage.error" show-icon><template #action><a-button size="small" @click="loadHits">重试</a-button></template></a-alert>
-        <a-table size="small" :columns="hitCols" :data-source="paged.items" row-key="id" :pagination="false" :locale="{ emptyText: rules.length ? '近 7 天没有命中' : `没有作用在${objName}上的规则，不会产生命中` }">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'at'"><span class="num">{{ record.at }}</span></template>
-            <template v-else-if="column.key === 'rule'"><RouterLink :to="{ path: '/build/ontology/rules', query: { rule: record.ruleId } }"><span class="num">{{ record.ruleId }}</span> {{ ruleName(record.ruleId) }}</RouterLink></template>
-            <template v-else-if="column.key === 'obj'">
-              <ObjRef :kind="(record as Hit).objKind" :id="record.objId">{{ record.objLabel }}</ObjRef>
-              <template v-for="dm in ((record as Hit).dims ?? []).filter((x) => x.objKind !== (record as Hit).objKind)" :key="`${dm.objKind}:${dm.id}`"><span class="c-3"> · {{ dm.label ?? dm.id }}</span></template>
+      <template v-else>
+        <div class="bu-table-wrap">
+          <a-alert v-if="hitPage.error" type="error" :message="hitPage.error" show-icon class="bu-hit-alert"><template #action><a-button size="small" @click="loadHits">重试</a-button></template></a-alert>
+          <a-table size="middle" :columns="hitCols" :data-source="paged.items" row-key="id" :pagination="false" :locale="{ emptyText: rules.length ? '近 7 天没有命中' : `没有作用在${objName}上的规则，不会产生命中` }">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'at'"><span class="num">{{ record.at }}</span></template>
+              <template v-else-if="column.key === 'rule'"><RouterLink :to="{ path: '/build/ontology/rules', query: { rule: record.ruleId } }">{{ ruleName(record.ruleId) }}</RouterLink></template>
+              <template v-else-if="column.key === 'obj'">
+                <ObjRef :kind="hitObjKind(record)" :id="record.objId">{{ record.objLabel }}</ObjRef>
+                <template v-for="dm in hitDims(record)" :key="`${dm.objKind}:${dm.id}`"><span class="c-3"> · {{ dm.label ?? dm.id }}</span></template>
+              </template>
+              <template v-else-if="column.key === 'value'"><span :title="`${record.value} / ${record.threshold}`"><span class="num">{{ record.value }}</span><span class="c-3"> / {{ record.threshold }}</span></span></template>
+              <template v-else-if="column.key === 'result'"><a-badge :status="resultBadge(record.result)" :text="record.result" /></template>
+              <template v-else-if="column.key === 'alert'">
+                <RouterLink v-if="record.alertId && record.result !== '已去重'" class="num" :to="{ path: '/use/ops/alerts', query: { alert: record.alertId } }">{{ record.alertId }}</RouterLink>
+                <span v-else class="c-3">—</span>
+              </template>
             </template>
-            <template v-else-if="column.key === 'value'"><span :title="`${record.value} / ${record.threshold}`"><span class="num">{{ record.value }}</span><span class="c-3"> / {{ record.threshold }}</span></span></template>
-            <template v-else-if="column.key === 'result'"><a-badge :status="resultBadge(record.result)" :text="record.result" /></template>
-            <template v-else-if="column.key === 'alert'">
-              <RouterLink v-if="record.alertId && record.result !== '已去重'" class="num" :to="{ path: '/use/ops/alerts', query: { alert: record.alertId } }">{{ record.alertId }}</RouterLink>
-              <span v-else class="c-3">—</span>
-            </template>
-          </template>
-        </a-table>
-      </div>
-      <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" :empty="false" />
+          </a-table>
+        </div>
+        <div class="bu-foot-pager">
+          <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" :empty="false" />
+        </div>
+      </template>
     </template>
     <div v-else class="bu-empty">
       <div class="t-14 c-2">还没有作用在{{ objName }}上的规则或事件类型。</div>
@@ -215,14 +251,52 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
 </template>
 
 <style scoped>
-.bu-bar { display: flex; align-items: center; gap: 12px; flex: none; }
+.bu { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.bu-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--divider-subtle);
+}
+.bu-subtabs { display: inline-flex; align-items: center; gap: 4px; }
+.bu-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.bu-subtab:hover { background: var(--soft-chip-bg); color: var(--text-1); }
+.bu-subtab.active { background: var(--brand-chip-bg); color: var(--brand-chip-text); }
+.bu-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--soft-chip-bg);
+  color: var(--text-3);
+  font-size: 11px;
+}
+.bu-subtab.active .bu-badge { background: rgba(255, 255, 255, 0.18); color: currentColor; }
 .bu-sp { flex: 1; }
-.bu-top { display: flex; gap: 16px; flex: none; }
-.bu-rules { flex: 3; min-width: 0; }
-.bu-events { flex: 1.3; min-width: 0; }
 .bu-expr { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
-.bu-sel { width: 300px; }
-.bu-hits { flex: 1; min-height: 0; overflow: auto; }
-.bu-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.bu-sel { width: 240px; }
+.bu-table-wrap { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.bu-hit-alert { margin: 10px 14px 0; }
+.bu-foot-pager { flex: none; padding: 4px 20px; border-top: 1px solid var(--divider-subtle); }
+.bu-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 40px 20px; }
 .bu-nowrap { white-space: nowrap; }
 </style>

@@ -5,7 +5,7 @@
  *   第 2 级 详情页（?metric=）：名称与状态、核心事实、查询/编辑口径 + 更多菜单、平铺页签（口径定义 / 允许的维度 / 关系聚合 / 口径变体 / 引用与影响）。
  *   第 3 级 子界面：编辑口径（DefinitionEditor）、指标查询（MetricsQueryDrawer）。
  */
-import { computed, reactive, ref, shallowRef, watch, onBeforeUnmount } from 'vue';
+import { computed, onMounted, reactive, ref, shallowRef, watch, onBeforeUnmount } from 'vue';
 import { currentApiContext } from '@/api/http';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
@@ -13,6 +13,7 @@ import AppPagination from '@/components/AppPagination.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import { DEFAULT_PAGE_SIZE, useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import { fitColumns } from '@/tableColumns';
 import { METRIC_LIST as MOCK_LIST, METRIC_DEF, METRIC_DIMS, METRIC_REFS, type MetricListItem as M } from '@/mock/metricCatalog';
@@ -56,26 +57,35 @@ const router = useRouter();
 const navigate = (query: LocationQueryRaw, push = false) =>
   (push && router.push ? router.push({ query }) : router.replace({ query }));
 
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+
+const listMode = computed(() => route.query.mode === 'list');
 const selected = computed(() => typeof route.query.metric === 'string' ? route.query.metric : '');
+const activeId = computed(() =>
+  selected.value || (!listMode.value ? (firstId.value || (!isStaticReal() ? LIST[0]?.id : '') || '') : ''),
+);
 const tab = computed({
   get: () => typeof route.query.tab === 'string' && ['def', 'dims', 'refs', 'aggregation', 'variants'].includes(route.query.tab) ? route.query.tab : 'def',
-  set: (v) => navigate({ ...route.query, tab: v === 'def' ? undefined : v }),
+  set: (v) => navigate({ ...route.query, ...(activeId.value ? { metric: activeId.value } : {}), tab: v === 'def' ? undefined : v }),
 });
-const pick = (id: string) => navigate({ ...route.query, metric: id, tab: undefined, view: undefined }, true);
-const toCatalog = () => navigate({ ...route.query, metric: undefined, tab: undefined, view: undefined }, true);
+const pick = (id: string) => navigate({ ...route.query, mode: undefined, metric: id, tab: undefined, view: undefined }, true);
+const toCatalog = () => navigate({ ...route.query, mode: 'list', tab: undefined, view: undefined }, true);
 
-const publishedCurrent = computed<M>(() => LIST.find((m) => m.id === selected.value) ?? { id: selected.value, name: '', api: '', group: '', unit: '', version: '', owner: '', status: '草稿' });
-const dv = useDraftView('metric', () => isStaticReal() ? selected.value : publishedCurrent.value.id);
+const publishedCurrent = computed<M>(() => LIST.find((m) => m.id === activeId.value) ?? { id: activeId.value, name: '', api: '', group: '', unit: '', version: '', owner: '', status: '草稿' });
+const dv = useDraftView('metric', () => isStaticReal() ? activeId.value : publishedCurrent.value.id);
 const { draft, isDraft: draftIsDraft, readonly, reason } = dv;
-const cr = useStaticCr('metric', () => ({ id: isStaticReal() ? selected.value : publishedCurrent.value.id, name: publishedCurrent.value.name }), dv, workflow.reload);
-const newTarget = computed(() => !!cr.head.value?.targets.find((t) => t.kind === 'metric' && t.id === selected.value)?.isNew);
+const cr = useStaticCr('metric', () => ({ id: isStaticReal() ? activeId.value : publishedCurrent.value.id, name: publishedCurrent.value.name }), dv, workflow.reload);
+const newTarget = computed(() => !!cr.head.value?.targets.find((t) => t.kind === 'metric' && t.id === activeId.value)?.isNew);
 const isDraft = computed(() => draftIsDraft.value || (isStaticReal() && !readonly.value && !!draft.value && newTarget.value));
 const cur = computed<M>(() => isStaticReal() && isDraft.value ? { ...publishedCurrent.value, ...draftFields(cr.items.value, 'def') } as M : publishedCurrent.value);
 
 const definitionOpen = ref(false), newDefinition = ref(false);
 const queryOpen = ref(false);
 function openQuery() { queryOpen.value = true; }
-watch(() => JSON.stringify([selected.value, staticContextKey()]), () => { queryOpen.value = false; });
+watch(() => JSON.stringify([activeId.value, staticContextKey()]), () => { queryOpen.value = false; });
 
 function openDefinition(isNew = false) { if (readonly.value) return; newDefinition.value = isNew; definitionOpen.value = true; }
 const assistantDraft = ref<Record<string, unknown>>();
@@ -87,14 +97,14 @@ useAssistantDraft(['metric'], () => readonly.value || definitionOpen.value, (dra
 
 async function definitionSaved(result: { id: string; crId: string; published?: boolean }) {
   if (result.published) {
-    await navigate({ ...route.query, metric: result.id, view: undefined });
+    await navigate({ ...route.query, mode: undefined, metric: result.id, view: undefined });
     await metricPage.reload();
     return;
   }
   const key = staticContextKey();
   await loadDraftState(true);
   if (key !== staticContextKey()) return;
-  await navigate({ ...route.query, metric: result.id, view: 'draft' });
+  await navigate({ ...route.query, mode: undefined, metric: result.id, view: 'draft' });
   if (key === staticContextKey()) { await cr.reload(); if (key === staticContextKey()) await workflow.reload(); }
 }
 
@@ -102,7 +112,7 @@ const start = cr.start;
 const changeOpen = ref(false);
 const changeTarget = ref('');
 const openChange = (name: string) => { changeTarget.value = name; changeOpen.value = true; };
-watch(() => JSON.stringify([staticContextKey(), selected.value]), () => { changeOpen.value = false; });
+watch(() => JSON.stringify([staticContextKey(), activeId.value]), () => { changeOpen.value = false; });
 
 const group = ref('全部');
 let groupsSeq = 0;
@@ -122,7 +132,7 @@ onBeforeUnmount(() => { groupsSeq++; });
 
 const kw = ref('');
 const visibleMetrics = computed(() => {
-  const target = cr.head.value?.targets.find((t) => t.kind === 'metric' && t.id === selected.value);
+  const target = cr.head.value?.targets.find((t) => t.kind === 'metric' && t.id === activeId.value);
   return isStaticReal() && target?.isNew && !LIST.some((m) => m.id === target.id) ? [...LIST, cur.value] : LIST;
 });
 const filtered = computed(() => visibleMetrics.value.filter((m) => (group.value === '全部' || m.group === group.value) && (!kw.value || m.name.includes(kw.value) || m.api.includes(kw.value))));
@@ -137,6 +147,24 @@ watch(metricPage.items, (rows) => {
 });
 const list = computed(() => isStaticReal() ? metricPage.items.value : filtered.value.slice((lpage.value - 1) * listSize.value, lpage.value * listSize.value));
 const listTotal = computed(() => isStaticReal() ? metricPage.total.value : filtered.value.length);
+
+const switcherItems = computed<EntitySwitcherItem[]>(() => list.value.map((row) => {
+  const st = shownStatus(row);
+  return {
+    id: row.id,
+    name: row.name,
+    group: row.group,
+    countText: row.unit || undefined,
+    statusText: st,
+    statusTone: statusTone(st),
+  };
+}));
+const groupFilterOptions = computed(() => GROUPS.value.map((g) => ({ value: g, label: g === '全部' ? '全部分类' : g })));
+const switcherGroup = computed({ get: () => group.value === '全部' ? '' : group.value, set: (v: string) => { group.value = v || '全部'; } });
+const switcherGroupOptions = computed(() => [{ value: '', label: '全部' }, ...GROUPS.value.filter(g => g !== '全部').map(g => ({ value: g, label: g }))]);
+function catalogRowProps(record: { id: string }) {
+  return { onClick: () => pick(record.id), class: 'mt-click-row' };
+}
 
 const catalogColumns = [
   { title: '指标名称', key: 'name', ellipsis: true },
@@ -225,7 +253,7 @@ const DENY = [
 ];
 
 const refPage = ref(1);
-watch(selected, () => { refPage.value = 1; });
+watch(activeId, () => { refPage.value = 1; });
 const referenceViewport = ref<HTMLElement | null>(null);
 const { size: refSize } = useAdaptivePageSize({ container: referenceViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 100 });
 const dimensionViewport = ref<HTMLElement | null>(null);
@@ -246,9 +274,9 @@ const variantColumns = fitColumns([
   { title: '口径标签', dataIndex: 'label', ellipsis: true },
   { title: '默认口径', key: 'default', width: 120 },
 ]);
-watch([selected, tab], () => { dimensionPage.value = 1; extraPage.value = 1; });
+watch([activeId, tab], () => { dimensionPage.value = 1; extraPage.value = 1; });
 watch(refSize, () => { refPage.value = 1; });
-const referenceRows = useStaticPage<(typeof METRIC_REFS)[number]>(() => selected.value ? `/metrics/${encodeURIComponent(selected.value)}/refs` : '', () => ({}), refPage, refSize, () => !!selected.value && tab.value === 'refs' && !newTarget.value);
+const referenceRows = useStaticPage<(typeof METRIC_REFS)[number]>(() => activeId.value ? `/metrics/${encodeURIComponent(activeId.value)}/refs` : '', () => ({}), refPage, refSize, () => !!activeId.value && !listMode.value && tab.value === 'refs' && !newTarget.value);
 
 const dimCols = [
   { title: '维度名称', dataIndex: 'dim', width: 140 },
@@ -311,7 +339,7 @@ const headerFacts = computed(() => [
   ...(cur.value.owner ? [['负责人', cur.value.owner]] : []),
 ]);
 
-useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.value || definitionOpen.value || queryOpen.value || isDraft.value);
+useAssistantCurrentDefinition('metric', () => activeId.value, () => readonly.value || definitionOpen.value || queryOpen.value || isDraft.value);
 </script>
 
 <template>
@@ -319,19 +347,26 @@ useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.val
   <DefinitionEditor :assistant-draft="newDefinition ? assistantDraft : undefined" v-model:open="definitionOpen" kind="metric"
     :target-id="newDefinition ? undefined : cur.id" :cr-id="newDefinition || !isDraft ? undefined : draft?.id"
     :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'metric' && t.id === cur.id)?.isNew"
-    :back-label="newDefinition || !selected ? '返回指标口径' : '返回指标详情'" @saved="definitionSaved" />
+    :back-label="newDefinition || !activeId ? '返回指标口径' : '返回指标详情'" @saved="definitionSaved" />
 
   <!-- 第 3 级：指标查询子界面 -->
   <MetricsQueryDrawer v-if="queryOpen" v-model:open="queryOpen" :id="cur.id" :name="cur.name" :dimensions="RELATION_PLAN?.dimensions" />
 
   <template v-if="!definitionOpen && !queryOpen">
-    <!-- 第 1 级：指标目录 -->
-    <CatalogPage v-if="!selected" title="指标口径">
+    <Teleport v-if="extraMounted" to="#page-extra">
+      <a-tooltip :title="readonly ? reason : ''">
+        <a-button :disabled="readonly" @click="!readonly && (isStaticReal() ? openDefinition(true) : openChange('新建指标'))">新建指标</a-button>
+      </a-tooltip>
+    </Teleport>
+
+    <!-- 第 1 级：指标目录（仅 ?mode=list 或空库时呈现） -->
+    <CatalogPage v-if="listMode || !activeId" title="指标口径">
       <template #filters>
-        <a-select v-model:value="group" :options="GROUPS.map((g) => ({ value: g, label: g === '全部' ? '全部分类' : g }))" class="mt-group-sel" />
+        <a-select v-model:value="group" :options="groupFilterOptions" class="mt-group-sel" />
         <a-input-search v-model:value="kw" placeholder="搜索指标名称..." allow-clear class="mt-search-input" />
       </template>
       <template #actions>
+        <a-button v-if="activeId" @click="pick(activeId)">返回指标详情</a-button>
         <a-tooltip :title="readonly ? reason : ''">
           <a-button type="primary" :disabled="readonly" @click="!readonly && (isStaticReal() ? openDefinition(true) : openChange('新建指标'))">新建指标</a-button>
         </a-tooltip>
@@ -343,7 +378,7 @@ useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.val
       <a-alert v-if="metricPage.error.value" type="error" :message="metricPage.error.value" show-icon class="mt-inline-alert" />
 
       <a-table :columns="catalogColumns" :data-source="list" :loading="metricPage.loading.value" :pagination="false" row-key="id" size="middle"
-        :custom-row="(record: any) => ({ onClick: () => pick(record.id), class: 'mt-click-row' })">
+        :custom-row="catalogRowProps">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'"><span class="mt-row-title">{{ record.name }}</span></template>
           <template v-else-if="column.key === 'group'"><span class="c-2">{{ record.group || '—' }}</span></template>
@@ -358,24 +393,58 @@ useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.val
       </template>
     </CatalogPage>
 
-    <!-- 第 2 级：指标详情 -->
-    <DetailPage v-else v-model:tab="tab" :title="cur.name || selected" back-label="指标口径" :tabs="detailTabs" @back="toCatalog">
+    <!-- 第 2 级：指标详情（直达双层层次卡片 + 弹出切换） -->
+    <DetailPage v-else v-model:tab="tab" :title="cur.name || activeId" :tabs="detailTabs" :seed="cur.group || activeId">
+      <template v-if="isDraft && draft && (!isStaticReal() || cr.head.value?.status === '草稿')" #banner>
+        <DraftBanner :draft="draft" @submit="cr.submit" @discard="cr.discard" />
+      </template>
+
+      <template #switcher>
+        <EntitySwitcher
+          :current-name="cur.name || activeId"
+          :active-id="activeId"
+          :current-group="cur.group"
+          :items="switcherItems"
+          :loading="metricPage.loading.value"
+          :total="listTotal"
+          :page="lpage"
+          :size="listSize"
+          :kw="kw"
+          :group-filter="switcherGroup"
+          :group-options="switcherGroupOptions"
+          search-placeholder="搜索指标名称..."
+          empty-text="没有匹配的指标"
+          aria-label="切换指标口径"
+          unit="个"
+          list-label="查看目录"
+          @pick="pick"
+          @update:kw="kw = $event"
+          @update:group-filter="switcherGroup = $event"
+          @update:page="lpage = $event"
+          @update:size="listSize = $event"
+          @back-to-list="toCatalog"
+        >
+          <template #footer>
+            <a-button type="primary" size="small" :disabled="readonly" @click="!readonly && (isStaticReal() ? openDefinition(true) : openChange('新建指标'))">新建指标</a-button>
+          </template>
+        </EntitySwitcher>
+      </template>
+
       <template #status>
+        <span v-if="cur.group" class="mt-group-chip">{{ cur.group }}</span>
         <StatusDot :tone="statusTone(shownStatus(cur))" :text="shownStatus(cur)" />
       </template>
 
       <template #actions>
         <a-button v-if="isStaticReal() && !isDraft && !newTarget && cur.name" @click="openQuery()">查询</a-button>
         <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''">
-          <a-button :disabled="readonly" @click="openDefinition()">编辑口径</a-button>
+          <a-button type="primary" :disabled="readonly" @click="openDefinition()">编辑口径</a-button>
         </a-tooltip>
         <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
       </template>
 
-      <template #meta>
-        <DraftBanner v-if="isDraft && draft && (!isStaticReal() || cr.head.value?.status === '草稿')" :draft="draft"
-          class="mt-draft-banner" @submit="cr.submit" @discard="cr.discard" />
-        <div v-if="headerFacts.length" class="mt-fact-bar">
+      <template v-if="headerFacts.length" #meta>
+        <div class="mt-fact-bar">
           <span v-for="[label, value] in headerFacts" :key="label">
             <span class="mt-fact-label">{{ label }}：</span><span class="mt-fact-val">{{ value }}</span>
           </span>
@@ -491,6 +560,10 @@ useAssistantCurrentDefinition('metric', () => selected.value, () => readonly.val
 :deep(.mt-click-row) { cursor: pointer; }
 .mt-inline-alert { margin: 12px 24px 0; }
 .mt-draft-banner { margin-bottom: 8px; }
+.mt-group-chip {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
+  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
+}
 .mt-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
 .mt-fact-label { color: var(--text-3); }
 .mt-fact-val { color: var(--text-2); }

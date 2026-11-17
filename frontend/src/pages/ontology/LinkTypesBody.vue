@@ -17,6 +17,7 @@ import Disclosure from '@/components/Disclosure.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
@@ -51,7 +52,15 @@ const { readonly, reason } = useReadonly();
 const baseline = shallowRef<LinkType[]>(isStaticReal() ? [] : LINKS);
 const links = reactive<LinkType[]>(baseline.value.map((l) => ({ ...l })));
 const firstId = ref('');
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+const listMode = computed(() => route.query.mode === 'list');
 const selectedId = computed(() => typeof route.query.link === 'string' ? route.query.link : '');
+const activeId = computed(() =>
+  selectedId.value || (route.query.mode !== 'graph' && !listMode.value ? (firstId.value || (!isStaticReal() ? links[0]?.id : '') || '') : ''),
+);
 interface LinkProperty { api: string; name: string; type: string }
 const catalog = shallowRef<{ objects: typeof LINK_OBJECTS; properties: Record<string, LinkProperty[]>; links: LinkType[]; paths: typeof PATH_GROUPS }>({ objects: [], properties: {}, links: [], paths: [] });
 const catalogLoading = ref(false);
@@ -92,8 +101,8 @@ const list = computed(() => isStaticReal() ? linkPage.items.value : filtered.val
 const listTotal = computed(() => isStaticReal() ? linkPage.total.value : filtered.value.length);
 
 const apiOf = (l: LinkType) => l.api ?? l.id;
-const cur = computed(() => selectedId.value
-  ? (isStaticReal() ? links.find((l) => l.id === selectedId.value) : visible.value.find((l) => l.id === selectedId.value))
+const cur = computed(() => activeId.value
+  ? (isStaticReal() ? links.find((l) => l.id === activeId.value) : visible.value.find((l) => l.id === activeId.value))
   : undefined);
 
 const mode = computed({
@@ -102,7 +111,7 @@ const mode = computed({
 });
 const tab = computed({
   get: () => ['def', 'checks', 'mapping', 'paths', 'usage'].includes(route.query.tab as string) ? route.query.tab as string : 'def',
-  set: (v) => guard(() => { editing.value = false; setQ({ tab: v === 'def' ? undefined : v }); }),
+  set: (v) => guard(() => { editing.value = false; setQ({ ...(activeId.value ? { link: activeId.value } : {}), mode: undefined, tab: v === 'def' ? undefined : v }); }),
 });
 const pick = (id: string) => guard(() => {
   editing.value = false;
@@ -110,11 +119,26 @@ const pick = (id: string) => guard(() => {
 });
 const toCatalog = () => guard(() => {
   editing.value = false;
-  void setQ({ link: undefined, tab: undefined, view: undefined, drawer: undefined, drawer2: undefined }, true);
+  void setQ({ mode: 'list', tab: undefined, view: undefined, drawer: undefined, drawer2: undefined }, true);
 });
 
+const switcherItems = computed<EntitySwitcherItem[]>(() => list.value.map((row) => ({
+  id: row.id,
+  name: row.name,
+  group: objName(row.from),
+  countText: cardText(row.card),
+  statusText: row.status,
+  statusTone: statusTone(row.status),
+})));
+function catalogRowProps(record: { id: string }) {
+  return { onClick: () => pick(record.id), class: 'lt-click-row' };
+}
+function pathRowClassName(record: { current?: boolean }) {
+  return record.current ? 'lt-current-path' : '';
+}
+
 // —— 草稿（公共 useDraftView，kind = link）——
-const targetId = () => isStaticReal() ? selectedId.value : cur.value?.id ?? '';
+const targetId = () => isStaticReal() ? activeId.value : cur.value?.id ?? '';
 const dv = useDraftView('link', targetId);
 const { draft, setView } = dv;
 // real 模式先写库（发起 / 加入、保存到草稿、提交、放弃），见 parts/useStaticCr.ts
@@ -462,15 +486,15 @@ watch([baseline, cr.items, cr.head, isDraft, cr.loading], () => {
 
 let definitionSeq = 0, catalogSeq = 0;
 const definitionError = ref(''), catalogError = ref('');
-const catalogKey = () => JSON.stringify([staticContextKey(), isDraft.value ? cr.head.value?.id : '', isDraft.value ? cr.head.value?.lockVersion : 0, isDraft.value ? selectedId.value : '']);
+const catalogKey = () => JSON.stringify([staticContextKey(), isDraft.value ? cr.head.value?.id : '', isDraft.value ? cr.head.value?.lockVersion : 0, isDraft.value ? activeId.value : '']);
 async function loadCatalog() {
   const n = ++catalogSeq, key = catalogKey(); catalogError.value = '';
   if (!isStaticReal()) return;
   catalogLoading.value = true;
   catalog.value = { objects: [], properties: {}, links: [], paths: [] };
-  const crId = isDraft.value && cr.head.value?.targets.some(target => target.kind === 'link' && target.id === selectedId.value) ? cr.head.value.id : undefined;
+  const crId = isDraft.value && cr.head.value?.targets.some(target => target.kind === 'link' && target.id === activeId.value) ? cr.head.value.id : undefined;
   try {
-    const data = await fetchStaticDetail<typeof catalog.value>('/link-types/catalog', crId ? { crId, linkId: selectedId.value } : {});
+    const data = await fetchStaticDetail<typeof catalog.value>('/link-types/catalog', crId ? { crId, linkId: activeId.value } : {});
     if (n === catalogSeq && key === catalogKey()) catalog.value = data;
   } catch (e) { if (n === catalogSeq && key === catalogKey()) catalogError.value = e instanceof Error ? e.message : String(e); }
   finally { if (n === catalogSeq && key === catalogKey()) catalogLoading.value = false; }
@@ -490,16 +514,16 @@ watch([() => route.query.form, () => route.query.from, catalogLoading, catalogEr
   } catch (e) { if (context === staticContextKey()) message.error(e instanceof Error ? e.message : String(e)); }
   finally { openingFromQuery = false; }
 }, { immediate: true });
-const linkDetailKey = () => JSON.stringify([selectedId.value, staticContextKey(), route.query.view,
+const linkDetailKey = () => JSON.stringify([activeId.value, staticContextKey(), route.query.view,
   route.query.view === 'draft' || draftOnly.value ? workflow.loading.value : false,
   draft.value?.id, cr.loading.value, cr.error.value, cr.head.value?.targets]);
 watch(linkDetailKey, async () => {
-  const n = ++definitionSeq, key = staticContextKey(), id = selectedId.value; definitionError.value = '';
+  const n = ++definitionSeq, key = staticContextKey(), id = activeId.value; definitionError.value = '';
   if (!isStaticReal() || !id || (route.query.view === 'draft' && workflow.loading.value)
     || (draft.value && (cr.loading.value || !cr.head.value || cr.error.value))
     || cr.head.value?.targets.some((t) => t.kind === 'link' && t.id === id && t.isNew)) return;
-  try { const data = await fetchStaticDetail<LinkType>(`/link-types/${encodeURIComponent(id)}`); if (n === definitionSeq && key === staticContextKey() && id === selectedId.value) baseline.value = [...baseline.value.filter((l) => l.id !== id), data]; }
-  catch (e) { if (n === definitionSeq && key === staticContextKey() && id === selectedId.value && !cr.head.value?.targets.some((t) => t.kind === 'link' && t.id === id && t.isNew)) definitionError.value = e instanceof Error ? e.message : String(e); }
+  try { const data = await fetchStaticDetail<LinkType>(`/link-types/${encodeURIComponent(id)}`); if (n === definitionSeq && key === staticContextKey() && id === activeId.value) baseline.value = [...baseline.value.filter((l) => l.id !== id), data]; }
+  catch (e) { if (n === definitionSeq && key === staticContextKey() && id === activeId.value && !cr.head.value?.targets.some((t) => t.kind === 'link' && t.id === id && t.isNew)) definitionError.value = e instanceof Error ? e.message : String(e); }
 }, { immediate: true });
 onBeforeUnmount(() => { ++definitionSeq; ++catalogSeq; });
 
@@ -520,11 +544,13 @@ const deletion = useDefinitionDelete('link', {
   },
 });
 const catalogColumns = [
-  { title: '关系名称', key: 'name', ellipsis: true },
-  { title: '源对象', key: 'from', width: 170, ellipsis: true },
-  { title: '目标对象', key: 'to', width: 170, ellipsis: true },
-  { title: '对应方式', key: 'card', width: 120 },
-  { title: '状态', key: 'status', width: 140 },
+  { title: '关系名称', key: 'name', width: 200, ellipsis: true },
+  { title: '源对象', key: 'from', width: 150, ellipsis: true },
+  { title: '目标对象', key: 'to', width: 150, ellipsis: true },
+  { title: '对应方式', key: 'card', width: 110 },
+  { title: '负责人', key: 'owner', width: 110, ellipsis: true },
+  { title: '说明', key: 'desc', ellipsis: true },
+  { title: '状态', key: 'status', width: 130 },
 ];
 const statusTone = (s?: string) =>
   !s || s === '已发布' ? 'normal' : s.startsWith('草稿') ? 'draft' : s === '已驳回' ? 'error' : 'warning';
@@ -563,7 +589,7 @@ const newDirty = computed(() => newOpen.value && Boolean(form.name.trim() || for
 const newGuard = useUnsavedGuard(newDirty);
 const cancelNew = () => newGuard(() => { newOpen.value = false; });
 
-useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly.value || newOpen.value || editing.value || saving.value || isDraft.value);
+useAssistantCurrentDefinition('relation', () => activeId.value, () => readonly.value || newOpen.value || editing.value || saving.value || isDraft.value);
 </script>
 
 <template>
@@ -638,19 +664,28 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
     </div>
   </SubPage>
 
-  <!-- 第 1 级：关系目录 / 拓扑图 -->
-  <CatalogPage v-else-if="!selectedId || mode === 'graph'" title="关系类型">
-    <template #filters>
-      <a-select v-model:value="src" :options="SRC_OPTIONS" class="lt-src-sel" />
-      <a-select v-model:value="st" :options="ST_OPTIONS" class="lt-st-sel" />
-      <a-input-search :value="kw" placeholder="搜索关系或对象..." allow-clear class="lt-search-input" @change="(e: any) => (kw = e.target.value)" />
-    </template>
-    <template #actions>
-      <a-button @click="mode = mode === 'graph' ? 'list' : 'graph'">{{ mode === 'graph' ? '返回列表' : '关系拓扑图' }}</a-button>
+  <!-- 第 1 级 / 关系图：仅在 ?mode=graph、?mode=list 或空库时展示 -->
+  <template v-else>
+    <Teleport v-if="extraMounted" to="#page-extra">
+      <a-button @click="mode = mode === 'graph' ? 'list' : 'graph'">{{ mode === 'graph' ? '返回关系详情' : '关系拓扑图' }}</a-button>
       <a-tooltip :title="readonly ? reason : ''">
-        <a-button type="primary" :disabled="readonly" @click="openChange('新建关系类型', true)">新建关系类型</a-button>
+        <a-button :disabled="readonly" @click="openChange('新建关系类型', true)">新建关系类型</a-button>
       </a-tooltip>
-    </template>
+    </Teleport>
+
+    <CatalogPage v-if="mode === 'graph' || listMode || !activeId" title="关系类型">
+      <template #filters>
+        <a-select v-model:value="src" :options="SRC_OPTIONS" class="lt-src-sel" />
+        <a-select v-model:value="st" :options="ST_OPTIONS" class="lt-st-sel" />
+        <a-input-search v-model:value="kw" placeholder="搜索关系或对象..." allow-clear class="lt-search-input" />
+      </template>
+      <template #actions>
+        <a-button v-if="activeId && mode !== 'graph'" @click="pick(activeId)">返回关系详情</a-button>
+        <a-button @click="mode = mode === 'graph' ? 'list' : 'graph'">{{ mode === 'graph' ? '返回列表' : '关系拓扑图' }}</a-button>
+        <a-tooltip :title="readonly ? reason : ''">
+          <a-button type="primary" :disabled="readonly" @click="openChange('新建关系类型', true)">新建关系类型</a-button>
+        </a-tooltip>
+      </template>
 
     <a-alert v-if="linkPage.error.value || catalogError" type="error" :message="linkPage.error.value || catalogError" show-icon class="lt-inline-alert">
       <template v-if="catalogError" #action><a-button size="small" @click="loadCatalog">重试目录</a-button></template>
@@ -697,54 +732,91 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
       </div>
     </template>
 
-    <a-table v-else :columns="catalogColumns" :data-source="list" :loading="linkPage.loading.value" :pagination="false" row-key="id" size="middle"
-      :custom-row="(record: any) => ({ onClick: () => pick(record.id), class: 'lt-click-row' })">
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'name'"><span class="lt-row-title">{{ record.name }}</span></template>
-        <template v-else-if="column.key === 'from'"><span class="c-2">{{ objName(record.from) }}</span></template>
-        <template v-else-if="column.key === 'to'"><span class="c-2">{{ record.to ? objName(record.to) : '—' }}</span></template>
-        <template v-else-if="column.key === 'card'"><span class="c-2">{{ cardText(record.card) }}</span></template>
-        <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(record.status)" :text="record.status" /></template>
+      <a-table v-else :columns="catalogColumns" :data-source="list" :loading="linkPage.loading.value" :pagination="false" row-key="id" size="middle"
+        :custom-row="catalogRowProps">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'"><span class="lt-row-title">{{ record.name }}</span></template>
+          <template v-else-if="column.key === 'from'"><span class="c-2">{{ objName(record.from) }}</span></template>
+          <template v-else-if="column.key === 'to'"><span class="c-2">{{ record.to ? objName(record.to) : '—' }}</span></template>
+          <template v-else-if="column.key === 'card'"><span class="c-2">{{ cardText(record.card) }}</span></template>
+          <template v-else-if="column.key === 'owner'"><span class="c-2">{{ record.owner || '—' }}</span></template>
+          <template v-else-if="column.key === 'desc'"><span class="c-2" :title="record.desc">{{ record.desc || '—' }}</span></template>
+          <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(record.status)" :text="record.status" /></template>
+        </template>
+      </a-table>
+
+      <template v-if="mode !== 'graph'" #footer>
+        <AppPagination v-model:page="lpage" v-model:size="listSize" :total="listTotal" unit="条" :empty="false" />
       </template>
-    </a-table>
+    </CatalogPage>
 
-    <template v-if="mode !== 'graph'" #footer>
-      <AppPagination v-model:page="lpage" v-model:size="listSize" :total="listTotal" unit="条" :empty="false" />
-    </template>
-  </CatalogPage>
+    <!-- 第 2 级：关系详情（直达双层层次卡片 + 弹出切换） -->
+    <DetailPage v-else v-model:tab="tab" :title="cur?.name || activeId" :tabs="detailTabs" :seed="cur?.from || activeId">
+      <template v-if="!isStaticReal() && isDraft && draft" #banner>
+        <DraftBanner :draft="draft" @submit="cr.submit" @discard="draftOnly ? message.info('这条关系只在草稿里，放弃请到变更单处理') : cr.discard()" />
+      </template>
 
-  <!-- 第 2 级：关系详情 -->
-  <DetailPage v-else v-model:tab="tab" :title="cur?.name || selectedId" back-label="关系类型" :tabs="detailTabs" @back="toCatalog">
-    <template #status>
-      <StatusDot v-if="cur" :tone="statusTone(cur.status)" :text="cur.status" />
-    </template>
+      <template #switcher>
+        <EntitySwitcher
+          :current-name="cur?.name || activeId"
+          :active-id="activeId"
+          :current-group="cur ? objName(cur.from) : ''"
+          :items="switcherItems"
+          :loading="linkPage.loading.value"
+          :total="listTotal"
+          :page="lpage"
+          :size="listSize"
+          :kw="kw"
+          search-placeholder="搜索关系或对象..."
+          empty-text="没有匹配的关系类型"
+          aria-label="切换关系类型"
+          unit="条"
+          list-label="查看目录"
+          @pick="pick"
+          @update:kw="kw = $event"
+          @update:page="lpage = $event"
+          @update:size="listSize = $event"
+          @back-to-list="toCatalog"
+        >
+          <template #footer>
+            <a-button type="primary" size="small" :disabled="readonly" @click="openChange('新建关系类型', true)">新建关系</a-button>
+          </template>
+        </EntitySwitcher>
+      </template>
 
-    <template #actions>
-      <a-tooltip v-if="readonly" :title="reason"><a-button disabled>编辑关系</a-button></a-tooltip>
-      <a-button v-else-if="!isStaticReal() && !draft && cur" @click="openChange(cur.name)">{{ cur.status === '已驳回' ? '重新发起变更' : '发起变更' }}</a-button>
-      <a-button v-else-if="!isStaticReal() && draft && !isDraft" @click="setView('draft')">继续编辑草稿</a-button>
-      <a-tooltip v-else :title="editTip"><a-button :disabled="!canEdit" @click="beginEdit">编辑关系</a-button></a-tooltip>
-      <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
-    </template>
+      <template #status>
+        <span v-if="cur" class="lt-card-chip">{{ cardText(cur.card) }}</span>
+        <StatusDot v-if="cur" :tone="statusTone(cur.status)" :text="cur.status" />
+      </template>
 
-    <template #meta>
-      <DraftBanner v-if="!isStaticReal() && isDraft && draft" :draft="draft" class="lt-draft-banner"
-        @submit="cr.submit" @discard="draftOnly ? message.info('这条关系只在草稿里，放弃请到变更单处理') : cr.discard()" />
-      <div v-if="rejectedCR" class="lt-reject">
-        <span class="c-error fw-600">{{ rejectedCR.id }} 已驳回：</span>
-        <span class="c-2">{{ rejectedCR.reviewer }} · {{ rejectedCR.rejectReason }}</span>
-      </div>
-      <div v-if="cur" class="lt-fact-bar">
-        <span>
-          <span class="lt-fact-label">连接方向：</span>
-          <ObjRef v-if="canRef(cur.from)" kind="object-type" :id="cur.from">{{ objName(cur.from) }}</ObjRef><template v-else>{{ objName(cur.from) }}</template>
-          →
-          <ObjRef v-if="canRef(cur.to)" kind="object-type" :id="cur.to">{{ objName(cur.to) }}</ObjRef><template v-else>{{ cur.to ? objName(cur.to) : '未选择' }}</template>
-        </span>
-        <span><span class="lt-fact-label">对应方式：</span><span class="lt-fact-val">{{ cardText(cur.card) }}</span></span>
-        <span v-if="cur.owner"><span class="lt-fact-label">负责人：</span><span class="lt-fact-val">{{ cur.owner }}</span></span>
-      </div>
-    </template>
+      <template #actions>
+        <a-tooltip v-if="readonly" :title="reason"><a-button disabled>编辑关系</a-button></a-tooltip>
+        <a-button v-else-if="!isStaticReal() && !draft && cur" type="primary" @click="openChange(cur.name)">{{ cur.status === '已驳回' ? '重新发起变更' : '发起变更' }}</a-button>
+        <a-button v-else-if="!isStaticReal() && draft && !isDraft" type="primary" @click="setView('draft')">继续编辑草稿</a-button>
+        <a-tooltip v-else :title="editTip"><a-button type="primary" :disabled="!canEdit" @click="beginEdit">编辑关系</a-button></a-tooltip>
+        <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+      </template>
+
+      <template v-if="cur?.desc" #description>
+        <p class="lt-hero-desc">{{ cur.desc }}</p>
+      </template>
+
+      <template v-if="rejectedCR || cur" #meta>
+        <div v-if="rejectedCR" class="lt-reject">
+          <span class="c-error fw-600">{{ rejectedCR.id }} 已驳回：</span>
+          <span class="c-2">{{ rejectedCR.reviewer }} · {{ rejectedCR.rejectReason }}</span>
+        </div>
+        <div v-if="cur" class="lt-fact-bar">
+          <span>
+            <span class="lt-fact-label">连接方向：</span>
+            <ObjRef v-if="canRef(cur.from)" kind="object-type" :id="cur.from">{{ objName(cur.from) }}</ObjRef><template v-else>{{ objName(cur.from) }}</template>
+            →
+            <ObjRef v-if="canRef(cur.to)" kind="object-type" :id="cur.to">{{ objName(cur.to) }}</ObjRef><template v-else>{{ cur.to ? objName(cur.to) : '未选择' }}</template>
+          </span>
+          <span><span class="lt-fact-label">对应方式：</span><span class="lt-fact-val">{{ cardText(cur.card) }}</span></span>
+          <span v-if="cur.owner"><span class="lt-fact-label">负责人：</span><span class="lt-fact-val">{{ cur.owner }}</span></span>
+        </div>
+      </template>
 
     <a-alert v-if="deletion.error.value || definitionError" type="error" :message="deletion.error.value || definitionError" show-icon class="lt-inline-alert" />
 
@@ -822,7 +894,7 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
         <section class="lt-section">
           <h3 class="lt-h3">多路径选择规则</h3>
           <div ref="pathViewport" class="lt-table-viewport">
-            <a-table :columns="fitColumns(pathColumns)" :data-source="resolvedPaths.slice((pathPage - 1) * pathSize, pathPage * pathSize)" :pagination="false" table-layout="fixed" size="middle" row-key="key" :row-class-name="(record: any) => record.current ? 'lt-current-path' : ''" />
+            <a-table :columns="fitColumns(pathColumns)" :data-source="visiblePaths" :pagination="false" table-layout="fixed" size="middle" row-key="key" :row-class-name="pathRowClassName" />
           </div>
           <AppPagination v-model:page="pathPage" v-model:size="pathSize" :total="resolvedPaths.length" unit="条" :empty="false" />
         </section>
@@ -856,10 +928,11 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
       </div>
     </div>
 
-    <template v-if="cur && tab === 'usage'" #footer>
-      <AppPagination v-model:page="up" v-model:size="usageSize" :total="isStaticReal() ? usagePage.total.value : cur.usage.length" unit="条" :empty="false" />
-    </template>
-  </DetailPage>
+      <template v-if="cur && tab === 'usage'" #footer>
+        <AppPagination v-model:page="up" v-model:size="usageSize" :total="isStaticReal() ? usagePage.total.value : cur.usage.length" unit="条" :empty="false" />
+      </template>
+    </DetailPage>
+  </template>
 
   <StartChangeModal v-model:open="changeOpen" :target-name="pendingNewCr && creating ? `${changeTarget}（重试保留草稿 ${pendingNewCr}）` : changeTarget" :title-placeholder="creating ? '例如：会员持有储值卡' : undefined" @ok="start" />
 </template>
@@ -869,6 +942,11 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
 .lt-st-sel { width: 120px; }
 .lt-search-input { width: 220px; }
 .lt-row-title { color: var(--text-1); font-weight: 500; }
+.lt-card-chip {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
+  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
+}
+.lt-hero-desc { margin: 0 0 0 48px; color: var(--text-2); font-size: var(--font-body); line-height: 1.6; }
 :deep(.lt-click-row) { cursor: pointer; }
 .lt-inline-alert { margin: 12px 24px 0; }
 .lt-alert { margin-bottom: 8px; }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
+import { UnorderedListOutlined } from '@ant-design/icons-vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import Disclosure from '@/components/Disclosure.vue';
@@ -9,6 +10,7 @@ import InfoTip from '@/components/InfoTip.vue';
 import StatusDot, { type StatusTone } from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
 import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
 import { useConfirmStore } from '@/stores/confirm';
@@ -36,6 +38,13 @@ const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] a
 const navigate = (query: Record<string, any>, push = false) =>
   (push && router.push ? router.push({ query }) : router.replace({ query }));
 
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+const listMode = computed(() => q('mode') === 'list');
+const firstId = ref('');
+const lastSelected = ref('');
 const maintenanceOpen = ref(q('sub') === 'facts');
 const canManage = computed(
   () =>
@@ -137,10 +146,13 @@ async function load(direction: 'reset' | 'next' | 'prev' = 'reset') {
     if (alive && seq === listSeq && revision === epoch) {
       rows.value = data.items;
       next.value = data.nextAfter;
+      if (!firstId.value && data.items[0]?.id) firstId.value = data.items[0].id;
       const condId = q('cond');
       if (condId && !selected.value) {
         const matched = data.items.find((r) => r.id === condId);
         if (matched) void choose(matched, true, false);
+      } else if (!condId && !listMode.value && !q('sub') && !selected.value && data.items[0]) {
+        void choose(data.items[0], true, false);
       }
     }
   } catch (e) {
@@ -155,6 +167,7 @@ async function choose(row: api.BusinessCondition, fromWrite = false, pushRoute =
   const seq = ++detailSeq;
   objectSeq++;
   selected.value = row;
+  lastSelected.value = row.id;
   historyPage.value = 1;
   result.value = null;
   history.value = [];
@@ -165,7 +178,7 @@ async function choose(row: api.BusinessCondition, fromWrite = false, pushRoute =
   error.value = '';
   detailLoading.value = true;
   if (pushRoute) {
-    void navigate({ ...route.query, cond: row.id, tab: undefined, sub: undefined }, true);
+    void navigate({ ...route.query, cond: row.id, mode: undefined, tab: undefined, sub: undefined }, true);
   }
   try {
     const [log, data] = await Promise.all([api.observations(row.id), api.choices(row.id)]);
@@ -181,11 +194,17 @@ async function choose(row: api.BusinessCondition, fromWrite = false, pushRoute =
   }
 }
 
+function pickById(id: string) {
+  const matched = rows.value.find((r) => r.id === id);
+  if (matched) void choose(matched);
+}
+
 function toCatalog() {
+  if (selected.value) lastSelected.value = selected.value.id;
   selected.value = null;
   result.value = null;
   history.value = [];
-  void navigate({ ...route.query, cond: undefined, tab: undefined, sub: undefined }, true);
+  void navigate({ ...route.query, cond: undefined, mode: 'list', tab: undefined, sub: undefined }, true);
 }
 
 async function choices(more = false) {
@@ -376,12 +395,23 @@ async function copyReference() {
 }
 
 const catalogColumns = [
-  { title: '条件名称', key: 'name', ellipsis: true },
-  { title: '适用对象', key: 'objectType', width: 180, ellipsis: true },
-  { title: '证据有效期', key: 'freshness', width: 140 },
+  { title: '条件名称', key: 'name', width: 220, ellipsis: true },
+  { title: '适用对象', key: 'objectType', width: 160, ellipsis: true },
+  { title: '证据有效期', key: 'freshness', width: 130 },
+  { title: '备注', key: 'desc', ellipsis: true },
   { title: '状态', key: 'status', width: 150 },
 ];
 const customCatalogRow = (record: api.BusinessCondition) => ({ onClick: () => void choose(record), class: 'cond-click-row' });
+
+const returnId = computed(() => q('cond') || lastSelected.value || firstId.value);
+const switcherItems = computed<EntitySwitcherItem[]>(() => rows.value.map((r) => ({
+  id: r.id,
+  name: r.name,
+  group: r.draft?.objectType || r.objectType || '业务条件',
+  countText: `${r.draft?.freshnessSeconds ?? 300} 秒`,
+  statusText: rowStatusText(r),
+  statusTone: rowStatusTone(r),
+})));
 
 const detailTabs: DetailTab[] = [
   { key: 'verify', label: '核验对象' },
@@ -427,17 +457,20 @@ watch(retired, () => {
   detailSeq++; objectSeq++; selected.value = null; history.value = []; result.value = null; detailLoading.value = false;
   void load();
 });
-watch(() => [q('cond'), q('sub')], ([condId, sub]) => {
+watch(() => [q('cond'), q('sub'), q('mode')], ([condId, sub, mode]) => {
   maintenanceOpen.value = sub === 'facts';
   if (sub === 'edit' || sub === 'new') {
     editOpen.value = true;
   } else {
     editOpen.value = false;
   }
-  if (!condId && !sub && selected.value) {
+  if (mode === 'list') {
+    if (selected.value) lastSelected.value = selected.value.id;
     selected.value = null;
     result.value = null;
     history.value = [];
+  } else if (!condId && !sub && !selected.value && rows.value[0]) {
+    void choose(rows.value[0], true, false);
   } else if (condId && selected.value?.id !== condId) {
     const matched = rows.value.find((r) => r.id === condId);
     if (matched) void choose(matched, true, false);
@@ -447,6 +480,7 @@ watch(
   context,
   () => {
     epoch++;
+    firstId.value = ''; lastSelected.value = '';
     maintenanceOpen.value = false;
     listSeq++; detailSeq++; objectSeq++; fieldsSeq++;
     rows.value = []; selected.value = null; history.value = []; result.value = null;
@@ -463,6 +497,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <Teleport v-if="extraMounted && !editOpen && !maintenanceOpen" to="#page-extra">
+    <a-button v-if="!listMode && selected" @click="toCatalog">
+      <template #icon><UnorderedListOutlined /></template>
+      全部条件
+    </a-button>
+  </Teleport>
+
   <!-- 第 3 级 A：新建 / 编辑业务条件子界面（替代 960px 弹窗） -->
   <SubPage v-if="editOpen" :title="editing ? `编辑业务条件 · ${editing.name}` : '新建业务条件'"
     :back-label="editing ? '返回条件详情' : '返回条件列表'" :dirty="editDirty" :saving="busy"
@@ -506,14 +547,15 @@ onBeforeUnmount(() => {
     </div>
   </SubPage>
 
-  <!-- 第 1 级：业务条件目录页 -->
-  <CatalogPage v-else-if="!selected" title="业务条件">
+  <!-- 第 1 级：业务条件目录页（?mode=list 或空库） -->
+  <CatalogPage v-else-if="listMode || !selected" title="业务条件">
     <template #filters>
       <a-input-search v-model:value="search" placeholder="搜索业务条件..." allow-clear class="cond-search-input" @search="load()" />
       <a-checkbox v-model:checked="retired">已删除</a-checkbox>
       <a-button :loading="loading" @click="load()">刷新</a-button>
     </template>
     <template #actions>
+      <a-button v-if="listMode && returnId" @click="pickById(returnId)">返回条件详情</a-button>
       <a-button @click="openMaintenance">持续维护</a-button>
       <a-button @click="openRulesPage">规则与自动化</a-button>
       <a-button type="primary" :disabled="!canManage || busy" @click="edit()">新建条件</a-button>
@@ -526,6 +568,7 @@ onBeforeUnmount(() => {
         <template v-if="column.key === 'name'"><span class="cond-row-title">{{ record.name }}</span></template>
         <template v-else-if="column.key === 'objectType'"><span class="c-2">{{ record.draft?.objectType || record.objectType || '—' }}</span></template>
         <template v-else-if="column.key === 'freshness'"><span class="num c-2">{{ record.draft?.freshnessSeconds ?? 300 }} 秒</span></template>
+        <template v-else-if="column.key === 'desc'"><span class="c-2" :title="record.draft?.description">{{ record.draft?.description || '—' }}</span></template>
         <template v-else-if="column.key === 'status'"><StatusDot :tone="rowStatusTone(record)" :text="rowStatusText(record)" /></template>
       </template>
     </a-table>
@@ -536,11 +579,32 @@ onBeforeUnmount(() => {
   </CatalogPage>
 
   <!-- 第 2 级：条件详情页 -->
-  <DetailPage v-else v-model:tab="selectedTab" :title="selected.name" back-label="业务条件" :tabs="detailTabs" @back="toCatalog">
+  <DetailPage v-else v-model:tab="selectedTab" :title="selected.name" :tabs="detailTabs" :seed="selected.draft.objectType || selected.objectType || selected.id">
+    <template #switcher>
+      <EntitySwitcher
+        :current-name="selected.name"
+        :active-id="selected.id"
+        :current-group="selected.draft.objectType || selected.objectType || '业务条件'"
+        :items="switcherItems"
+        :loading="loading"
+        search-placeholder="搜索业务条件..."
+        aria-label="切换业务条件"
+        unit="条"
+        list-label="查看全部条件目录"
+        @pick="pickById"
+        @back-to-list="toCatalog"
+      >
+        <template #footer>
+          <a-button size="small" type="primary" :disabled="!canManage || busy" @click="edit()">新建条件</a-button>
+        </template>
+      </EntitySwitcher>
+    </template>
+
     <template #status>
-      <span v-if="selected.draft.description" class="cond-title-desc" :title="selected.draft.description">{{ selected.draft.description }}</span>
       <StatusDot :tone="rowStatusTone(selected)" :text="rowStatusText(selected)" />
     </template>
+
+    <template v-if="selected.draft.description" #description>{{ selected.draft.description }}</template>
 
     <template #actions>
       <template v-if="canManage && !selected.retired">
@@ -648,7 +712,8 @@ onBeforeUnmount(() => {
 .cond-fact-item { display: inline-flex; align-items: baseline; min-width: 0; max-width: 340px; }
 .cond-fact-label { flex: none; color: var(--text-3); }
 .cond-fact-val { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cond-sub-wrap, .cond-detail-pane { max-width: 1120px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.cond-sub-wrap { max-width: 1080px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.cond-detail-pane { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
 .cond-facts-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px 24px 20px; }
 .cond-sub-section { display: flex; flex-direction: column; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
 .cond-sub-section:last-of-type { border-bottom: 0; }

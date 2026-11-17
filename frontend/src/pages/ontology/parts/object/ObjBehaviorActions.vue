@@ -144,6 +144,13 @@ const badge = (s: ActionStatus) => (s === '待确认' ? 'warning' : s === '失�
 const actLink = (a: ActionRow) => ({ path: '/use/ops/actions', query: { tab: a.status === '待确认' ? undefined : a.status === '结果未知' ? 'unknown' : 'records', act: a.id } });
 const sourceText = (a: ActionRow) => (a.source.type === '规则' ? `规则 ${a.source.ruleId}` : a.source.type === '告警' ? `告警 ${a.source.alertId}` : a.source.type === '问数' ? `问数 ${a.source.session}`
   : a.source.type === '推演' ? `情景推演 · ${a.source.scenarioId}` : '手动');
+const typePage = ref(1);
+const typeSize = ref(10);
+const activeView = ref<'types' | 'records'>('types');
+watch(() => props.objectId, () => { typePage.value = 1; });
+const pagedTypes = computed(() => types.value.slice((typePage.value - 1) * typeSize.value, typePage.value * typeSize.value));
+const typeRowProps = (r: ActionType) => ({ onClick: () => void setOpen(r.id) });
+
 const recCols = [
   { title: '编号', key: 'id', width: 170 },
   { title: '动作', dataIndex: 'action', key: 'action', width: 150 },
@@ -156,78 +163,99 @@ const recCols = [
 </script>
 
 <template>
-  <div class="ot-body ba">
+  <div class="ba">
     <a-alert v-if="loadError" type="error" show-icon :message="loadError"><template #action><a-button size="small" @click="loadActions">重试</a-button></template></a-alert>
-    <a-spin v-if="loading" tip="正在读取动作定义与执行记录…" />
-    <template v-if="types.length || hasRecords">
+    <a-spin v-if="loading" tip="正在读取动作定义与执行记录…" class="ba-spin" />
+    <template v-else-if="types.length || hasRecords">
       <div class="ba-bar">
-        <span class="t-14 fw-600 c-1">作用在{{ objName }}上的动作类型 {{ types.length }}</span>
-        <InfoTip :text="`在“动作类型”页维护动作${histRo ? `（${reason}）` : ''}`" />
+        <div class="ba-subtabs" role="tablist" aria-label="动作视图">
+          <button type="button" role="tab" class="ba-subtab" :class="{ active: activeView === 'types' }" :aria-selected="activeView === 'types'" @click="activeView = 'types'">
+            <span>作用动作类型</span>
+            <span class="ba-badge num">{{ types.length }}</span>
+          </button>
+          <button type="button" role="tab" class="ba-subtab" :class="{ active: activeView === 'records' }" :aria-selected="activeView === 'records'" @click="activeView = 'records'">
+            <span>动作中心记录</span>
+            <span v-if="pendingN || unknownN" class="ba-badge num warn">{{ pendingN + unknownN }}</span>
+          </button>
+        </div>
         <span class="ba-sp" />
-        <RouterLink class="t-14" to="/build/ontology/action-types">去动作类型</RouterLink>
-      </div>
-      <a-table size="small" :columns="typeCols" :data-source="types" row-key="id" :pagination="false" class="ba-types"
-        :custom-row="(r: ActionType) => ({ onClick: () => setOpen(r.id) })">
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'name'"><button type="button" class="ui-text-btn" :title="record.api" @click.stop="setOpen(record.id)">{{ record.name }}</button></template>
-          <template v-else-if="column.key === 'system'">
-            <template v-if="record.sysId">{{ record.system }}</template>
-            <span v-else class="c-3">本体内部</span>
-          </template>
-          <template v-else-if="column.key === 'timeout'">
-            <span v-if="record.sysId" class="num">{{ record.timeout }} · {{ record.idempotent ? '幂等' : '非幂等' }}</span>
-            <span v-else class="c-3">--</span>
-          </template>
-          <template v-else-if="column.key === 'drives'">
-            <span v-if="real && !lc" class="c-3">未配置生命周期</span>
-            <span v-else-if="drives(record).length" :title="drives(record).map((t) => `${t.id} ${trName(t)}`).join('、')">{{ drives(record).map((t) => `${t.id} ${trName(t)}`).join('、') }}</span>
-            <span v-else class="c-3">不改{{ objName }}状态</span>
-          </template>
-          <template v-else-if="column.key === 'usedBy'">
-            <template v-if="record.usedBy.length">
-              <RouterLink v-for="r in record.usedBy" :key="r" class="ba-rule num" :to="{ path: '/build/ontology/rules', query: { rule: r } }" @click.stop>{{ r }}</RouterLink>
-            </template>
-            <span v-else class="c-3">只手动发起</span>
-          </template>
-          <template v-else-if="column.key === 'runs'">
-            <span v-if="record.status !== '草稿'" class="ba-nowrap">
-              <span class="num">{{ runStats(record.id).total }}</span> 次 · 成功率 <span class="num">{{ pct(runStats(record.id).rate) }}</span>
-              <span v-if="runStats(record.id).failed" class="tl-failed"> · 失败 <span class="num">{{ runStats(record.id).failed }}</span></span>
-              <span v-if="runStats(record.id).unknown" class="tl-attention"> · <QuestionCircleOutlined /> 结果未知 <span class="num">{{ runStats(record.id).unknown }}</span></span>
-            </span>
-            <span v-else class="c-3">草稿，未上线</span>
-          </template>
+        <template v-if="activeView === 'types'">
+          <InfoTip :text="`在“动作类型”页维护动作${histRo ? `（${reason}）` : ''}`" />
+          <RouterLink class="t-13" to="/build/ontology/action-types">去动作类型</RouterLink>
         </template>
-      </a-table>
+        <template v-else>
+          <span class="t-12 c-3">待确认 <strong class="num" :class="pendingN ? 'tl-attention' : ''">{{ pendingN }}</strong> · 待对账 <strong class="num" :class="unknownN ? 'tl-attention' : ''">{{ unknownN }}</strong></span>
+          <a-select v-model:value="actName" size="small" class="ba-sel" :options="names.map((n) => ({ value: n, label: nameLabel(n) }))" />
+          <a-select v-model:value="status" size="small" class="ba-sel" :options="['全部', ...STATUSES].map((s) => ({ value: s, label: s === '全部' ? '全部状态' : s === '审批中' ? '历史待处理' : s }))" />
+        </template>
+      </div>
 
-      <div class="ba-bar">
-        <span class="t-14 fw-600 c-1">动作中心里的{{ objName }}动作</span>
-        <span class="t-12 c-2">待确认 <span :class="pendingN ? 'tl-attention' : ''" class="num">{{ pendingN }}</span> · 结果未知待对账 <span :class="unknownN ? 'tl-attention' : ''" class="num">{{ unknownN }}</span></span>
-        <span class="ba-sp" />
-        <a-select v-model:value="actName" size="small" class="ba-sel" :options="names.map((n) => ({ value: n, label: nameLabel(n) }))" />
-        <a-select v-model:value="status" size="small" class="ba-sel" :options="['全部', ...STATUSES].map((s) => ({ value: s, label: s === '全部' ? '全部状态' : s === '审批中' ? '历史待处理' : s }))" />
-      </div>
-      <div class="ba-recs">
-        <a-alert v-if="recordsError" type="error" :message="recordsError" show-icon><template #action><a-button size="small" @click="loadRecords">重试</a-button></template></a-alert>
-        <a-table size="small" :columns="recCols" :data-source="paged.items" row-key="id" :pagination="false"
-          :locale="{ emptyText: hasRecords ? '没有符合条件的动作' : `动作中心里还没有${objName}的动作` }">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'id'"><RouterLink class="num" :to="actLink(record)">{{ record.id }}</RouterLink></template>
-            <template v-else-if="column.key === 'obj'">
-              <ObjRef v-if="hasObjRef(record.objKind)" :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef>
-              <span v-else>{{ record.objLabel }}</span>
+      <template v-if="activeView === 'types'">
+        <div class="ba-table-wrap">
+          <a-table size="middle" :columns="typeCols" :data-source="pagedTypes" row-key="id" :pagination="false" class="ba-types"
+            :custom-row="typeRowProps" :locale="{ emptyText: `还没有作用在${objName}上的动作类型` }">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'name'"><button type="button" class="ui-text-btn" :title="record.api" @click.stop="setOpen(record.id)">{{ record.name }}</button></template>
+              <template v-else-if="column.key === 'system'">
+                <template v-if="record.sysId">{{ record.system }}</template>
+                <span v-else class="c-3">本体内部</span>
+              </template>
+              <template v-else-if="column.key === 'timeout'">
+                <span v-if="record.sysId" class="num">{{ record.timeout }} · {{ record.idempotent ? '幂等' : '非幂等' }}</span>
+                <span v-else class="c-3">--</span>
+              </template>
+              <template v-else-if="column.key === 'drives'">
+                <span v-if="real && !lc" class="c-3">未配置生命周期</span>
+                <span v-else-if="drives(record).length" :title="drives(record).map((t) => `${t.id} ${trName(t)}`).join('、')">{{ drives(record).map((t) => `${t.id} ${trName(t)}`).join('、') }}</span>
+                <span v-else class="c-3">不改{{ objName }}状态</span>
+              </template>
+              <template v-else-if="column.key === 'usedBy'">
+                <template v-if="record.usedBy.length">
+                  <RouterLink v-for="r in record.usedBy" :key="r" class="ba-rule num" :to="{ path: '/build/ontology/rules', query: { rule: r } }" @click.stop>{{ r }}</RouterLink>
+                </template>
+                <span v-else class="c-3">只手动发起</span>
+              </template>
+              <template v-else-if="column.key === 'runs'">
+                <span v-if="record.status !== '草稿'" class="ba-nowrap">
+                  <span class="num">{{ runStats(record.id).total }}</span> 次 · 成功率 <span class="num">{{ pct(runStats(record.id).rate) }}</span>
+                  <span v-if="runStats(record.id).failed" class="tl-failed"> · 失败 <span class="num">{{ runStats(record.id).failed }}</span></span>
+                  <span v-if="runStats(record.id).unknown" class="tl-attention"> · <QuestionCircleOutlined /> 结果未知 <span class="num">{{ runStats(record.id).unknown }}</span></span>
+                </span>
+                <span v-else class="c-3">草稿，未上线</span>
+              </template>
             </template>
-            <template v-else-if="column.key === 'params'"><span class="c-2" :title="record.params">{{ record.params }}</span></template>
-            <template v-else-if="column.key === 'source'"><span class="c-2">{{ sourceText(record) }}</span></template>
-            <template v-else-if="column.key === 'status'">
-              <span v-if="record.status === '结果未知'" class="tl-attention ba-nowrap"><QuestionCircleOutlined /> 结果未知 · 待对账</span>
-              <a-badge v-else :status="badge(record.status)" :text="record.status === '审批中' ? '历史待处理' : record.status" />
+          </a-table>
+        </div>
+        <div class="ba-foot-pager">
+          <AppPagination v-model:page="typePage" v-model:size="typeSize" variant="full" :total="types.length" :default-size="10" unit="个" :empty="false" />
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="ba-table-wrap">
+          <a-alert v-if="recordsError" type="error" :message="recordsError" show-icon class="ba-rec-alert"><template #action><a-button size="small" @click="loadRecords">重试</a-button></template></a-alert>
+          <a-table size="middle" :columns="recCols" :data-source="paged.items" row-key="id" :pagination="false"
+            :locale="{ emptyText: hasRecords ? '没有符合条件的动作' : `动作中心里还没有${objName}的动作` }">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'id'"><RouterLink class="num" :to="actLink(record)">{{ record.id }}</RouterLink></template>
+              <template v-else-if="column.key === 'obj'">
+                <ObjRef v-if="hasObjRef(record.objKind)" :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef>
+                <span v-else>{{ record.objLabel }}</span>
+              </template>
+              <template v-else-if="column.key === 'params'"><span class="c-2" :title="record.params">{{ record.params }}</span></template>
+              <template v-else-if="column.key === 'source'"><span class="c-2">{{ sourceText(record) }}</span></template>
+              <template v-else-if="column.key === 'status'">
+                <span v-if="record.status === '结果未知'" class="tl-attention ba-nowrap"><QuestionCircleOutlined /> 结果未知 · 待对账</span>
+                <a-badge v-else :status="badge(record.status)" :text="record.status === '审批中' ? '历史待处理' : record.status" />
+              </template>
+              <template v-else-if="column.key === 'submittedAt'"><span class="num">{{ record.submittedAt }}</span></template>
             </template>
-            <template v-else-if="column.key === 'submittedAt'"><span class="num">{{ record.submittedAt }}</span></template>
-          </template>
-        </a-table>
-      </div>
-      <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" :empty="false" />
+          </a-table>
+        </div>
+        <div class="ba-foot-pager">
+          <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" :empty="false" />
+        </div>
+      </template>
     </template>
 
     <div v-else-if="!loading && !loadError" class="ba-empty">
@@ -265,15 +293,58 @@ const recCols = [
 </template>
 
 <style scoped>
-.ba-bar { display: flex; align-items: center; gap: 12px; flex: none; }
+.ba { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.ba-spin { margin: 40px auto; }
+.ba-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--divider-subtle);
+}
+.ba-subtabs { display: inline-flex; align-items: center; gap: 4px; }
+.ba-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.ba-subtab:hover { background: var(--soft-chip-bg); color: var(--text-1); }
+.ba-subtab.active { background: var(--brand-chip-bg); color: var(--brand-chip-text); }
+.ba-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--soft-chip-bg);
+  color: var(--text-3);
+  font-size: 11px;
+}
+.ba-subtab.active .ba-badge { background: rgba(255, 255, 255, 0.18); color: currentColor; }
+.ba-badge.warn { background: rgba(212, 107, 8, 0.14); color: var(--warning); }
+.ba-tools { display: inline-flex; align-items: center; gap: 8px; }
 .ba-sp { flex: 1; }
-.ba-types { flex: none; }
+.ba-table-wrap { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.ba-rec-alert { margin: 10px 14px 0; }
 .ba-types :deep(.ant-table-row) { cursor: pointer; }
 .ba-rule { margin-right: 8px; }
-.ba-sel { width: 160px; }
-.ba-recs { flex: 1; min-height: 0; overflow: auto; }
+.ba-sel { width: 150px; }
+.ba-foot-pager { flex: none; padding: 4px 20px; border-top: 1px solid var(--divider-subtle); }
 .ba-nowrap { white-space: nowrap; }
-.ba-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.ba-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 40px 20px; }
 .ba-sec { margin: 16px 0 8px; }
 .ba-foot { margin-top: 16px; }
 </style>

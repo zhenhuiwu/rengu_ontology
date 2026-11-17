@@ -84,7 +84,7 @@ export const timelineTone = (status?: string, selected = false): TimelineTone =>
 };
 
 const CHROME_KEY = 'ui-vue:chrome';
-const OVERLAY_SHADOW = '0 2px 8px rgba(0, 0, 0, 0.12)';
+const OVERLAY_SHADOW = '0 12px 32px rgba(15, 23, 42, 0.14)';
 
 const typeTokens = {
   fontFamily: FONT_FAMILY,
@@ -101,11 +101,11 @@ const typeTokens = {
   controlHeight: 28,
   controlHeightSM: 24,
   controlHeightLG: 32,
-  borderRadius: 4,
-  borderRadiusLG: 6,
-  borderRadiusSM: 4,
-  borderRadiusXS: 2,
-  borderRadiusOuter: 6,
+  borderRadius: 6,
+  borderRadiusLG: 10,
+  borderRadiusSM: 5,
+  borderRadiusXS: 3,
+  borderRadiusOuter: 12,
   wireframe: false,
   boxShadow: OVERLAY_SHADOW,
   boxShadowSecondary: OVERLAY_SHADOW,
@@ -115,9 +115,9 @@ const typeTokens = {
 };
 
 const sharedComponents = {
-  Button: { controlHeight: 28, controlHeightSM: 24, fontSize: 13, paddingContentHorizontal: 10, defaultShadow: 'none', primaryShadow: 'none', dangerShadow: 'none' } as Record<string, unknown>,
-  Table: { borderRadius: 0, borderRadiusLG: 0, cellFontSize: 14, cellFontSizeSM: 14, cellPaddingBlock: 10, cellPaddingBlockSM: 8, headerBorderRadius: 0 } as Record<string, unknown>,
-  Card: { boxShadowTertiary: 'none' } as Record<string, unknown>,
+  Button: { controlHeight: 28, controlHeightSM: 24, fontSize: 13, paddingContentHorizontal: 12, defaultShadow: 'none', primaryShadow: 'none', dangerShadow: 'none' } as Record<string, unknown>,
+  Table: { borderRadius: 0, borderRadiusLG: 0, cellFontSize: 14, cellFontSizeSM: 14, cellPaddingBlock: 11, cellPaddingBlockSM: 9, cellPaddingInline: 16, cellPaddingInlineSM: 12, headerBorderRadius: 0 } as Record<string, unknown>,
+  Card: { boxShadowTertiary: 'none', borderRadiusLG: 12 } as Record<string, unknown>,
   Tag: { fontSizeSM: 12 } as Record<string, unknown>,
   Avatar: { textFontSize: 14, textFontSizeSM: 14, textFontSizeLG: 16 } as Record<string, unknown>,
   Form: { labelFontSize: 13, itemMarginBottom: 16, verticalLabelPadding: '0 0 6px' } as Record<string, unknown>,

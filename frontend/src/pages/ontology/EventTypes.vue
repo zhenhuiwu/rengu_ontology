@@ -7,7 +7,7 @@
  */
 import PayloadSchemaEditor from './PayloadSchemaEditor.vue';
 import PayloadValueEditor from './PayloadValueEditor.vue';
-import { computed, reactive, ref, watch, onScopeDispose } from 'vue';
+import { computed, onMounted, reactive, ref, watch, onScopeDispose } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
@@ -16,8 +16,10 @@ import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import Disclosure from '@/components/Disclosure.vue';
 import EditableTable, { type EditableColumn } from '@/components/EditableTable.vue';
 import StatusDot from '@/components/StatusDot.vue';
+import TypeBadge from '@/components/TypeBadge.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
@@ -116,24 +118,30 @@ if (real) {
 onScopeDispose(() => { ++listSeq; listRequest?.abort(); });
 
 const live = computed(() => real);
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+const listMode = computed(() => route.query.mode === 'list');
 const selected = computed(() => (typeof route.query.event === 'string' ? route.query.event : ''));
 const emptyEvent: EventType = { id: '', name: '', api: '', source: '数据同步', sourceRef: '', object: '', objectApi: '', status: '已发布', version: '', owner: '', desc: '', dedupKey: '', dedupWindow: '', retention: '', delivery: '', ordering: '', weekly: 0, specific: [] };
-const cur = computed<EventType>(() => {
-  if (!selected.value) return emptyEvent;
-  const all = eventTypes();
-  return all.find((e) => e.id === selected.value) ?? emptyEvent;
-});
-const ready = computed(() => !real || snapshotReady() && (!cur.value.id || eventDetailReady(cur.value.id, isDraft.value)));
 const sources = computed(() => (live.value ? realList.key === actionContextKey() ? realList.sources : ['全部'] : EVENT_SOURCES));
 const list = computed<EventTypeRow[]>(() => (live.value ? realList.key === actionContextKey() ? realList.items : [] : paginate(filtered.value, { page: lpage.value, size: listSize.value }).items));
 const listTotal = computed(() => (live.value ? realList.key === actionContextKey() ? realList.total : 0 : filtered.value.length));
+const activeId = computed(() => selected.value || (!listMode.value ? (list.value[0]?.id || '') : ''));
+const cur = computed<EventType>(() => {
+  if (!activeId.value) return emptyEvent;
+  const all = eventTypes();
+  return all.find((e) => e.id === activeId.value) ?? emptyEvent;
+});
+const ready = computed(() => !real || snapshotReady() && (!cur.value.id || eventDetailReady(cur.value.id, isDraft.value)));
 const RESET = { view: undefined, fpage: undefined, fsize: undefined, spage: undefined, ssize: undefined, epage: undefined, esize: undefined };
 
 /* 第 2 级与第 3 级路由 */
 const DETAIL_TABS = ['payload', 'subs', 'delivery'] as const;
 const rawTab = computed(() => (typeof route.query.tab === 'string' ? route.query.tab : ''));
 const sub = computed(() => {
-  if (!selected.value) return '';
+  if (!activeId.value) return '';
   const s = typeof route.query.sub === 'string' ? route.query.sub : '';
   if (s) return s;
   if (['stats', 'recent', 'exceptions'].includes(rawTab.value)) return 'runs';
@@ -148,6 +156,8 @@ const tab = computed({
   set: (v) => navigate({
     ...route.query,
     ...RESET,
+    ...(activeId.value ? { event: activeId.value } : {}),
+    mode: undefined,
     view: route.query.view,
     sub: ['stats', 'recent', 'exceptions'].includes(v) ? 'runs' : undefined,
     tab: v === 'payload' ? undefined : v,
@@ -276,15 +286,17 @@ const openChange = (name: string, isNew = false) => {
 };
 
 const pick = (id: string) => de.guard(() => navigate({
-  ...route.query, ...RESET, sub: undefined, tab: undefined, rview: undefined, drawer: undefined, drawer2: undefined, event: id,
+  ...route.query, ...RESET, mode: undefined, sub: undefined, tab: undefined, rview: undefined, drawer: undefined, drawer2: undefined, event: id,
 }, true));
 const toCatalog = () => de.guard(() => navigate({
-  ...route.query, ...RESET, sub: undefined, tab: undefined, rview: undefined, event: undefined,
+  ...route.query, ...RESET, mode: 'list', sub: undefined, tab: undefined, rview: undefined,
 }, true));
 const openSub = (name?: 'edit' | 'runs', extra: Record<string, string | undefined> = {}) => {
   if (!name) simulationOpen.value = false;
   return navigate({
     ...route.query,
+    ...(activeId.value ? { event: activeId.value } : {}),
+    mode: undefined,
     sub: name || undefined,
     tab: name ? undefined : (['stats', 'recent', 'exceptions'].includes(rawTab.value) ? undefined : route.query.tab),
     rview: name === 'runs' ? extra.rview : undefined,
@@ -334,7 +346,7 @@ const editInitScope = ref('');
 const editSaving = ref(false);
 const editRowKeys = new WeakMap<object, number>();
 let nextEditRowKey = 1;
-const editRowKey = (row: object) => {
+const editRowKey = <T extends object>(row: T) => {
   if (!editRowKeys.has(row)) editRowKeys.set(row, nextEditRowKey++);
   return editRowKeys.get(row)!;
 };
@@ -710,6 +722,16 @@ const catalogColumns = [
   { title: '状态', key: 'status', width: 130 },
 ];
 const customCatalogRow = (record: EventTypeRow) => ({ onClick: () => pick(record.id), class: 'et-click-row' });
+const switcherItems = computed<EntitySwitcherItem[]>(() => list.value.map((row) => ({
+  id: row.id,
+  name: row.name,
+  group: row.source || '事件',
+  countText: row.object || undefined,
+  statusText: row.status || '已发布',
+  statusTone: statusTone(row.status || '已发布'),
+})));
+const switcherSource = computed({ get: () => source.value === '全部' ? '' : source.value, set: (v: string) => { source.value = v || '全部'; } });
+const switcherSourceOptions = computed(() => [{ value: '', label: '全部' }, ...sources.value.filter(s => s !== '全部').map(s => ({ value: s, label: s }))]);
 
 useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value || createOpen.value || dirty.value || editSubDirty.value || isDraft.value);
 </script>
@@ -719,13 +741,20 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
   <NewActionEventForm v-if="real" :assistant-draft="assistantDraft" v-model:open="createOpen" kind="event" :options="createOptions" :row-forms="createForms" @saved="onCreated" />
 
   <template v-if="!createOpen">
-    <!-- 第 1 级：事件目录 -->
-    <CatalogPage v-if="!selected" title="事件类型">
+    <Teleport v-if="extraMounted && sub !== 'edit' && sub !== 'runs'" to="#page-extra">
+      <a-tooltip :title="!real ? '需要真实接口' : readonly ? reason : ''">
+        <a-button :disabled="readonly || !real" @click="openChange('新建事件类型', true)">新建事件类型</a-button>
+      </a-tooltip>
+    </Teleport>
+
+    <!-- 第 1 级：事件目录（仅 ?mode=list 或空库时展示） -->
+    <CatalogPage v-if="listMode || !activeId" title="事件类型">
       <template #filters>
         <a-select v-if="sources.length > 1" v-model:value="source" :options="sources.map((g) => ({ value: g, label: g === '全部' ? '全部来源' : g }))" class="et-src-sel" />
         <a-input-search v-model:value="kw" placeholder="搜索事件名称..." allow-clear class="et-search-input" />
       </template>
       <template #actions>
+        <a-button v-if="activeId" @click="pick(activeId)">返回事件详情</a-button>
         <a-tooltip :title="!real ? '需要真实接口' : readonly ? reason : ''">
           <a-button type="primary" :disabled="readonly || !real" @click="openChange('新建事件类型', true)">新建事件类型</a-button>
         </a-tooltip>
@@ -925,10 +954,45 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
       </div>
     </SubPage>
 
-    <!-- 第 2 级：事件详情页 -->
-    <DetailPage v-else v-model:tab="tab" :title="cur.name || selected" back-label="事件类型" :tabs="detailTabs" @back="toCatalog">
+    <!-- 第 2 级：事件详情页（直达双层层次卡片 + 弹出切换） -->
+    <DetailPage v-else v-model:tab="tab" :title="cur.name || activeId" :tabs="detailTabs" :seed="cur.source || activeId">
+      <template v-if="isDraft && bannerDraft" #banner>
+        <DraftBanner :draft="bannerDraft" @submit="de.submit()" @discard="onDiscard()" />
+      </template>
+
+      <template #switcher>
+        <EntitySwitcher
+          :current-name="cur.name || activeId"
+          :active-id="activeId"
+          :current-group="cur.source"
+          :items="switcherItems"
+          :loading="listLoading || (real && !snapshotReady())"
+          :total="listTotal"
+          :page="lpage"
+          :size="listSize"
+          :kw="kw"
+          :group-filter="switcherSource"
+          :group-options="switcherSourceOptions"
+          search-placeholder="搜索事件名称..."
+          empty-text="没有匹配的事件类型"
+          aria-label="切换事件类型"
+          unit="个"
+          list-label="查看目录"
+          @pick="pick"
+          @update:kw="kw = $event"
+          @update:group-filter="switcherSource = $event"
+          @update:page="lpage = $event"
+          @update:size="listSize = $event"
+          @back-to-list="toCatalog"
+        >
+          <template #footer>
+            <a-button type="primary" size="small" :disabled="readonly || !real" @click="openChange('新建事件类型', true)">新建事件</a-button>
+          </template>
+        </EntitySwitcher>
+      </template>
+
       <template #status>
-        <span v-if="cur.desc" class="et-title-desc" :title="cur.desc">{{ cur.desc }}</span>
+        <span v-if="cur.source" class="et-src-chip">{{ cur.source }}</span>
         <StatusDot :tone="statusTone(cur.status || '已发布')" :text="cur.status || '已发布'" />
       </template>
 
@@ -948,8 +1012,11 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
         <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
       </template>
 
+      <template v-if="cur.desc" #description>
+        <p class="et-hero-desc">{{ cur.desc }}</p>
+      </template>
+
       <template #meta>
-        <DraftBanner v-if="isDraft && bannerDraft" :draft="bannerDraft" class="et-draft-banner" @submit="de.submit()" @discard="onDiscard()" />
         <div class="et-fact-bar">
           <span v-for="[label, value] in headerFacts" :key="label" class="et-fact-item">
             <span class="et-fact-label">{{ label }}：</span><span class="et-fact-val" :title="value">{{ value }}</span>
@@ -971,7 +1038,7 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
                 <template v-if="column.key === 'name'">
                   <span class="et-row-title">{{ record.name }}</span><span v-if="record._env" class="et-muted"> · 信封</span>
                 </template>
-                <template v-else-if="column.key === 'type'"><span class="c-2">{{ formatFieldType(record.type) }}</span></template>
+                <template v-else-if="column.key === 'type'"><TypeBadge :type="record.type" :text="formatFieldType(record.type)" /></template>
                 <template v-else-if="column.key === 'required'">{{ record.required ? '是' : '否' }}</template>
               </template>
             </a-table>
@@ -1046,6 +1113,11 @@ useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value 
 .et-src-sel { width: 150px; }
 .et-search-input { width: 220px; }
 .et-row-title { color: var(--text-1); font-weight: 500; }
+.et-src-chip {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
+  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
+}
+.et-hero-desc { margin: 0 0 0 48px; color: var(--text-2); font-size: var(--font-body); line-height: 1.6; }
 :deep(.et-click-row) { cursor: pointer; }
 .et-inline-alert { margin: 12px 24px 0; }
 .et-title-desc { min-width: 0; max-width: 440px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--font-body); font-weight: 400; }

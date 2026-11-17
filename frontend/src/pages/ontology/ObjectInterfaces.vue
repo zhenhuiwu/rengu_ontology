@@ -4,10 +4,12 @@ import Disclosure from '@/components/Disclosure.vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
+import TypeBadge from '@/components/TypeBadge.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { message } from 'ant-design-vue';
 import {
@@ -49,10 +51,16 @@ const mayManage = ref(false);
 const readonly = computed(() => read.readonly.value || !mayManage.value || preview.level('object-types') !== 'manage');
 const tab = computed({
   get: () => (typeof route.query.tab === 'string' && ['properties', 'implementations', 'rules', 'data'].includes(route.query.tab) ? route.query.tab : 'properties'),
-  set: (v: string) => navigate({ ...route.query, tab: v === 'properties' ? undefined : v }),
+  set: (v: string) => navigate({ ...route.query, ...(activeId.value ? { interface: activeId.value } : {}), tab: v === 'properties' ? undefined : v }),
 });
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+const listMode = computed(() => route.query.mode === 'list');
 const firstId = ref('');
 const selected = computed(() => (typeof route.query.interface === 'string' ? route.query.interface : ''));
+const activeId = computed(() => selected.value || (!listMode.value ? firstId.value : ''));
 const kw = ref('');
 const page = ref(1);
 const total = ref(0);
@@ -121,7 +129,7 @@ const quickPropError = ref('');
 const quickProp = reactive({ id: '', name: '', type: 'string', unit: '', description: '' });
 const quickPropValid = computed(() => /^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/.test(quickProp.id) && !!quickProp.name.trim());
 
-const context = () => `${staticContextKey()}:interfaces:${selected.value}`;
+const context = () => `${staticContextKey()}:interfaces:${activeId.value}`;
 const valid = computed(
   () => /^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/.test(form.value.id)
     && !!form.value.name.trim()
@@ -163,14 +171,14 @@ async function loadLibraryTotal() {
 }
 
 async function loadDetail() {
-  const seq = ++detailSequence, key = context();
+  const seq = ++detailSequence, key = context(), id = activeId.value;
   definition.value = undefined;
   detailError.value = '';
   detailLoading.value = false;
-  if (!selected.value) return;
+  if (!id) return;
   detailLoading.value = true;
   try {
-    const row = await getInterface(selected.value);
+    const row = await getInterface(id);
     if (seq === detailSequence && key === context()) definition.value = row;
   } catch (e) {
     if (seq === detailSequence && key === context()) detailError.value = e instanceof Error ? e.message : String(e);
@@ -218,10 +226,21 @@ onBeforeUnmount(() => {
 });
 
 function pick(id: string) {
-  void navigate({ ...route.query, interface: id, tab: undefined }, true);
+  void navigate({ ...route.query, mode: undefined, interface: id, tab: undefined }, true);
 }
 function toCatalog() {
-  void navigate({ ...route.query, interface: undefined, tab: undefined }, true);
+  void navigate({ ...route.query, mode: 'list', tab: undefined }, true);
+}
+const switcherItems = computed<EntitySwitcherItem[]>(() => interfaces.value.map((row) => ({
+  id: row.id,
+  name: row.name,
+  countText: row.properties?.length ? `${row.properties.length} 属性` : undefined,
+})));
+function catalogRowProps(record: { id: string }) {
+  return { onClick: () => pick(record.id), class: 'oi-click-row' };
+}
+function pickSharedProp(v: string) {
+  form.value.properties.push({ propertyId: v, required: false });
 }
 
 async function editDefinition(row?: InterfaceDefinition) {
@@ -468,7 +487,7 @@ function onMoreSelect(key: string) {
           </div>
           <a-select :value="undefined" class="oi-picker" show-search option-filter-prop="label" :loading="choiceLoading"
             :disabled="choiceLoading || busy" :options="availableProperties" placeholder="从共享属性库选择并加入接口"
-            @change="(v: any) => form.properties.push({ propertyId: v, required: false })" />
+            @change="pickSharedProp" />
           <p v-if="!form.properties.length && !choiceLoading" class="c-3 oi-empty-note">尚未加入属性，可从上方选择已有共享属性或新建。</p>
           <div v-for="(row, index) in selectedProperties" :key="row.propertyId" class="oi-prop-row">
             <div class="oi-prop-info">
@@ -508,12 +527,18 @@ function onMoreSelect(key: string) {
   </SubPage>
 
   <template v-else-if="!libraryOpen">
-    <!-- 第 1 级：对象接口目录 -->
-    <CatalogPage v-if="!selected" title="对象接口">
+    <Teleport v-if="extraMounted" to="#page-extra">
+      <a-button @click="libraryOpen = true">共享属性库</a-button>
+      <a-button :disabled="readonly" @click="editDefinition()">新建接口</a-button>
+    </Teleport>
+
+    <!-- 第 1 级：对象接口目录（仅 ?mode=list 或空库时展示） -->
+    <CatalogPage v-if="listMode || !activeId" title="对象接口">
       <template #filters>
         <a-input-search v-model:value="kw" placeholder="搜索接口名称..." allow-clear class="oi-search" />
       </template>
       <template #actions>
+        <a-button v-if="activeId" @click="pick(activeId)">返回接口详情</a-button>
         <a-button @click="libraryOpen = true">共享属性库</a-button>
         <a-button type="primary" :disabled="readonly" @click="editDefinition()">新建接口</a-button>
       </template>
@@ -521,7 +546,7 @@ function onMoreSelect(key: string) {
       <a-alert v-if="error" type="error" show-icon :message="error" class="oi-inline-alert" />
       <div ref="viewport" class="paged-scroll">
         <a-table :columns="catalogColumns" :data-source="interfaces" :loading="loading" :pagination="false" row-key="id" size="middle"
-          :custom-row="(record: any) => ({ onClick: () => pick(record.id), class: 'oi-click-row' })">
+          :custom-row="catalogRowProps">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'name'"><span class="oi-row-title">{{ record.name }}</span></template>
             <template v-else-if="column.key === 'description'"><span class="c-2">{{ record.description || '—' }}</span></template>
@@ -535,14 +560,47 @@ function onMoreSelect(key: string) {
       </template>
     </CatalogPage>
 
-    <!-- 第 2 级：对象接口详情 -->
-    <DetailPage v-else v-model:tab="tab" :title="definition?.name || selected" back-label="对象接口" :tabs="detailTabs" @back="toCatalog">
-      <template #status>
-        <span v-if="definition?.description" class="oi-title-desc" :title="definition.description">{{ definition.description }}</span>
+    <!-- 第 2 级：对象接口详情（直达双层层次卡片 + 弹出切换） -->
+    <DetailPage v-else v-model:tab="tab" :title="definition?.name || activeId" :tabs="detailTabs" :seed="activeId">
+      <template #switcher>
+        <EntitySwitcher
+          :current-name="definition?.name || activeId"
+          :active-id="activeId"
+          :items="switcherItems"
+          :loading="loading"
+          :total="total"
+          :page="page"
+          :size="adaptive.size.value"
+          :kw="kw"
+          search-placeholder="搜索接口名称..."
+          empty-text="没有匹配的对象接口"
+          aria-label="切换对象接口"
+          unit="个"
+          list-label="查看目录"
+          @pick="pick"
+          @update:kw="kw = $event"
+          @update:page="page = $event"
+          @update:size="adaptive.size.value = $event"
+          @back-to-list="toCatalog"
+        >
+          <template #footer>
+            <a-button size="small" @click="libraryOpen = true">共享属性库</a-button>
+            <a-button type="primary" size="small" :disabled="readonly" @click="editDefinition()">新建接口</a-button>
+          </template>
+        </EntitySwitcher>
       </template>
+
+      <template v-if="definition?.resolvedProperties?.length" #status>
+        <span class="oi-chip">{{ definition.resolvedProperties.length }} 个属性</span>
+      </template>
+
       <template #actions>
-        <a-button :disabled="readonly || busy || !definition" @click="definition && editDefinition(definition)">编辑接口</a-button>
+        <a-button type="primary" :disabled="readonly || busy || !definition" @click="definition && editDefinition(definition)">编辑接口</a-button>
         <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+      </template>
+
+      <template v-if="definition?.description" #description>
+        <p class="oi-hero-desc">{{ definition.description }}</p>
       </template>
 
       <a-spin v-if="detailLoading" class="oi-center-pad" />
@@ -554,8 +612,8 @@ function onMoreSelect(key: string) {
           <div ref="propertyViewport" class="paged-scroll">
             <a-table size="middle" :pagination="false" row-key="id" :data-source="definition.resolvedProperties.slice((propertyPage - 1) * propertyPaging.size.value, propertyPage * propertyPaging.size.value)" :columns="fitColumns(propColumns)" table-layout="fixed">
               <template #bodyCell="{ column, record }">
-                <span v-if="column.key === 'type'">{{ propertyTypeLabel(record.type) }}</span>
-                <span v-else-if="column.key === 'required'">{{ record.required ? '是' : '否' }}</span>
+                <TypeBadge v-if="column.key === 'type'" :type="record.type" :text="propertyTypeLabel(record.type)" />
+                <span v-else-if="column.key === 'required'" class="oi-req-chip">{{ record.required ? '必须' : '可选' }}</span>
               </template>
             </a-table>
           </div>
@@ -577,6 +635,11 @@ function onMoreSelect(key: string) {
 <style scoped>
 .oi-search { width: 220px; }
 .oi-row-title { color: var(--text-1); font-weight: 500; }
+.oi-chip, .oi-req-chip {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
+  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
+}
+.oi-hero-desc { margin: 0 0 0 48px; color: var(--text-2); font-size: var(--font-body); line-height: 1.6; }
 :deep(.oi-click-row) { cursor: pointer; }
 .oi-inline-alert { margin: 12px 24px 0; }
 .oi-alert { margin-bottom: 12px; }

@@ -5,7 +5,7 @@
  *   第 2 级 详情页（?col=）：名称、所属对象与成员方式、批量流程/编辑集合 + 更多菜单、平铺页签（筛选规则 / 成员预览）。
  *   第 3 级 子界面：新建对象集合、编辑对象集合（替代原 820px 弹窗与底栏保存条）。
  */
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { message } from 'ant-design-vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
@@ -14,6 +14,7 @@ import CollectionFilterEditor from '@/components/CollectionFilterEditor.vue';
 import DeliveryError from '@/components/DeliveryError.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
 import AutomationDrawer from './parts/AutomationDrawer.vue';
 import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
@@ -81,8 +82,14 @@ const page = ref(1);
 const pageSize = ref(DEFAULT_PAGE_SIZE);
 const total = ref(0);
 
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+const listMode = computed(() => route.query.mode === 'list');
 const selectedId = computed(() => q('col'));
-const selected = computed(() => selectedId.value ? sets.value.find((item) => item.id === selectedId.value) ?? null : null);
+const activeId = computed(() => selectedId.value || (!listMode.value ? (sets.value[0]?.id || '') : ''));
+const selected = computed(() => activeId.value ? sets.value.find((item) => item.id === activeId.value) ?? null : null);
 const detailTab = ref<'definition' | 'members'>('definition');
 const editing = ref(false);
 
@@ -191,13 +198,19 @@ watch(
 async function selectItem(item: Collection) {
   if (editDirty.value && !(await confirmDiscard())) return;
   editing.value = false;
-  void setQuery({ col: item.id }, true);
+  void setQuery({ mode: undefined, col: item.id }, true);
+}
+
+async function pickCollection(id: string) {
+  if (editDirty.value && !(await confirmDiscard())) return;
+  editing.value = false;
+  void setQuery({ mode: undefined, col: id }, true);
 }
 
 async function toCatalog() {
   if (editDirty.value && !(await confirmDiscard())) return;
   editing.value = false;
-  void setQuery({ col: undefined }, true);
+  void setQuery({ mode: 'list' }, true);
 }
 
 async function loadList() {
@@ -418,6 +431,13 @@ function onMoreSelect(key: string) {
   if (key === 'delete' && selected.value) { void removeCollection(selected.value); }
 }
 
+const switcherItems = computed<EntitySwitcherItem[]>(() => sets.value.map((item) => ({
+  id: item.id,
+  name: item.name,
+  group: objectName(item.objectType),
+  countText: item.definition.mode === 'fixed' ? '固定编号' : '动态筛选',
+})));
+
 const filterEntries = computed(() => Object.entries(selected.value?.definition.query?.filters || {}));
 </script>
 
@@ -479,42 +499,81 @@ const filterEntries = computed(() => Object.entries(selected.value?.definition.q
     </div>
   </SubPage>
 
-  <!-- 第 1 级：对象集合目录 -->
-  <CatalogPage v-else-if="!selectedId" title="对象集合">
-    <template #filters>
-      <a-input-search v-model:value="searchInput" allow-clear placeholder="搜索集合名称..." aria-label="搜索集合名称" class="oc-search" @search="onSearch" />
-    </template>
-    <template #actions>
-      <a-button type="primary" :disabled="readonly || !api.isReal()" @click="openCreate">新建集合</a-button>
-    </template>
+  <template v-else>
+    <Teleport v-if="extraMounted" to="#page-extra">
+      <a-button :disabled="readonly || !api.isReal()" @click="openCreate">新建集合</a-button>
+    </Teleport>
 
-    <a-alert v-if="mockNotice" type="info" show-icon :message="mockNotice" class="oc-inline-alert" />
-    <DeliveryError v-else-if="error" :message="error" :details="errorDetails" class="oc-inline-alert" @close="clearError" />
-
-    <a-table :columns="catalogColumns" :data-source="sets" :loading="loading" :pagination="false" row-key="id" size="middle"
-      :custom-row="customCatalogRow">
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'name'"><span class="oc-row-title">{{ record.name }}</span></template>
-        <template v-else-if="column.key === 'objectType'"><span class="c-2">{{ objectName(record.objectType) }}</span></template>
-        <template v-else-if="column.key === 'mode'"><span class="c-2">{{ record.definition.mode === 'fixed' ? '固定编号' : '动态筛选' }}</span></template>
+    <!-- 第 1 级：对象集合目录（仅 ?mode=list 或空库时展示） -->
+    <CatalogPage v-if="listMode || !activeId" title="对象集合">
+      <template #filters>
+        <a-input-search v-model:value="searchInput" allow-clear placeholder="搜索集合名称..." aria-label="搜索集合名称" class="oc-search" @search="onSearch" />
       </template>
-    </a-table>
+      <template #actions>
+        <a-button v-if="activeId" @click="pickCollection(activeId)">返回集合详情</a-button>
+        <a-button type="primary" :disabled="readonly || !api.isReal()" @click="openCreate">新建集合</a-button>
+      </template>
 
-    <template #footer>
-      <AppPagination v-model:page="page" v-model:size="pageSize" :total="total" unit="个" :empty="false" />
-    </template>
-  </CatalogPage>
+      <a-alert v-if="mockNotice" type="info" show-icon :message="mockNotice" class="oc-inline-alert" />
+      <DeliveryError v-else-if="error" :message="error" :details="errorDetails" class="oc-inline-alert" @close="clearError" />
 
-  <!-- 第 2 级：集合详情 -->
-  <DetailPage v-else v-model:tab="detailTab" :title="selected?.name || selectedId" back-label="对象集合" :tabs="detailTabs" @back="toCatalog">
-    <template #actions>
-      <a-button :disabled="readonly || busy || !api.isReal() || !selected"
-        @click="selected && (automationCollection = { id: selected.id, name: selected.name, version: selected.lockVersion }, automationOpen = true)">
-        批量流程
-      </a-button>
-      <a-button :disabled="readonly || busy || !api.isReal() || !selected" @click="beginEdit">编辑集合</a-button>
-      <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
-    </template>
+      <a-table :columns="catalogColumns" :data-source="sets" :loading="loading" :pagination="false" row-key="id" size="middle"
+        :custom-row="customCatalogRow">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'"><span class="oc-row-title">{{ record.name }}</span></template>
+          <template v-else-if="column.key === 'objectType'"><span class="c-2">{{ objectName(record.objectType) }}</span></template>
+          <template v-else-if="column.key === 'mode'"><span class="c-2">{{ record.definition.mode === 'fixed' ? '固定编号' : '动态筛选' }}</span></template>
+        </template>
+      </a-table>
+
+      <template #footer>
+        <AppPagination v-model:page="page" v-model:size="pageSize" :total="total" unit="个" :empty="false" />
+      </template>
+    </CatalogPage>
+
+    <!-- 第 2 级：集合详情（直达双层层次卡片 + 弹出切换） -->
+    <DetailPage v-else v-model:tab="detailTab" :title="selected?.name || activeId" :tabs="detailTabs" :seed="selected?.objectType || activeId">
+      <template #switcher>
+        <EntitySwitcher
+          :current-name="selected?.name || activeId"
+          :active-id="activeId"
+          :current-group="selected ? objectName(selected.objectType) : ''"
+          :items="switcherItems"
+          :loading="loading"
+          :total="total"
+          :page="page"
+          :size="pageSize"
+          :kw="kw"
+          search-placeholder="搜索集合名称..."
+          empty-text="没有匹配的对象集合"
+          aria-label="切换对象集合"
+          unit="个"
+          list-label="查看目录"
+          @pick="pickCollection"
+          @update:kw="searchInput = $event; onSearch($event)"
+          @update:page="page = $event"
+          @update:size="pageSize = $event"
+          @back-to-list="toCatalog"
+        >
+          <template #footer>
+            <a-button type="primary" size="small" :disabled="readonly || !api.isReal()" @click="openCreate">新建集合</a-button>
+          </template>
+        </EntitySwitcher>
+      </template>
+
+      <template v-if="selected" #status>
+        <span class="oc-chip">{{ objectName(selected.objectType) }}</span>
+        <span class="oc-chip">{{ selected.definition.mode === 'fixed' ? '固定编号' : '动态筛选' }}</span>
+      </template>
+
+      <template #actions>
+        <a-button :disabled="readonly || busy || !api.isReal() || !selected"
+          @click="selected && (automationCollection = { id: selected.id, name: selected.name, version: selected.lockVersion }, automationOpen = true)">
+          批量流程
+        </a-button>
+        <a-button type="primary" :disabled="readonly || busy || !api.isReal() || !selected" @click="beginEdit">编辑集合</a-button>
+        <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+      </template>
 
     <template #meta>
       <div v-if="selected" class="oc-fact-bar">
@@ -569,15 +628,20 @@ const filterEntries = computed(() => Object.entries(selected.value?.definition.q
         :pagination="false" :locale="{ emptyText: '当前筛选条件下暂无符合成员' }" />
     </div>
 
-    <template v-if="selected && detailTab === 'members'" #footer>
-      <AppPagination v-model:page="rowsPage" v-model:size="rowsSize" :total="rows?.total || 0" :empty="false" unit="条" />
-    </template>
-  </DetailPage>
+      <template v-if="selected && detailTab === 'members'" #footer>
+        <AppPagination v-model:page="rowsPage" v-model:size="rowsSize" :total="rows?.total || 0" :empty="false" unit="条" />
+      </template>
+    </DetailPage>
+  </template>
 </template>
 
 <style scoped>
 .oc-search { width: 220px; }
 .oc-row-title { color: var(--text-1); font-weight: 500; }
+.oc-chip {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
+  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
+}
 :deep(.oc-click-row) { cursor: pointer; }
 .oc-inline-alert { margin: 12px 24px 0; }
 .oc-empty-pad { padding: 20px 24px; }

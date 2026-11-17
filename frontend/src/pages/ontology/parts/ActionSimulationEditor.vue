@@ -53,9 +53,10 @@ function effectSchema(item: Effect): FunctionSchema {
 function effectSourceKind(item: Effect) {
   return item.source.function ? 'function' : item.source.param !== undefined ? 'param' : item.source.value === null ? 'null' : 'value';
 }
-function changeEffectSource(item: Effect, value: string) {
+function changeEffectSource(item: Effect, value: unknown) {
   const s = effectSchema(item);
-  item.source = value === 'param' ? { param: '' } : { value: value === 'null' ? null : s.type === 'number' ? 0 : s.type === 'boolean' ? false : '' };
+  const v = String(value ?? 'value');
+  item.source = v === 'param' ? { param: '' } : { value: v === 'null' ? null : s.type === 'number' ? 0 : s.type === 'boolean' ? false : '' };
 }
 function createEffect(outcome: Outcome): Effect {
   outcome.unchanged = false;
@@ -197,10 +198,10 @@ defineExpose({ dirty, validateSimulation, buildSimulationRow, reload, removeCont
           <a-button v-if="original" danger type="link" size="small" :disabled="busy || loading || disabled || lockVersion === undefined" @click="removeContract">移除合同</a-button>
         </div>
         <div class="simulation-grid">
-          <a-form-item label="最短耗时（秒）"><a-input-number :value="form.minDurationSeconds" :min="0" :max="604800" :precision="0" @update:value="value => setDuration('minDurationSeconds', value)" /></a-form-item>
-          <a-form-item label="最长耗时（秒，0 为未建模）"><a-input-number :value="form.maxDurationSeconds" :min="0" :max="604800" :precision="0" @update:value="value => setDuration('maxDurationSeconds', value)" /></a-form-item>
-          <a-form-item label="最早开始时间"><a-date-picker :value="form.notBefore ? dayjs(form.notBefore) : null" show-time format="YYYY-MM-DD HH:mm:ss" @change="value => dateChanged(value, 'notBefore')" /></a-form-item>
-          <a-form-item label="最晚完成时间"><a-date-picker :value="form.deadline ? dayjs(form.deadline) : null" show-time format="YYYY-MM-DD HH:mm:ss" @change="value => dateChanged(value, 'deadline')" /></a-form-item>
+          <a-form-item label="最短耗时（秒）"><a-input-number :value="form.minDurationSeconds" :min="0" :max="604800" :precision="0" @update:value="setDuration('minDurationSeconds', $event)" /></a-form-item>
+          <a-form-item label="最长耗时（秒，0 为未建模）"><a-input-number :value="form.maxDurationSeconds" :min="0" :max="604800" :precision="0" @update:value="setDuration('maxDurationSeconds', $event)" /></a-form-item>
+          <a-form-item label="最早开始时间"><a-date-picker :value="form.notBefore ? dayjs(form.notBefore) : null" show-time format="YYYY-MM-DD HH:mm:ss" @change="dateChanged($event, 'notBefore')" /></a-form-item>
+          <a-form-item label="最晚完成时间"><a-date-picker :value="form.deadline ? dayjs(form.deadline) : null" show-time format="YYYY-MM-DD HH:mm:ss" @change="dateChanged($event, 'deadline')" /></a-form-item>
         </div>
 
         <div class="sim-subhead sim-outcomes-head">
@@ -236,7 +237,7 @@ defineExpose({ dirty, validateSimulation, buildSimulationRow, reload, removeCont
             <template #cell-sourceKind="{ row }">
               <a-select :value="effectSourceKind(row)" :disabled="disabled || busy || loading"
                 :options="[{ value: 'value', label: '固定值' }, { value: 'param', label: '动作参数' }, { value: 'null', label: '空值' }, ...(effectSourceKind(row) === 'function' ? [{ value: 'function', label: '原已绑定函数' }] : [])]"
-                @change="val => changeEffectSource(row, val)" />
+                @change="changeEffectSource(row, $event)" />
             </template>
             <template #cell-value="{ row }">
               <a-select v-if="effectSourceKind(row) === 'param'" v-model:value="row.source.param" placeholder="选择参数"

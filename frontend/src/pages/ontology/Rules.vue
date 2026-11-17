@@ -11,7 +11,9 @@ import Disclosure from '@/components/Disclosure.vue';
 import StatusDot, { type StatusTone } from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
 import SubPage from '@/components/layout/SubPage.vue';
+import { UnorderedListOutlined } from '@ant-design/icons-vue';
 import { useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import AutomationDrawer from './parts/AutomationDrawer.vue';
 import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
@@ -130,8 +132,17 @@ watch([kw, trig, stf, listSize], () => { lpage.value = 1; });
 const list = computed<RuleDef[]>(() => (live.value ? remote.items : paginate(filtered.value, { page: lpage.value, size: listSize.value }).items));
 const listTotal = computed(() => (live.value ? remote.total : filtered.value.length));
 
-/* 默认落地目录页，不再自动选中第一条规则 */
-const realId = computed(() => q('rule'));
+/* 默认直接展示第一条规则详情（空库或 ?mode=list 进入全宽目录） */
+const firstId = ref('');
+const extraMounted = ref(false);
+onMounted(() => {
+  extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
+});
+const listMode = computed(() => q('mode') === 'list');
+const returnId = computed(() => q('rule') || firstId.value || (!live.value ? RULE_DEFS[0]?.id ?? '' : ''));
+const realId = computed(() =>
+  q('rule') || (!listMode.value && q('sub') !== 'automation' ? (firstId.value || (!live.value ? RULE_DEFS[0]?.id ?? '' : '')) : ''),
+);
 const base = computed<RuleDef>(() => {
   if (!realId.value) return EMPTY_RULE;
   if (!live.value) return RULE_DEFS.find((r) => r.id === realId.value) ?? EMPTY_RULE;
@@ -151,11 +162,11 @@ const automationOpen = computed({
 
 const pick = (id: string) => {
   replayOpen.value = false;
-  return navigate({ ...route.query, ...RESET, tab: undefined, rule: id }, true);
+  return navigate({ ...route.query, ...RESET, mode: undefined, tab: undefined, rule: id }, true);
 };
 const toCatalog = () => {
   replayOpen.value = false;
-  return navigate({ ...route.query, ...RESET, tab: undefined, rule: undefined }, true);
+  return navigate({ ...route.query, ...RESET, mode: 'list', tab: undefined, rule: undefined }, true);
 };
 
 const TABS = ['cond', 'trigger', 'action', 'runs'];
@@ -169,12 +180,12 @@ const tab = computed({
     if (t === 'runs' && (!live.value || rule.value.trigger.kind !== '定时')) return 'cond';
     return t;
   },
-  set: (v) => navigate({ ...route.query, ...RESET, view: route.query.view, tab: v === 'cond' ? undefined : v }),
+  set: (v) => navigate({ ...route.query, ...RESET, ...(realId.value ? { rule: realId.value } : {}), mode: undefined, view: route.query.view, tab: v === 'cond' ? undefined : v }),
 });
 
 function openReplay(ver?: 'cur' | 'draft') {
   replayOpen.value = true;
-  void setQ({ sub: 'replay', ...(ver ? { rver: ver === 'cur' ? undefined : ver, run: undefined, rpage: undefined } : {}) }, true);
+  void setQ({ ...(realId.value ? { rule: realId.value } : {}), mode: undefined, sub: 'replay', ...(ver ? { rver: ver === 'cur' ? undefined : ver, run: undefined, rpage: undefined } : {}) }, true);
 }
 function closeReplay() {
   if (running.value) return;
@@ -208,7 +219,7 @@ async function onChangeOk(opts: { join?: string; title?: string; desc?: string }
   if (interfaceOrigin.value && changeTarget.value !== NEW_RULE) return;
   if (!REAL_API) {
     start(opts);
-    void setQ({ view: 'draft', sub: 'edit' }, true);
+    void setQ({ ...(realId.value ? { rule: realId.value } : {}), mode: undefined, view: 'draft', sub: 'edit' }, true);
     return;
   }
   if (changeTarget.value === NEW_RULE) { await newRule(opts); return; }
@@ -220,7 +231,7 @@ async function onChangeOk(opts: { join?: string; title?: string; desc?: string }
   try {
     await openRuleDraft(id, cr);
     if (realId.value === id) await loadDetail();
-    void setQ({ view: 'draft', sub: 'edit' }, true);
+    void setQ({ ...(realId.value ? { rule: realId.value } : {}), mode: undefined, view: 'draft', sub: 'edit' }, true);
   } catch (e) {
     cancel(cr);
     if (CR_WRITE) {
@@ -338,7 +349,7 @@ const hasUnsavedEdits = computed(() => {
 async function closeEditSub() {
   if (savingDraft.value) return;
   if (hasUnsavedEdits.value) {
-    const ok = await confirm.ask({ title: '离开规则编辑', target: rule.value.name || base.value.id, okText: '放弃未保存改动', cancelText: '继续编辑', danger: true, impact: '未点击保存的改动将会丢失。' });
+    const ok = await confirm.ask({ title: '离开规则编辑', target: rule.value.name || base.value.id, okText: '放弃未保存改动', danger: true, impact: '未点击保存的改动将会丢失。' });
     if (!ok) return;
     delete edits[base.value.id];
   }
@@ -646,6 +657,7 @@ async function loadList() {
     const r = await listRules({ trigger: trig.value, status: stf.value, kw: kw.value, page: lpage.value, size: listSize.value });
     if (mounted && seq === listSeq && ctx === dynamicContextKey()) {
       remote.items = r.items; remote.total = r.total;
+      if (r.items[0]?.id && !firstId.value) firstId.value = r.items[0].id;
       if (r.page && r.page !== lpage.value) lpage.value = r.page;
     }
   } catch (e) { if (mounted && seq === listSeq && ctx === dynamicContextKey()) { remote.items = []; readFail(e); } }
@@ -666,6 +678,7 @@ const loadOverview = guard(() => realId.value, () => listRuleHits(realId.value, 
 if (live.value) {
   watch(dynamicContextKey, () => {
     assistantNew.value = null; assistantPending.value = null;
+    firstId.value = '';
     for (const id of Object.keys(assistantNotes)) delete assistantNotes[id];
     ++listSeq; ++replaySeq;
     for (const id of Object.keys(edits)) delete edits[id];
@@ -689,6 +702,7 @@ const deletion = useDefinitionDelete('rule', {
   context: dynamicContextKey,
   afterDelete: async (id, current) => {
     ++definitionSeq; delete edits[id];
+    if (firstId.value === id) firstId.value = '';
     remote.items = remote.items.filter(item => item.id !== id); remote.detail = null;
     remote.replay = null;
     await setQ({ rule: undefined, sub: undefined, view: undefined, hit: undefined });
@@ -697,11 +711,13 @@ const deletion = useDefinitionDelete('rule', {
 });
 
 const catalogColumns = [
-  { title: '规则名称', key: 'name', ellipsis: true },
-  { title: '适用对象', key: 'objKind', width: 160, ellipsis: true },
-  { title: '触发方式', key: 'trigger', width: 180, ellipsis: true },
-  { title: '命中处理', key: 'output', width: 160 },
-  { title: '状态', key: 'status', width: 130 },
+  { title: '规则名称', key: 'name', width: 220, ellipsis: true },
+  { title: '适用对象', key: 'objKind', width: 140, ellipsis: true },
+  { title: '触发方式', key: 'trigger', width: 170, ellipsis: true },
+  { title: '命中处理', key: 'output', width: 130 },
+  { title: '负责人', key: 'owner', width: 110, ellipsis: true },
+  { title: '备注', key: 'desc', ellipsis: true },
+  { title: '状态', key: 'status', width: 120 },
 ];
 const customCatalogRow = (record: RuleDef) => ({ onClick: () => void pick(record.id), class: 'ru-click-row' });
 
@@ -713,6 +729,17 @@ const headerFacts = computed(() => [
   ['近 7 天命中', `${fmtInt(hits7.value)} 次`],
   ['负责人', rule.value.owner || '—'],
 ]);
+const switcherItems = computed<EntitySwitcherItem[]>(() => list.value.map((r) => {
+  const st = ruleStatus(r);
+  return {
+    id: r.id,
+    name: r.name || '未命名规则',
+    group: objectKindLabel(r.objKind),
+    countText: r.trigger.kind,
+    statusText: st.text,
+    statusTone: statusTone(st.text),
+  };
+}));
 const detailTabs = computed<DetailTab[]>(() => [
   { key: 'cond', label: '条件', count: rule.value.conds.length || undefined },
   { key: 'trigger', label: '触发方式' },
@@ -776,17 +803,25 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 </script>
 
 <template>
+  <Teleport v-if="extraMounted && !editSubOpen && !replaySubOpen && !automationOpen" to="#page-extra">
+    <a-button v-if="!listMode && realId" @click="toCatalog">
+      <template #icon><UnorderedListOutlined /></template>
+      全部规则 ({{ listTotal }})
+    </a-button>
+  </Teleport>
+
   <!-- 第 3 级 C：自动化流程编排子界面 -->
   <AutomationDrawer v-if="automationOpen" v-model:open="automationOpen" />
 
-  <!-- 第 1 级：规则目录页 -->
-  <CatalogPage v-else-if="!realId" title="规则与自动化">
+  <!-- 第 1 级：规则目录页（?mode=list 或空库） -->
+  <CatalogPage v-else-if="listMode || !realId" title="规则与自动化">
     <template #filters>
       <a-select v-model:value="trig" :options="triggerMenuOptions" class="ru-sel" />
       <a-select v-model:value="stf" :options="STATUS_OPTS" class="ru-sel" />
       <a-input-search v-model:value="kw" placeholder="搜索规则名称..." allow-clear class="ru-kw" />
     </template>
     <template #actions>
+      <a-button v-if="listMode && returnId" @click="pick(returnId)">返回规则详情</a-button>
       <a-button @click="openBusinessConditions">业务条件</a-button>
       <a-button v-if="live" @click="automationOpen = true">自动化编排</a-button>
       <a-tooltip :title="reason">
@@ -801,6 +836,8 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
         <template v-else-if="column.key === 'objKind'"><span class="c-2">{{ objectKindLabel(record.objKind) }}</span></template>
         <template v-else-if="column.key === 'trigger'"><span class="c-2">{{ record.trigger.kind }}{{ record.trigger.text ? ` · ${record.trigger.text}` : '' }}</span></template>
         <template v-else-if="column.key === 'output'"><span class="c-2">{{ record.output === '告警' ? `${record.level}级告警` : '站内通知' }}</span></template>
+        <template v-else-if="column.key === 'owner'"><span class="c-2">{{ record.owner || '—' }}</span></template>
+        <template v-else-if="column.key === 'desc'"><span class="c-2" :title="record.desc">{{ record.desc || '—' }}</span></template>
         <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(ruleStatus(record).text)" :text="ruleStatus(record).text" /></template>
       </template>
     </a-table>
@@ -843,7 +880,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
               <span v-else>{{ record.field }}</span>
             </template>
             <template v-else-if="column.key === 'value'">
-              <a-input v-if="isDraft" :value="record.value" class="ru-th" @update:value="v => setMockThreshold(index, v)" />
+              <a-input v-if="isDraft" :value="record.value" class="ru-th" @update:value="setMockThreshold(index, $event)" />
               <span v-else class="num">{{ record.value }}</span>
             </template>
           </template>
@@ -888,11 +925,11 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
             <template v-else-if="column.key === 'from'">
               <div v-if="isDraft && stageEdit.enabled" class="ru-mapping-inputs" :class="{ 'ru-mapping-literal': record.from === '固定值' }">
                 <a-select :value="record.from || undefined" :aria-label="`${record.param}取值来源`" placeholder="选择取值来源" allow-clear
-                  :options="mappingSourceOptions(record.from, mappingSources)" @change="v => setRuleMapping(record.param, v)" />
+                  :options="mappingSourceOptions(record.from, mappingSources)" @change="setRuleMapping(record.param, $event)" />
                 <template v-if="record.from === '固定值'">
-                  <span v-if="record.type === '布尔'" class="switch-field"><a-switch :checked="record.value === true" :aria-label="`${record.param}固定值`" @update:checked="v => setLiteral(record.param, !!v)" /><span>{{ record.value === true ? '是' : '否' }}</span></span>
-                  <a-input-number v-else-if="numericLiteral(record.type)" :value="record.value" :precision="record.type === '整数' ? 0 : undefined" :aria-label="`${record.param}固定值`" @update:value="v => setLiteral(record.param, v)" />
-                  <a-input v-else :value="record.value" placeholder="填写固定值" :aria-label="`${record.param}固定值`" @update:value="v => setLiteral(record.param, v)" />
+                  <span v-if="record.type === '布尔'" class="switch-field"><a-switch :checked="record.value === true" :aria-label="`${record.param}固定值`" @update:checked="setLiteral(record.param, !!$event)" /><span>{{ record.value === true ? '是' : '否' }}</span></span>
+                  <a-input-number v-else-if="numericLiteral(record.type)" :value="record.value" :precision="record.type === '整数' ? 0 : undefined" :aria-label="`${record.param}固定值`" @update:value="setLiteral(record.param, $event)" />
+                  <a-input v-else :value="record.value" placeholder="填写固定值" :aria-label="`${record.param}固定值`" @update:value="setLiteral(record.param, $event)" />
                 </template>
               </div>
               <span v-else class="ru-map-value" :title="mappingText(record)" :class="record.from ? 'c-1' : 'c-3'">{{ mappingText(record) || '未映射' }}</span>
@@ -969,11 +1006,41 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
   </SubPage>
 
   <!-- 第 2 级：规则详情页 -->
-  <DetailPage v-else v-model:tab="tab" :title="rule.name || realId" back-label="规则与自动化" :tabs="detailTabs" @back="toCatalog">
+  <DetailPage v-else v-model:tab="tab" :title="rule.name || realId" :tabs="detailTabs" :seed="rule.objKind || realId">
+    <template #switcher>
+      <EntitySwitcher
+        :current-name="rule.name || realId"
+        :active-id="realId"
+        :current-group="objectKindLabel(rule.objKind)"
+        :items="switcherItems"
+        :total="listTotal"
+        :page="lpage"
+        :size="listSize"
+        :kw="kw"
+        :group-filter="stf"
+        :group-options="STATUS_OPTS"
+        search-placeholder="搜索规则名称..."
+        aria-label="切换规则"
+        unit="条"
+        list-label="查看全部规则目录"
+        @pick="pick"
+        @update:kw="kw = $event"
+        @update:group-filter="stf = $event"
+        @update:page="lpage = $event"
+        @update:size="listSize = $event"
+        @back-to-list="toCatalog"
+      >
+        <template #footer>
+          <a-button size="small" type="primary" :disabled="readonly" @click="openNew">新建规则</a-button>
+        </template>
+      </EntitySwitcher>
+    </template>
+
     <template #status>
-      <span v-if="rule.desc" class="ru-title-desc" :title="rule.desc">{{ rule.desc }}</span>
       <StatusDot :tone="statusTone(ruleStatus(base).text)" :text="ruleStatus(base).text" />
     </template>
+
+    <template v-if="rule.desc" #description>{{ rule.desc }}</template>
 
     <template #actions>
       <a-button @click="openReplay()">回放试跑</a-button>
@@ -982,7 +1049,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
       </router-link>
       <a-tooltip v-else :title="readonly ? reason : ''">
         <a-button v-if="!draftCR || readonly" type="primary" :loading="openingEdit" :disabled="readonly" @click="openChange(`${base.name || base.id}`)">编辑规则</a-button>
-        <a-button v-else type="primary" @click="setQ({ view: 'draft', sub: 'edit' }, true)">继续编辑</a-button>
+        <a-button v-else type="primary" @click="setQ({ ...(realId ? { rule: realId } : {}), mode: undefined, view: 'draft', sub: 'edit' }, true)">继续编辑</a-button>
       </a-tooltip>
       <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
     </template>
@@ -990,7 +1057,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
     <template #meta>
       <div v-if="draftCR && !readonly" class="ru-draft-bar">
         <span>存在未生效的规则编辑草稿</span>
-        <button type="button" class="ui-text-btn" @click="setQ({ view: 'draft', sub: 'edit' }, true)">进入编辑</button>
+        <button type="button" class="ui-text-btn" @click="setQ({ ...(realId ? { rule: realId } : {}), mode: undefined, view: 'draft', sub: 'edit' }, true)">进入编辑</button>
         <button type="button" class="ui-text-btn c-error" @click="onDraftDiscard">放弃草稿</button>
       </div>
       <div class="ru-fact-bar">
@@ -1059,7 +1126,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
       </div>
       <template v-if="!live">
       <div class="ru-tool">
-        <a-segmented :value="rule.trigger.kind" :options="['定时', '事件']" size="small" :disabled="!isDraft" />
+        <StatusDot tone="normal" :text="rule.trigger.kind" />
         <span class="ru-label">{{ rule.trigger.kind === '定时' ? '按计划时间批量计算' : '收到事件后逐条计算，延迟秒级' }}</span>
         <InfoTip text="规则发布后才按新的触发方式运行，草稿里的修改只在回放试跑中生效。" />
       </div>
@@ -1111,11 +1178,11 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
               <template v-else-if="column.key === 'from'">
                 <div v-if="isDraft && stageEdit.enabled" class="ru-mapping-inputs" :class="{ 'ru-mapping-literal': record.from === '固定值' }">
                   <a-select :value="record.from || undefined" :aria-label="`${record.param}取值来源`" placeholder="选择取值来源" allow-clear
-                    :options="mappingSourceOptions(record.from, mappingSources)" @change="v => setRuleMapping(record.param, v)" />
+                    :options="mappingSourceOptions(record.from, mappingSources)" @change="setRuleMapping(record.param, $event)" />
                   <template v-if="record.from === '固定值'">
-                    <span v-if="record.type === '布尔'" class="switch-field"><a-switch :checked="record.value === true" :aria-label="`${record.param}固定值`" @update:checked="v => setLiteral(record.param, !!v)" /><span>{{ record.value === true ? '是' : '否' }}</span></span>
-                    <a-input-number v-else-if="numericLiteral(record.type)" :value="record.value" :precision="record.type === '整数' ? 0 : undefined" :aria-label="`${record.param}固定值`" @update:value="v => setLiteral(record.param, v)" />
-                    <a-input v-else :value="record.value" placeholder="填写固定值" :aria-label="`${record.param}固定值`" @update:value="v => setLiteral(record.param, v)" />
+                    <span v-if="record.type === '布尔'" class="switch-field"><a-switch :checked="record.value === true" :aria-label="`${record.param}固定值`" @update:checked="setLiteral(record.param, !!$event)" /><span>{{ record.value === true ? '是' : '否' }}</span></span>
+                    <a-input-number v-else-if="numericLiteral(record.type)" :value="record.value" :precision="record.type === '整数' ? 0 : undefined" :aria-label="`${record.param}固定值`" @update:value="setLiteral(record.param, $event)" />
+                    <a-input v-else :value="record.value" placeholder="填写固定值" :aria-label="`${record.param}固定值`" @update:value="setLiteral(record.param, $event)" />
                   </template>
                 </div>
                 <span v-else class="ru-map-value" :title="mappingText(record)" :class="record.from ? 'c-1' : 'c-3'">{{ mappingText(record) || '未映射' }}</span>
@@ -1157,7 +1224,8 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-fact-label { flex: none; color: var(--text-3); }
 .ru-fact-val { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ru-inline-alert { margin: 12px 24px 0; }
-.ru-body, .ru-sub-wrap, .ru-replay-page { max-width: 1120px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ru-body, .ru-replay-page { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ru-sub-wrap { max-width: 1080px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .ru-replay-page { flex: 1; min-height: 0; }
 .ru-sub-section, .ru-detail-section { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line-subtle, var(--g4)); min-width: 0; }
 .ru-detail-section:first-child { border-top: 0; padding-top: 0; }

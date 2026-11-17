@@ -8,16 +8,20 @@ export interface EditableColumn { key: string; title: string; width?: string; al
 
 const props = withDefaults(defineProps<{
   columns: EditableColumn[];
-  rowKey: (row: T, index: number) => string | number;
-  createRow?: () => T;
-  canRemove?: (row: T, index: number) => boolean;
+  rowKey: (row: NoInfer<T>, index: number) => string | number;
+  createRow?: () => NoInfer<T>;
+  canRemove?: (row: NoInfer<T>, index: number) => boolean;
   addText?: string;
   emptyText?: string;
   disabled?: boolean;
   max?: number;
 }>(), { addText: '添加一行', emptyText: '暂无内容', disabled: false });
 const rows = defineModel<T[]>('rows', { required: true });
-const emit = defineEmits<{ add: [row: T]; remove: [row: T, index: number] }>();
+const emit = defineEmits<{ add: [row: NoInfer<T>]; remove: [row: NoInfer<T>, index: number] }>();
+defineSlots<{
+  [key: `cell-${string}`]: (props: { row: T; index: number }) => any;
+  footer?: () => any;
+}>();
 
 function add() {
   if (!props.createRow || props.disabled || (props.max !== undefined && rows.value.length >= props.max)) return;
