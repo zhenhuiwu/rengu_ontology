@@ -1,11 +1,22 @@
 <script setup lang="ts">
+/**
+ * 对象集合（三级页面结构）：
+ *   第 1 级 目录页（无 ?col=）：全宽集合表格 + 搜索 + 新建集合 + 20 条分页。
+ *   第 2 级 详情页（?col=）：名称、所属对象与成员方式、批量流程/编辑集合 + 更多菜单、平铺页签（筛选规则 / 成员预览）。
+ *   第 3 级 子界面：新建对象集合、编辑对象集合（替代原 820px 弹窗与底栏保存条）。
+ */
 import { computed, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { message } from 'ant-design-vue';
+import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import CollectionFilterEditor from '@/components/CollectionFilterEditor.vue';
 import DeliveryError from '@/components/DeliveryError.vue';
+import CatalogPage from '@/components/layout/CatalogPage.vue';
+import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import AutomationDrawer from './parts/AutomationDrawer.vue';
+import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
 import { validationDetails } from '@/api/deliveryErrors';
 import { apiClient, currentApiContext, isApiError } from '@/api/http';
 import type { FacetFilterValue } from '@/api/static';
@@ -51,8 +62,10 @@ const useReadonlyState = useReadonly();
 const readonly = computed(() => useReadonlyState.readonly.value || preview.level('releases') !== 'manage');
 
 const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '');
-const setQuery = (patch: Record<string, string | undefined>) =>
-  router.replace({ query: { ...route.query, ...patch } });
+const setQuery = (patch: Record<string, string | undefined>, push = false) => {
+  const query: LocationQueryRaw = { ...route.query, ...patch };
+  return push && router.push ? router.push({ query }) : router.replace({ query });
+};
 
 const catalog = ref<CatalogItem[]>([]);
 const sets = ref<Collection[]>([]);
@@ -65,12 +78,13 @@ const mockNotice = ref('');
 const searchInput = ref(q('kw'));
 const kw = ref(q('kw'));
 const page = ref(1);
+const pageSize = ref(DEFAULT_PAGE_SIZE);
 const total = ref(0);
-const PAGE_SIZE = 12;
 
 const selectedId = computed(() => q('col'));
-const selected = computed(() => sets.value.find((item) => item.id === selectedId.value) ?? sets.value[0] ?? null);
+const selected = computed(() => selectedId.value ? sets.value.find((item) => item.id === selectedId.value) ?? null : null);
 const detailTab = ref<'definition' | 'members'>('definition');
+const editing = ref(false);
 
 const emptyForm = () => ({
   name: '',
@@ -88,6 +102,7 @@ const createForm = reactive(emptyForm());
 
 const rows = ref<QueryRows>();
 const rowsPage = ref(1);
+const rowsSize = ref(DEFAULT_PAGE_SIZE);
 const rowsLoading = ref(false);
 
 const automationOpen = ref(false);
@@ -110,13 +125,12 @@ const hasEmptyRange = (filters: Record<string, unknown>) =>
     (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length,
   );
 
-const editDirty = computed(() => !!selected.value && JSON.stringify(editForm) !== editSnap.value);
+const editDirty = computed(() => editing.value && !!selected.value && JSON.stringify(editForm) !== editSnap.value);
+const createDirty = computed(() => createOpen.value && Boolean(createForm.name.trim() || createForm.objectType || createForm.idsText.trim()));
 const editInvalid = computed(() => !editForm.name.trim() || !editForm.objectType || hasEmptyRange(editForm.query.filters));
-const createInvalid = computed(
-  () => !createForm.name.trim() || !createForm.objectType || hasEmptyRange(createForm.query.filters),
-);
+const createInvalid = computed(() => !createForm.name.trim() || !createForm.objectType || hasEmptyRange(createForm.query.filters));
 
-useUnsavedGuard(editDirty);
+useUnsavedGuard(computed(() => editDirty.value || createDirty.value));
 
 function clearError() {
   error.value = '';
@@ -175,9 +189,15 @@ watch(
 );
 
 async function selectItem(item: Collection) {
-  if (selected.value?.id === item.id) return;
   if (editDirty.value && !(await confirmDiscard())) return;
-  void setQuery({ col: item.id });
+  editing.value = false;
+  void setQuery({ col: item.id }, true);
+}
+
+async function toCatalog() {
+  if (editDirty.value && !(await confirmDiscard())) return;
+  editing.value = false;
+  void setQuery({ col: undefined }, true);
 }
 
 async function loadList() {
@@ -197,7 +217,7 @@ async function loadList() {
     const [metadata, list] = await Promise.all([
       api.get<{ items: CatalogItem[] }>('/delivery/catalog'),
       api.get<{ items: Collection[]; total: number }>('/collections', {
-        query: { page: page.value, size: PAGE_SIZE, ...(kw.value.trim() ? { kw: kw.value.trim() } : {}) },
+        query: { page: page.value, size: pageSize.value, ...(kw.value.trim() ? { kw: kw.value.trim() } : {}) },
       }),
     ]);
     if (generation !== epoch) return;
@@ -218,6 +238,7 @@ watch(
     automationOpen.value = false;
     automationCollection.value = undefined;
     createOpen.value = false;
+    editing.value = false;
     busy.value = false;
     page.value = 1;
     rows.value = undefined;
@@ -225,7 +246,7 @@ watch(
   },
   { immediate: true },
 );
-watch([page, kw], () => {
+watch([page, pageSize, kw], () => {
   if (api.isReal()) void loadList();
 });
 
@@ -239,6 +260,26 @@ function openCreate() {
   Object.assign(createForm, emptyForm());
   clearError();
   createOpen.value = true;
+}
+
+async function cancelCreate() {
+  if (busy.value) return;
+  if (createDirty.value && !(await confirmDiscard())) return;
+  createOpen.value = false;
+}
+
+function beginEdit() {
+  if (!selected.value || readonly.value) return;
+  hydrateEdit(selected.value);
+  clearError();
+  editing.value = true;
+}
+
+async function cancelEdit() {
+  if (busy.value) return;
+  if (editDirty.value && !(await confirmDiscard())) return;
+  hydrateEdit(selected.value);
+  editing.value = false;
 }
 
 async function saveCreate() {
@@ -273,19 +314,16 @@ async function saveEdit() {
     await api.put(`/collections/${current.id}`, body);
     await loadList();
     editSnap.value = JSON.stringify(editForm);
+    editing.value = false;
     message.success('集合定义已保存');
   });
-}
-
-function resetEdit() {
-  hydrateEdit(selected.value);
 }
 
 async function removeCollection(item: Collection) {
   if (readonly.value || busy.value) return;
   const ok = await confirm.ask({
     title: '删除对象集合',
-    target: `${item.name}（${item.id}）`,
+    target: item.name,
     okText: '删除',
     danger: true,
     fields: [
@@ -314,7 +352,7 @@ async function loadMembers(item: Collection, pageNumber = rowsPage.value) {
     rowsPage.value = pageNumber;
     const result = await api.post<QueryRows>(`/collections/${item.id}/query`, {
       page: pageNumber,
-      size: 15,
+      size: rowsSize.value,
       withFacets: false,
     });
     if (generation === epoch) rows.value = result;
@@ -330,14 +368,25 @@ watch(detailTab, (next) => {
     void loadMembers(selected.value, rowsPage.value);
   }
 });
-watch(rowsPage, (next) => {
+watch([rowsPage, rowsSize], ([next]) => {
   if (detailTab.value === 'members' && selected.value && api.isReal()) {
     void loadMembers(selected.value, next);
   }
 });
 
+const catalogColumns = [
+  { title: '集合名称', key: 'name', ellipsis: true },
+  { title: '所属对象类型', key: 'objectType', width: 200, ellipsis: true },
+  { title: '成员方式', key: 'mode', width: 140 },
+];
+
+const detailTabs: DetailTab[] = [
+  { key: 'definition', label: '筛选规则' },
+  { key: 'members', label: '成员预览' },
+];
+
 const rowColumns = computed(() => [
-  { title: '对象编号', dataIndex: 'id', width: 220 },
+  { title: '对象主标识', dataIndex: 'id', width: 220 },
   ...Object.keys(rows.value?.items?.[0]?.values || {}).map((key) => ({
     title: key,
     key,
@@ -345,232 +394,211 @@ const rowColumns = computed(() => [
     ellipsis: true,
   })),
 ]);
+
+const moreMenuItems = computed<ActionMenuItem[]>(() => [
+  { key: 'refresh', label: '刷新数据' },
+  { key: 'copy', label: '复制集合标识', disabled: !selected.value?.id },
+  { key: 'delete', label: '删除集合', danger: true, disabled: readonly.value || busy.value || !api.isReal() || !selected.value },
+]);
+
+async function copyIdentifier() {
+  if (!selected.value?.id) return;
+  try {
+    await navigator.clipboard?.writeText(selected.value.id);
+    message.success('已复制集合标识');
+  } catch {
+    message.info(`集合标识：${selected.value.id}`);
+  }
+}
+
+function onMoreSelect(key: string) {
+  if (key === 'refresh') { void loadList(); return; }
+  if (key === 'copy') { void copyIdentifier(); return; }
+  if (key === 'delete' && selected.value) { void removeCollection(selected.value); }
+}
+
+const filterEntries = computed(() => Object.entries(selected.value?.definition.query?.filters || {}));
 </script>
 
 <template>
-  <div class="oc">
-    <aside class="panel side-list" aria-label="对象集合列表">
-      <div class="panel-head">
-        <span class="t-14 fw-600 c-1">对象集合</span>
-        <a-button type="primary" size="small" :disabled="readonly || !api.isReal()" @click="openCreate">
-          新建集合
-        </a-button>
-      </div>
-      <div class="oc-search">
-        <a-input-search
-          v-model:value="searchInput"
-          allow-clear
-          placeholder="搜索集合名称"
-          aria-label="搜索集合名称"
-          @search="onSearch"
-        />
-      </div>
-      <ul class="side-list-items">
-        <li
-          v-for="item in sets"
-          :key="item.id"
-          class="side-list-item"
-          :class="{ active: selected?.id === item.id }"
-          role="button"
-          tabindex="0"
-          @click="selectItem(item)"
-          @keydown.enter="selectItem(item)"
-          @keydown.space.prevent="selectItem(item)"
-        >
-          <span class="side-list-row">
-            <span class="side-list-name t-14">{{ item.name }}</span>
-            <span class="side-list-meta">{{ item.definition.mode === 'fixed' ? '固定' : '动态' }}</span>
-          </span>
-        </li>
-      </ul>
-      <div v-if="!loading && !sets.length" class="oc-list-empty t-12 c-3">
-        {{ mockNotice ? '演示模式暂无远程集合' : '暂无对象集合' }}
-      </div>
-      <div class="side-list-foot">
-        <AppPagination v-model:page="page" variant="simple" :size="PAGE_SIZE" :total="total" unit="个" :empty="false" />
-      </div>
-    </aside>
-
-    <section class="panel oc-main">
-      <a-alert v-if="mockNotice" type="info" show-icon :message="mockNotice" class="oc-alert" />
-      <DeliveryError v-else-if="!createOpen && error" :message="error" :details="errorDetails" class="oc-alert" @close="clearError" />
-
-      <template v-if="selected">
-        <div class="panel-head oc-head">
-          <div class="oc-title-group">
-            <span class="t-20 fw-600 c-1">{{ selected.name }}</span>
-            <a-tag color="blue">{{ selected.definition.mode === 'fixed' ? '固定成员' : '动态筛选' }}</a-tag>
-          </div>
-          <div class="oc-actions">
-            <a-button :loading="loading" :disabled="busy" @click="loadList">刷新</a-button>
-            <a-button
-              :disabled="readonly || busy || !api.isReal()"
-              @click="
-                automationCollection = { id: selected.id, name: selected.name, version: selected.lockVersion };
-                automationOpen = true;
-              "
-            >
-              批量流程
-            </a-button>
-            <a-button danger :disabled="readonly || busy || !api.isReal()" @click="removeCollection(selected)">
-              删除
-            </a-button>
-          </div>
-        </div>
-
-        <div class="oc-tab-bar">
-          <a-tabs v-model:active-key="detailTab" class="oc-tabs">
-            <a-tab-pane key="definition" tab="筛选条件" />
-            <a-tab-pane key="members" tab="成员预览" />
-          </a-tabs>
-        </div>
-
-        <div class="oc-body scroll-area">
-          <template v-if="detailTab === 'definition'">
-            <a-form layout="vertical" class="oc-form" :disabled="readonly || busy">
-              <div class="oc-form-row">
-                <a-form-item label="集合名称" required>
-                  <a-input v-model:value="editForm.name" :maxlength="120" />
-                </a-form-item>
-                <a-form-item label="对象类型" required>
-                  <a-select
-                    v-model:value="editForm.objectType"
-                    :options="objectOptions"
-                    show-search
-                    option-filter-prop="label"
-                    @change="editForm.query.filters = {}"
-                  />
-                </a-form-item>
-              </div>
-              <a-form-item label="成员方式">
-                <a-radio-group v-model:value="editForm.mode">
-                  <a-radio-button value="dynamic">动态筛选</a-radio-button>
-                  <a-radio-button value="fixed">固定编号</a-radio-button>
-                </a-radio-group>
-              </a-form-item>
-              <a-form-item v-if="editForm.mode === 'fixed'" label="对象编号，每行一个">
-                <a-textarea v-model:value="editForm.idsText" :rows="4" class="num" />
-              </a-form-item>
-              <a-form-item label="筛选条件" help="每次读取都会按当前登录身份的数据权限实时过滤。">
-                <CollectionFilterEditor v-model="editForm.query.filters" :object-type="editForm.objectType" />
-              </a-form-item>
-              <a-form-item label="关键词过滤">
-                <a-input v-model:value="editForm.query.kw" placeholder="按对象关键属性全文过滤（可选）" />
-              </a-form-item>
-            </a-form>
-          </template>
-
-          <template v-else>
-            <div class="oc-member-bar">
-              <span class="t-12 c-3">成员列表按当前账号的数据权限实时查询计算。</span>
-              <a-button size="small" :loading="rowsLoading" @click="selected && loadMembers(selected, rowsPage)">
-                重新查询成员
-              </a-button>
-            </div>
-            <a-table
-              row-key="id"
-              size="small"
-              :data-source="rows?.items || []"
-              :columns="rowColumns"
-              :loading="rowsLoading"
-              :pagination="false"
-              :scroll="{ x: 900 }"
-              :locale="{ emptyText: '当前筛选条件下暂无符合成员' }"
-            />
-            <div class="oc-member-pager">
-              <AppPagination v-model:page="rowsPage" :size="15" :total="rows?.total || 0" :empty="false" unit="条对象" />
-            </div>
-          </template>
-        </div>
-
-        <div v-if="detailTab === 'definition' && editDirty" class="oc-savebar">
-          <span class="t-14 c-1">当前集合定义有未保存的修改</span>
-          <a-space>
-            <a-button :disabled="busy" @click="resetEdit">放弃修改</a-button>
-            <a-button type="primary" :loading="busy" :disabled="readonly || editInvalid" @click="saveEdit">
-              保存修改
-            </a-button>
-          </a-space>
-        </div>
-      </template>
-
-      <div v-else class="oc-empty">
-        <a-empty :description="mockNotice ? '请连接静态本体后端后管理对象集合' : '选择左侧集合查看条件与成员，或点击新建集合'" />
-      </div>
-    </section>
-
-    <a-modal
-      :open="createOpen"
-      title="新建对象集合"
-      :width="'min(820px, 94vw)'"
-      :body-style="{ maxHeight: '72vh', overflowY: 'auto' }"
-      :closable="!busy"
-      :mask-closable="false"
-      :keyboard="!busy"
-      :cancel-button-props="{ disabled: busy }"
-      :confirm-loading="busy"
-      :ok-button-props="{ disabled: readonly || createInvalid }"
-      @ok="saveCreate"
-      @cancel="!busy && (createOpen = false)"
-    >
+  <!-- 第 3 级：新建或编辑集合子界面 -->
+  <SubPage v-if="createOpen || (editing && selected)" :title="createOpen ? '新建对象集合' : `编辑集合 · ${selected?.name}`"
+    :back-label="createOpen ? '返回对象集合' : '返回集合详情'" :dirty="createOpen ? createDirty : editDirty" :saving="busy"
+    :can-save="!readonly && !busy && (createOpen ? !createInvalid : (editDirty && !editInvalid))" :readonly="readonly"
+    @back="createOpen ? cancelCreate() : cancelEdit()" @cancel="createOpen ? cancelCreate() : cancelEdit()"
+    @save="createOpen ? saveCreate() : saveEdit()">
+    <div class="oc-sub-wrap">
       <DeliveryError v-if="error" :message="error" :details="errorDetails" class="oc-mb" @close="clearError" />
-      <a-form layout="vertical" :disabled="busy">
-        <a-form-item label="集合名称" required>
-          <a-input v-model:value="createForm.name" :maxlength="120" placeholder="例如 华东高客单会员" />
-        </a-form-item>
-        <a-form-item label="对象类型" required>
-          <a-select
-            v-model:value="createForm.objectType"
-            :options="objectOptions"
-            show-search
-            option-filter-prop="label"
-            placeholder="选择集合绑定的对象类型"
-            @change="createForm.query.filters = {}"
-          />
-        </a-form-item>
-        <a-form-item label="成员方式">
-          <a-radio-group v-model:value="createForm.mode">
-            <a-radio-button value="dynamic">动态筛选</a-radio-button>
-            <a-radio-button value="fixed">固定编号</a-radio-button>
-          </a-radio-group>
-        </a-form-item>
-        <a-form-item v-if="createForm.mode === 'fixed'" label="对象编号，每行一个">
+      <a-form v-if="createOpen" layout="vertical" :disabled="busy" class="oc-form">
+        <div class="oc-grid">
+          <a-form-item label="集合名称" required><a-input v-model:value="createForm.name" :maxlength="120" placeholder="例如：华东待处理工单" /></a-form-item>
+          <a-form-item label="对象类型" required>
+            <a-select v-model:value="createForm.objectType" :options="objectOptions" show-search option-filter-prop="label" placeholder="选择对象类型" @change="createForm.query.filters = {}" />
+          </a-form-item>
+          <a-form-item label="成员方式">
+            <a-radio-group v-model:value="createForm.mode">
+              <a-radio value="dynamic">动态筛选</a-radio>
+              <a-radio value="fixed">固定编号</a-radio>
+            </a-radio-group>
+          </a-form-item>
+          <a-form-item label="关键词过滤"><a-input v-model:value="createForm.query.kw" placeholder="按对象关键属性过滤（可选）" /></a-form-item>
+        </div>
+        <a-form-item v-if="createForm.mode === 'fixed'" label="对象编号（每行一个）">
           <a-textarea v-model:value="createForm.idsText" :rows="4" class="num" />
         </a-form-item>
-        <a-form-item label="筛选条件">
+        <a-form-item label="属性筛选条件">
           <CollectionFilterEditor v-model="createForm.query.filters" :object-type="createForm.objectType" />
         </a-form-item>
-        <a-form-item label="关键词">
-          <a-input v-model:value="createForm.query.kw" />
+      </a-form>
+
+      <a-form v-else layout="vertical" :disabled="readonly || busy" class="oc-form">
+        <div class="oc-grid">
+          <a-form-item label="集合名称" required><a-input v-model:value="editForm.name" :maxlength="120" /></a-form-item>
+          <a-form-item label="对象类型" required>
+            <a-select v-model:value="editForm.objectType" :options="objectOptions" show-search option-filter-prop="label" @change="editForm.query.filters = {}" />
+          </a-form-item>
+          <a-form-item label="成员方式">
+            <a-radio-group v-model:value="editForm.mode">
+              <a-radio value="dynamic">动态筛选</a-radio>
+              <a-radio value="fixed">固定编号</a-radio>
+            </a-radio-group>
+          </a-form-item>
+          <a-form-item label="关键词过滤"><a-input v-model:value="editForm.query.kw" placeholder="按对象关键属性过滤（可选）" /></a-form-item>
+        </div>
+        <a-form-item v-if="editForm.mode === 'fixed'" label="对象编号（每行一个）">
+          <a-textarea v-model:value="editForm.idsText" :rows="4" class="num" />
+        </a-form-item>
+        <a-form-item label="属性筛选条件">
+          <CollectionFilterEditor v-model="editForm.query.filters" :object-type="editForm.objectType" />
         </a-form-item>
       </a-form>
-    </a-modal>
+    </div>
+  </SubPage>
 
-    <AutomationDrawer v-model:open="automationOpen" :collection-target="automationCollection" />
-  </div>
+  <!-- 第 1 级：对象集合目录 -->
+  <CatalogPage v-else-if="!selectedId" title="对象集合">
+    <template #filters>
+      <a-input-search v-model:value="searchInput" allow-clear placeholder="搜索集合名称..." aria-label="搜索集合名称" class="oc-search" @search="onSearch" />
+    </template>
+    <template #actions>
+      <a-button type="primary" :disabled="readonly || !api.isReal()" @click="openCreate">新建集合</a-button>
+    </template>
+
+    <a-alert v-if="mockNotice" type="info" show-icon :message="mockNotice" class="oc-inline-alert" />
+    <DeliveryError v-else-if="error" :message="error" :details="errorDetails" class="oc-inline-alert" @close="clearError" />
+
+    <a-table :columns="catalogColumns" :data-source="sets" :loading="loading" :pagination="false" row-key="id" size="middle"
+      :custom-row="(record: Collection) => ({ onClick: () => selectItem(record), class: 'oc-click-row' })">
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'name'"><span class="oc-row-title">{{ record.name }}</span></template>
+        <template v-else-if="column.key === 'objectType'"><span class="c-2">{{ objectName(record.objectType) }}</span></template>
+        <template v-else-if="column.key === 'mode'"><span class="c-2">{{ record.definition.mode === 'fixed' ? '固定编号' : '动态筛选' }}</span></template>
+      </template>
+    </a-table>
+
+    <template #footer>
+      <AppPagination v-model:page="page" v-model:size="pageSize" :total="total" unit="个" :empty="false" />
+    </template>
+  </CatalogPage>
+
+  <!-- 第 2 级：集合详情 -->
+  <DetailPage v-else v-model:tab="detailTab" :title="selected?.name || selectedId" back-label="对象集合" :tabs="detailTabs" @back="toCatalog">
+    <template #actions>
+      <a-button :disabled="readonly || busy || !api.isReal() || !selected"
+        @click="selected && (automationCollection = { id: selected.id, name: selected.name, version: selected.lockVersion }, automationOpen = true)">
+        批量流程
+      </a-button>
+      <a-button :disabled="readonly || busy || !api.isReal() || !selected" @click="beginEdit">编辑集合</a-button>
+      <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+    </template>
+
+    <template #meta>
+      <div v-if="selected" class="oc-fact-bar">
+        <span><span class="oc-fact-label">所属对象：</span><span class="oc-fact-val">{{ objectName(selected.objectType) }}</span></span>
+        <span><span class="oc-fact-label">成员方式：</span><span class="oc-fact-val">{{ selected.definition.mode === 'fixed' ? '固定编号' : '动态筛选' }}</span></span>
+      </div>
+    </template>
+
+    <template #toolbar>
+      <a-button v-if="detailTab === 'members' && selected" :loading="rowsLoading" @click="loadMembers(selected, rowsPage)">刷新成员</a-button>
+    </template>
+
+    <a-alert v-if="mockNotice" type="info" show-icon :message="mockNotice" class="oc-inline-alert" />
+    <DeliveryError v-else-if="error" :message="error" :details="errorDetails" class="oc-inline-alert" @close="clearError" />
+
+    <div v-if="!selected" class="oc-empty-pad c-3">正在读取集合定义…</div>
+
+    <div v-else-if="detailTab === 'definition'" class="oc-def-pane">
+      <section class="oc-section">
+        <h3 class="oc-h3">集合规则</h3>
+        <dl class="oc-kv-grid">
+          <div class="oc-kv-row"><dt>对象类型</dt><dd>{{ objectName(selected.objectType) }}</dd></div>
+          <div class="oc-kv-row"><dt>成员方式</dt><dd>{{ selected.definition.mode === 'fixed' ? '固定编号' : '动态筛选' }}</dd></div>
+          <div class="oc-kv-row"><dt>关键词过滤</dt><dd>{{ selected.definition.query?.kw || '—' }}</dd></div>
+          <div class="oc-kv-row">
+            <dt>集合标识</dt>
+            <dd class="oc-code-cell">
+              <code class="num">{{ selected.id }}</code>
+              <button type="button" class="ui-text-btn" @click="copyIdentifier">复制</button>
+            </dd>
+          </div>
+          <div v-if="selected.definition.mode === 'fixed'" class="oc-kv-row oc-kv-wide">
+            <dt>固定对象</dt>
+            <dd class="num">{{ selected.definition.ids?.length ? selected.definition.ids.join('、') : '未填写' }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section v-if="filterEntries.length" class="oc-section">
+        <h3 class="oc-h3">属性筛选条件</h3>
+        <dl class="oc-kv-grid">
+          <div v-for="[field, val] in filterEntries" :key="field" class="oc-kv-row">
+            <dt>{{ field }}</dt>
+            <dd class="num">{{ typeof val === 'object' ? JSON.stringify(val) : String(val) }}</dd>
+          </div>
+        </dl>
+      </section>
+    </div>
+
+    <div v-else class="oc-tab-pane">
+      <a-table row-key="id" size="middle" :data-source="rows?.items || []" :columns="rowColumns" :loading="rowsLoading"
+        :pagination="false" :locale="{ emptyText: '当前筛选条件下暂无符合成员' }" />
+    </div>
+
+    <template v-if="selected && detailTab === 'members'" #footer>
+      <AppPagination v-model:page="rowsPage" v-model:size="rowsSize" :total="rows?.total || 0" :empty="false" unit="条" />
+    </template>
+  </DetailPage>
+
+  <AutomationDrawer v-model:open="automationOpen" :collection-target="automationCollection" />
 </template>
 
 <style scoped>
-.oc { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.oc-search { padding: 10px 12px 6px; flex: none; }
-.oc-list-empty { padding: 24px 16px; text-align: center; }
-.oc-main { flex: 1; min-width: 0; }
-.oc-alert { flex: none; margin: 12px 16px 0; }
-.oc-head { flex-wrap: wrap; padding: var(--detail-header-padding); }
-.oc-title-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.oc-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.oc-tab-bar { flex: none; padding: 0 var(--space-5); border-bottom: var(--border); }
-.oc-tabs :deep(.ant-tabs-nav) { margin: 0; }
-.oc-tabs :deep(.ant-tabs-nav::before) { border-bottom: 0; }
-.oc-body { flex: 1; min-height: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-4); }
-.oc-form { max-width: 820px; }
-.oc-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.oc-member-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.oc-member-pager { margin-top: 8px; }
-.oc-savebar { flex: none; display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; border-top: var(--border); background: var(--g1); }
-.oc-empty { flex: 1; display: grid; place-items: center; padding: 32px; }
+.oc-search { width: 220px; }
+.oc-row-title { color: var(--text-1); font-weight: 500; }
+:deep(.oc-click-row) { cursor: pointer; }
+.oc-inline-alert { margin: 12px 24px 0; }
+.oc-empty-pad { padding: 20px 24px; }
+.oc-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
+.oc-fact-label { color: var(--text-3); }
+.oc-fact-val { color: var(--text-2); }
+.oc-def-pane, .oc-sub-wrap { max-width: 960px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.oc-section { padding: 10px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+.oc-section:last-child { border-bottom: 0; }
+.oc-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }
+.oc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.oc-form :deep(.ant-form-item) { margin-bottom: 14px; }
+.oc-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; margin: 0; }
+.oc-kv-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
+.oc-kv-wide { grid-column: 1 / -1; }
+.oc-kv-row dt { margin: 0; color: var(--text-3); }
+.oc-kv-row dd { margin: 0; min-width: 0; color: var(--text-1); overflow-wrap: anywhere; }
+.oc-code-cell { display: inline-flex; align-items: center; gap: 10px; }
+.oc-tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.oc-tab-pane :deep(.ant-table-wrapper) { padding: 0 12px; }
 .oc-mb { margin-bottom: 12px; }
 @media (max-width: 900px) {
-  .oc-form-row { grid-template-columns: minmax(0, 1fr); }
+  .oc-def-pane, .oc-sub-wrap { padding: 12px 16px 28px; }
+  .oc-grid, .oc-kv-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

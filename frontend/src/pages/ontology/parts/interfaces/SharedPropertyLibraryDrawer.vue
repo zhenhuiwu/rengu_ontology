@@ -1,6 +1,10 @@
 <script setup lang="ts">
+/** 共享属性库（第 3 级子界面）：替代原 760px 抽屉，消除抽屉叠弹窗。 */
 import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
+import Disclosure from '@/components/Disclosure.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
+import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
 
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
@@ -24,7 +28,7 @@ const emit = defineEmits<{ changed: [total?: number] }>();
 const confirm = useConfirmStore();
 const kw = ref('');
 const page = ref(1);
-const size = ref(12);
+const size = ref(DEFAULT_PAGE_SIZE);
 const total = ref(0);
 const loading = ref(false);
 const error = ref('');
@@ -88,13 +92,8 @@ watch(staticContextKey, () => {
   if (open.value) void load();
 });
 
-watch(kw, () => {
-  page.value = 1;
-});
-
-watch([open, kw, page, size], ([isOpen]) => {
-  if (isOpen) void load();
-});
+watch(kw, () => { page.value = 1; });
+watch([open, kw, page, size], ([isOpen]) => { if (isOpen) void load(); }, { immediate: true });
 
 onBeforeUnmount(() => {
   listSeq++;
@@ -158,7 +157,7 @@ async function remove(row: SharedProperty) {
   const key = staticContextKey();
   const ok = await confirm.ask({
     title: '删除共享属性',
-    target: `${row.name} · ${row.id}`,
+    target: row.name,
     impact: '删除共享属性定义。仍被接口引用的属性无法删除。',
     danger: true,
     okText: '删除',
@@ -180,51 +179,31 @@ async function remove(row: SharedProperty) {
   }
 }
 
-function handleDrawerClose() {
+function handleClose() {
   if (busy.value || editOpen.value) return;
   open.value = false;
 }
 
 const columns = [
-  { title: '属性名称', dataIndex: 'name', width: 140, ellipsis: true },
-  { title: '属性编号', dataIndex: 'id', width: 140, ellipsis: true },
-  { title: '类型', key: 'type', width: 88 },
-  { title: '单位', dataIndex: 'unit', width: 72 },
-  { title: '说明', dataIndex: 'description', ellipsis: true },
-  { title: '操作', key: 'action', width: 120 },
+  { title: '属性名称', dataIndex: 'name', width: 200, ellipsis: true },
+  { title: '数据类型', key: 'type', width: 130 },
+  { title: '单位', dataIndex: 'unit', width: 100 },
+  { title: '业务说明', dataIndex: 'description', ellipsis: true },
+  { title: '操作', key: 'action', width: 130 },
 ];
 </script>
 
 <template>
-  <a-drawer
-    :open="open"
-    title="共享属性库"
-    :width="'min(760px, 100vw)'"
-    :closable="!busy"
-    :mask-closable="!busy && !editOpen"
-    :keyboard="!busy && !editOpen"
-    @close="handleDrawerClose"
-  >
-    <div class="spl-shell">
-      <div class="spl-toolbar">
-        <a-input-search v-model:value="kw" placeholder="搜索共享属性名称或编号" allow-clear class="spl-search" />
-        <span class="t-12 c-3">共 {{ total }} 个</span>
-        <span class="spl-spacer" />
-        <a-button :loading="loading" :disabled="busy" @click="load">刷新</a-button>
-        <a-button type="primary" :disabled="readonly || busy" @click="openEditor()">新建共享属性</a-button>
-      </div>
-      <a-alert v-if="error" type="error" show-icon :message="error" />
+  <SubPage v-if="open" title="共享属性库" back-label="返回对象接口" readonly @back="handleClose">
+    <template #actions>
+      <a-input-search v-model:value="kw" placeholder="搜索属性名称..." allow-clear class="spl-search" />
+      <a-button type="primary" :disabled="readonly || busy" @click="openEditor()">新建共享属性</a-button>
+    </template>
+
+    <div class="spl-body">
+      <a-alert v-if="error" type="error" show-icon :message="error" class="spl-alert" />
       <div class="spl-table paged-scroll">
-        <a-table
-          size="small"
-          row-key="id"
-          :pagination="false"
-          :loading="loading"
-          :data-source="rows"
-          :columns="columns"
-          :scroll="{ x: 640 }"
-          :locale="{ emptyText: '暂无共享属性' }"
-        >
+        <a-table size="middle" row-key="id" :pagination="false" :loading="loading" :data-source="rows" :columns="columns" :locale="{ emptyText: '暂无共享属性' }">
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'type'">{{ propertyTypeLabel(record.type) }}</span>
             <a-space v-else-if="column.key === 'action'" :size="12">
@@ -234,61 +213,44 @@ const columns = [
           </template>
         </a-table>
       </div>
-      <AppPagination v-model:page="page" v-model:size="size" :total="total" unit="个共享属性" :empty="false" />
-    </div>
-  </a-drawer>
-
-  <a-modal
-    :open="editOpen"
-    :z-index="1050"
-    :title="edit ? '编辑共享属性' : '新建共享属性'"
-    :width="'min(560px, 94vw)'"
-    :body-style="{ maxHeight: '72vh', overflowY: 'auto' }"
-    ok-text="保存"
-    :confirm-loading="busy"
-    :closable="!busy"
-    :mask-closable="false"
-    :keyboard="!busy"
-    :cancel-button-props="{ disabled: busy }"
-    :ok-button-props="{ disabled: readonly || !valid || busy }"
-    @ok="save"
-    @cancel="closeEditor"
-  >
-    <a-alert v-if="formError" type="error" show-icon :message="formError" class="spl-err" />
-    <a-form layout="vertical" :disabled="busy || readonly">
-      <div class="spl-grid">
-        <a-form-item label="系统编码">
-          <DefinitionCodeInput v-model:value="form.id" :disabled="edit || busy || readonly" />
-          <div v-if="form.id && !/^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/.test(form.id)" class="c-error t-12">
-            使用字母、数字、下划线、点、冒号或连字符
-          </div>
-        </a-form-item>
-        <a-form-item label="名称" required>
-          <a-input v-model:value="form.name" :maxlength="128" />
-        </a-form-item>
-        <a-form-item label="数据类型" required>
-          <a-select v-model:value="form.type" :options="PROPERTY_TYPES" :dropdown-style="{ zIndex: 1060 }" />
-        </a-form-item>
-        <a-form-item label="单位">
-          <a-input v-model:value="form.unit" :maxlength="32" placeholder="如 ℃、元、%" />
-        </a-form-item>
+      <div class="spl-foot">
+        <AppPagination v-model:page="page" v-model:size="size" :total="total" unit="个" :empty="false" />
       </div>
-      <a-form-item label="说明">
-        <a-textarea v-model:value="form.description" :rows="3" :maxlength="2000" />
-      </a-form-item>
-    </a-form>
-  </a-modal>
+    </div>
+
+    <a-modal :open="editOpen" :title="edit ? '编辑共享属性' : '新建共享属性'" :width="'min(560px, 94vw)'"
+      :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="保存" :confirm-loading="busy" :closable="!busy"
+      :mask-closable="false" :keyboard="!busy" :cancel-button-props="{ disabled: busy }"
+      :ok-button-props="{ disabled: readonly || !valid || busy }" @ok="save" @cancel="closeEditor">
+      <a-alert v-if="formError" type="error" show-icon :message="formError" class="spl-err" />
+      <a-form layout="vertical" :disabled="busy || readonly">
+        <div class="spl-grid">
+          <a-form-item label="属性名称" required><a-input v-model:value="form.name" :maxlength="128" /></a-form-item>
+          <a-form-item label="数据类型" required><a-select v-model:value="form.type" :options="PROPERTY_TYPES" /></a-form-item>
+          <a-form-item label="单位"><a-input v-model:value="form.unit" :maxlength="32" placeholder="例如：℃、元、%" /></a-form-item>
+        </div>
+        <a-form-item label="说明"><a-textarea v-model:value="form.description" :auto-size="{ minRows: 2, maxRows: 4 }" :maxlength="2000" /></a-form-item>
+        <Disclosure title="调用标识（高级）">
+          <a-form-item label="调用标识" class="spl-code-item">
+            <DefinitionCodeInput v-model:value="form.id" :disabled="edit || busy || readonly" />
+            <div v-if="form.id && !/^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/.test(form.id)" class="c-error t-12">仅允许字母、数字、下划线、点、冒号或连字符</div>
+          </a-form-item>
+        </Disclosure>
+      </a-form>
+    </a-modal>
+  </SubPage>
 </template>
 
 <style scoped>
-.spl-shell { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 0; }
-.spl-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.spl-search { width: 260px; }
-.spl-spacer { flex: 1; }
-.spl-table { flex: 1; min-height: 0; }
+.spl-search { width: 220px; }
+.spl-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.spl-alert { margin: 12px 24px 0; }
+.spl-table { flex: 1; min-height: 0; padding: 0 12px; }
+.spl-foot { flex: none; padding: 4px 24px; border-top: var(--border); }
 .spl-danger:not(:disabled) { color: var(--error); }
-.spl-err { margin-bottom: 16px; }
+.spl-err { margin-bottom: 14px; }
 .spl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.spl-code-item { margin-bottom: 0 !important; }
 @media (max-width: 640px) {
   .spl-search { width: 100%; }
   .spl-grid { grid-template-columns: 1fr; }

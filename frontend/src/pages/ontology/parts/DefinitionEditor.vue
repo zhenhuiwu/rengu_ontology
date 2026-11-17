@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
-import AppPagination from '@/components/AppPagination.vue';
-import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import Disclosure from '@/components/Disclosure.vue';
+import EditableTable, { type EditableColumn } from '@/components/EditableTable.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
+import { typeLabel } from '@/utils/typeLabels';
 
-/** Approved definition forms. All writes are CR sections; no runtime metrics or arbitrary SQL. */
+/** 定义编辑子界面（第 3 级）：承载对象类型、指标、维度与字典的新建与编辑，一次保存。 */
 import { computed, nextTick, reactive, ref, toRaw, watch } from 'vue';
 import { useRouter } from 'vue-router';
-
-
+import { ArrowDownOutlined, ArrowUpOutlined, SettingOutlined } from '@ant-design/icons-vue';
 import { message } from 'ant-design-vue';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
 import { useConfirmStore } from '@/stores/confirm';
@@ -16,12 +17,23 @@ import { useReadonly } from '@/composables/useReadonly';
 import { currentApiContext } from '@/api/http';
 import { listSupportedDatasources, listDsTables } from '@/api/datasources';
 import type { Datasource, DsTable } from '@/mock/datasources';
-import { definitionChoices, definitionDetail, definitionProperties, definitionContext, saveDefinition, type DefinitionKind, type DefinitionValues, type DefinitionProperty, type DefinitionOption } from '@/api/definitionForms';
+import {
+  definitionChoices, definitionDetail, definitionProperties, definitionContext, saveDefinition,
+  type DefinitionKind, type DefinitionValues, type DefinitionProperty, type DefinitionOption, type RelationMetricPlan,
+} from '@/api/definitionForms';
 import { fetchCR, fetchCRItems, fetchCurrentAfterWrite, isStaticReal } from '@/api/static';
 import RelationMetricEditor from './RelationMetricEditor.vue';
-import type { RelationMetricPlan } from '@/api/definitionForms';
 import { draftFields, draftRows } from './useStaticCr';
-const props = defineProps<{ kind: DefinitionKind; initialKind?: '维度' | '码表'; targetId?: string; crId?: string; newTarget?: boolean; assistantDraft?: Record<string, unknown> }>();
+
+const props = defineProps<{
+  kind: DefinitionKind;
+  initialKind?: '维度' | '码表';
+  targetId?: string;
+  crId?: string;
+  newTarget?: boolean;
+  assistantDraft?: Record<string, unknown>;
+  backLabel?: string;
+}>();
 const open = defineModel<boolean>('open', { default: false });
 const emit = defineEmits<{ saved: [result: { id: string; crId: string; published?: boolean }] }>();
 const { readonly, reason } = useReadonly();
@@ -31,7 +43,16 @@ const sources = ref<Datasource[]>([]);
 const catalogTables = ref<DsTable[]>([]);
 const sourcesError = ref(''), catalogError = ref('');
 let catalogSeq = 0;
-const kindName = computed(() => props.kind === 'dimension' ? (values.kind === '码表' ? '枚举字典' : '分析维度') : ({ object: '对象类型', metric: '指标', dimension: '维度与字典' })[props.kind]);
+
+const kindName = computed(() => props.kind === 'dimension'
+  ? (values.kind === '码表' ? '枚举字典' : '分析维度')
+  : ({ object: '对象类型', metric: '指标口径', dimension: '维度与字典' })[props.kind]);
+const backText = computed(() => props.backLabel || (props.targetId ? '返回详情' : `返回${kindName.value}`));
+const pageTitle = computed(() => {
+  const prefix = `${props.targetId ? '编辑' : '新建'}${kindName.value}`;
+  return props.targetId && values.name ? `${prefix} · ${values.name}` : prefix;
+});
+
 const opts = ref<{ join?: string; title?: string; desc?: string }>();
 const visible = computed(() => open.value);
 const resumeApi = ref('');
@@ -41,34 +62,51 @@ const lockVersion = ref<number>();
 const original = ref<DefinitionValues>(), originalProperties = ref<DefinitionProperty[]>([]), resume = ref<string>();
 const values = reactive<DefinitionValues>({ name: '', api: '', group: '', owner: '' });
 const defaultRange = computed(() => values.defaultRange as { kind?: string; days?: number } | null | undefined);
-const defaultRangeMode = computed({ get: () => defaultRange.value == null ? 'none' : 'rolling_days',
-  set: (mode: string) => { values.defaultRange = mode === 'none' ? null : { kind: 'rolling_days' }; } });
-const defaultRangeDays = computed({ get: () => defaultRange.value?.days,
-  set: (days: number | null | undefined) => { values.defaultRange = { kind: 'rolling_days', ...(days == null ? {} : { days }) }; } });
+const defaultRangeMode = computed({
+  get: () => defaultRange.value == null ? 'none' : 'rolling_days',
+  set: (mode: string) => { values.defaultRange = mode === 'none' ? null : { kind: 'rolling_days' }; },
+});
+const defaultRangeDays = computed({
+  get: () => defaultRange.value?.days,
+  set: (days: number | null | undefined) => { values.defaultRange = { kind: 'rolling_days', ...(days == null ? {} : { days }) }; },
+});
+
 let lockedProperties = new WeakMap<object, string>();
 const previousProperties = ref<DefinitionProperty[]>([]);
 const openProp = ref<number | null>(null);
 const objectSection = ref('basic');
-const propertyPage = ref(1), selectedLevel = ref(0), levelPage = ref(1), variantPage = ref(1), focusedVariant = ref(0);
-const propertyViewport = ref<HTMLElement | null>(null), levelViewport = ref<HTMLElement | null>(null), variantViewport = ref<HTMLElement | null>(null);
-const propertyPaging = useAdaptivePageSize({ container: propertyViewport, rowHeight: 36, rowSelector: '.definition-directory-item', reserve: 8, min: 1, max: 50 });
-const levelPaging = useAdaptivePageSize({ container: levelViewport, rowHeight: 36, rowSelector: '.definition-directory-item', reserve: 8, min: 1, max: 50 });
-const variantPaging = useAdaptivePageSize({ container: variantViewport, rowHeight: 48, rowSelector: '.definition-variant', reserve: 8, min: 1, max: 32 });
-const propTypeOptions = [
-  ['string', '文本'], ['int', '整数'], ['integer', '整数'], ['decimal', '小数'], ['boolean', '是否'],
-  ['timestamp', '时间'], ['date', '日期'], ['enum', '枚举'], ['json', 'JSON'], ['long_text', '长文本'],
-].map(([value, label]) => ({ value, label: `${label} ${value}` }));
+const selectedLevel = ref(0), focusedVariant = ref(0);
+const sectionRoot = ref<HTMLElement | null>(null);
+
+const propTypeOptions = ['string', 'long_text', 'int', 'decimal', 'boolean', 'timestamp', 'date', 'enum', 'json']
+  .map(value => ({ value, label: typeLabel(value) }));
 const visibilityOptions = [{ value: 'prominent', label: '突出' }, { value: 'normal', label: '普通' }, { value: 'hidden', label: '隐藏' }];
 const properties = ref<DefinitionProperty[]>([]), sourceProperties = ref<DefinitionProperty[]>([]);
-const choices = reactive<{ owners: DefinitionOption[]; objects: DefinitionOption[]; metrics: DefinitionOption[]; links: DefinitionOption[]; relationCatalogError: string; dimensions: DefinitionOption[]; metricGroups: string[] }>({ owners: [], objects: [], metrics: [], links: [], relationCatalogError: '', dimensions: [], metricGroups: [] });
+const choices = reactive<{
+  owners: DefinitionOption[];
+  objects: DefinitionOption[];
+  metrics: DefinitionOption[];
+  links: DefinitionOption[];
+  relationCatalogError: string;
+  dimensions: DefinitionOption[];
+  metricGroups: string[];
+}>({ owners: [], objects: [], metrics: [], links: [], relationCatalogError: '', dimensions: [], metricGroups: [] });
+
 const relationPlan = computed(() => values.relationPlan as RelationMetricPlan | null | undefined);
 const relationValidation = ref('');
 const relationEditor = ref<{ focusInvalid: () => void }>();
 const relationFields = ref<{ value: string; label: string; type: string }[]>([]);
-const relationMode = computed({ get: () => relationPlan.value ? 'relation' : 'formula', set: (mode: string) => {
-  values.relationPlan = mode === 'relation' ? { schema: 1, root: { alias: 'base', objectType: '' }, joins: [], measures: [{ id: 'm1', aggregation: 'sum', expression: '', grain: ['base'], allocation: 'exclusive' }], dimensions: [] } : null;
-  relationValidation.value = ''; relationFields.value = [];
-} });
+const relationMode = computed({
+  get: () => relationPlan.value ? 'relation' : 'formula',
+  set: (mode: string) => {
+    values.relationPlan = mode === 'relation'
+      ? { schema: 1, root: { alias: 'base', objectType: '' }, joins: [], measures: [{ id: 'm1', aggregation: 'sum', expression: '', grain: ['base'], allocation: 'exclusive' }], dimensions: [] }
+      : null;
+    relationValidation.value = '';
+    relationFields.value = [];
+  },
+});
+
 function insertMeasure(id: string) {
   if (readonly.value || loading.value || busy.value || !visible.value) return;
   const text = String(values.formula ?? '');
@@ -77,6 +115,7 @@ function insertMeasure(id: string) {
   values.formula = text.slice(0, start) + id + text.slice(end);
   formulaSelection.value = { start: start + id.length, end: start + id.length };
 }
+
 const metricReference = ref(''), metricOperation = ref('');
 const metricAmount = ref<number | null>(1), metricPrecision = ref<number | null>(2);
 const formulaElement = ref<HTMLTextAreaElement>(), formulaSelection = ref<{ start: number; end: number }>();
@@ -84,11 +123,13 @@ const windowOperations = ['PREV', 'MOVING_AVG', 'MOVING_SUM', 'DELTA', 'PCT_CHAN
 const metricOperations = [
   ['', '仅引用指标'], ['PREV', '前期值'], ['MOVING_AVG', '移动平均'], ['MOVING_SUM', '移动合计'],
   ['WOW', '周环比'], ['DELTA', '差值'], ['PCT_CHANGE', '变化率'], ['RUNNING_SUM', '累计合计'],
-  ['ABS', '绝对值'], ['ROUND', '四舍五入'], ['COALESCE', '缺失补0'],
-].map(([value, label]) => ({ value, label: value ? `${label} ${value}` : label }));
+  ['ABS', '绝对值'], ['ROUND', '四舍五入'], ['COALESCE', '缺失补 0'],
+].map(([value, label]) => ({ value, label }));
+
 const referenceCandidates = computed(() => choices.metrics.filter(m => m.status === '已发布' && m.api && m.version
   && !['current', '草稿'].includes(m.version) && m.id !== props.targetId && m.api !== values.api));
 const referencedMetric = computed(() => referenceCandidates.value.find(m => m.id === metricReference.value));
+
 function buildMetricExpression(metric: DefinitionOption | undefined, operation: string, amount?: number | null): string {
   if (!metric?.api || !metric.version || metric.status !== '已发布' || ['current', '草稿'].includes(metric.version)) return '';
   const quoted = (value: string) => `'${value.replace(/'/g, "''")}'`;
@@ -102,13 +143,16 @@ function buildMetricExpression(metric: DefinitionOption | undefined, operation: 
   if (operation === 'COALESCE') return `COALESCE(${reference},0)`;
   return ['WOW', 'RUNNING_SUM', 'ABS'].includes(operation) ? `${operation}(${reference})` : '';
 }
+
 const metricExpression = computed(() => buildMetricExpression(referencedMetric.value, metricOperation.value,
   metricOperation.value === 'ROUND' ? metricPrecision.value : metricAmount.value));
+
 function captureFormulaSelection(event: Event) {
   if (!(event.target instanceof HTMLTextAreaElement)) return;
   formulaElement.value = event.target;
   formulaSelection.value = { start: event.target.selectionStart, end: event.target.selectionEnd };
 }
+
 async function insertMetricReference() {
   if (readonly.value || loading.value || busy.value || error.value || !metricExpression.value || !visible.value) return;
   const text = String(values.formula ?? ''), expression = metricExpression.value;
@@ -119,38 +163,51 @@ async function insertMetricReference() {
   formulaSelection.value = { start: cursor, end: cursor };
   await nextTick();
   if (visible.value && props.kind === 'metric' && formulaElement.value?.isConnected) {
-    formulaElement.value.focus(); formulaElement.value.setSelectionRange(cursor, cursor);
+    formulaElement.value.focus();
+    formulaElement.value.setSelectionRange(cursor, cursor);
   }
 }
+
 interface Level { name: string; api: string; source: string; note?: string }
 interface Variant { code: string; label: string; default: boolean; api?: string; version?: string }
 const previousLevels = ref<Level[]>([]);
 const levels = ref<Level[]>([]), variants = ref<Variant[]>([]);
-const currentProperty = computed(() => properties.value[openProp.value ?? 0]);
-const propertyEntries = computed(() => properties.value.map((property, index) => ({ property, index })).slice((propertyPage.value - 1) * propertyPaging.size.value, propertyPage.value * propertyPaging.size.value));
-const currentLevel = computed(() => levels.value[selectedLevel.value]);
-const levelEntries = computed(() => levels.value.map((level, index) => ({ level, index })).slice((levelPage.value - 1) * levelPaging.size.value, levelPage.value * levelPaging.size.value));
-const variantEntries = computed(() => variants.value.map((variant, index) => ({ variant, index })).slice((variantPage.value - 1) * variantPaging.size.value, variantPage.value * variantPaging.size.value));
-watch([() => properties.value.length, propertyPaging.size], () => { propertyPage.value = Math.min(propertyPage.value, Math.max(1, Math.ceil(properties.value.length / propertyPaging.size.value))); });
-watch([() => levels.value.length, levelPaging.size], () => { levelPage.value = Math.min(levelPage.value, Math.max(1, Math.ceil(levels.value.length / levelPaging.size.value))); selectedLevel.value = Math.min(selectedLevel.value, Math.max(0, levels.value.length - 1)); });
-watch([() => variants.value.length, variantPaging.size], () => { focusedVariant.value = Math.min(focusedVariant.value, Math.max(0, variants.value.length - 1)); variantPage.value = Math.min(variantPage.value, Math.max(1, Math.ceil(variants.value.length / variantPaging.size.value))); });
-watch([openProp, propertyPaging.size], () => { propertyPage.value = Math.floor((openProp.value ?? 0) / propertyPaging.size.value) + 1; });
-watch([selectedLevel, levelPaging.size], () => { levelPage.value = Math.floor(selectedLevel.value / levelPaging.size.value) + 1; });
-watch(variantPaging.size, () => { variantPage.value = Math.floor(focusedVariant.value / variantPaging.size.value) + 1; });
+
+const propertyColumns: EditableColumn[] = [
+  { key: 'name', title: '属性名称', width: '20%' },
+  { key: 'type', title: '数据类型', width: '16%' },
+  { key: 'source', title: '来源字段', width: '18%' },
+  { key: 'roles', title: '角色与约束', width: '24%' },
+  { key: 'desc', title: '业务说明' },
+];
+const levelColumns: EditableColumn[] = [
+  { key: 'order', title: '顺序', width: '88px' },
+  { key: 'name', title: '层级名称', width: '24%' },
+  { key: 'source', title: '来源说明', width: '28%' },
+  { key: 'note', title: '说明' },
+];
+const variantColumns: EditableColumn[] = [
+  { key: 'code', title: '关联指标', width: '38%' },
+  { key: 'label', title: '口径标签', width: '38%' },
+  { key: 'default', title: '默认口径', width: '100px', align: 'center' },
+];
+
 const initialSnapshot = ref('');
 const formSignature = () => JSON.stringify([values, properties.value, variants.value, values.kind === '码表' ? [] : levels.value]);
 const dirty = computed(() => visible.value && !loading.value && !!initialSnapshot.value && initialSnapshot.value !== formSignature());
 const guard = useUnsavedGuard(dirty);
 function close() { if (!busy.value) void guard(() => { open.value = false; }); }
+
 let seq = 0, sourceSeq = 0;
 const contextKey = () => JSON.stringify(currentApiContext());
 watch(open, (v) => { if (v) { opts.value = undefined; resume.value = props.crId; resumeApi.value = props.targetId ?? ''; busy.value = false; } });
 watch(() => [visible.value, props.kind, props.targetId, props.crId, props.newTarget, contextKey()], () => { void load(); });
+
 async function load() {
   const my = ++seq, key = contextKey();
   if (!visible.value) return;
   if (!isStaticReal()) { error.value = '定义表单仅用于真实接口模式'; loading.value = false; return; }
-  loading.value = true; error.value = ''; assistantSourceHint.value = ''; lockVersion.value = undefined; choices.metricGroups = []; sourceProperties.value = []; initialSnapshot.value = ''; objectSection.value = 'basic'; propertyPage.value = 1; levelPage.value = 1; selectedLevel.value = 0; variantPage.value = 1; focusedVariant.value = 0;
+  loading.value = true; error.value = ''; assistantSourceHint.value = ''; lockVersion.value = undefined; choices.metricGroups = []; sourceProperties.value = []; initialSnapshot.value = ''; objectSection.value = 'basic'; selectedLevel.value = 0; focusedVariant.value = 0;
   metricReference.value = ''; metricOperation.value = ''; metricAmount.value = 1; metricPrecision.value = 2;
   formulaSelection.value = undefined; formulaElement.value = undefined;
   sources.value = []; catalogTables.value = []; sourcesError.value = ''; catalogError.value = ''; catalogSeq++;
@@ -207,7 +264,7 @@ async function load() {
       if (props.kind === 'metric' && draft.relationPlan && typeof draft.relationPlan === 'object' && !Array.isArray(draft.relationPlan)) values.relationPlan = structuredClone(toRaw(draft.relationPlan));
       if (props.kind === 'object' && Array.isArray(draft.properties)) {
         properties.value = draft.properties.filter(p => p && typeof p === 'object').map(p => ({
-          api: String(p.api ?? ''), name: String(p.name ?? ''), type: String(p.type ?? 'string'),
+          api: String(p.api || createDefinitionCode('field')), name: String(p.name ?? ''), type: String(p.type ?? 'string'),
           group: '其他', source: '', desc: String(p.desc ?? ''), title: !!p.title,
           visibility: 'normal' as const, searchable: false, filterable: false, sortable: false, listed: true,
         }));
@@ -219,12 +276,13 @@ async function load() {
         else { values.object = ''; values.attr = ''; assistantSourceHint.value = `助手建议来源对象“${requested}”未唯一匹配，请手动选择。`; }
       }
       if (props.kind === 'dimension' && Array.isArray(draft.levels)) {
-        levels.value = draft.levels.filter(l => l && typeof l === 'object').map(l => ({ name: String(l.name ?? ''), api: String(l.api ?? ''), source: String(l.source ?? ''), note: String(l.note ?? '') }));
+        levels.value = draft.levels.filter(l => l && typeof l === 'object').map(l => ({ name: String(l.name ?? ''), api: String(l.api || createDefinitionCode('level')), source: String(l.source ?? ''), note: String(l.note ?? '') }));
       }
     }
   } catch (e) { if (my === seq && key === contextKey()) error.value = e instanceof Error ? e.message : String(e); }
   finally { if (my === seq && key === contextKey()) loading.value = false; }
 }
+
 async function loadSourceProperties() {
   const id = values.object;
   const my = ++sourceSeq, key = contextKey(); sourceProperties.value = []; sourceError.value = '';
@@ -242,6 +300,7 @@ async function loadSourceProperties() {
   }
   catch (e) { if (my === sourceSeq && key === contextKey() && visible.value) sourceError.value = `来源属性加载失败：${e instanceof Error ? e.message : String(e)}`; }
 }
+
 function matchSource(raw: string, rows: Datasource[]) {
   const text = raw.trim();
   if (!text || rows.some((s) => s.id === text)) return text;
@@ -279,30 +338,40 @@ async function openConnection() {
   if (dirty.value && !await confirmDiscard()) return;
   const id = sources.value.some((s) => s.id === values.source) ? String(values.source) : undefined;
   open.value = false;
-  await router.push({ path: '/build/data/connections', query: { ...router.currentRoute.value.query, ...(id ? { ds: id } : {}) } });
+  await router.push({ path: '/build/data/connections', query: { ...router.currentRoute.value.query, sub: undefined, ...(id ? { ds: id } : {}) } });
 }
 watch(() => values.object, loadSourceProperties);
+
 const sourceOptions = computed(() => {
-  const options: { value:string; label:string; disabled?:boolean }[] = sources.value.map((s) => ({ value: s.id, label: `${s.name} · ${s.type}` }));
+  const options: { value: string; label: string; disabled?: boolean }[] = sources.value.map((s) => ({ value: s.id, label: `${s.name} · ${s.type}` }));
   const current = String(values.source ?? '');
   if (current && !options.some((o) => o.value === current)) options.unshift({ value: current, label: `${current}（历史来源，当前不可选择）`, disabled: true });
   return options;
 });
 const tableOptions = computed(() => {
-  const options = catalogTables.value.map((t) => ({ value: `${t.schema}.${t.name}`, label: t.comment ? `${t.schema}.${t.name} · ${t.comment}` : `${t.schema}.${t.name}` }));
+  const options = catalogTables.value.map((t) => ({ value: `${t.schema}.${t.name}`, label: t.comment ? `${t.comment} · ${t.schema}.${t.name}` : `${t.schema}.${t.name}` }));
   const current = String(values.table ?? '');
   if (current && !options.some((o) => o.value === current)) options.unshift({ value: current, label: current });
   return options;
 });
 const sourceUnmatched = computed(() => { const current = String(values.source ?? ''); return !!current && !sources.value.some((s) => s.id === current); });
 const tableUnmatched = computed(() => { const current = String(values.table ?? ''); return !!current && !catalogTables.value.some((t) => `${t.schema}.${t.name}` === current); });
+
 watch(contextKey, () => { if (open.value) { open.value = false; message.info('身份或版本已切换，请重新打开定义表单'); } });
+
+function cleanLabel<T extends { name: string; api?: string }>(rows: T[], item: T) {
+  const duplicated = rows.filter(other => other.name === item.name).length > 1;
+  return duplicated && item.api ? `${item.name}（${item.api}）` : item.name;
+}
 const metricGroupOptions = computed(() => choices.metricGroups.map(value => ({ value })));
 const ownerOptions = computed(() => choices.owners.map((o) => ({ value: o.id, label: o.name })));
-const objectOptions = computed(() => choices.objects.map((o) => ({ value: o.id, label: `${o.name}（${o.api}）` })));
-const propertyOptions = computed(() => sourceProperties.value.map((p) => ({ value: p.api, label: `${p.name}（${p.api}）` })));
-const metricOptions = computed(() => choices.metrics.filter((m) => m.status === '已发布').map((m) => ({ value: m.id, label: `${m.name}（${m.api}）` })));
-const dimensionOptions = computed(() => choices.dimensions.filter((d) => d.object).map((d) => ({ value: d.name, label: `${d.name}（${d.api}）` })));
+const objectOptions = computed(() => choices.objects.map((o) => ({ value: o.id, label: cleanLabel(choices.objects, o) })));
+const propertyOptions = computed(() => sourceProperties.value.map((p) => ({ value: p.api, label: cleanLabel(sourceProperties.value, p) })));
+const publishedMetrics = computed(() => choices.metrics.filter((m) => m.status === '已发布'));
+const metricOptions = computed(() => publishedMetrics.value.map((m) => ({ value: m.id, label: cleanLabel(publishedMetrics.value, m) })));
+const dimensionRows = computed(() => choices.dimensions.filter((d) => d.object));
+const dimensionOptions = computed(() => dimensionRows.value.map((d) => ({ value: d.name, label: cleanLabel(dimensionRows.value, d) })));
+
 const validation = computed(() => {
   if (!values.name.trim() || !values.owner || !choices.owners.some((o) => o.id === values.owner)) return '请填写名称并选择负责人';
   if (values.name.length > 64 || values.group.length > 32) return '名称最多64字，分组最多32字';
@@ -311,7 +380,7 @@ const validation = computed(() => {
   const existing = props.kind === 'object' ? choices.objects : props.kind === 'metric' ? choices.metrics : choices.dimensions;
   if (!props.targetId && existing.some((item) => item.api === values.api || item.id === values.api)) return 'API名已存在，请使用新的API名';
   if (props.kind === 'object') {
-    if (properties.value.some((p) => !p.api.trim() || !p.name.trim() || (!/^[a-z][a-z0-9_]*$/.test(p.api) && !(lockedProperties.get(p) === p.api && originalProperties.value.some((original) => original.api === p.api))))) return '属性名称必填，新增属性API需小写字母开头，仅含字母、数字和下划线';
+    if (properties.value.some((p) => !p.api.trim() || !p.name.trim() || (!/^[a-z][a-z0-9_]*$/.test(p.api) && !(lockedProperties.get(p) === p.api && originalProperties.value.some((orig) => orig.api === p.api))))) return '属性名称必填，新增属性API需小写字母开头，仅含字母、数字和下划线';
     if (new Set(properties.value.map((p) => p.api)).size !== properties.value.length) return '属性API名不能重复';
     if (values.pk && !properties.value.some((p) => p.api === values.pk)) return '主键须引用当前属性';
     if (properties.value.filter((p) => p.title).length > 1) return '标题属性只能有一个';
@@ -338,280 +407,432 @@ const validation = computed(() => {
   }
   return '';
 });
+
 const canSubmit = computed(() => isStaticReal() && !readonly.value && !loading.value && !busy.value && !error.value && !sourceError.value);
 const canSave = computed(() => canSubmit.value && !validation.value);
 function isExistingProperty(p: DefinitionProperty) { return lockedProperties.has(p); }
-function addProperty() {
-  properties.value.push({ api: createDefinitionCode('field'), name: '', type: 'string', group: '其他', source: '', desc: '', visibility: 'normal', searchable: false, filterable: false, sortable: false, listed: true });
-  openProp.value = properties.value.length - 1;
-  propertyPage.value = Math.floor(openProp.value / propertyPaging.size.value) + 1;
+
+function createPropertyRow(): DefinitionProperty {
+  return {
+    api: createDefinitionCode('field'), name: '', type: 'string', group: '其他', source: '', desc: '',
+    visibility: 'normal', searchable: false, filterable: false, sortable: false, listed: true,
+  };
 }
-function removeProperty(index: number) {
-  if (values.pk === properties.value[index]?.api) values.pk = '';
-  properties.value.splice(index, 1);
-  if (openProp.value === index) openProp.value = null;
-  else if (openProp.value != null && openProp.value > index) openProp.value -= 1;
+function onRemoveProperty(row: DefinitionProperty) {
+  if (values.pk === row.api) values.pk = '';
 }
 function setPrimary(p: DefinitionProperty, checked: boolean) {
   values.pk = checked && p.api ? p.api : values.pk === p.api ? '' : values.pk;
 }
-function changeAttr(value: string) { const p = sourceProperties.value.find((p) => p.api === value); values.column = p?.source ?? ''; }
+function setTitle(p: DefinitionProperty, checked: boolean) {
+  if (checked) properties.value.forEach((other) => { if (other !== p) other.title = false; });
+  p.title = checked;
+}
+function changeAttr(value: string) {
+  const p = sourceProperties.value.find((item) => item.api === value);
+  values.column = p?.source ?? '';
+}
 function setDefault(index: number) { variants.value.forEach((v, i) => v.default = i === index); }
 function moveLevel(index: number, by: number) {
   const other = index + by;
   if (other < 0 || other >= levels.value.length) return;
   [levels.value[index], levels.value[other]] = [levels.value[other], levels.value[index]];
   selectedLevel.value = other;
-  levelPage.value = Math.floor(other / levelPaging.size.value) + 1;
 }
-function variantTarget(code: string) { return choices.metrics.find((m) => m.id === code); }
+function createLevelRow(): Level {
+  return { name: '', api: createDefinitionCode('level'), source: '', note: '' };
+}
+function createVariantRow(): Variant {
+  return { code: '', label: '', default: !variants.value.length };
+}
+function isSavedLevel(level: Level) {
+  return previousLevels.value.some(saved => saved.api === level.api);
+}
+
+function scrollToSection(section: string) {
+  void nextTick(() => {
+    sectionRoot.value?.querySelector<HTMLElement>(`[data-def-section="${section}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+
 function focusValidation() {
   const text = validation.value;
   objectSection.value = 'basic';
   if (props.kind === 'object' && /属性|主键/.test(text)) {
     objectSection.value = 'properties';
-    const index = properties.value.findIndex((property, at) => !property.name.trim() || !property.api.trim() || (!/^[a-z][a-z0-9_]*$/.test(property.api) && !(lockedProperties.get(property) === property.api && originalProperties.value.some(original => original.api === property.api))) || properties.value.findIndex(other => other.api === property.api) !== at);
+    const index = properties.value.findIndex((property, at) => !property.name.trim() || !property.api.trim() || (!/^[a-z][a-z0-9_]*$/.test(property.api) && !(lockedProperties.get(property) === property.api && originalProperties.value.some(orig => orig.api === property.api))) || properties.value.findIndex(other => other.api === property.api) !== at);
     openProp.value = Math.max(0, index);
-    propertyPage.value = Math.floor(openProp.value / propertyPaging.size.value) + 1;
+    scrollToSection('properties');
+    return;
   }
   if (props.kind === 'dimension') {
-    if (/来源对象|真实属性|来源属性/.test(text)) objectSection.value = 'dimension-source';
+    if (/来源对象|真实属性|来源属性/.test(text)) { objectSection.value = 'dimension-source'; scrollToSection('dimension-source'); return; }
     if (/层级/.test(text)) {
       objectSection.value = 'levels';
       selectedLevel.value = Math.max(0, levels.value.findIndex((level, at) => !level.name.trim() || !level.api.trim() || levels.value.findIndex(other => other.api === level.api || other.name === level.name) !== at));
-      levelPage.value = Math.floor(selectedLevel.value / levelPaging.size.value) + 1;
+      scrollToSection('levels');
+      return;
     }
   }
   if (props.kind === 'metric') {
     if (relationPlan.value && (text === relationValidation.value || text === choices.relationCatalogError)) {
       objectSection.value = 'aggregation';
+      scrollToSection('aggregation');
       void nextTick(() => relationEditor.value?.focusInvalid());
+      return;
     }
-    else if (/默认时间|时间字段|默认过滤/.test(text)) objectSection.value = 'defaults';
-    else if (/变体|默认项/.test(text)) {
+    if (/默认时间|时间字段|默认过滤/.test(text)) { objectSection.value = 'defaults'; scrollToSection('defaults'); return; }
+    if (/变体|默认项/.test(text)) {
       objectSection.value = 'variants';
-      const index = variants.value.findIndex((variant, at) => !variant.code || !variant.label.trim() || !choices.metrics.some(metric => metric.id === variant.code && metric.status === '已发布') || variants.value.findIndex(other => other.code === variant.code || other.label.trim() === variant.label.trim()) !== at);
-      focusedVariant.value = Math.max(0, index);
-      variantPage.value = Math.floor(focusedVariant.value / variantPaging.size.value) + 1;
+      focusedVariant.value = Math.max(0, variants.value.findIndex((variant, at) => !variant.code || !variant.label.trim() || !choices.metrics.some(metric => metric.id === variant.code && metric.status === '已发布') || variants.value.findIndex(other => other.code === variant.code || other.label.trim() === variant.label.trim()) !== at));
+      scrollToSection('variants');
+      return;
     }
   }
+  scrollToSection('basic');
 }
-function addLevel() {
-  levels.value.push({ name: '', api: createDefinitionCode('level'), source: '', note: '' });
-  selectedLevel.value = levels.value.length - 1;
-  levelPage.value = Math.floor(selectedLevel.value / levelPaging.size.value) + 1;
-}
-function addVariant() {
-  variants.value.push({ code: '', label: '', default: !variants.value.length });
-  focusedVariant.value = variants.value.length - 1;
-  variantPage.value = Math.floor(focusedVariant.value / variantPaging.size.value) + 1;
-}
+
 async function save() {
   if (!canSubmit.value) return;
   if (!canSave.value) { focusValidation(); message.warning(validation.value); return; }
   const key = contextKey(), my = seq; busy.value = true;
   try {
-    const removed = props.kind === 'object' ? previousProperties.value.filter((p) => !properties.value.some((v) => v.api === p.api)).map((p) => p.name) : props.kind === 'dimension' && values.kind !== '码表' ? previousLevels.value.filter((l) => !levels.value.some((v) => v.api === l.api)).map((l) => l.name) : [];
-    if (removed.length && !await confirm.ask({ title: '确认从定义中移除', target: values.name, fields: [{ label: '移除条目', value: removed.join('、') }], impact: '保存后立即生效，后续查询和操作将使用更新后的定义。', okText: '保存移除改动', danger: true })) return;
+    const removed = props.kind === 'object'
+      ? previousProperties.value.filter((p) => !properties.value.some((v) => v.api === p.api)).map((p) => p.name)
+      : props.kind === 'dimension' && values.kind !== '码表'
+        ? previousLevels.value.filter((l) => !levels.value.some((v) => v.api === l.api)).map((l) => l.name)
+        : [];
+    if (removed.length && !await confirm.ask({
+      title: '确认从定义中移除',
+      target: values.name,
+      fields: [{ label: '移除条目', value: removed.join('、') }],
+      impact: '保存后立即生效，后续查询和操作将使用更新后的定义。',
+      okText: '保存移除改动',
+      danger: true,
+    })) return;
     if (my !== seq || key !== contextKey() || readonly.value) return;
-    const payload = { ...values, levels: values.kind === '码表' ? [] : levels.value.map(({ name, api, source, note }) => ({ name, api, source, note })), variants: variants.value.map((v) => ({ code: v.code, label: v.label.trim(), default: v.default })) };
-    const rows = properties.value.map((p) => ({ ...p, pk: p.api === values.pk ? true : p.pk ? false : undefined, ...(p.visibility === 'hidden' ? { filterable: false, sortable: false, listed: false } : {}), ...(p.sensitive ? { filterable: false } : {}), ...(p.type === 'long_text' ? { filterable: false, sortable: false } : {}) }));
+    const payload = {
+      ...values,
+      levels: values.kind === '码表' ? [] : levels.value.map(({ name, api, source, note }) => ({ name, api, source, note })),
+      variants: variants.value.map((v) => ({ code: v.code, label: v.label.trim(), default: v.default })),
+    };
+    const rows = properties.value.map((p) => ({
+      ...p,
+      pk: p.api === values.pk ? true : p.pk ? false : undefined,
+      ...(p.visibility === 'hidden' ? { filterable: false, sortable: false, listed: false } : {}),
+      ...(p.sensitive ? { filterable: false } : {}),
+      ...(p.type === 'long_text' ? { filterable: false, sortable: false } : {}),
+    }));
     const result = await saveDefinition(props.kind, payload, rows, original.value, originalProperties.value, opts.value ?? { join: props.crId }, resume.value, previousProperties.value, lockVersion.value);
     if (my !== seq || key !== contextKey()) return;
     initialSnapshot.value = formSignature();
-    message.success('已保存并生效'); emit('saved', result); open.value = false;
-  } catch (e) { if (my === seq && key === contextKey()) { resume.value = (e as { crId?: string }).crId ?? resume.value; if (resume.value && !resumeApi.value) resumeApi.value = values.api; message.error(`${e instanceof Error ? e.message : String(e)}${resume.value ? `（草稿 ${resume.value}，输入已保留）` : ''}`); } }
-  finally { if (my === seq && key === contextKey()) busy.value = false; }
+    message.success('已保存并生效');
+    emit('saved', result);
+    open.value = false;
+  } catch (e) {
+    if (my === seq && key === contextKey()) {
+      resume.value = (e as { crId?: string }).crId ?? resume.value;
+      if (resume.value && !resumeApi.value) resumeApi.value = values.api;
+      message.error(`${e instanceof Error ? e.message : String(e)}${resume.value ? `（草稿 ${resume.value}，输入已保留）` : ''}`);
+    }
+  } finally {
+    if (my === seq && key === contextKey()) busy.value = false;
+  }
 }
 </script>
+
 <template>
-  <a-modal centered :open="visible" :title="`${targetId ? '编辑' : '新建'}${kindName}`" :width="'min(1120px, 94vw)'" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :body-style="{height:'min(720px, calc(100dvh - 180px))', display:'flex', flexDirection:'column', minHeight:0}" @cancel="close">
-    <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
-    <a-alert v-if="error" type="error" :message="error" show-icon><template #action><a-button size="small" @click="load">重试加载</a-button></template></a-alert>
-    <a-alert v-if="sourceError" type="error" :message="sourceError" show-icon><template #action><a-button size="small" @click="loadSourceProperties">重试来源属性</a-button></template></a-alert>
-    <a-spin :spinning="loading" class="definition-loading">
-      <a-form layout="vertical" :disabled="readonly || busy || loading || !!error" class="definition-form">
-        <a-tabs v-model:active-key="objectSection" class="definition-tabs">
-          <a-tab-pane key="basic" tab="基本信息" force-render>
-            <div class="definition-grid">
-              <a-form-item label="名称" required><a-input v-model:value="values.name" :maxlength="64" /></a-form-item>
-              <a-form-item label="系统编码"><DefinitionCodeInput v-model:value="values.api" :disabled="!!targetId || !!resume || readonly || busy || loading || !!error" /></a-form-item>
-              <a-form-item label="分组"><a-auto-complete v-if="kind === 'metric'" v-model:value="values.group" :options="metricGroupOptions" :filter-option="(input: string, option: { value: string }) => option.value.toLowerCase().includes(input.toLowerCase())" placeholder="选择已有分类或输入新分类"><a-input :maxlength="32" /></a-auto-complete><a-input v-else v-model:value="values.group" :maxlength="32" /></a-form-item>
-              <a-form-item label="负责人" required><a-select v-model:value="values.owner" :options="ownerOptions" placeholder="选择负责人" /></a-form-item>
-              <a-form-item v-if="kind === 'object'" label="业务域"><a-input v-model:value="values.domain" :maxlength="64" /></a-form-item>
-              <a-form-item v-if="kind === 'metric'" label="单位"><a-input v-model:value="values.unit" :maxlength="16" /></a-form-item>
-              <a-form-item v-if="kind === 'metric'" label="计算方式"><a-select v-model:value="relationMode" :options="[{value:'formula',label:'公式或引用指标'},{value:'relation',label:'关系明细聚合'}]" /></a-form-item>
+  <SubPage v-if="visible" :title="pageTitle" :back-label="backText" :dirty="dirty" :saving="busy" :can-save="canSubmit"
+    :readonly="readonly" @back="close" @cancel="close" @save="save">
+    <div ref="sectionRoot" class="de-wrap">
+      <a-alert v-if="readonly" type="warning" :message="reason" show-icon class="de-alert" />
+      <a-alert v-if="error" type="error" :message="error" show-icon class="de-alert">
+        <template #action><a-button size="small" @click="load">重试加载</a-button></template>
+      </a-alert>
+      <a-alert v-if="sourceError" type="error" :message="sourceError" show-icon class="de-alert">
+        <template #action><a-button size="small" @click="loadSourceProperties">重试来源属性</a-button></template>
+      </a-alert>
+
+      <a-spin :spinning="loading">
+        <a-form layout="vertical" :disabled="readonly || busy || loading || !!error" class="de-form">
+          <!-- 基本信息 -->
+          <section data-def-section="basic" class="de-section">
+            <h3 class="de-h3">基本信息</h3>
+            <div class="de-grid">
+              <a-form-item label="名称" required><a-input v-model:value="values.name" :maxlength="64" placeholder="填写业务名称" /></a-form-item>
+              <a-form-item label="负责人" required><a-select v-model:value="values.owner" :options="ownerOptions" placeholder="选择负责人" show-search option-filter-prop="label" /></a-form-item>
+              <a-form-item :label="kind === 'metric' ? '指标分类' : '业务分组'">
+                <a-auto-complete v-if="kind === 'metric'" v-model:value="values.group" :options="metricGroupOptions"
+                  :filter-option="(input: string, option: { value: string }) => option.value.toLowerCase().includes(input.toLowerCase())"
+                  placeholder="选择或输入分类">
+                  <a-input :maxlength="32" />
+                </a-auto-complete>
+                <a-input v-else v-model:value="values.group" :maxlength="32" placeholder="例如：交易、设备、组织" />
+              </a-form-item>
+              <a-form-item v-if="kind === 'object'" label="业务域"><a-input v-model:value="values.domain" :maxlength="64" placeholder="所属业务域" /></a-form-item>
+              <a-form-item v-if="kind === 'metric'" label="单位"><a-input v-model:value="values.unit" :maxlength="16" placeholder="例如：元、单、%" /></a-form-item>
+              <a-form-item v-if="kind === 'metric'" label="计算方式">
+                <a-select v-model:value="relationMode" :options="[{ value: 'formula', label: '公式或引用指标' }, { value: 'relation', label: '关系明细聚合' }]" />
+              </a-form-item>
             </div>
-            <a-form-item v-if="kind === 'object'" label="说明"><a-textarea v-model:value="values.desc" :rows="3" /></a-form-item>
-          </a-tab-pane>
-          <a-tab-pane v-if="kind === 'metric'" key="formula" tab="计算公式" force-render>
-          <a-form-item :label="relationPlan ? '最终公式' : '公式（口径定义）'">
-            <a-select v-if="relationPlan" :value="undefined" class="metric-measures" aria-label="插入度量" placeholder="插入已配置度量" :options="relationPlan.measures.map(measure => ({value:measure.id,label:measure.id}))" @change="(id: string) => insertMeasure(id)" />
-            <div v-else class="metric-inserter">
-              <div class="metric-inserter-controls">
-                <a-select v-model:value="metricReference" aria-label="引用已发布指标" show-search option-filter-prop="label" allow-clear placeholder="引用已发布指标" :options="referenceCandidates.map(m => ({ value: m.id, label: `${m.name}（${m.api}）` }))" />
-                <a-select v-model:value="metricOperation" aria-label="指标引用运算" :options="metricOperations" />
-                <a-button :disabled="!metricExpression || readonly || loading || busy || !!error" @click="insertMetricReference">插入</a-button>
-              </div>
-              <div v-if="windowOperations.includes(metricOperation) || metricOperation === 'ROUND'" class="metric-inserter-parameter">
-                <label v-if="metricOperation === 'ROUND'">小数位数<a-input-number v-model:value="metricPrecision" aria-label="小数位数" :min="0" :max="10" :precision="0" /></label>
-                <label v-else>窗口期数<a-input-number v-model:value="metricAmount" aria-label="窗口期数" :min="1" :max="93" :precision="0" /></label>
-                <span v-if="metricOperation !== 'ROUND'" class="t-12 c-3">按查询选择的时间粒度计算，需要时间序列。</span>
-              </div>
-              <code v-if="metricExpression" class="metric-inserter-preview num">{{ metricExpression }}</code>
-            </div>
-            <a-textarea v-model:value="values.formula" :rows="5" placeholder="填写指标计算公式" @focus="captureFormulaSelection" @click="captureFormulaSelection" @keyup="captureFormulaSelection" @select="captureFormulaSelection" @input="captureFormulaSelection" />
-            <span class="t-12 c-3">在公式光标处插入，可先选中待替换内容。{{ relationPlan ? '最终公式引用上方度量编码。' : '引用所选指标的当前已发布定义。' }}</span>
-          </a-form-item>
-          </a-tab-pane>
-          <a-tab-pane v-if="kind === 'metric' && relationPlan" key="aggregation" tab="关系聚合" force-render>
-            <a-alert v-if="choices.relationCatalogError" type="error" :message="choices.relationCatalogError" show-icon />
-            <RelationMetricEditor ref="relationEditor" v-if="relationPlan && !loading" :plan="relationPlan" :objects="choices.objects" :links="choices.links" :disabled="readonly || busy || !!error" @fields="relationFields = $event" @invalid="relationValidation = $event" />
-          </a-tab-pane>
-          <a-tab-pane v-if="kind === 'metric'" key="defaults" tab="时间与维度" force-render>
-          <div class="definition-grid"><a-form-item label="时间字段" :extra="relationPlan ? '时间范围使用所选对象字段' : '时间范围使用此字段；格式 对象API.属性API'"><a-select v-if="relationPlan" v-model:value="values.timeField" :options="relationFields.filter(f => ['date', 'timestamp', 'datetime', '日期', '日期时间'].includes(f.type))" show-search option-filter-prop="label" placeholder="选择关系图中的时间字段" allow-clear /><a-input v-else v-model:value="values.timeField" :maxlength="256" placeholder="对象API.属性API" allow-clear /></a-form-item><a-form-item label="默认过滤" extra="问题里没写时自动加上；多个条件用；分隔"><a-input v-model:value="values.defaultFilter" :maxlength="256" placeholder="对象API.属性API = 值" allow-clear /></a-form-item></div>
-          <a-form-item v-if="relationPlan" label="向默认过滤插入字段"><a-select :value="undefined" :options="relationFields" show-search option-filter-prop="label" placeholder="选择真实对象属性" @change="(field: string) => values.defaultFilter = `${values.defaultFilter || ''}${field}`" /></a-form-item>
-          <div class="definition-grid"><a-form-item label="缺少时间时" extra="发布后，提问未指定时间时使用；未设置则追问"><a-select v-model:value="defaultRangeMode" :options="[{ value: 'none', label: '未设置' }, { value: 'rolling_days', label: '最近若干天（含今天）' }]" /></a-form-item><a-form-item v-if="defaultRangeMode === 'rolling_days'" label="天数" required><a-input-number v-model:value="defaultRangeDays" :min="1" :max="93" :precision="0" placeholder="填写天数" /></a-form-item></div>
-          <a-form-item label="允许维度"><a-select v-model:value="values.dims" mode="multiple" max-tag-count="responsive" :options="dimensionOptions" /></a-form-item>
-          </a-tab-pane>
-          <a-tab-pane v-if="kind === 'metric'" key="variants" tab="口径变体" force-render>
-            <div class="definition-panel">
-              <div class="definition-heading"><span>口径变体</span><a-button size="small" :disabled="variants.length >= 32" @click="addVariant">新增变体</a-button></div>
-              <div ref="variantViewport" class="definition-variant-viewport">
-                <div v-for="entry in variantEntries" :key="entry.index" class="definition-variant" @focusin="focusedVariant = entry.index">
-                  <a-select v-model:value="entry.variant.code" :options="metricOptions" placeholder="已发布指标" />
-                  <a-input v-model:value="entry.variant.label" placeholder="口径标签" :maxlength="64" />
-                  <span class="t-12 c-3" :title="variantTarget(entry.variant.code)?.api">{{ variantTarget(entry.variant.code)?.api ?? '—' }}</span>
-                  <a-radio :checked="entry.variant.default" @change="setDefault(entry.index)">默认</a-radio>
-                  <a-button size="small" @click="variants.splice(entry.index, 1)">移除</a-button>
-                </div>
-              </div>
-              <AppPagination v-model:page="variantPage" :size="variantPaging.size.value" :total="variants.length" variant="simple" :empty="false" />
-            </div>
-          </a-tab-pane>
-          <a-tab-pane v-if="kind === 'dimension'" key="dimension-source" tab="来源设置" force-render>
-          <a-alert v-if="assistantSourceHint" type="warning" :message="assistantSourceHint" show-icon />
-          <div class="definition-grid"><a-form-item label="类型"><a-select v-model:value="values.kind" :options="[{ value: '维度', label: '分析维度' }, { value: '码表', label: '枚举字典' }]" /></a-form-item><a-form-item label="来源对象" :required="values.kind === '维度'"><a-select v-model:value="values.object" :allow-clear="values.kind === '码表'" :placeholder="values.kind === '码表' ? '可选，留空作为独立码表' : '请选择来源对象'" :options="objectOptions" @change="values.object = values.object || ''; values.attr = ''; values.column = ''" /></a-form-item><a-form-item label="来源属性"><a-select v-model:value="values.attr" allow-clear :disabled="!values.object" :options="propertyOptions" @change="changeAttr" /></a-form-item><a-form-item label="源列"><a-input v-model:value="values.column" disabled /></a-form-item><a-form-item label="取值来源"><a-input v-model:value="values.valueSrc" :maxlength="256" /></a-form-item><a-form-item label="同步说明"><a-input v-model:value="values.sync" :maxlength="128" /></a-form-item></div>
-          <a-form-item label="说明"><a-textarea v-model:value="values.desc" :rows="2" /></a-form-item>
-          </a-tab-pane>
-          <a-tab-pane v-if="kind === 'dimension' && values.kind !== '码表'" key="levels" tab="层级定义" force-render>
-            <div class="definition-panel">
-              <div class="definition-heading"><span>层级顺序</span><a-button size="small" :disabled="levels.length >= 32" @click="addLevel">新增层级</a-button></div>
-              <div class="definition-split">
-                <aside class="definition-directory"><div ref="levelViewport" class="definition-directory-viewport"><button v-for="entry in levelEntries" :key="entry.index" type="button" class="definition-directory-item" :class="{active:selectedLevel===entry.index}" :title="entry.level.name || '未命名层级'" @click="selectedLevel=entry.index">{{ entry.index + 1 }}. {{ entry.level.name || '未命名层级' }}</button></div><AppPagination v-model:page="levelPage" :size="levelPaging.size.value" :total="levels.length" variant="simple" :empty="false" /></aside>
-                <section v-for="level in currentLevel ? [currentLevel] : []" :key="selectedLevel" class="definition-selected">
-                  <div class="definition-grid">
-                    <a-form-item label="名称" required><a-input v-model:value="level.name" :disabled="previousLevels.some(savedLevel => savedLevel.api === level.api)" :maxlength="64" /></a-form-item>
-                    <a-form-item label="系统编码"><DefinitionCodeInput v-model:value="level.api" :disabled="previousLevels.some(savedLevel => savedLevel.api === level.api) || readonly || busy || loading" /></a-form-item>
-                    <a-form-item label="来源说明"><a-input v-model:value="level.source" :maxlength="256" /></a-form-item>
-                    <a-form-item label="层级说明"><a-input v-model:value="level.note" :maxlength="4000" /></a-form-item>
-                  </div>
-                  <a-space><a-button :disabled="selectedLevel === 0" @click="moveLevel(selectedLevel, -1)">上移</a-button><a-button :disabled="selectedLevel === levels.length - 1" @click="moveLevel(selectedLevel, 1)">下移</a-button><a-button danger @click="levels.splice(selectedLevel, 1)">移除层级</a-button></a-space>
-                </section>
-                <a-empty v-if="!currentLevel" description="暂无层级" />
-              </div>
-            </div>
-          </a-tab-pane>
-          <a-tab-pane v-if="kind === 'object'" key="properties" tab="属性定义" force-render>
-            <div class="definition-panel" aria-label="对象属性定义">
-              <div class="definition-heading"><a-form-item label="主键属性"><a-select v-model:value="values.pk" allow-clear :options="properties.filter(property => property.api).map(property => ({value:property.api,label:property.name || property.api}))" placeholder="选择主键属性" class="property-key" /></a-form-item><a-button @click="addProperty"><PlusOutlined />新增属性</a-button></div>
-              <div class="definition-split">
-                <aside class="definition-directory"><div ref="propertyViewport" class="definition-directory-viewport"><button v-for="entry in propertyEntries" :key="entry.index" type="button" class="definition-directory-item" :class="{active:(openProp ?? 0)===entry.index}" :title="entry.property.name || '未命名属性'" @click="openProp=entry.index">{{ entry.property.name || '未命名属性' }}</button></div><AppPagination v-model:page="propertyPage" :size="propertyPaging.size.value" :total="properties.length" variant="simple" :empty="false" /></aside>
-                <section v-for="property in currentProperty ? [currentProperty] : []" :key="openProp ?? 0" class="definition-selected">
-                  <div class="definition-grid">
-                    <a-form-item label="名称" required><a-input v-model:value="property.name" :maxlength="64" /></a-form-item>
-                    <a-form-item label="系统编码"><DefinitionCodeInput v-model:value="property.api" :disabled="isExistingProperty(property) || readonly || busy || loading" /></a-form-item>
-                    <a-form-item label="类型"><a-select v-model:value="property.type" :options="propTypeOptions" /></a-form-item>
-                    <a-form-item label="来源列"><a-input v-model:value="property.source" :maxlength="256" /></a-form-item>
-                  </div>
-                <div class="prop-more-grid">
-                  <label class="t-12 c-3">分组<a-input v-model:value="property.group" :maxlength="32" /></label>
-                  <label v-if="property.type === 'enum'" class="t-12 c-3">枚举字典<a-input v-model:value="property.enumName" :maxlength="64" /></label>
-                  <label class="t-12 c-3">展示<a-select v-model:value="property.visibility" :options="visibilityOptions" /></label>
-                  <label class="t-12 c-3">排序<a-input-number v-model:value="property.order" :min="0" :precision="0" /></label>
-                  <label class="t-12 c-3">列宽<a-input-number v-model:value="property.listWidth" :min="1" :precision="0" /></label>
-                  <label class="t-12 c-3">格式<a-input v-model:value="property.format" :maxlength="32" /></label>
-                  <label class="t-12 c-3">单位<a-input v-model:value="property.unit" :maxlength="16" /></label>
-                </div>
-                  <a-form-item label="属性说明"><a-input v-model:value="property.desc" placeholder="属性说明" /></a-form-item>
-                <div class="prop-flags">
-                  <a-checkbox :checked="!!property.api && values.pk === property.api" :disabled="!property.api" @change="setPrimary(property, $event.target.checked)">主键</a-checkbox>
-                  <a-checkbox v-model:checked="property.title">标题</a-checkbox>
-                  <a-checkbox v-model:checked="property.dim">可分组</a-checkbox>
-                  <a-checkbox v-model:checked="property.sensitive">敏感</a-checkbox>
-                  <a-checkbox v-model:checked="property.searchable">可搜索</a-checkbox>
-                  <a-checkbox v-model:checked="property.filterable" :disabled="property.visibility === 'hidden' || property.sensitive || property.type === 'long_text'">可筛选</a-checkbox>
-                  <a-checkbox v-model:checked="property.sortable" :disabled="property.visibility === 'hidden' || property.type === 'long_text'">可排序</a-checkbox>
-                  <a-checkbox v-model:checked="property.listed" :disabled="property.visibility === 'hidden'">列表显示</a-checkbox>
-                </div>
-                  <div class="definition-selected-actions"><a-button danger @click="removeProperty(openProp ?? 0)">移除属性</a-button></div>
-                </section>
-                <a-empty v-if="!currentProperty" description="暂无属性" />
-              </div>
-            </div>
-          </a-tab-pane>
-          <a-tab-pane v-if="kind === 'object'" key="source" tab="数据来源" force-render>
-          <section aria-label="对象数据来源">
-          <div class="definition-grid">
-            <a-form-item label="数据连接" tooltip="记录对象来源；读取授权在数据源与映射中配置。">
-              <a-select v-model:value="values.source" show-search allow-clear option-filter-prop="label" :options="sourceOptions" placeholder="选择数据连接" @change="pickSource" />
-              <div v-if="sourcesError" class="t-12 c-3">连接列表加载失败：{{ sourcesError }}</div>
-              <div v-else-if="sourceUnmatched" class="t-12 c-3">原来源当前不可选择，可保留历史记录或改选已支持的连接。</div>
-            </a-form-item>
-            <a-form-item label="源表">
-              <a-select v-model:value="values.table" show-search allow-clear option-filter-prop="label" :options="tableOptions" :disabled="!values.source" placeholder="选择源表" />
-              <div v-if="tableUnmatched && !catalogError" class="t-12 c-3">这条源表不在当前连接的库表目录里，保存时会原样保留。</div>
-              <div v-if="sources.some((s) => s.id === values.source) && !catalogTables.length && !catalogError" class="t-12 c-3">还没有库表目录。<a-button type="link" size="small" @click="openConnection">去数据连接刷新</a-button></div>
-              <div v-if="catalogError" class="t-12 c-3">库表加载失败：{{ catalogError }}</div>
-            </a-form-item>
-            <a-form-item label="冲突策略"><a-select v-model:value="values.conflict" :options="['用户编辑优先','源系统优先'].map((v) => ({ value: v }))" /></a-form-item>
-            <a-form-item label="同步说明" tooltip="仅作为说明；实际同步方式在数据连接中配置。"><a-input v-model:value="values.sync" :maxlength="128" placeholder="例如：每天凌晨全量" /></a-form-item>
-          </div>
+            <a-form-item v-if="kind === 'object'" label="业务说明"><a-textarea v-model:value="values.desc" :auto-size="{ minRows: 2, maxRows: 4 }" placeholder="简要说明该对象承载的业务含义" /></a-form-item>
+            <Disclosure title="调用标识（高级）">
+              <a-form-item label="调用标识" class="de-code-item">
+                <DefinitionCodeInput v-model:value="values.api" :disabled="!!targetId || !!resume || readonly || busy || loading || !!error" />
+              </a-form-item>
+            </Disclosure>
           </section>
-          </a-tab-pane>
-        </a-tabs>
-      </a-form>
-    </a-spin>
-    <template #footer><div class="definition-footer"><span class="t-12 c-3" aria-live="polite">{{ validation }}</span><a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" :disabled="!canSubmit" @click="save">保存</a-button></div></template>
-  </a-modal>
+
+          <!-- 对象：数据来源 -->
+          <section v-if="kind === 'object'" data-def-section="source" class="de-section" aria-label="对象数据来源">
+            <h3 class="de-h3">数据来源</h3>
+            <div class="de-grid">
+              <a-form-item label="数据连接" tooltip="记录对象来源；读写授权在数据源与同步中管理。">
+                <a-select v-model:value="values.source" show-search allow-clear option-filter-prop="label" :options="sourceOptions" placeholder="选择数据连接" @change="pickSource" />
+                <div v-if="sourcesError" class="de-hint c-error">连接列表加载失败：{{ sourcesError }}</div>
+                <div v-else-if="sourceUnmatched" class="de-hint">原来源当前不可选择，可保留历史记录或改选已支持的连接。</div>
+              </a-form-item>
+              <a-form-item label="源表">
+                <a-select v-model:value="values.table" show-search allow-clear option-filter-prop="label" :options="tableOptions" :disabled="!values.source" placeholder="选择源表" />
+                <div v-if="tableUnmatched && !catalogError" class="de-hint">当前源表不在连接目录中，保存时原样保留。</div>
+                <div v-if="sources.some((s) => s.id === values.source) && !catalogTables.length && !catalogError" class="de-hint">
+                  尚未获取库表目录。<a-button type="link" size="small" @click="openConnection">前往数据连接刷新</a-button>
+                </div>
+                <div v-if="catalogError" class="de-hint c-error">库表加载失败：{{ catalogError }}</div>
+              </a-form-item>
+              <a-form-item label="冲突策略"><a-select v-model:value="values.conflict" :options="['用户编辑优先', '源系统优先'].map((v) => ({ value: v, label: v }))" /></a-form-item>
+              <a-form-item label="同步周期说明" tooltip="实际同步计划在数据连接中配置。"><a-input v-model:value="values.sync" :maxlength="128" placeholder="例如：实时同步、每日凌晨全量" /></a-form-item>
+            </div>
+          </section>
+
+          <!-- 对象：属性定义（可编辑表格，全量可见） -->
+          <section v-if="kind === 'object'" data-def-section="properties" class="de-section" aria-label="对象属性定义">
+            <div class="de-section-head">
+              <h3 class="de-h3">属性定义</h3>
+              <div class="de-pk-pick">
+                <span class="de-pk-label">主键属性</span>
+                <a-select v-model:value="values.pk" allow-clear placeholder="选择主键" class="de-pk-select"
+                  :options="properties.filter(property => property.api).map(property => ({ value: property.api, label: property.name || '未命名属性' }))" />
+              </div>
+            </div>
+            <EditableTable v-model:rows="properties" :columns="propertyColumns" :row-key="(row, idx) => row.api || idx"
+              :create-row="createPropertyRow" add-text="添加属性" empty-text="尚未添加属性" :disabled="readonly || busy || loading"
+              @remove="onRemoveProperty">
+              <template #cell-name="{ row, index }">
+                <a-input v-model:value="row.name" :maxlength="64" placeholder="属性名称" :status="openProp === index && !row.name.trim() ? 'error' : undefined" />
+              </template>
+              <template #cell-type="{ row }">
+                <div class="de-type-cell">
+                  <a-select v-model:value="row.type" :options="propTypeOptions" />
+                  <a-input v-if="row.type === 'enum'" v-model:value="row.enumName" :maxlength="64" placeholder="枚举字典名" />
+                </div>
+              </template>
+              <template #cell-source="{ row }">
+                <a-input v-model:value="row.source" :maxlength="256" placeholder="物理列名" />
+              </template>
+              <template #cell-roles="{ row }">
+                <div class="de-role-cell">
+                  <a-checkbox :checked="!!row.api && values.pk === row.api" :disabled="!row.api" @change="setPrimary(row, $event.target.checked)">主键</a-checkbox>
+                  <a-checkbox :checked="!!row.title" @change="setTitle(row, $event.target.checked)">标题</a-checkbox>
+                  <a-checkbox v-model:checked="row.filterable" :disabled="row.visibility === 'hidden' || row.sensitive || row.type === 'long_text'">可筛选</a-checkbox>
+                  <a-checkbox v-model:checked="row.sensitive">敏感</a-checkbox>
+                  <a-popover trigger="click" placement="bottomRight">
+                    <template #content>
+                      <div class="de-prop-more">
+                        <div class="de-prop-more-grid">
+                          <label>分组<a-input v-model:value="row.group" :maxlength="32" /></label>
+                          <label>展示层级<a-select v-model:value="row.visibility" :options="visibilityOptions" /></label>
+                          <label>单位<a-input v-model:value="row.unit" :maxlength="16" /></label>
+                          <label>格式<a-input v-model:value="row.format" :maxlength="32" /></label>
+                          <label>排序序号<a-input-number v-model:value="row.order" :min="0" :precision="0" /></label>
+                          <label>列宽<a-input-number v-model:value="row.listWidth" :min="1" :precision="0" /></label>
+                        </div>
+                        <div class="de-prop-more-flags">
+                          <a-checkbox v-model:checked="row.dim">可分组</a-checkbox>
+                          <a-checkbox v-model:checked="row.searchable">可搜索</a-checkbox>
+                          <a-checkbox v-model:checked="row.sortable" :disabled="row.visibility === 'hidden' || row.type === 'long_text'">可排序</a-checkbox>
+                          <a-checkbox v-model:checked="row.listed" :disabled="row.visibility === 'hidden'">列表显示</a-checkbox>
+                        </div>
+                        <div class="de-prop-more-code">
+                          <span>调用标识</span>
+                          <DefinitionCodeInput v-model:value="row.api" :disabled="isExistingProperty(row) || readonly || busy || loading" />
+                        </div>
+                      </div>
+                    </template>
+                    <button type="button" class="de-more-btn" title="更多属性设置" aria-label="更多属性设置"><SettingOutlined /></button>
+                  </a-popover>
+                </div>
+              </template>
+              <template #cell-desc="{ row }">
+                <a-input v-model:value="row.desc" placeholder="业务说明" />
+              </template>
+            </EditableTable>
+          </section>
+
+          <!-- 指标：关系明细聚合 -->
+          <section v-if="kind === 'metric' && relationPlan" data-def-section="aggregation" class="de-section">
+            <h3 class="de-h3">关系聚合</h3>
+            <a-alert v-if="choices.relationCatalogError" type="error" :message="choices.relationCatalogError" show-icon class="de-alert" />
+            <RelationMetricEditor v-if="relationPlan && !loading" ref="relationEditor" :plan="relationPlan" :objects="choices.objects"
+              :links="choices.links" :disabled="readonly || busy || !!error" @fields="relationFields = $event" @invalid="relationValidation = $event" />
+          </section>
+
+          <!-- 指标：计算公式 -->
+          <section v-if="kind === 'metric'" data-def-section="formula" class="de-section">
+            <h3 class="de-h3">{{ relationPlan ? '最终计算公式' : '计算公式' }}</h3>
+            <a-form-item>
+              <a-select v-if="relationPlan" :value="undefined" class="de-measure-pick" aria-label="插入度量" placeholder="插入上方已配置的度量"
+                :options="relationPlan.measures.map(measure => ({ value: measure.id, label: measure.id }))" @change="(id: string) => insertMeasure(id)" />
+              <div v-else class="de-inserter">
+                <div class="de-inserter-controls">
+                  <a-select v-model:value="metricReference" aria-label="引用已发布指标" show-search option-filter-prop="label" allow-clear
+                    placeholder="选择要引用的已发布指标" :options="referenceCandidates.map(m => ({ value: m.id, label: cleanLabel(referenceCandidates, m) }))" />
+                  <a-select v-model:value="metricOperation" aria-label="指标引用运算" :options="metricOperations" />
+                  <a-button :disabled="!metricExpression || readonly || loading || busy || !!error" @click="insertMetricReference">插入光标处</a-button>
+                </div>
+                <div v-if="windowOperations.includes(metricOperation) || metricOperation === 'ROUND'" class="de-inserter-param">
+                  <label v-if="metricOperation === 'ROUND'">小数位数<a-input-number v-model:value="metricPrecision" aria-label="小数位数" :min="0" :max="10" :precision="0" /></label>
+                  <label v-else>窗口期数<a-input-number v-model:value="metricAmount" aria-label="窗口期数" :min="1" :max="93" :precision="0" /></label>
+                </div>
+                <code v-if="metricExpression" class="de-inserter-preview num">{{ metricExpression }}</code>
+              </div>
+              <a-textarea v-model:value="values.formula" :rows="5" placeholder="填写指标计算公式"
+                @focus="captureFormulaSelection" @click="captureFormulaSelection" @keyup="captureFormulaSelection" @select="captureFormulaSelection" @input="captureFormulaSelection" />
+            </a-form-item>
+          </section>
+
+          <!-- 指标：时间与维度 -->
+          <section v-if="kind === 'metric'" data-def-section="defaults" class="de-section">
+            <h3 class="de-h3">时间与允许维度</h3>
+            <div class="de-grid">
+              <a-form-item label="时间字段" tooltip="按时间范围查询时使用该字段。">
+                <a-select v-if="relationPlan" v-model:value="values.timeField"
+                  :options="relationFields.filter(f => ['date', 'timestamp', 'datetime', '日期', '日期时间'].includes(f.type))"
+                  show-search option-filter-prop="label" placeholder="选择关系图中的时间字段" allow-clear />
+                <a-input v-else v-model:value="values.timeField" :maxlength="256" placeholder="例如：SalesOrder.created_at" allow-clear />
+              </a-form-item>
+              <a-form-item label="默认过滤条件" tooltip="提问未限定时自动附加；多个条件用分号分隔。">
+                <a-input v-model:value="values.defaultFilter" :maxlength="256" placeholder="例如：status = 已完成" allow-clear />
+              </a-form-item>
+              <a-form-item v-if="relationPlan" label="向默认过滤插入字段">
+                <a-select :value="undefined" :options="relationFields" show-search option-filter-prop="label" placeholder="选择属性插入"
+                  @change="(field: string) => values.defaultFilter = `${values.defaultFilter || ''}${field}`" />
+              </a-form-item>
+              <a-form-item label="未指定时间范围时">
+                <a-select v-model:value="defaultRangeMode" :options="[{ value: 'none', label: '追问时间范围' }, { value: 'rolling_days', label: '默认最近若干天（含今天）' }]" />
+              </a-form-item>
+              <a-form-item v-if="defaultRangeMode === 'rolling_days'" label="默认天数" required>
+                <a-input-number v-model:value="defaultRangeDays" :min="1" :max="93" :precision="0" placeholder="1–93" />
+              </a-form-item>
+            </div>
+            <a-form-item label="允许拆分的维度"><a-select v-model:value="values.dims" mode="multiple" max-tag-count="responsive" :options="dimensionOptions" placeholder="选择可按其分组统计的维度" /></a-form-item>
+          </section>
+
+          <!-- 指标：口径变体 -->
+          <section v-if="kind === 'metric'" data-def-section="variants" class="de-section">
+            <h3 class="de-h3">口径变体</h3>
+            <EditableTable v-model:rows="variants" :columns="variantColumns" :row-key="(_, idx) => idx"
+              :create-row="createVariantRow" :max="32" add-text="添加口径变体" empty-text="未配置多口径变体" :disabled="readonly || busy || loading">
+              <template #cell-code="{ row }">
+                <a-select v-model:value="row.code" :options="metricOptions" show-search option-filter-prop="label" placeholder="选择已发布指标" />
+              </template>
+              <template #cell-label="{ row }">
+                <a-input v-model:value="row.label" :maxlength="64" placeholder="口径标签，如：含税、不含税" />
+              </template>
+              <template #cell-default="{ row, index }">
+                <a-radio :checked="row.default" @change="setDefault(index)">默认</a-radio>
+              </template>
+            </EditableTable>
+          </section>
+
+          <!-- 维度与字典：来源设置 -->
+          <section v-if="kind === 'dimension'" data-def-section="dimension-source" class="de-section">
+            <h3 class="de-h3">来源设置</h3>
+            <a-alert v-if="assistantSourceHint" type="warning" :message="assistantSourceHint" show-icon class="de-alert" />
+            <div class="de-grid">
+              <a-form-item label="类型"><a-select v-model:value="values.kind" :options="[{ value: '维度', label: '分析维度' }, { value: '码表', label: '枚举字典' }]" /></a-form-item>
+              <a-form-item label="来源对象" :required="values.kind === '维度'">
+                <a-select v-model:value="values.object" :allow-clear="values.kind === '码表'" show-search option-filter-prop="label"
+                  :placeholder="values.kind === '码表' ? '可选，留空作为独立枚举字典' : '选择来源对象'" :options="objectOptions"
+                  @change="values.object = values.object || ''; values.attr = ''; values.column = ''" />
+              </a-form-item>
+              <a-form-item label="来源属性"><a-select v-model:value="values.attr" allow-clear :disabled="!values.object" :options="propertyOptions" show-search option-filter-prop="label" @change="changeAttr" /></a-form-item>
+              <a-form-item label="物理源列"><a-input v-model:value="values.column" disabled /></a-form-item>
+              <a-form-item label="取值来源"><a-input v-model:value="values.valueSrc" :maxlength="256" /></a-form-item>
+              <a-form-item label="同步说明"><a-input v-model:value="values.sync" :maxlength="128" /></a-form-item>
+            </div>
+            <a-form-item label="说明"><a-textarea v-model:value="values.desc" :auto-size="{ minRows: 2, maxRows: 4 }" /></a-form-item>
+          </section>
+
+          <!-- 维度：层级定义 -->
+          <section v-if="kind === 'dimension' && values.kind !== '码表'" data-def-section="levels" class="de-section">
+            <h3 class="de-h3">层级定义</h3>
+            <EditableTable v-model:rows="levels" :columns="levelColumns" :row-key="(row, idx) => row.api || idx"
+              :create-row="createLevelRow" :max="32" add-text="添加层级" empty-text="单层维度（可添加多级下钻层级）" :disabled="readonly || busy || loading">
+              <template #cell-order="{ index }">
+                <span class="de-level-order">
+                  <span class="num">{{ index + 1 }}</span>
+                  <button type="button" class="de-icon-btn" :disabled="index === 0" title="上移" @click="moveLevel(index, -1)"><ArrowUpOutlined /></button>
+                  <button type="button" class="de-icon-btn" :disabled="index === levels.length - 1" title="下移" @click="moveLevel(index, 1)"><ArrowDownOutlined /></button>
+                </span>
+              </template>
+              <template #cell-name="{ row }">
+                <a-input v-model:value="row.name" :disabled="isSavedLevel(row)" :maxlength="64" placeholder="层级名称" />
+              </template>
+              <template #cell-source="{ row }">
+                <a-input v-model:value="row.source" :maxlength="256" placeholder="来源对象或字段说明" />
+              </template>
+              <template #cell-note="{ row }">
+                <a-input v-model:value="row.note" :maxlength="4000" placeholder="说明" />
+              </template>
+            </EditableTable>
+          </section>
+        </a-form>
+      </a-spin>
+    </div>
+  </SubPage>
 </template>
+
 <style scoped>
-.definition-loading { flex: 1; min-height: 0; }
-.definition-loading :deep(.ant-spin-container) { height: 100%; min-height: 0; display: flex; flex-direction: column; }
-.definition-form { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: var(--font-body); }
-.definition-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-5); }
-.definition-tabs { flex: 1; min-height: 0; }
-.definition-tabs :deep(.ant-tabs-nav) { flex: none; margin-bottom: var(--space-4); }
-.definition-tabs :deep(.ant-tabs-content-holder), .definition-tabs :deep(.ant-tabs-content), .definition-tabs :deep(.ant-tabs-tabpane) { min-height: 0; height: 100%; }
-.definition-tabs :deep(.ant-tabs-content-holder) { flex: 1; }
-.definition-tabs :deep(.ant-form-item) { margin-bottom: var(--space-3); }
-.definition-panel { display: flex; flex-direction: column; min-height: 0; height: 100%; gap: var(--space-3); }
-.definition-heading, .definition-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); flex: none; }
-.definition-heading :deep(.ant-form-item) { margin-bottom: 0; }
-.property-key { min-width: 220px; }
-.definition-split { display: grid; grid-template-columns: 228px minmax(0, 1fr); gap: var(--space-5); flex: 1; min-height: 0; }
-.definition-directory { display: flex; flex-direction: column; min-height: 0; border-right: var(--border); padding-right: var(--space-3); }
-.definition-directory-viewport { flex: 1; min-height: 0; }
-.definition-directory-item { display: block; width: 100%; min-width: 0; height: 36px; padding: 8px 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-1); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.definition-directory-item:hover, .definition-directory-item.active { background: var(--brand-bg); }
-.definition-directory-item:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.definition-selected { min-width: 0; }
-.definition-selected :deep(.ant-select), .definition-selected :deep(.ant-input-number) { width: 100%; }
-.definition-selected-actions { display: flex; justify-content: flex-end; padding-top: var(--space-3); }
-.prop-more-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
-.prop-more-grid label { display: grid; gap: var(--space-1); min-width: 0; }
-.prop-flags { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
-.definition-variant-viewport { flex: 1; min-height: 0; }
-.definition-variant { display: grid; grid-template-columns: minmax(140px, 1.4fr) minmax(120px, 1fr) minmax(80px, 1fr) auto auto; gap: var(--space-2); align-items: center; padding: 8px 0; }
-.definition-variant > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.definition-footer { justify-content: flex-end; }
-.definition-footer > span { flex: 1; min-width: 0; }
-.metric-measures { width: min(400px, 100%); margin-bottom: var(--space-3); }
-.metric-inserter { display: grid; gap: var(--space-2); margin-bottom: var(--space-2); padding: var(--space-3); border: var(--border); border-radius: var(--radius); background: var(--g2); }
-.metric-inserter-controls { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(156px, .7fr) auto; gap: var(--space-2); }
-.metric-inserter-controls > * { min-width: 0; }
-.metric-inserter-parameter, .metric-inserter-parameter label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.metric-inserter-preview { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 1000px) { .definition-split { grid-template-columns: 196px minmax(0, 1fr); gap: var(--space-3); } .prop-more-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .definition-grid { gap: 0 var(--space-3); } .definition-directory { padding-right: var(--space-2); } .definition-split { grid-template-columns: 160px minmax(0, 1fr); } .metric-inserter-controls { grid-template-columns: minmax(0, 1fr) 112px; } }
+.de-wrap { max-width: 1120px; padding: 16px 24px 40px; display: flex; flex-direction: column; gap: 12px; }
+.de-alert { margin-bottom: 4px; }
+.de-form { display: flex; flex-direction: column; font-size: var(--font-body); }
+.de-section { padding: 16px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
+.de-section:first-child { padding-top: 4px; }
+.de-section:last-child { border-bottom: 0; }
+.de-section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.de-section-head .de-h3 { margin: 0; }
+.de-h3 { margin: 0 0 14px; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }
+.de-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.de-form :deep(.ant-form-item) { margin-bottom: 14px; }
+.de-code-item { max-width: 420px; margin-bottom: 0 !important; }
+.de-hint { margin-top: 4px; font-size: var(--font-secondary); color: var(--text-3); }
+.de-pk-pick { display: inline-flex; align-items: center; gap: 8px; }
+.de-pk-label { font-size: var(--font-secondary); color: var(--text-2); white-space: nowrap; }
+.de-pk-select { width: 220px; }
+.de-type-cell { display: flex; flex-direction: column; gap: 4px; }
+.de-role-cell { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; }
+.de-role-cell :deep(.ant-checkbox-wrapper) { margin-inline-start: 0; font-size: var(--font-secondary); }
+.de-more-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-3); cursor: pointer; }
+.de-more-btn:hover { background: var(--surface-subtle, var(--g2)); color: var(--text-1); }
+.de-prop-more { width: 340px; display: flex; flex-direction: column; gap: 10px; font-size: var(--font-secondary); }
+.de-prop-more-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.de-prop-more-grid label { display: flex; flex-direction: column; gap: 4px; color: var(--text-3); }
+.de-prop-more-grid :deep(.ant-input-number), .de-prop-more-grid :deep(.ant-select) { width: 100%; }
+.de-prop-more-flags { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-top: 4px; border-top: 1px solid var(--line-subtle, var(--g4)); }
+.de-prop-more-code { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line-subtle, var(--g4)); color: var(--text-3); }
+.de-measure-pick { width: min(360px, 100%); margin-bottom: 10px; }
+.de-inserter { display: grid; gap: 8px; margin-bottom: 10px; padding: 12px; border: var(--border); border-radius: var(--radius-panel); background: var(--surface-subtle, var(--g2)); }
+.de-inserter-controls { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(150px, 0.6fr) auto; gap: 8px; }
+.de-inserter-param, .de-inserter-param label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: var(--font-secondary); color: var(--text-2); }
+.de-inserter-preview { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.de-level-order { display: inline-flex; align-items: center; gap: 4px; }
+.de-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--text-3); cursor: pointer; }
+.de-icon-btn:hover:not(:disabled) { color: var(--text-1); background: var(--surface-subtle, var(--g2)); }
+.de-icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+@media (max-width: 760px) {
+  .de-wrap { padding: 12px 16px 32px; }
+  .de-grid { grid-template-columns: minmax(0, 1fr); }
+  .de-inserter-controls { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

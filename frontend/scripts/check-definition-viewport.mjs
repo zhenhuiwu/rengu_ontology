@@ -40,15 +40,15 @@ assert.match(object, /mpage\.value \* MPAGE\.value/);
 assert.match(object, /:title="meta\.desc"/);
 
 const metrics = read('MetricsBody');
-assert.match(metrics, /key="aggregation" tab="关系聚合"/);
-assert.match(metrics, /key="variants" tab="口径变体"/);
+assert.match(metrics, /key:\s*'aggregation',\s*label:\s*'关系聚合'/);
+assert.match(metrics, /key:\s*'variants',\s*label:\s*'口径变体'/);
 assert.match(metrics, /VARIANTS\.slice\(/);
 assert.match(metrics, /ref="referenceViewport"/);
 assert.doesNotMatch(metrics, /:scroll="\{ x: 680 \}"/);
 
 const knowledge = read('GlossaryBody');
-assert.match(knowledge, /key="calendar" tab="日历区间"/);
-assert.match(knowledge, /key="scope" tab="适用范围"/);
+assert.match(knowledge, /key:\s*'calendar',\s*label:\s*'日历区间'/);
+assert.match(knowledge, /key:\s*'scope',\s*label:\s*'适用范围'/);
 assert.match(knowledge, /cur\.periods\?\.slice\(/);
 assert.match(read('ObjectInterfaces'), /definition\.resolvedProperties\.slice\(/);
 assert.match(read('parts/interfaces/InterfaceMappings'), /v-for="row in visibleImplementations"/);
@@ -56,12 +56,12 @@ assert.match(read('parts/interfaces/InterfaceMappings'), /v-for="row in visibleE
 assert.match(read('parts/interfaces/InterfaceRules'), /v-if="currentRule"/);
 assert.match(read('parts/interfaces/InterfaceRules'), /compiledRules\?\.slice\(/);
 const editor = read('parts/DefinitionEditor');
-assert.doesNotMatch(editor, /definition-no-tabs|overflowY: 'auto'|v-for="\(p, index\) in properties"/);
-assert.match(editor, /key="formula" tab="计算公式"/);
-assert.match(editor, /key="defaults" tab="时间与维度"/);
-assert.match(editor, /v-for="entry in propertyEntries"/);
-assert.match(editor, /v-for="entry in levelEntries"/);
-assert.match(editor, /v-for="entry in variantEntries"/);
+assert.match(editor, /<SubPage/);
+assert.match(editor, /data-def-section="formula"/);
+assert.match(editor, /data-def-section="defaults"/);
+assert.match(editor, /v-model:rows="properties"/);
+assert.match(editor, /v-model:rows="levels"/);
+assert.match(editor, /v-model:rows="variants"/);
 assert.match(editor, /focusValidation\(\); message\.warning\(validation\.value\)/);
 assert.doesNotMatch(editor, /level\.api === level\.api/);
 assert.match(read('parts/RelationMetricEditor'), /entry in visibleMeasures/);

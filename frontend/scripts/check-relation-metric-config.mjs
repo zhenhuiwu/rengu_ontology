@@ -50,7 +50,7 @@ const query = load('pages/ontology/parts/MetricsQueryDrawer.vue', {
   '@/api/http': { currentApiContext: () => context, apiClient: () => ({ get: async () => ({ items: [{ ver: 'v2' }, { ver: 'v3' }], total: 2 }) }) },
   '@/api/definitionForms': { definitionContext: () => ({ key: contextKey(), options: {} }) },
   '@/api/metricsQuery': { queryMetric: async (id, body) => { calls.push({ id, body }); return hold ?? { id, version: 'v3', total: 95, page: body.page, size: body.size, rows: [{ date: `page-${body.page}`, value: body.page }], dimensions: [{ id: 'old_region', label: '旧区域' }] }; } },
-}, 'metricVersion, snapshot, days, period, filters, groupBy, validation, buildInput, run, result, dimensions, versions, page, pageSize, total, rows, at, queried', { defineProps: () => queryProps, defineModel: () => open });
+}, 'snapshot, days, period, filters, groupBy, validation, buildInput, run, result, dimensions, page, pageSize, total, rows, at, queried', { defineProps: () => queryProps, defineModel: () => open });
 await tick();
 query.groupBy.value = ['region'];
 query.filters.value = [{ dimension: 'region', type: 'number', value: 12 }, { dimension: 'region', type: 'boolean', value: 'false' }, { dimension: 'region', type: 'null', value: '' }];

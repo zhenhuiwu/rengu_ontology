@@ -8,7 +8,7 @@ const read = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8'
 function load(file, deps, names = '', globals = {}) {
   let source = read(file); if (file.endsWith('.vue')) source = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
   const { outputText } = ts.transpileModule(`${source}\n${names ? `export { ${names} };` : ''}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
-  const exports = {}; runInNewContext(outputText, { exports, structuredClone, URLSearchParams, crypto, Error, AbortController, ...globals, require: (name) => name === 'vue' ? { ...vue, watch() {}, onBeforeUnmount() {} } : name.endsWith('.vue') ? {} : name === '@/utils/definitionCode' ? load('utils/definitionCode.ts', {}) : name in deps ? deps[name] : (() => { throw Error(name); })() }); return exports;
+  const exports = {}; runInNewContext(outputText, { exports, structuredClone, URLSearchParams, crypto, Error, AbortController, ...globals, require: (name) => name === 'vue' ? { ...vue, watch() {}, onBeforeUnmount() {} } : name.endsWith('.vue') ? {} : name === '@/utils/definitionCode' ? load('utils/definitionCode.ts', {}) : name === '@/utils/typeLabels' ? load('utils/typeLabels.ts', {}) : name in deps ? deps[name] : (() => { throw Error(name); })() }); return exports;
 }
 const ctx = vue.reactive({ demoAs: 'real-user', previewAs: '', ver: '' });
 const key = () => JSON.stringify(ctx);
@@ -38,13 +38,14 @@ await assert.rejects(forms.saveDefinition('metric', { ...values, dims: [], varia
 const readonly = vue.ref(false), open = vue.ref(true), props = { kind: 'metric', targetId: 'gmv', crId: 'CR-1' }, emits = [];
 let saves = 0, failSave = true;
 const editor = load('pages/ontology/parts/DefinitionEditor.vue', {
-  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10), mode: vue.ref('auto'), ready: vue.ref(true) }) },
+  '@ant-design/icons-vue': {},
+  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(20), mode: vue.ref(20), ready: vue.ref(true) }) },
   '@/composables/useUnsavedGuard': { useUnsavedGuard: () => (fn) => fn(), confirmDiscard: async () => true }, 'ant-design-vue': { message: { error() {}, success() {}, info() {} } }, '@/stores/confirm': { useConfirmStore: () => ({ ask: async () => true }) }, '@/composables/useReadonly': { useReadonly: () => ({ readonly, reason: vue.ref('read-only') }) }, '@/api/http': { currentApiContext: () => ctx },
   'vue-router': { useRouter: () => ({ push() {}, currentRoute: vue.ref({ query: {} }) }) },
   '@/api/datasources': { listSupportedDatasources: async () => [{ id: 'DS-9', name: '设备库', type: 'PostgreSQL' }], listDsTables: async (id) => id === 'DS-9' ? [{ schema: 'public', name: 'asset', comment: '设备' }] : [] },
   '@/api/definitionForms': { definitionChoices: async () => ({ owners: [{ id: 'U-1', name: 'DB User' }], objects: [], dimensions: [{ id: 'D1', name: 'Region', api: 'region' }], metrics: [{ id: 'gmv', name: 'GMV', api: 'gmv_api', version: 'v3', status: '已发布' }] }), definitionDetail: async () => ({ fields: { id: 'gmv', name: 'Database metric', api: 'gmv_api', owner: 'U-1', group: 'Sales', dims: ['Region'], formula: 'DB formula', source: '设备库', table: 'asset', variants: [{ code: 'gmv', label: 'Net', default: true, api: 'gmv_api', version: 'v3' }] }, properties: [], items: [] }), definitionProperties: async () => [], definitionContext: () => ({ options: {} }), saveDefinition: async () => { saves++; if (failSave) throw Object.assign(Error('409'), { crId: 'CR-1' }); return { id: 'gmv', crId: 'CR-1' }; } },
   '@/api/static': { isStaticReal: () => true, fetchCR: async () => ({}), fetchCRItems: async () => [], fetchCurrentAfterWrite: async () => ({ lockVersion: 1 }) }, './useStaticCr': { draftFields: () => ({}), draftRows: (rows) => rows },
-}, 'load,values,properties,variants,validation,save,resume,defaultRangeMode,defaultRangeDays,objectSection,openProp,propertyPage,focusValidation', { defineProps: () => props, defineModel: () => open, defineEmits: () => (...args) => emits.push(args) });
+}, 'load,values,properties,variants,validation,save,resume,defaultRangeMode,defaultRangeDays,objectSection,openProp,focusValidation', { defineProps: () => props, defineModel: () => open, defineEmits: () => (...args) => emits.push(args) });
 await editor.load(); assert.equal(editor.values.formula, 'DB formula'); assert.equal(editor.variants.value[0].code, 'gmv'); assert.equal(editor.validation.value, '');
 assert.equal(editor.defaultRangeMode.value, 'none', 'new/old definitions do not invent a default window');
 editor.defaultRangeMode.value = 'rolling_days'; assert.match(editor.validation.value, /1至93天/);
@@ -69,8 +70,7 @@ editor.properties.value = Array.from({ length: 40 }, (_, index) => ({ api: 'fiel
 editor.properties.value[37].name = '';
 editor.focusValidation();
 assert.equal(editor.objectSection.value, 'properties');
-assert.equal(editor.openProp.value, 37);
-assert.equal(editor.propertyPage.value, 4, 'invalid off-page fields become directly reachable');
+assert.equal(editor.openProp.value, 37, 'invalid property row is pinpointed directly in EditableTable');
 assert.match(editor.validation.value, /属性名称必填/);
 editor.properties.value[37].name = '字段37';
 assert.equal(editor.validation.value, '');

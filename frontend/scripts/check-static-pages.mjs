@@ -72,8 +72,9 @@ const bodyImports = (route, selected, kind, draftFlag, cr) => ({
   '@/composables/useUnsavedGuard': { useUnsavedGuard: () => fn => fn() }, '@/composables/useDrawer': { useDrawer: () => ({}) },
   '@/stores/confirm': { useConfirmStore: () => ({}) }, '@/stores/app': { useAppStore: () => ({ ontologyVersion: 'DB-current', viewVersion: undefined }) },
   '@/utils/definitionCode': { createDefinitionCode: (prefix, separator = '_') => `${prefix}${separator}${'0'.repeat(16)}`, isGeneratedCode: () => false, functionCodeName: () => undefined },
+  '@/utils/typeLabels': execute('utils/typeLabels.ts', {}),
   '@/tableColumns': { fitColumns: columns => columns },
-  '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
+  '@/composables/useAdaptivePageSize': { DEFAULT_PAGE_SIZE: 20, useAdaptivePageSize: () => ({ size: vue.ref(10) }) },
   '@/mock': { DAILY_GMV: [] }, '@/mock/changes': { CHANGE_REQUESTS: [], CURRENT_USER: 'mock-must-not-load' },
   '@/mock/links': { LINKS: [], LINK_OBJECTS: [], PATH_GROUPS: [], CARD_API: {}, defaultLabel: () => '', objName: id => id, objById: () => undefined },
   '@/mock/objectProps': { OBJECT_PROPS: {}, ORDER_MAP_ROWS: [] }, '@/mock/quality': { QUALITY_CHECKS: [], Q_OBJECT_TYPES: [] }, '@/mock/roles': {}, '@/mock/rules': {}, '@/mock/objectHistory': {},
@@ -85,7 +86,7 @@ const bodyImports = (route, selected, kind, draftFlag, cr) => ({
 });
 for (const [file, param, id, kind, listPath, expose] of [
   ['ObjectTypesBody', 'type', 'O1', 'object', '/object-types', 'current, addForm, addOpen, ppage, propPage, realProps, recollectMetadata, metadataOpen, metadataDiff'],
-  ['MetricsBody', 'metric', 'M1', 'metric', '/metrics', 'cur, definitionOpen, verPage, versionRows, verSize, FORMULA, DEF, DISPLAY_DEF, rawDefinition, queryOpen, queryVersion, openQuery, RELATION_PLAN'],
+  ['MetricsBody', 'metric', 'M1', 'metric', '/metrics', 'cur, definitionOpen, FORMULA, DEF, DISPLAY_DEF, rawDefinition, queryOpen, openQuery, RELATION_PLAN'],
   ['DimensionsBody', 'dim', 'D1', 'dimension', '/dimensions', 'cur, form, editing, vEdit, vp, valuesPage, valueSize'],
   ['GlossaryBody', 'k', 'K1', 'knowledge', '/knowledge', 'cur, form, editing, beginEdit, rpage, refsPage'],
   ['LinkTypesBody', 'link', 'L1', 'link', '/link-types', 'cur, form, editing, beginEdit, graphNodes, graphLinks, positions'],
@@ -116,8 +117,6 @@ for (const [file, param, id, kind, listPath, expose] of [
     draftFlag.value = true; await tick(); assert.equal(calls.filter(c => c.path.endsWith('/properties')).at(-1).query.crId, 'CR-DB');
   }
   if (file === 'MetricsBody') {
-    page.tab.value = 'versions'; await tick();
-    if (page.verSize) { page.verSize.value = 20; await tick(); assert.equal(calls.filter(c => c.path.endsWith('/versions')).at(-1).query.size, 20); }
     if (page.openQuery) { page.openQuery(); assert.equal(page.queryOpen.value, true); page.queryOpen.value = false; }
     const baseline = JSON.stringify(page.DEF.value);
     cr.items.value = [

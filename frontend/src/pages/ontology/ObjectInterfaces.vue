@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
+import Disclosure from '@/components/Disclosure.vue';
+import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
+import CatalogPage from '@/components/layout/CatalogPage.vue';
+import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { message } from 'ant-design-vue';
 import {
   PROPERTY_TYPES,
@@ -34,6 +39,9 @@ import SharedPropertyLibraryDrawer from './parts/interfaces/SharedPropertyLibrar
 
 const route = useRoute();
 const router = useRouter();
+const navigate = (query: LocationQueryRaw, push = false) =>
+  (push && router.push ? router.push({ query }) : router.replace({ query }));
+
 const preview = usePreviewStore();
 const confirm = useConfirmStore();
 const read = useReadonly();
@@ -41,10 +49,10 @@ const mayManage = ref(false);
 const readonly = computed(() => read.readonly.value || !mayManage.value || preview.level('object-types') !== 'manage');
 const tab = computed({
   get: () => (typeof route.query.tab === 'string' && ['properties', 'implementations', 'rules', 'data'].includes(route.query.tab) ? route.query.tab : 'properties'),
-  set: (v: string) => router.replace({ query: { ...route.query, tab: v } }),
+  set: (v: string) => navigate({ ...route.query, tab: v === 'properties' ? undefined : v }),
 });
 const firstId = ref('');
-const selected = computed(() => (typeof route.query.interface === 'string' ? route.query.interface : firstId.value));
+const selected = computed(() => (typeof route.query.interface === 'string' ? route.query.interface : ''));
 const kw = ref('');
 const page = ref(1);
 const total = ref(0);
@@ -58,15 +66,14 @@ const viewport = ref<HTMLElement>();
 const adaptive = useAdaptivePageSize({
   container: viewport,
   rowHeight: 36,
-  rowSelector: '.interface-row, .ant-table-tbody > tr',
+  rowSelector: '.ant-table-tbody > tr',
   reserve: () => 16,
   max: 100,
-  initialSize: 10,
   onSizeChange: () => { page.value = 1; },
 });
 const propertyViewport = ref<HTMLElement | null>(null);
 const propertyPage = ref(1);
-const propertyPaging = useAdaptivePageSize({ container: propertyViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50, onSizeChange: () => { propertyPage.value = 1; } });
+const propertyPaging = useAdaptivePageSize({ container: propertyViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 100, onSizeChange: () => { propertyPage.value = 1; } });
 watch(selected, () => { propertyPage.value = 1; });
 let listSequence = 0, detailSequence = 0, editSequence = 0, profileSequence = 0, libraryCountSeq = 0;
 
@@ -211,7 +218,10 @@ onBeforeUnmount(() => {
 });
 
 function pick(id: string) {
-  void router.replace({ query: { ...route.query, interface: id, tab: 'properties' } });
+  void navigate({ ...route.query, interface: id, tab: undefined }, true);
+}
+function toCatalog() {
+  void navigate({ ...route.query, interface: undefined, tab: undefined }, true);
 }
 
 async function editDefinition(row?: InterfaceDefinition) {
@@ -252,7 +262,7 @@ const selectedProperties = computed(() => form.value.properties.map((row) => ({ 
 const availableProperties = computed(() =>
   choices.value
     .filter((p) => !form.value.properties.some((r) => r.propertyId === p.id))
-    .map((p) => ({ value: p.id, label: `${p.name} · ${p.id} · ${propertyTypeLabel(p.type)}` })),
+    .map((p) => ({ value: p.id, label: `${p.name} · ${propertyTypeLabel(p.type)}` })),
 );
 
 function openQuickProperty() {
@@ -322,7 +332,7 @@ async function save() {
     formSnapshot.value = JSON.stringify(form.value);
     editorOpen.value = false;
     message.success('接口已保存');
-    await router.replace({ query: { ...route.query, interface: row.id } });
+    await navigate({ ...route.query, interface: row.id });
     await Promise.all([loadDetail(), loadList()]);
   } catch (e) {
     if (seq === editSequence && key === context()) formError.value = e instanceof Error ? e.message : String(e);
@@ -336,7 +346,7 @@ async function remove(row: InterfaceDefinition) {
   const key = context(), seq = editSequence;
   const ok = await confirm.ask({
     title: '删除对象接口',
-    target: `${row.name} · ${row.id}`,
+    target: row.name,
     impact: '删除接口定义和实现映射，保留对象及其原始数据。已有通用规则时需先删除规则。',
     danger: true,
     okText: '删除',
@@ -348,7 +358,7 @@ async function remove(row: InterfaceDefinition) {
     if (key !== context() || seq !== editSequence) return;
     message.success('已删除');
     firstId.value = '';
-    await router.replace({ query: { ...route.query, interface: undefined, tab: undefined } });
+    await navigate({ ...route.query, interface: undefined, tab: undefined });
     await Promise.all([loadList(), loadDetail()]);
   } catch (e) {
     if (key === context() && seq === editSequence) message.error(e instanceof Error ? e.message : String(e));
@@ -375,239 +385,224 @@ function handleLibraryChanged(nextTotal?: number) {
   void loadDetail();
 }
 
-const propColumns = [
-  { title: '属性名称', dataIndex: 'name' },
-  { title: '属性编号', dataIndex: 'id' },
-  { title: '类型', key: 'type' },
-  { title: '单位', dataIndex: 'unit' },
-  { title: '必须映射', key: 'required' },
-  { title: '说明', dataIndex: 'description' },
+const catalogColumns = [
+  { title: '接口名称', key: 'name', width: 240, ellipsis: true },
+  { title: '业务说明', key: 'description', ellipsis: true },
+  { title: '属性数', key: 'props', width: 110, align: 'right' as const },
 ];
+
+const propColumns = [
+  { title: '属性名称', dataIndex: 'name', width: 220 },
+  { title: '数据类型', key: 'type', width: 140 },
+  { title: '单位', dataIndex: 'unit', width: 100 },
+  { title: '必须映射', key: 'required', width: 110 },
+  { title: '业务说明', dataIndex: 'description', ellipsis: true },
+];
+
+const detailTabs: DetailTab[] = [
+  { key: 'properties', label: '属性' },
+  { key: 'implementations', label: '实现对象' },
+  { key: 'rules', label: '通用规则' },
+  { key: 'data', label: '对象数据' },
+];
+
+const moreMenuItems = computed<ActionMenuItem[]>(() => [
+  { key: 'library', label: '共享属性库' },
+  { key: 'refresh', label: '刷新数据' },
+  { key: 'copy', label: '复制调用标识', disabled: !definition.value?.id },
+  { key: 'delete', label: '删除对象接口', danger: true, disabled: readonly.value || busy.value || !definition.value },
+]);
+
+async function copyIdentifier() {
+  if (!definition.value?.id) return;
+  try {
+    await navigator.clipboard?.writeText(definition.value.id);
+    message.success('已复制调用标识');
+  } catch {
+    message.info(`调用标识：${definition.value.id}`);
+  }
+}
+
+function onMoreSelect(key: string) {
+  if (key === 'library') { libraryOpen.value = true; return; }
+  if (key === 'refresh') { void refresh(); return; }
+  if (key === 'copy') { void copyIdentifier(); return; }
+  if (key === 'delete' && definition.value) { void remove(definition.value); }
+}
 </script>
 
 <template>
-  <Teleport defer to="#page-extra">
-    <a-button :loading="loading || detailLoading" @click="refresh">刷新</a-button>
-    <a-button @click="libraryOpen = true">
-      {{ libraryTotal !== null ? `共享属性库 (${libraryTotal})` : '共享属性库' }}
-    </a-button>
-    <a-button type="primary" :disabled="readonly" @click="editDefinition()">新建接口</a-button>
-  </Teleport>
+  <!-- 第 3 级：共享属性库子界面 -->
+  <SharedPropertyLibraryDrawer v-model:open="libraryOpen" :readonly="readonly" @changed="handleLibraryChanged" />
 
-  <div class="interface-layout">
-    <aside class="panel side-list interface-sidebar">
-      <div class="search">
-        <a-input-search v-model:value="kw" placeholder="搜索接口名称或编号" allow-clear />
-      </div>
-      <a-alert v-if="error" type="error" show-icon :message="error" />
-      <div ref="viewport" class="side-list-items interface-directory">
-        <a-spin :spinning="loading">
-          <button
-            v-for="row in interfaces"
-            :key="row.id"
-            type="button"
-            class="side-list-item interface-row"
-            :class="{ active: row.id === selected, selected: row.id === selected }"
-            :title="`${row.name} · ${row.id}`"
-            :aria-pressed="row.id === selected"
-            @click="pick(row.id)"
-          >
-            <span class="side-list-name">{{ row.name }}</span>
-          </button>
-          <div v-if="!loading && !interfaces.length && !error" class="interface-empty c-3">暂无接口</div>
-        </a-spin>
-      </div>
-      <div class="side-list-foot"><AppPagination v-model:page="page" v-model:size="adaptive.size.value" variant="simple" :total="total" :empty="false" /></div>
-    </aside>
-
-    <section class="panel interface-detail">
-      <a-spin v-if="detailLoading" class="detail-loading" />
-      <a-result v-else-if="detailError" status="error" title="无法加载接口" :sub-title="detailError">
-        <template #extra><a-button @click="loadDetail">重试</a-button></template>
-      </a-result>
-      <template v-else-if="definition">
-        <div class="detail-heading">
-          <div class="detail-identity">
-            <h2 :title="definition.name">{{ definition.name }}</h2>
+  <!-- 第 3 级：新建 / 编辑对象接口子界面 -->
+  <SubPage v-if="!libraryOpen && editorOpen" :title="`${edit ? '编辑' : '新建'}对象接口${edit && form.name ? ` · ${form.name}` : ''}`"
+    :back-label="edit ? '返回接口详情' : '返回对象接口'" :dirty="editorDirty" :saving="busy"
+    :can-save="!readonly && valid && !choiceLoading && !(!!formError && !choices.length)" :readonly="readonly"
+    @back="close" @cancel="close" @save="save">
+    <div class="oi-sub-wrap">
+      <a-alert v-if="formError" type="error" show-icon :message="formError" class="oi-alert" />
+      <a-form layout="vertical" :disabled="busy || readonly" class="oi-form">
+        <section class="oi-section">
+          <h3 class="oi-h3">基本信息</h3>
+          <div class="oi-grid">
+            <a-form-item label="接口名称" required><a-input v-model:value="form.name" :maxlength="128" placeholder="例如：传感器、可验收工单" /></a-form-item>
+            <a-form-item label="继承父接口">
+              <a-select v-model:value="form.parents" mode="multiple" show-search option-filter-prop="label" :loading="choiceLoading"
+                :disabled="choiceLoading || busy" :options="parentChoices.map((p) => ({ value: p.id, label: p.name }))" placeholder="可选：选择父接口" />
+            </a-form-item>
           </div>
-          <a-space class="detail-actions" wrap>
-            <a-button :disabled="readonly || busy" @click="editDefinition(definition)">编辑接口</a-button>
-            <a-button danger :disabled="readonly || busy" @click="remove(definition)">删除</a-button>
-          </a-space>
+          <a-form-item label="业务说明"><a-textarea v-model:value="form.description" :auto-size="{ minRows: 2, maxRows: 4 }" :maxlength="2000" /></a-form-item>
+          <Disclosure title="调用标识（高级）">
+            <a-form-item label="调用标识" class="oi-code-item">
+              <DefinitionCodeInput v-model:value="form.id" :disabled="edit || busy || readonly" />
+              <div v-if="form.id && !/^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/.test(form.id)" class="c-error t-12">仅允许字母、数字、下划线、点、冒号或连字符</div>
+            </a-form-item>
+          </Disclosure>
+        </section>
+
+        <section class="oi-section">
+          <div class="oi-section-head">
+            <h3 class="oi-h3">接口属性</h3>
+            <a-button size="small" :disabled="readonly || busy || choiceLoading" @click="openQuickProperty">新建共享属性并加入</a-button>
+          </div>
+          <a-select :value="undefined" class="oi-picker" show-search option-filter-prop="label" :loading="choiceLoading"
+            :disabled="choiceLoading || busy" :options="availableProperties" placeholder="从共享属性库选择并加入接口"
+            @change="(v: any) => form.properties.push({ propertyId: v, required: false })" />
+          <p v-if="!form.properties.length && !choiceLoading" class="c-3 oi-empty-note">尚未加入属性，可从上方选择已有共享属性或新建。</p>
+          <div v-for="(row, index) in selectedProperties" :key="row.propertyId" class="oi-prop-row">
+            <div class="oi-prop-info">
+              <span class="oi-row-title">{{ row.definition?.name || row.propertyId }}</span>
+              <span class="c-3">{{ propertyTypeLabel(row.definition?.type || '') }}</span>
+            </div>
+            <div class="oi-prop-ops">
+              <a-checkbox v-model:checked="form.properties[index].required">必须映射</a-checkbox>
+              <button type="button" class="ui-text-btn oi-danger" @click="form.properties.splice(index, 1)">移除</button>
+            </div>
+          </div>
+        </section>
+      </a-form>
+    </div>
+
+    <!-- 单层轻量弹窗：新建共享属性 -->
+    <a-modal :open="quickPropOpen" title="新建共享属性并加入接口" :width="'min(440px, 94vw)'"
+      :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="创建并加入" :confirm-loading="quickPropBusy"
+      :closable="!quickPropBusy" :mask-closable="false" :keyboard="!quickPropBusy"
+      :cancel-button-props="{ disabled: quickPropBusy }" :ok-button-props="{ disabled: readonly || !quickPropValid || quickPropBusy }"
+      @ok="saveQuickProperty" @cancel="closeQuickProperty">
+      <a-alert v-if="quickPropError" type="error" show-icon :message="quickPropError" class="oi-alert" />
+      <a-form layout="vertical" :disabled="quickPropBusy || readonly">
+        <a-form-item label="属性名称" required><a-input v-model:value="quickProp.name" :maxlength="128" /></a-form-item>
+        <div class="oi-grid">
+          <a-form-item label="数据类型" required><a-select v-model:value="quickProp.type" :options="PROPERTY_TYPES" /></a-form-item>
+          <a-form-item label="单位"><a-input v-model:value="quickProp.unit" :maxlength="32" placeholder="例如：℃、元、%" /></a-form-item>
         </div>
-        <a-tabs v-model:activeKey="tab" class="detail-tabs"><a-tab-pane key="properties" tab="属性"/><a-tab-pane key="implementations" tab="实现对象"/><a-tab-pane key="rules" tab="通用规则"/><a-tab-pane key="data" tab="对象数据"/></a-tabs>
-        <div class="detail-content">
-          <div v-if="tab === 'properties'" ref="propertyViewport" class="paged-scroll">
-            <a-table size="small" :pagination="false" row-key="id" :data-source="definition.resolvedProperties.slice((propertyPage - 1) * propertyPaging.size.value, propertyPage * propertyPaging.size.value)" :columns="fitColumns(propColumns)" table-layout="fixed">
+        <a-form-item label="说明"><a-textarea v-model:value="quickProp.description" :rows="2" :maxlength="2000" /></a-form-item>
+        <Disclosure title="调用标识（高级）">
+          <a-form-item label="调用标识" class="oi-code-item">
+            <DefinitionCodeInput v-model:value="quickProp.id" :disabled="quickPropBusy || readonly" />
+          </a-form-item>
+        </Disclosure>
+      </a-form>
+    </a-modal>
+  </SubPage>
+
+  <template v-else-if="!libraryOpen">
+    <!-- 第 1 级：对象接口目录 -->
+    <CatalogPage v-if="!selected" title="对象接口">
+      <template #filters>
+        <a-input-search v-model:value="kw" placeholder="搜索接口名称..." allow-clear class="oi-search" />
+      </template>
+      <template #actions>
+        <a-button @click="libraryOpen = true">共享属性库</a-button>
+        <a-button type="primary" :disabled="readonly" @click="editDefinition()">新建接口</a-button>
+      </template>
+
+      <a-alert v-if="error" type="error" show-icon :message="error" class="oi-inline-alert" />
+      <div ref="viewport" class="paged-scroll">
+        <a-table :columns="catalogColumns" :data-source="interfaces" :loading="loading" :pagination="false" row-key="id" size="middle"
+          :custom-row="(record: any) => ({ onClick: () => pick(record.id), class: 'oi-click-row' })">
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'name'"><span class="oi-row-title">{{ record.name }}</span></template>
+            <template v-else-if="column.key === 'description'"><span class="c-2">{{ record.description || '—' }}</span></template>
+            <template v-else-if="column.key === 'props'"><span class="num c-2">{{ record.properties?.length ?? '—' }}</span></template>
+          </template>
+        </a-table>
+      </div>
+
+      <template #footer>
+        <AppPagination v-model:page="page" v-model:size="adaptive.size.value" :total="total" unit="个" :empty="false" />
+      </template>
+    </CatalogPage>
+
+    <!-- 第 2 级：对象接口详情 -->
+    <DetailPage v-else v-model:tab="tab" :title="definition?.name || selected" back-label="对象接口" :tabs="detailTabs" @back="toCatalog">
+      <template #status>
+        <span v-if="definition?.description" class="oi-title-desc" :title="definition.description">{{ definition.description }}</span>
+      </template>
+      <template #actions>
+        <a-button :disabled="readonly || busy || !definition" @click="definition && editDefinition(definition)">编辑接口</a-button>
+        <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+      </template>
+
+      <a-spin v-if="detailLoading" class="oi-center-pad" />
+      <a-alert v-else-if="detailError" type="error" show-icon :message="detailError" class="oi-inline-alert">
+        <template #action><a-button size="small" @click="loadDetail">重试</a-button></template>
+      </a-alert>
+      <template v-else-if="definition">
+        <div v-if="tab === 'properties'" class="oi-tab-pane">
+          <div ref="propertyViewport" class="paged-scroll">
+            <a-table size="middle" :pagination="false" row-key="id" :data-source="definition.resolvedProperties.slice((propertyPage - 1) * propertyPaging.size.value, propertyPage * propertyPaging.size.value)" :columns="fitColumns(propColumns)" table-layout="fixed">
               <template #bodyCell="{ column, record }">
                 <span v-if="column.key === 'type'">{{ propertyTypeLabel(record.type) }}</span>
                 <span v-else-if="column.key === 'required'">{{ record.required ? '是' : '否' }}</span>
               </template>
             </a-table>
           </div>
-          <AppPagination v-if="tab === 'properties'" v-model:page="propertyPage" :size="propertyPaging.size.value" :total="definition.resolvedProperties.length" variant="simple" :empty="false" />
+        </div>
+        <div v-else class="oi-inner-pad">
           <InterfaceMappings v-if="tab === 'implementations'" :definition="definition" :readonly="readonly" @saved="refresh" />
           <InterfaceRules v-else-if="tab === 'rules'" :definition="definition" :readonly="readonly" @saved="refresh" />
           <InterfaceData v-else-if="tab === 'data'" :definition="definition" />
         </div>
       </template>
-      <div v-else class="detail-loading c-3">选择一个接口查看详情</div>
-    </section>
-  </div>
 
-  <a-drawer
-    :open="editorOpen"
-    :title="`${edit ? '编辑' : '新建'}对象接口`"
-    :width="'min(720px, 100vw)'"
-    :mask-closable="!busy && !quickPropOpen"
-    :closable="!busy && !quickPropOpen"
-    :keyboard="!busy && !quickPropOpen"
-    @close="close"
-  >
-    <a-alert v-if="formError" type="error" show-icon :message="formError" class="form-error" />
-    <a-form layout="vertical" :disabled="busy || readonly">
-      <div class="form-grid">
-        <a-form-item label="系统编码">
-          <DefinitionCodeInput v-model:value="form.id" :disabled="edit || busy || readonly" />
-          <div v-if="form.id && !/^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/.test(form.id)" class="c-error t-12">
-            使用字母、数字、下划线、点、冒号或连字符
-          </div>
-        </a-form-item>
-        <a-form-item label="名称" required>
-          <a-input v-model:value="form.name" :maxlength="128" />
-        </a-form-item>
-      </div>
-      <a-form-item label="说明">
-        <a-textarea v-model:value="form.description" :rows="3" :maxlength="2000" />
-      </a-form-item>
-      <a-form-item label="继承接口">
-        <a-select
-          v-model:value="form.parents"
-          mode="multiple"
-          show-search
-          option-filter-prop="label"
-          :loading="choiceLoading"
-          :disabled="choiceLoading || busy"
-          :options="parentChoices.map((p) => ({ value: p.id, label: p.name }))"
-          placeholder="选择父接口"
-        />
-      </a-form-item>
-      <a-form-item label="接口属性">
-        <div class="property-picker-row">
-          <a-select
-            :value="undefined"
-            class="property-picker-select"
-            show-search
-            option-filter-prop="label"
-            :loading="choiceLoading"
-            :disabled="choiceLoading || busy"
-            :options="availableProperties"
-            placeholder="添加已有共享属性"
-            @change="(v: any) => form.properties.push({ propertyId: v, required: false })"
-          />
-          <a-button :disabled="readonly || busy || choiceLoading" @click="openQuickProperty">新建共享属性并加入</a-button>
-        </div>
-        <a-empty v-if="!form.properties.length && !choiceLoading" description="选择接口使用的共享属性" class="property-empty" />
-        <div v-for="(row, index) in selectedProperties" :key="row.propertyId" class="selected-property">
-          <div>
-            <span>{{ row.definition?.name || row.propertyId }}</span>
-            <span class="c-3 t-12">{{ row.propertyId }} · {{ propertyTypeLabel(row.definition?.type || '') }}</span>
-          </div>
-          <a-space>
-            <a-checkbox v-model:checked="form.properties[index].required">必须映射</a-checkbox>
-            <a-button type="text" danger size="small" @click="form.properties.splice(index, 1)">移除</a-button>
-          </a-space>
-        </div>
-      </a-form-item>
-    </a-form>
-    <template #footer>
-      <div class="ui-drawer-foot">
-        <a-button :disabled="busy" @click="close">取消</a-button>
-        <a-button
-          type="primary"
-          :loading="busy"
-          :disabled="readonly || !valid || choiceLoading || (!!formError && !choices.length)"
-          @click="save"
-        >
-          保存
-        </a-button>
-      </div>
-    </template>
-  </a-drawer>
-
-  <a-modal
-    :open="quickPropOpen"
-    :z-index="1050"
-    title="新建共享属性并加入接口"
-    :width="'min(520px, 94vw)'"
-    :body-style="{ maxHeight: '72vh', overflowY: 'auto' }"
-    ok-text="创建并加入"
-    :confirm-loading="quickPropBusy"
-    :closable="!quickPropBusy"
-    :mask-closable="false"
-    :keyboard="!quickPropBusy"
-    :cancel-button-props="{ disabled: quickPropBusy }"
-    :ok-button-props="{ disabled: readonly || !quickPropValid || quickPropBusy }"
-    @ok="saveQuickProperty"
-    @cancel="closeQuickProperty"
-  >
-    <a-alert v-if="quickPropError" type="error" show-icon :message="quickPropError" class="form-error" />
-    <a-form layout="vertical" :disabled="quickPropBusy || readonly">
-      <div class="form-grid">
-        <a-form-item label="系统编码">
-          <DefinitionCodeInput v-model:value="quickProp.id" :disabled="quickPropBusy || readonly" />
-          <div v-if="quickProp.id && !/^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/.test(quickProp.id)" class="c-error t-12">
-            使用字母、数字、下划线、点、冒号或连字符
-          </div>
-        </a-form-item>
-        <a-form-item label="名称" required>
-          <a-input v-model:value="quickProp.name" :maxlength="128" />
-        </a-form-item>
-        <a-form-item label="数据类型" required>
-          <a-select v-model:value="quickProp.type" :options="PROPERTY_TYPES" :dropdown-style="{ zIndex: 1060 }" />
-        </a-form-item>
-        <a-form-item label="单位">
-          <a-input v-model:value="quickProp.unit" :maxlength="32" placeholder="如 ℃、元、%" />
-        </a-form-item>
-      </div>
-      <a-form-item label="说明">
-        <a-textarea v-model:value="quickProp.description" :rows="2" :maxlength="2000" />
-      </a-form-item>
-    </a-form>
-  </a-modal>
-
-  <SharedPropertyLibraryDrawer v-model:open="libraryOpen" :readonly="readonly" @changed="handleLibraryChanged" />
+      <template v-if="definition && tab === 'properties'" #footer>
+        <AppPagination v-model:page="propertyPage" v-model:size="propertyPaging.size.value" :total="definition.resolvedProperties.length" unit="个" :empty="false" />
+      </template>
+    </DetailPage>
+  </template>
 </template>
 
 <style scoped>
-.interface-layout { flex: 1; min-height: 0; min-width: 0; display: flex; gap: var(--gap); }
-.interface-empty { padding: var(--space-4); text-align: center; }
-.search { padding: var(--space-3) var(--space-3) var(--space-2); flex: none; }
-.interface-directory { flex: 1; }
-.interface-detail { flex: 1; }
-.detail-heading { padding: var(--detail-header-padding); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--space-3) var(--space-4); flex: none; }
-.detail-identity { flex: 1; min-width: 0; }
-.detail-heading h2 { margin: 0 0 var(--space-1); font-size: var(--font-page); font-weight: var(--fw-strong); line-height: var(--line-page); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail-actions { flex: none; margin-left: auto; }
-.detail-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
-.detail-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.detail-content :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail-content { padding: var(--detail-body-padding); flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.detail-loading { margin: auto; }
-.form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--space-4); }
-.form-error { margin-bottom: var(--space-4); }
-.property-picker-row { display: flex; gap: var(--space-2); align-items: center; }
-.property-picker-select { flex: 1; min-width: 0; }
-.selected-property { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: var(--border); }
-.selected-property > div { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); overflow-wrap: anywhere; }
-.property-empty { padding: var(--space-4) 0; }
-@media (max-width: 1200px) {
-  .detail-heading, .detail-content :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
-@media (max-width: 700px) {
-  .interface-layout { flex-direction: column; }
-  .interface-sidebar { width: 100%; height: 220px; }
-  .form-grid { grid-template-columns: 1fr; }
-  .property-picker-row { flex-direction: column; align-items: stretch; }
+.oi-search { width: 220px; }
+.oi-row-title { color: var(--text-1); font-weight: 500; }
+:deep(.oi-click-row) { cursor: pointer; }
+.oi-inline-alert { margin: 12px 24px 0; }
+.oi-alert { margin-bottom: 12px; }
+.oi-title-desc { min-width: 0; max-width: 480px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--font-body); font-weight: 400; }
+.oi-center-pad { padding: 32px; display: flex; justify-content: center; }
+.oi-tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.oi-tab-pane :deep(.ant-table-wrapper) { padding: 0 12px; }
+.oi-tab-pane :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oi-inner-pad { flex: 1; min-height: 0; padding: 16px 24px; display: flex; flex-direction: column; }
+.oi-sub-wrap { max-width: 960px; padding: 16px 24px 36px; }
+.oi-section { padding: 12px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+.oi-section:last-child { border-bottom: 0; }
+.oi-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.oi-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }
+.oi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.oi-form :deep(.ant-form-item) { margin-bottom: 14px; }
+.oi-code-item { max-width: 420px; margin-bottom: 0 !important; }
+.oi-picker { max-width: 480px; }
+.oi-empty-note { margin: 0; font-size: var(--font-secondary); }
+.oi-prop-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
+.oi-prop-info { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.oi-prop-ops { display: flex; align-items: center; gap: 16px; flex: none; }
+.oi-danger { color: var(--error); }
+@media (max-width: 800px) {
+  .oi-title-desc { display: none; }
+  .oi-sub-wrap, .oi-inner-pad { padding: 12px 16px; }
+  .oi-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

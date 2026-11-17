@@ -8,9 +8,14 @@
 import { computed, reactive, ref, shallowRef, watch, onBeforeUnmount } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
+import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
+import StatusDot from '@/components/StatusDot.vue';
+import CatalogPage from '@/components/layout/CatalogPage.vue';
+import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
-import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { DEFAULT_PAGE_SIZE, useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import { fitColumns } from '@/tableColumns';
 import { useReadonly } from '@/composables/useReadonly';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
@@ -74,7 +79,7 @@ const fmtInt = (n: number) => n.toLocaleString('en-US');
 
 const baseline = shallowRef<DimItem[]>(isStaticReal() ? [] : DIM_ITEMS);
 const firstId = ref('');
-const selectedId = computed(() => typeof route.query.dim === 'string' ? route.query.dim : firstId.value);
+const selectedId = computed(() => typeof route.query.dim === 'string' ? route.query.dim : '');
 const items = reactive<DimItem[]>(baseline.value.map((d) => ({
   ...d, values: d.values.map((v) => ({ ...v, synonyms: [...v.synonyms] })), mappings: d.mappings.map((m) => ({ ...m })),
   qa: { ...d.qa },
@@ -86,7 +91,8 @@ const visible = computed(() => items.filter((d) => !ver.value || d.since <= ver.
 
 // —— 列表筛选（写进 URL）——
 const q = (k: string) => (route.query[k] as string) || '';
-const setQ = (patch: Record<string, string | undefined>) => router.replace({ query: { ...route.query, ...patch } });
+const setQ = (patch: Record<string, string | undefined>, push = false) =>
+  (push && router.push ? router.push({ query: { ...route.query, ...patch } }) : router.replace({ query: { ...route.query, ...patch } }));
 const kw = computed({ get: () => q('q'), set: (v) => setQ({ q: v || undefined }) });
 const kind = computed({ get: () => q('k') || 'all', set: (v) => setQ({ k: v === 'all' ? undefined : v }) });
 const grp = computed({ get: () => q('g') || '', set: (v) => setQ({ g: v || undefined }) });
@@ -100,37 +106,40 @@ const GROUP_OPTIONS = computed(() => {
     ...raw.filter(Boolean).map((g) => ({ value: g, label: GROUP_LABELS[g] ?? g })),
   ];
 });
-const KIND_OPTIONS = [{ label: '全部', value: 'all' }, { label: '维度', value: '维度' }, { label: '字典', value: '码表' }];
+const KIND_OPTIONS = [{ label: '全部类型', value: 'all' }, { label: '分析维度', value: '维度' }, { label: '枚举字典', value: '码表' }];
 const filtered = computed(() => visible.value.filter((d) =>
   (kind.value === 'all' || d.kind === kind.value) && (!grp.value || d.group === grp.value)
   && (!kw.value || d.name.includes(kw.value) || d.api.includes(kw.value) || d.objectName.includes(kw.value)
     || d.values.some((v) => v.name.includes(kw.value) || v.synonyms.includes(kw.value)))));
 const lpage = ref(Number(q('lp')) || 1);
-const listViewport = ref<HTMLElement | null>(null);
-const { size: LPAGE } = useAdaptivePageSize({ container: listViewport, rowHeight: 36, rowSelector: '.side-list-item', reserve: 16, min: 1, max: 50, onSizeChange: () => { lpage.value = 1; } });
-watch([kw, kind, grp], () => { lpage.value = 1; });
+const LPAGE = shallowRef(DEFAULT_PAGE_SIZE);
+watch([kw, kind, grp, LPAGE], () => { lpage.value = 1; });
 watch(lpage, (p) => { if (String(p) !== (q('lp') || '1')) setQ({ lp: p > 1 ? String(p) : undefined }); });
 const dimensionPage = useStaticPage<DimItem & { valueCount?: number }>(() => '/dimensions', () => ({ q: kw.value, kind: kind.value, group: grp.value }), lpage, LPAGE);
 watch(dimensionPage.items, (rows) => { if (isStaticReal() && !firstId.value && rows.length) firstId.value = rows[0].id; });
 const list = computed(() => isStaticReal() ? dimensionPage.items.value : filtered.value.slice((lpage.value - 1) * LPAGE.value, lpage.value * LPAGE.value));
 const listTotal = computed(() => isStaticReal() ? dimensionPage.total.value : filtered.value.length);
-const cur = computed(() => isStaticReal() ? items.find((d) => d.id === selectedId.value) : visible.value.find((d) => d.id === route.query.dim) ?? filtered.value[0] ?? visible.value[0]);
-watch(() => cur.value?.id, (id) => {
-  if (isStaticReal() || !route.query.dim) return;
-  const i = filtered.value.findIndex((d) => d.id === id);
-  if (i >= 0) lpage.value = Math.floor(i / LPAGE.value) + 1;
-}, { immediate: true });
+const cur = computed(() => selectedId.value
+  ? (isStaticReal() ? items.find((d) => d.id === selectedId.value) : visible.value.find((d) => d.id === selectedId.value))
+  : undefined);
 
 const tab = computed({
   get: () => ['def', 'values', 'synonyms', 'usage'].includes(String(route.query.tab)) ? String(route.query.tab) : 'def',
-  set: (v) => guard(() => { editing.value = false; setQ({ tab: v, vp: undefined }); }),
+  set: (v) => guard(() => { editing.value = false; setQ({ tab: v === 'def' ? undefined : v, vp: undefined }); }),
 });
 const pick = (id: string) => guard(() => {
   editing.value = false;
   checksOpen.value = false;
   levelsOpen.value = false;
   tryOpen.value = false;
-  router.replace({ query: { ...route.query, dim: id, view: undefined, lv: undefined, vq: undefined, vs: undefined, vp: undefined, conf: undefined, drawer: undefined, drawer2: undefined } });
+  void setQ({ dim: id, tab: undefined, view: undefined, lv: undefined, vq: undefined, vs: undefined, vp: undefined, conf: undefined, drawer: undefined, drawer2: undefined }, true);
+});
+const toCatalog = () => guard(() => {
+  editing.value = false;
+  checksOpen.value = false;
+  levelsOpen.value = false;
+  tryOpen.value = false;
+  void setQ({ dim: undefined, tab: undefined, view: undefined, lv: undefined, vq: undefined, vs: undefined, vp: undefined, conf: undefined, drawer: undefined, drawer2: undefined }, true);
 });
 
 // —— 草稿（公共 useDraftView，kind = dimension）——
@@ -503,8 +512,10 @@ const DEF_ITEMS = computed(() => {
   ];
 });
 const levelCols = [
-  { title: '层级', key: 'name', width: 160 }, { title: 'API 名', dataIndex: 'api', width: 140 },
-  { title: '取自', dataIndex: 'source', width: 240 }, { title: '取值数', key: 'count', width: 96, align: 'right' as const }, { title: '说明', key: 'note' },
+  { title: '层级名称', key: 'name', width: 200 },
+  { title: '来源说明', dataIndex: 'source', width: 260 },
+  { title: '取值数', key: 'count', width: 100, align: 'right' as const },
+  { title: '说明', key: 'note' },
 ];
 const CHECKS = computed(() => {
   const rows: { code: string; name: string; result: '通过' | '警告' | '阻断'; note: string }[] = [];
@@ -554,7 +565,7 @@ const mapPageRows = computed(() => mapsPage.items.value.map((row) => ({ ...row, 
 const usageState = computed(() => newTarget.value ? 'unpublished' : usagePage.loading.value ? 'loading' : usagePage.error.value ? 'error' : 'ready');
 const usageError = usagePage.error;
 const loadUsage = usagePage.reload;
-const usageRows = computed(() => isStaticReal() ? usagePage.items.value : [...metricUsage(cur.value!), ...cur.value!.usage]);
+const usageRows = computed(() => isStaticReal() ? usagePage.items.value : (cur.value ? [...metricUsage(cur.value), ...cur.value.usage] : []));
 const usageCols = [{ title: '类型', dataIndex: 'type', width: 96 }, { title: '名称', key: 'name', width: 320 }, { title: '使用方式', dataIndex: 'note' }];
 const usageSummary = computed(() => {
   if (isStaticReal()) return `共 ${usagePage.total.value} 项使用`;
@@ -601,358 +612,402 @@ watch(() => JSON.stringify([selectedId.value, staticContextKey(), route.query.vi
 watch(cr.items, () => { if (isStaticReal()) { void valuesPage.reload(); void mapsPage.reload(); } });
 onBeforeUnmount(() => { ++definitionSeq; });
 
+const catalogColumns = [
+  { title: '名称', key: 'name', ellipsis: true },
+  { title: '类型', key: 'kind', width: 120 },
+  { title: '来源对象', key: 'object', width: 180, ellipsis: true },
+  { title: '分组', key: 'group', width: 140 },
+  { title: '状态', key: 'status', width: 140 },
+];
+const statusTone = (s?: string) =>
+  !s || s === '已发布' ? 'normal' : s.startsWith('草稿') ? 'draft' : s === '已驳回' ? 'error' : 'warning';
+const shownDimStatus = (d: DimItem) => hasDraft(d) ? '草稿中' : (d.status || '已发布');
+
+const detailTabs = computed<DetailTab[]>(() => [
+  { key: 'def', label: '定义与层级' },
+  { key: 'values', label: cur.value?.kind === '码表' ? '取值字典' : '取值' },
+  { key: 'synonyms', label: '同义词与映射' },
+  { key: 'usage', label: '使用情况' },
+]);
+
+const moreMenuItems = computed<ActionMenuItem[]>(() => [
+  { key: 'qa', label: isStaticReal() && !cur.value?.object ? '编辑匹配设置' : '编辑问数设置', disabled: !(directEdit.value || canEdit.value), tip: editTip.value },
+  { key: 'try', label: '问数匹配试测' },
+  { key: 'checks', label: `发布校验（${checksSummary.value.text}）` },
+  { key: 'copy', label: '复制调用标识', disabled: !cur.value?.api },
+  ...(isStaticReal() && !newTarget.value ? [{ key: 'delete', label: `删除${cur.value?.kind || '定义'}`, danger: true, disabled: readonly.value || deleting.value, tip: reason.value }] : []),
+]);
+
+async function copyIdentifier() {
+  if (!cur.value?.api) return;
+  try {
+    await navigator.clipboard?.writeText(cur.value.api);
+    message.success('已复制调用标识');
+  } catch {
+    message.info(`调用标识：${cur.value.api}`);
+  }
+}
+
+function onMoreSelect(key: string) {
+  if (key === 'qa') { void beginEdit(); return; }
+  if (key === 'try') { tryOpen.value = true; return; }
+  if (key === 'checks') { checksOpen.value = true; return; }
+  if (key === 'copy') { void copyIdentifier(); return; }
+  if (key === 'delete') { void deleteCurrent(); }
+}
+
 useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' : 'dimension', () => selectedId.value, () => readonly.value || definitionOpen.value || editing.value || vOpen.value || mOpen.value || isDraft.value);
 </script>
 
 <template>
-  <Teleport defer to="#page-extra">
-    <a-tooltip :title="readonly ? reason : '枚举字典可关联对象属性或独立维护'">
-      <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '码表')">新建枚举字典</a-button>
-    </a-tooltip>
-    <a-tooltip :title="readonly ? reason : '分析维度需先在对象类型里有对应属性'">
-      <a-button type="primary" :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '维度')">新建分析维度</a-button>
-    </a-tooltip>
-  </Teleport>
+  <!-- 第 3 级：新建 / 编辑维度或字典子界面 -->
+  <DefinitionEditor :assistant-draft="newDefinition ? assistantDraft : undefined" v-model:open="definitionOpen" kind="dimension"
+    :initial-kind="definitionKind" :target-id="newDefinition ? undefined : cur?.id" :cr-id="newDefinition || !isDraft ? undefined : draft?.id"
+    :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'dimension' && t.id === cur?.id)?.isNew"
+    :back-label="newDefinition || !selectedId ? '返回维度与字典' : '返回详情'" @saved="definitionSaved" />
 
-  <div class="dm">
-    <div class="panel dm-list side-list">
-      <div class="dm-filter">
-        <a-input-search :value="kw" placeholder="搜索名称、API 名、对象或取值" allow-clear @change="(e: any) => (kw = e.target.value)" />
-        <div class="dm-selects">
-          <a-segmented v-model:value="kind" :options="KIND_OPTIONS" />
-          <a-select v-if="GROUP_OPTIONS.length > 1" v-model:value="grp" :options="GROUP_OPTIONS" class="dm-sel" />
-        </div>
-      </div>
-      <a-alert v-if="dimensionPage.error.value || definitionError" type="error" :message="dimensionPage.error.value || definitionError" show-icon />
-      <ul ref="listViewport" class="dm-items side-list-items" :aria-busy="dimensionPage.loading.value">
-        <li v-for="d in list" :key="d.id" class="side-list-li">
-          <button type="button" class="side-list-item" :class="{ active: d.id === cur?.id }" :title="`${d.name} · ${d.kind === '维度' ? levelText(d) : d.attr} · ${isStaticReal() ? (d as any).valueCount ?? '—' : d.values.filter((v) => live(v, ver) && !v.draft).length} 个取值`" @click="pick(d.id)">
-            <span class="dm-row side-list-row">
-              <span class="t-14 dm-name dm-ell side-list-name">{{ d.name }}</span>
-            </span>
-          </button>
-        </li>
-      </ul>
-      <div class="dm-foot side-list-foot">
-        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="LPAGE" unit="项" class="dm-pager" :empty="!dimensionPage.loading.value" empty-text="没有匹配的维度或码表" />
-      </div>
-    </div>
+  <template v-if="!definitionOpen">
+    <!-- 第 1 级：维度与字典目录 -->
+    <CatalogPage v-if="!selectedId" title="维度与字典">
+      <template #filters>
+        <a-select v-model:value="kind" :options="KIND_OPTIONS" class="dm-kind-sel" />
+        <a-select v-if="GROUP_OPTIONS.length > 1" v-model:value="grp" :options="GROUP_OPTIONS" class="dm-group-sel" />
+        <a-input-search :value="kw" placeholder="搜索名称、对象或取值..." allow-clear class="dm-search-input" @change="(e: any) => (kw = e.target.value)" />
+      </template>
+      <template #actions>
+        <a-tooltip :title="readonly ? reason : ''">
+          <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '码表')">新建枚举字典</a-button>
+        </a-tooltip>
+        <a-tooltip :title="readonly ? reason : ''">
+          <a-button type="primary" :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '维度')">新建分析维度</a-button>
+        </a-tooltip>
+      </template>
 
-    <div v-if="cur" class="panel dm-detail">
-      <DraftBanner v-if="isDraft && draft && (!isStaticReal() || cr.head.value?.status === '草稿')" :draft="draft"
-        @submit="cr.submit" @discard="cr.discard" />
-      <div class="dm-head">
-        <span class="t-20 fw-600 c-1" :title="cur.name">{{ cur.name }}</span>
-        <span class="dm-sp" />
-        <a-button v-if="isStaticReal() && !newTarget" size="small" danger :disabled="readonly || deleting" :loading="deleting" @click="deleteCurrent">删除</a-button>
-      </div>
-      <a-tabs v-model:activeKey="tab" class="dm-tabs">
-        <a-tab-pane key="def" tab="定义" />
-        <a-tab-pane key="values" :tab="cur.kind === '码表' ? '取值字典' : '取值'" />
-        <a-tab-pane key="synonyms" tab="同义词与问数映射" />
-        <a-tab-pane key="usage" tab="使用情况" />
-      </a-tabs>
+      <a-alert v-if="dimensionPage.error.value" type="error" :message="dimensionPage.error.value" show-icon class="dm-inline-alert" />
+      <a-table :columns="catalogColumns" :data-source="list" :loading="dimensionPage.loading.value" :pagination="false" row-key="id" size="middle"
+        :custom-row="(record: any) => ({ onClick: () => pick(record.id), class: 'dm-click-row' })">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'"><span class="dm-row-title">{{ record.name }}</span></template>
+          <template v-else-if="column.key === 'kind'"><span class="c-2">{{ record.kind === '码表' ? '枚举字典' : '分析维度' }}</span></template>
+          <template v-else-if="column.key === 'object'"><span class="c-2">{{ record.objectName || (record.kind === '码表' ? '独立字典' : '—') }}</span></template>
+          <template v-else-if="column.key === 'group'"><span class="c-2">{{ GROUP_LABELS[record.group] ?? (record.group || '—') }}</span></template>
+          <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(shownDimStatus(record))" :text="shownDimStatus(record)" /></template>
+        </template>
+      </a-table>
 
-      <!-- 定义 -->
-      <div v-if="tab === 'def'" class="dm-body dm-def">
-        <div class="dm-def-left">
-          <a-descriptions :column="1" bordered size="small" class="dm-desc">
-            <a-descriptions-item label="显示名">{{ cur.name }}</a-descriptions-item>
-            <a-descriptions-item label="API 名"><span class="num">{{ cur.api }}</span></a-descriptions-item>
-            <a-descriptions-item label="来源对象">
-              <ObjRef v-if="cur.object" kind="object-type" :id="cur.object">{{ cur.objectName }}</ObjRef>
-              <span v-else>{{ cur.kind === '码表' ? '独立枚举字典' : '未绑定对象' }}</span>
-            </a-descriptions-item>
-            <a-descriptions-item v-if="cur.kind !== '码表' || curAttr" label="来源属性">{{ curAttr || '--' }}</a-descriptions-item>
-            <a-descriptions-item v-for="d in DEF_ITEMS" :key="d.k" :label="d.k"><span class="dm-read-value" :class="{ num: d.num }" :title="d.v">{{ d.v }}</span></a-descriptions-item>
-            <a-descriptions-item label="说明"><span class="dm-read-value" :title="curDesc">{{ curDesc || '--' }}</span></a-descriptions-item>
-          </a-descriptions>
-          <template v-if="cur.kind !== '码表'">
-            <div class="dm-check-trigger">
-              <div class="dm-check-summary">
-                <span class="t-14 fw-600 c-1 dm-nowrap">层级结构</span>
-                <span class="t-12 c-2 dm-ell" :title="levels.length ? levels.map((l) => l.name).join(' › ') : '单层'">
-                  {{ levels.length ? levels.map((l) => l.name).join(' › ') : '单层' }}
-                </span>
-                <a-tag v-if="levels.length > 1">{{ levels.length }} 级</a-tag>
-              </div>
-              <a-button v-if="levels.length" size="small" @click="levelsOpen = true">层级明细</a-button>
-            </div>
-            <div v-if="before?.footnote" class="t-12 c-3">{{ before.footnote }}</div>
-            <div v-else-if="cur.id === 'org'" class="t-12 c-3">门店的“区域”（华东一区—五区）见“运营片区”；按行政省份统计见“行政区域”。</div>
-          </template>
-          <div v-else class="t-12 c-3 dm-dict-note">枚举字典按扁平取值与同义词映射维护，无层级下钻关系。</div>
-        </div>
-        <div class="dm-def-right">
-          <div class="dm-sec t-14 fw-600 dm-sec-row">
-            <span>{{ isStaticReal() && !cur.object ? '匹配设置' : '问数设置' }}</span>
-            <a-space v-if="editing">
-              <a-button size="small" @click="cancelEdit">取消</a-button>
-              <a-button size="small" :disabled="!dirty" @click="save">{{ directEdit ? '保存并生效' : '保存到草稿' }}</a-button>
-            </a-space>
-            <a-space v-else><a-tooltip :title="editTip"><a-button size="small" :disabled="!(directEdit || canEdit)" @click="beginEdit">{{ isStaticReal() && !cur.object ? '编辑匹配设置' : '编辑问数设置' }}</a-button></a-tooltip><a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''"><a-button size="small" :disabled="readonly" @click="openDefinition()">编辑定义</a-button></a-tooltip></a-space>
+      <template #footer>
+        <AppPagination v-model:page="lpage" v-model:size="LPAGE" :total="listTotal" unit="项" :empty="false" />
+      </template>
+    </CatalogPage>
+
+    <!-- 第 3 级：编辑问数/匹配设置子界面 -->
+    <SubPage v-else-if="editing && cur" :title="`编辑${isStaticReal() && !cur.object ? '匹配设置' : '问数设置'} · ${cur.name}`" back-label="返回详情"
+      :dirty="dirty" :can-save="dirty" :save-text="directEdit ? '保存并生效' : '保存到草稿'" @back="cancelEdit" @cancel="cancelEdit" @save="save">
+      <div class="dm-sub-wrap">
+        <a-form layout="vertical" class="dm-qa-form">
+          <div class="dm-grid">
+            <a-form-item v-if="cur.kind !== '码表'" label="默认层级"><a-select v-model:value="form.defaultLevel" :options="LEVEL_OPTIONS" allow-clear placeholder="选择默认统计层级" /></a-form-item>
+            <a-form-item v-if="cur.kind !== '码表'" label="未指明层级时的说明"><a-input v-model:value="form.unspecified" /></a-form-item>
+            <a-form-item label="空值显示为"><a-input v-model:value="form.nullAs" placeholder="例如：未填写" /></a-form-item>
+            <a-form-item label="默认排序"><a-input v-model:value="form.sort" /></a-form-item>
           </div>
-          <a-descriptions v-if="!editing" :column="1" bordered size="small" class="dm-desc">
-            <a-descriptions-item v-if="cur.kind !== '码表'" label="默认层级">{{ qa.defaultLevel || '--' }}</a-descriptions-item>
-            <a-descriptions-item v-if="cur.kind !== '码表'" label="未指明层级">{{ qa.unspecified || '--' }}</a-descriptions-item>
-            <a-descriptions-item label="空值显示为">{{ qa.nullAs || '--' }}</a-descriptions-item>
-            <a-descriptions-item label="排序">{{ qa.sort || '--' }}</a-descriptions-item>
-            <a-descriptions-item label="补充说明">{{ qa.note || '--' }}</a-descriptions-item>
-          </a-descriptions>
-          <a-form v-else layout="horizontal" :label-col="{ style: { width: '96px' } }" class="dm-form">
-            <a-form-item v-if="cur.kind !== '码表'" label="默认层级"><a-select v-model:value="form.defaultLevel" :options="LEVEL_OPTIONS" /></a-form-item>
-            <a-form-item v-if="cur.kind !== '码表'" label="未指明层级"><a-input v-model:value="form.unspecified" /></a-form-item>
-            <a-form-item label="空值显示为"><a-input v-model:value="form.nullAs" /></a-form-item>
-            <a-form-item label="排序"><a-input v-model:value="form.sort" /></a-form-item>
-            <a-form-item label="补充说明"><a-textarea v-model:value="form.note" :rows="2" /></a-form-item>
-            <a-form-item label="说明"><a-textarea v-model:value="form.desc" :rows="2" /></a-form-item>
-          </a-form>
-          <div class="dm-check-trigger">
-            <div class="dm-check-summary">
-              <span class="t-14 fw-600 c-1">发布校验</span>
-              <span class="t-12" :class="checksSummary.cls">{{ checksSummary.text }}</span>
-            </div>
-            <a-button size="small" @click="checksOpen = true">查看详情</a-button>
-          </div>
+          <a-form-item label="问数补充说明"><a-textarea v-model:value="form.note" :auto-size="{ minRows: 2, maxRows: 4 }" /></a-form-item>
+          <a-form-item label="业务说明"><a-textarea v-model:value="form.desc" :auto-size="{ minRows: 2, maxRows: 4 }" /></a-form-item>
+        </a-form>
+      </div>
+    </SubPage>
+
+    <!-- 第 2 级：维度 / 字典详情 -->
+    <DetailPage v-else v-model:tab="tab" :title="cur?.name || selectedId" back-label="维度与字典" :tabs="detailTabs" @back="toCatalog">
+      <template #status>
+        <span v-if="curDesc" class="dm-title-desc" :title="curDesc">{{ curDesc }}</span>
+        <StatusDot v-if="cur" :tone="statusTone(shownDimStatus(cur))" :text="shownDimStatus(cur)" />
+      </template>
+
+      <template #actions>
+        <a-button @click="tryOpen = true">匹配试测</a-button>
+        <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''">
+          <a-button :disabled="readonly" @click="openDefinition()">编辑定义</a-button>
+        </a-tooltip>
+        <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+      </template>
+
+      <template #meta>
+        <DraftBanner v-if="isDraft && draft && (!isStaticReal() || cr.head.value?.status === '草稿')" :draft="draft"
+          class="dm-draft-banner" @submit="cr.submit" @discard="cr.discard" />
+        <div v-if="cur" class="dm-fact-bar">
+          <span><span class="dm-fact-label">类型：</span><span class="dm-fact-val">{{ cur.kind === '码表' ? '枚举字典' : '分析维度' }}</span></span>
+          <span>
+            <span class="dm-fact-label">来源对象：</span>
+            <ObjRef v-if="cur.object" kind="object-type" :id="cur.object">{{ cur.objectName }}</ObjRef>
+            <span v-else class="dm-fact-val">{{ cur.kind === '码表' ? '独立枚举字典' : '未绑定' }}</span>
+          </span>
+          <span v-if="curAttr"><span class="dm-fact-label">来源属性：</span><span class="dm-fact-val">{{ curAttr }}</span></span>
+          <span v-if="cur.owner"><span class="dm-fact-label">负责人：</span><span class="dm-fact-val">{{ cur.owner }}</span></span>
         </div>
+      </template>
+
+      <template #toolbar>
+        <template v-if="tab === 'values'">
+          <a-select v-if="multiLevel" v-model:value="lv" :options="LV_OPTIONS" class="dm-bar-sel" />
+          <a-select v-model:value="vs" :options="VS_OPTIONS" class="dm-bar-sel" />
+          <a-input-search :value="vq" placeholder="搜索名称或同义词..." allow-clear class="dm-bar-search" @change="(e: any) => (vq = e.target.value)" />
+          <a-tooltip :title="editTip">
+            <a-button type="primary" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openValue()">+ 新增取值</a-button>
+          </a-tooltip>
+        </template>
+        <template v-else-if="tab === 'synonyms'">
+          <a-checkbox v-model:checked="conf">只看有歧义{{ conflictCount ? `（${conflictCount}）` : '' }}</a-checkbox>
+          <a-tooltip :title="editTip">
+            <a-button type="primary" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openMap">+ 新增说法</a-button>
+          </a-tooltip>
+        </template>
+      </template>
+
+      <a-alert v-if="definitionError" type="error" :message="definitionError" show-icon class="dm-inline-alert" />
+
+      <div v-if="!cur" class="dm-empty-pad c-3">正在读取定义…</div>
+
+      <!-- 定义与层级 -->
+      <div v-else-if="tab === 'def'" class="dm-def-pane">
+        <section class="dm-section">
+          <div class="dm-section-head">
+            <h3 class="dm-h3">来源与{{ isStaticReal() && !cur.object ? '匹配' : '问数' }}设置</h3>
+            <a-tooltip :title="editTip">
+              <a-button size="small" :disabled="!(directEdit || canEdit)" @click="beginEdit">编辑{{ isStaticReal() && !cur.object ? '匹配设置' : '问数设置' }}</a-button>
+            </a-tooltip>
+          </div>
+          <dl class="dm-kv-grid">
+            <div v-for="d in DEF_ITEMS" :key="d.k" class="dm-kv-row">
+              <dt>{{ d.k }}</dt><dd :class="{ num: d.num }" :title="d.v">{{ d.v || '—' }}</dd>
+            </div>
+            <div v-if="cur.kind !== '码表'" class="dm-kv-row"><dt>默认层级</dt><dd>{{ qa.defaultLevel || '—' }}</dd></div>
+            <div v-if="cur.kind !== '码表'" class="dm-kv-row"><dt>未指明层级</dt><dd>{{ qa.unspecified || '—' }}</dd></div>
+            <div class="dm-kv-row"><dt>空值显示为</dt><dd>{{ qa.nullAs || '—' }}</dd></div>
+            <div class="dm-kv-row"><dt>默认排序</dt><dd>{{ qa.sort || '—' }}</dd></div>
+            <div class="dm-kv-row dm-kv-wide"><dt>补充说明</dt><dd>{{ qa.note || '—' }}</dd></div>
+            <div class="dm-kv-row">
+              <dt>调用标识</dt>
+              <dd class="dm-code-cell">
+                <code class="num">{{ cur.api || '—' }}</code>
+                <button v-if="cur.api" type="button" class="ui-text-btn" @click="copyIdentifier">复制</button>
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section v-if="cur.kind !== '码表' && levels.length" class="dm-section">
+          <h3 class="dm-h3">层级结构</h3>
+          <a-table :columns="levelCols" :data-source="levels" :pagination="false" size="middle" row-key="api">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'name'">
+                <span class="dm-row-title">{{ record.name }}</span>
+                <span v-if="record.name === qa.defaultLevel" class="dm-default-flag">默认层级</span>
+              </template>
+              <template v-else-if="column.key === 'count'"><span class="num">{{ record.count != null ? fmtInt(record.count) : '—' }}</span></template>
+              <template v-else-if="column.key === 'note'"><span class="c-2">{{ record.note || '—' }}</span></template>
+            </template>
+          </a-table>
+        </section>
       </div>
 
       <!-- 取值 -->
-      <div v-else-if="tab === 'values'" class="dm-body">
-        <a-alert v-if="valuesPage.error.value" type="error" :message="valuesPage.error.value" show-icon />
-        <div class="dm-bar">
-          <a-select v-if="multiLevel" v-model:value="lv" :options="LV_OPTIONS" size="small" class="dm-bar-sel" />
-          <a-input-search :value="vq" placeholder="搜索编码、名称或同义词" allow-clear size="small" class="dm-bar-search" @change="(e: any) => (vq = e.target.value)" />
-          <a-select v-model:value="vs" :options="VS_OPTIONS" size="small" class="dm-bar-sel" />
-          <span class="t-12 c-3">{{ valueSummary }}</span>
-          <span class="dm-sp" />
-          <a-tooltip :title="editTip"><a-button size="small" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openValue()">新增取值</a-button></a-tooltip>
+      <div v-else-if="tab === 'values'" class="dm-tab-pane">
+        <a-alert v-if="valuesPage.error.value" type="error" :message="valuesPage.error.value" show-icon class="dm-inline-alert" />
+        <div ref="valueViewport" class="paged-scroll">
+          <a-table :columns="fitColumns(valueCols)" :data-source="isStaticReal() ? valuePageRows : shownValues.slice((vp - 1) * valueSize, vp * valueSize)" :loading="valuesPage.loading.value" :pagination="false" size="middle" row-key="key" table-layout="fixed" class="dm-table">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'name'">
+                <ObjRef v-if="record.ref" :kind="record.ref.kind" :id="record.ref.id">{{ record.name }}</ObjRef>
+                <span v-else :class="record.status === '停用' ? 'c-3' : 'dm-row-title'">{{ record.name }}</span>
+              </template>
+              <template v-else-if="column.key === 'parent'"><span class="c-2">{{ record.parent || '—' }}</span></template>
+              <template v-else-if="column.key === 'synonyms'">
+                <span v-if="record.synonyms.length" class="c-2 dm-ell1" :title="record.synonyms.join('、')">{{ record.synonyms.join('、') }}</span>
+                <span v-else class="c-3">—</span>
+              </template>
+              <template v-else-if="column.key === 'count'"><span class="num">{{ record.count != null ? fmtInt(record.count) : '—' }}</span></template>
+              <template v-else-if="column.key === 'status'"><StatusDot :tone="record.status === '停用' ? 'warning' : 'normal'" :text="record.status" /></template>
+              <template v-else-if="column.key === 'note'">
+                <span class="c-2 dm-ell1" :title="[record.src, record.note].filter(Boolean).join(' · ')">{{ [record.src, record.note].filter(Boolean).join(' · ') || '—' }}</span>
+              </template>
+              <template v-else-if="column.key === 'op'">
+                <a-tooltip :title="editTip">
+                  <a-space :size="12">
+                    <button type="button" class="ui-text-btn" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="(directEdit || (!isStaticReal() && canEdit)) && openValue(record)">编辑</button>
+                    <button type="button" class="ui-text-btn" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="(directEdit || (!isStaticReal() && canEdit)) && toggleValue(record)">{{ record.status === '启用' ? '停用' : '启用' }}</button>
+                  </a-space>
+                </a-tooltip>
+              </template>
+            </template>
+          </a-table>
         </div>
-        <div ref="valueViewport" class="paged-scroll"><a-table :columns="fitColumns(valueCols)" :data-source="isStaticReal() ? valuePageRows : shownValues.slice((vp - 1) * valueSize, vp * valueSize)" :loading="valuesPage.loading.value" :pagination="false" size="small" row-key="key" table-layout="fixed" class="dm-table">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'">
-              <ObjRef v-if="record.ref" :kind="record.ref.kind" :id="record.ref.id">{{ record.name }}</ObjRef>
-              <span v-else :class="record.status === '停用' ? 'c-3' : 'c-1'">{{ record.name }}</span>
-            </template>
-            <template v-else-if="column.key === 'parent'"><span class="c-2">{{ record.parent || '--' }}</span></template>
-            <template v-else-if="column.key === 'synonyms'">
-              <span v-if="record.synonyms.length" class="c-2 dm-ell1" :title="record.synonyms.join('、')">{{ record.synonyms.join('、') }}</span>
-              <span v-else class="c-3">--</span>
-            </template>
-            <template v-else-if="column.key === 'count'"><span class="num">{{ record.count != null ? fmtInt(record.count) : '--' }}</span></template>
-            <template v-else-if="column.key === 'status'"><span :class="record.status === '停用' ? 'c-3' : 'c-1'">{{ record.status }}</span></template>
-            <template v-else-if="column.key === 'note'">
-              <span class="c-3 dm-ell1" :title="[record.src, record.note].filter(Boolean).join(' · ')">{{ [record.src, record.note].filter(Boolean).join(' · ') || '--' }}</span>
-            </template>
-            <template v-else-if="column.key === 'op'">
-              <a-tooltip :title="editTip">
-                <a-space :size="12">
-                  <button type="button" class="ui-text-btn" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="(directEdit || (!isStaticReal() && canEdit)) && openValue(record)">编辑</button>
-                  <button type="button" class="ui-text-btn" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="(directEdit || (!isStaticReal() && canEdit)) && toggleValue(record)">{{ record.status === '启用' ? '停用' : '启用' }}</button>
-                </a-space>
-              </a-tooltip>
-            </template>
-          </template>
-        </a-table></div>
-        <AppPagination v-model:page="vp" variant="full" :total="isStaticReal() ? valuesPage.total.value : shownValues.length" v-model:size="valueSize" unit="条" :empty="false" />
-        <div v-if="isDraft && cur.draftNote" class="t-12 c-3">{{ cur.draftNote }}。</div>
-        <div class="t-12 c-3">{{ cur.valuesNote ? `${cur.valuesNote}。` : '' }}{{ cur.valueSrc ? `取值来自 ${cur.valueSrc}` : '取值由本体定义维护' }}；停用的取值不参与问数匹配，历史数据仍按原取值统计。</div>
       </div>
 
-      <!-- 同义词与问数映射 -->
-      <div v-else-if="tab === 'synonyms'" class="dm-body">
-        <a-alert v-if="mapsPage.error.value" type="error" :message="mapsPage.error.value" show-icon />
-        <div class="dm-bar">
-          <span class="t-12 c-2">共 {{ isStaticReal() ? mapsPage.total.value : mapRows.length }} 个说法</span>
-          <span v-if="conflictCount" class="t-12 c-warning" title="同一说法对应多个取值，按处理方式回答，没有处理方式时追问用户">{{ conflictCount }} 个有歧义</span>
-          <a-checkbox v-model:checked="conf" class="t-12">只看有歧义的</a-checkbox>
-          <span class="dm-sp" />
-          <a-button size="small" @click="tryOpen = true">问数匹配试测</a-button>
-          <a-tooltip :title="editTip"><a-button size="small" :disabled="!(directEdit || (!isStaticReal() && canEdit))" @click="openMap">新增说法</a-button></a-tooltip>
+      <!-- 同义词与映射 -->
+      <div v-else-if="tab === 'synonyms'" class="dm-tab-pane">
+        <a-alert v-if="mapsPage.error.value" type="error" :message="mapsPage.error.value" show-icon class="dm-inline-alert" />
+        <div ref="mapViewport" class="paged-scroll">
+          <a-table :columns="fitColumns(mapCols)" :data-source="isStaticReal() ? mapPageRows : shownMaps.slice((vp - 1) * mapSize, vp * mapSize)" :loading="mapsPage.loading.value" :pagination="false" size="middle" row-key="key" table-layout="fixed" class="dm-table">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'phrase'"><span class="dm-row-title">{{ record.phrase }}</span></template>
+              <template v-else-if="column.key === 'targets'">
+                <span v-if="record.targets.length" class="c-2 dm-ell1" :title="record.targets.join('、')">{{ record.targets.join('、') }}</span>
+                <span v-else class="c-3">未绑定取值</span>
+              </template>
+              <template v-else-if="column.key === 'hits'"><span class="num">{{ hitsText(record) }}</span></template>
+              <template v-else-if="column.key === 'conflict'">
+                <span v-if="conflictText(record) || record.resolve" class="dm-ell1" :title="[conflictText(record), record.resolve].filter(Boolean).join('；')">
+                  <span v-if="conflictText(record)" class="c-warning">{{ conflictText(record) }}</span>
+                  <span v-if="record.resolve" class="c-2">{{ conflictText(record) ? '；' : '' }}{{ record.resolve }}</span>
+                </span>
+                <span v-else class="c-3">—</span>
+              </template>
+            </template>
+          </a-table>
         </div>
-        <div ref="mapViewport" class="paged-scroll"><a-table :columns="fitColumns(mapCols)" :data-source="isStaticReal() ? mapPageRows : shownMaps.slice((vp - 1) * mapSize, vp * mapSize)" :loading="mapsPage.loading.value" :pagination="false" size="small" row-key="key" table-layout="fixed" class="dm-table">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'phrase'">
-              <span class="c-1">{{ record.phrase }}</span>
-            </template>
-            <template v-else-if="column.key === 'targets'">
-              <span v-if="record.targets.length" class="c-2 dm-ell1" :title="record.targets.join('、')">{{ record.targets.join('、') }}</span>
-              <span v-else class="c-1">没有对应取值</span>
-            </template>
-            <template v-else-if="column.key === 'hits'"><span class="num">{{ hitsText(record) }}</span></template>
-            <template v-else-if="column.key === 'conflict'">
-              <span v-if="conflictText(record) || record.resolve" class="dm-ell1" :title="[conflictText(record), record.resolve].filter(Boolean).join('；')">
-                <span v-if="conflictText(record)" class="c-1">{{ conflictText(record) }}</span>
-                <span v-if="record.resolve" class="c-3">{{ conflictText(record) ? '；' : '' }}{{ record.resolve }}</span>
-              </span>
-              <span v-else class="c-3">--</span>
-            </template>
-          </template>
-        </a-table></div>
-        <AppPagination v-model:page="vp" variant="full" :total="isStaticReal() ? mapsPage.total.value : shownMaps.length" v-model:size="mapSize" unit="条" :empty="false" />
-        <div class="t-12 c-3">匹配顺序：精确命中 › 同义词 › 包含匹配；同一说法对应多个取值时按“处理方式”回答，没有处理方式时追问用户。有歧义不阻断发布（V9 警告）。</div>
       </div>
 
       <!-- 使用情况 -->
-      <div v-else-if="tab === 'usage'" class="dm-body">
-        <a-alert v-if="isStaticReal() && usageError" type="error" :message="usageError" show-icon><template #action><a-button size="small" @click="loadUsage">重试</a-button></template></a-alert>
-        <a-spin v-if="isStaticReal() && usageState === 'loading'" />
-        <div class="t-14 c-2">{{ isStaticReal() && usageState !== 'ready' ? usageState === 'unpublished' ? '新定义尚未发布，未提供当前引用统计' : '使用情况未提供' : usageRows.length ? `共 ${usageRows.length} 项使用本${cur.kind}：${usageSummary}` : `暂无指标、视图或规则使用本${cur.kind}` }}</div>
-        <div ref="usageViewport" class="paged-scroll"><a-table v-if="usageRows.length" :columns="fitColumns(usageCols)" :data-source="isStaticReal() ? usageRows : usageRows.slice((up - 1) * usageSize, up * usageSize)" :pagination="false" size="small" :row-key="(r: any) => r.type + r.name">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'">
-              <ObjRef v-if="record.hover" :kind="record.hover.kind" :id="record.hover.id">{{ record.name }}</ObjRef>
-              <span v-else class="c-1">{{ record.name }}</span>
+      <div v-else-if="tab === 'usage'" class="dm-tab-pane">
+        <a-alert v-if="isStaticReal() && usageError" type="error" :message="usageError" show-icon class="dm-inline-alert">
+          <template #action><a-button size="small" @click="loadUsage">重试</a-button></template>
+        </a-alert>
+        <div ref="usageViewport" class="paged-scroll">
+          <a-table :columns="fitColumns(usageCols)" :data-source="isStaticReal() ? usageRows : usageRows.slice((up - 1) * usageSize, up * usageSize)" :loading="isStaticReal() && usageState === 'loading'" :pagination="false" size="middle" :row-key="(r: any) => r.type + r.name">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'name'">
+                <ObjRef v-if="record.hover" :kind="record.hover.kind" :id="record.hover.id">{{ record.name }}</ObjRef>
+                <span v-else class="c-1">{{ record.name }}</span>
+              </template>
             </template>
-          </template>
-        </a-table></div>
-        <AppPagination v-model:page="up" variant="full" :total="isStaticReal() ? usagePage.total.value : usageRows.length" v-model:size="usageSize" unit="条" :empty="false" />
-        <div class="t-12 c-3">指标按“允许的维度”统计（见指标口径）。停用取值、改层级或改同义词时，以上各项会出现在变更单的影响分析里。</div>
+          </a-table>
+        </div>
       </div>
 
-    </div>
-  </div>
+      <template v-if="cur && tab !== 'def'" #footer>
+        <AppPagination v-if="tab === 'values'" v-model:page="vp" v-model:size="valueSize" :total="isStaticReal() ? valuesPage.total.value : shownValues.length" unit="条" :empty="false" />
+        <AppPagination v-else-if="tab === 'synonyms'" v-model:page="vp" v-model:size="mapSize" :total="isStaticReal() ? mapsPage.total.value : shownMaps.length" unit="条" :empty="false" />
+        <AppPagination v-else v-model:page="up" v-model:size="usageSize" :total="isStaticReal() ? usagePage.total.value : usageRows.length" unit="条" :empty="false" />
+      </template>
+    </DetailPage>
+  </template>
 
-  <StartChangeModal v-model:open="changeOpen" :target-name="cur ? `${cur.name}（${cur.api}）` : ''" @ok="start" />
+  <StartChangeModal v-model:open="changeOpen" :target-name="cur ? cur.name : ''" @ok="start" />
 
-  <DefinitionEditor :assistant-draft="newDefinition ? assistantDraft : undefined" v-model:open="definitionOpen" kind="dimension" :initial-kind="definitionKind" :target-id="newDefinition ? undefined : cur?.id" :cr-id="newDefinition || !isDraft ? undefined : draft?.id" :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'dimension' && t.id === cur?.id)?.isNew" @saved="definitionSaved" />
-  <a-modal v-model:open="vOpen" :title="vEdit ? `编辑取值 · ${vEdit.name}` : `新增取值 · ${cur?.name}`" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="保存" :confirm-loading="vSaving" :closable="!vSaving" :mask-closable="false" :keyboard="!vSaving" :cancel-button-props="{ disabled: vSaving }" :ok-button-props="{ disabled: !!vErr }" @ok="saveValue">
-    <a-form layout="horizontal" :label-col="{ style: { width: '80px' } }" :disabled="vSaving" class="dm-form">
-      <a-form-item v-if="levels.length > 1" label="层级" required><a-select v-model:value="vForm.level" :options="LEVEL_OPTIONS" :disabled="!!vEdit" /></a-form-item>
-      <a-form-item v-if="parentLevel" label="上级"><a-select v-model:value="vForm.parent" :options="PARENT_OPTIONS" show-search allow-clear :placeholder="`选择${parentLevel}`" /></a-form-item>
-      <a-form-item v-if="needsValueCode" label="编码" required><a-tooltip :title="vEdit ? '已发布取值的编码不可修改（V7）' : ''"><a-input v-model:value="vForm.code" :disabled="!!vEdit" placeholder="与源列中的取值一致" /></a-tooltip></a-form-item>
-      <a-form-item label="名称" required><a-input v-model:value="vForm.name" /></a-form-item>
-      <a-form-item label="同义词"><a-select v-model:value="vForm.synonyms" mode="tags" :open="false" placeholder="输入后回车" /></a-form-item>
+  <!-- 单层轻量浮层（宽度 <= 560px） -->
+  <a-modal v-model:open="vOpen" :title="vEdit ? `编辑取值 · ${vEdit.name}` : `新增取值 · ${cur?.name}`" :width="'min(560px, 94vw)'"
+    :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="保存" :confirm-loading="vSaving" :closable="!vSaving" :mask-closable="false"
+    :keyboard="!vSaving" :cancel-button-props="{ disabled: vSaving }" :ok-button-props="{ disabled: !!vErr }" @ok="saveValue">
+    <a-form layout="vertical" :disabled="vSaving" class="dm-form">
+      <a-form-item v-if="levels.length > 1" label="所属层级" required><a-select v-model:value="vForm.level" :options="LEVEL_OPTIONS" :disabled="!!vEdit" /></a-form-item>
+      <a-form-item v-if="parentLevel" label="上级取值"><a-select v-model:value="vForm.parent" :options="PARENT_OPTIONS" show-search allow-clear :placeholder="`选择${parentLevel}`" /></a-form-item>
+      <a-form-item v-if="needsValueCode" label="源数据编码" required><a-input v-model:value="vForm.code" :disabled="!!vEdit" placeholder="与物理源列中的编码一致" /></a-form-item>
+      <a-form-item label="显示名称" required><a-input v-model:value="vForm.name" /></a-form-item>
+      <a-form-item label="同义词"><a-select v-model:value="vForm.synonyms" mode="tags" :open="false" placeholder="输入后按回车添加" /></a-form-item>
       <a-form-item label="状态"><a-radio-group v-model:value="vForm.status"><a-radio value="启用">启用</a-radio><a-radio value="停用">停用</a-radio></a-radio-group></a-form-item>
       <a-form-item label="说明"><a-input v-model:value="vForm.note" /></a-form-item>
     </a-form>
-    <div v-if="vErr" class="t-12 c-error">{{ vErr }}</div>
+    <div v-if="vErr" class="t-13 c-error">{{ vErr }}</div>
     <a-alert v-if="inputMatchError" type="warning" :message="inputMatchError" show-icon />
-    <div v-for="c in synConflicts" :key="c" class="t-12 c-1">{{ c }}，问数会出现歧义</div>
+    <div v-for="c in synConflicts" :key="c" class="t-13 c-warning">{{ c }}，问数时可能产生歧义</div>
   </a-modal>
 
-  <a-modal v-model:open="mOpen" :title="`新增说法 · ${cur?.name}`" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="保存" :confirm-loading="mSaving" :closable="!mSaving" :mask-closable="false" :keyboard="!mSaving" :cancel-button-props="{ disabled: mSaving }" :ok-button-props="{ disabled: !mForm.phrase.trim() || !mForm.targets.length }" @ok="saveMap">
+  <a-modal v-model:open="mOpen" :title="`新增说法 · ${cur?.name}`" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }"
+    ok-text="保存" :confirm-loading="mSaving" :closable="!mSaving" :mask-closable="false" :keyboard="!mSaving"
+    :cancel-button-props="{ disabled: mSaving }" :ok-button-props="{ disabled: !mForm.phrase.trim() || !mForm.targets.length }" @ok="saveMap">
     <a-alert v-if="inputMatchError" type="warning" :message="inputMatchError" show-icon />
-    <a-form layout="horizontal" :label-col="{ style: { width: '80px' } }" :disabled="mSaving" class="dm-form">
-      <a-form-item label="说法" required><a-input v-model:value="mForm.phrase" placeholder="用户在问题里的说法" /></a-form-item>
-      <a-form-item label="匹配到" required><a-select v-model:value="mForm.targets" mode="multiple" :options="TARGET_OPTIONS" option-filter-prop="label" placeholder="可选多个取值" /></a-form-item>
-      <a-form-item label="匹配方式"><a-radio-group v-model:value="mForm.match"><a-radio value="精确">精确</a-radio><a-radio value="包含">包含</a-radio></a-radio-group></a-form-item>
-      <a-form-item label="处理方式"><a-input v-model:value="mForm.resolve" placeholder="有歧义时问数怎么理解" /></a-form-item>
+    <a-form layout="vertical" :disabled="mSaving" class="dm-form">
+      <a-form-item label="说法" required><a-input v-model:value="mForm.phrase" placeholder="提问中可能使用的说法" /></a-form-item>
+      <a-form-item label="匹配取值" required><a-select v-model:value="mForm.targets" mode="multiple" :options="TARGET_OPTIONS" option-filter-prop="label" placeholder="选择对应的标准取值" /></a-form-item>
+      <a-form-item label="匹配方式"><a-radio-group v-model:value="mForm.match"><a-radio value="精确">精确匹配</a-radio><a-radio value="包含">包含匹配</a-radio></a-radio-group></a-form-item>
+      <a-form-item label="歧义处理说明"><a-input v-model:value="mForm.resolve" placeholder="存在同名说法时按什么口径解释" /></a-form-item>
     </a-form>
-    <div v-if="mHits.length" class="t-12 c-1">“{{ mForm.phrase.trim() }}”已对应 {{ mHits.map((h) => `${h.itemName} · ${h.value}`).join('、') }}，保存后会标为有歧义，建议写明处理方式</div>
-    <div v-else-if="mForm.phrase.trim()" class="t-12 c-3">没有重名的说法</div>
+    <div v-if="mHits.length" class="t-13 c-warning">“{{ mForm.phrase.trim() }}”已对应 {{ mHits.map((h) => `${h.itemName} · ${h.value}`).join('、') }}，建议补充歧义处理说明</div>
   </a-modal>
 
-  <a-drawer v-model:open="checksOpen" :title="cur ? `发布校验 · ${cur.name}` : '发布校验'" :width="'min(600px, 100vw)'">
+  <a-drawer v-model:open="checksOpen" :title="cur ? `发布校验 · ${cur.name}` : '发布校验'" :width="'min(560px, 100vw)'">
     <div class="dm-check-list">
       <div v-for="c in CHECKS" :key="c.code" class="dm-check-row">
-        <span class="t-12 c-3 num dm-check-code">{{ c.code }}</span>
-        <span class="t-14 fw-600 c-1 dm-check-name">{{ c.name }}</span>
-        <span class="t-12" :class="checkClass(c.result)">{{ c.result }}</span>
-        <span class="t-12 c-3 dm-check-note">{{ c.note }}</span>
+        <span class="dm-row-title dm-check-name">{{ c.name }}</span>
+        <StatusDot :tone="c.result === '阻断' ? 'error' : c.result === '警告' ? 'warning' : 'normal'" :text="c.result" />
+        <span class="c-2 dm-check-note">{{ c.note }}</span>
       </div>
     </div>
   </a-drawer>
 
-  <a-drawer v-model:open="levelsOpen" :title="cur ? `层级明细 · ${cur.name}` : '层级明细'" :width="'min(720px, 100vw)'">
+  <a-drawer v-model:open="tryOpen" :title="cur ? `匹配试测 · ${cur.name}` : '匹配试测'" :width="'min(560px, 100vw)'" @close="tryAll && setQ({ try: undefined, all: undefined })">
     <div class="dm-try-box">
-      <div class="t-12 c-3">{{ levels.length > 1 ? `从上到下逐级下钻：${levels.map((l) => l.name).join(' › ')}` : '单层' }}{{ before ? `（${before.ver} 起改为 ${cur?.levels.map((l) => l.name).join(' › ')}）` : '' }}</div>
-      <a-table :columns="levelCols" :data-source="levels" :pagination="false" size="small" row-key="api">
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'name'">
-            <span class="dm-nowrap"><span class="c-1">{{ record.name }}</span><a-tag v-if="record.name === qa.defaultLevel" class="dm-tag-gap">问数默认</a-tag></span>
-          </template>
-          <template v-else-if="column.key === 'count'"><span class="num">{{ fmtInt(record.count) }}</span></template>
-          <template v-else-if="column.key === 'note'"><span class="c-3">{{ record.note || '--' }}</span></template>
-        </template>
-      </a-table>
-    </div>
-  </a-drawer>
-
-  <a-drawer v-model:open="tryOpen" :title="cur ? `问数匹配试测 · ${cur.name}` : '问数匹配试测'" :width="'min(640px, 100vw)'" @close="tryAll && setQ({ try: undefined, all: undefined })">
-    <div class="dm-try-box">
-      <a-input-search v-model:value="tryText" placeholder="输入问句里的说法，例如 华东、前置仓、已发货" @search="runTry">
+      <a-input-search v-model:value="tryText" placeholder="输入问句中的词，例如：华东、已发货" @search="runTry">
         <template #enterButton><a-button>匹配</a-button></template>
       </a-input-search>
-      <a-checkbox v-model:checked="tryAll" class="t-12">在全部维度与字典中匹配</a-checkbox>
+      <a-checkbox v-model:checked="tryAll">在全部维度与字典中匹配</a-checkbox>
       <div class="dm-try-panel">
-        <span v-if="isStaticReal() && trialBusy" class="t-12 c-3">正在匹配已保存定义…</span>
+        <span v-if="isStaticReal() && trialBusy" class="c-3">正在匹配已保存定义…</span>
         <a-alert v-else-if="isStaticReal() && trialError" type="warning" show-icon :message="`匹配失败：${trialError}`" />
         <template v-else-if="tryResult">
-          <div v-if="!tryResult.exact.length && !tryResult.contains.length" class="t-14 c-1">
-            {{ tryAll ? '没有匹配到取值，问数会追问用户。' : `“${cur?.name}”里没有匹配到，可勾选“在全部维度与字典中匹配”。` }}
+          <div v-if="!tryResult.exact.length && !tryResult.contains.length" class="c-1">
+            {{ tryAll ? '未匹配到取值，问数时会追问用户。' : `在“${cur?.name}”中未匹配到，可勾选跨全部维度与字典匹配。` }}
           </div>
-          <div v-else-if="tryResult.crossDim" class="t-14 c-1">
-            歧义：命中 {{ tryResult.groups.length }} 个维度，{{ isStaticReal() ? '请明确所需维度' : '默认按“组织”解析，写明维度时按写明的' }} · {{ tryResult.groups.join('；') }}
+          <div v-else-if="tryResult.crossDim" class="c-1">
+            跨维度同名：命中 {{ tryResult.groups.length }} 个维度 · {{ tryResult.groups.join('；') }}
           </div>
           <div v-else class="dm-try-hits">
-            <div v-if="tryResult.exact.length" class="t-14 c-1">精确命中：{{ tryResult.exact.map((h) => `${h.itemName} · ${h.value}`).join('、') }}</div>
-            <div v-if="tryResult.contains.length" class="t-14 c-2">包含命中：{{ tryResult.contains.map((h) => `${h.itemName} · ${h.value}`).join('、') }}{{ tryResult.more ? ` 等 ${tryResult.contains.length + tryResult.more} 个` : '' }}</div>
-            <div v-if="tryResult.exact.length + tryResult.contains.length > 1" class="t-12 c-warning">有歧义{{ tryResult.rule?.resolve ? `：${tryResult.rule.resolve}` : '，精确命中优先，仍有多个时追问' }}</div>
+            <div v-if="tryResult.exact.length" class="c-1">精确命中：{{ tryResult.exact.map((h) => `${h.itemName} · ${h.value}`).join('、') }}</div>
+            <div v-if="tryResult.contains.length" class="c-2">包含命中：{{ tryResult.contains.map((h) => `${h.itemName} · ${h.value}`).join('、') }}{{ tryResult.more ? ` 等 ${tryResult.contains.length + tryResult.more} 个` : '' }}</div>
+            <div v-if="tryResult.exact.length + tryResult.contains.length > 1" class="c-warning">存在多值命中{{ tryResult.rule?.resolve ? `：${tryResult.rule.resolve}` : '，精确命中优先' }}</div>
           </div>
         </template>
-        <div v-else class="t-12 c-3">{{ tryAll ? `在全部 ${visible.length} 个维度与字典里按名称、同义词和映射匹配。` : `只在“${cur?.name}”里按名称、同义词和映射匹配。` }}</div>
+        <div v-else class="c-3">输入说法后查看命中的维度取值。</div>
       </div>
     </div>
   </a-drawer>
 </template>
 
 <style scoped>
-.dm { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.dm-list { flex: none; }
-.dm-filter { padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 8px; flex: none; }
-.dm-selects { display: flex; gap: 8px; align-items: center; }
-.dm-sel { flex: 1; min-width: 0; }
-.dm-items { flex: 1; min-height: 0; }
-.dm-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.dm-ell { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dm-ell1 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dm-pager { flex: 1; min-height: 0; }
-.dm-detail { flex: 1; min-width: 0; }
-.dm-head > .t-20 { min-width: 0; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dm-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--detail-header-padding); flex: none; }
-.dm-sp { flex: 1; }
-.dm-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
-.dm-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.dm-body :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dm-read-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dm-desc :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
-.dm-desc :deep(.ant-descriptions-item-content) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 0; }
-.dm-body { flex: 1; min-height: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
-.dm-def { flex-direction: row; gap: 16px; }
-.dm-def-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.dm-def-right { width: clamp(310px, 36%, 440px); flex: none; display: flex; flex-direction: column; gap: 8px; padding-left: 16px; border-left: var(--border); }
-.dm-sec { margin-top: 4px; }
-.dm-sec-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.dm-desc :deep(.ant-descriptions-item-label) { width: 112px; }
-@media (max-width: 1440px) {
-  .dm-desc :deep(.ant-descriptions-item-label) { width: 92px; }
-  .dm-desc :deep(.ant-descriptions-item-label),
-  .dm-desc :deep(.ant-descriptions-item-content) { padding: 6px 10px; }
-}
-.dm-form :deep(.ant-form-item) { margin-bottom: 12px; }
-.dm-dict-note { padding: 8px 12px; border: var(--border); border-radius: var(--radius); background: var(--g2); }
-.dm-check-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: var(--border); border-radius: var(--radius); background: var(--g2); margin-top: 4px; }
-.dm-check-summary { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.dm-check-list { display: flex; flex-direction: column; }
-.dm-check-row { display: flex; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: var(--border); }
-.dm-check-code { width: 36px; flex: none; }
-.dm-check-name { width: 96px; flex: none; }
-.dm-check-note { flex: 1; min-width: 0; text-align: right; }
-.dm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; flex: none; }
-.dm-bar-sel { width: 120px; }
-.dm-bar-search { width: 240px; }
-/* 固定列宽：长文本单行省略、悬停看全文，表格不会把页面撑出横向滚动 */
+.dm-kind-sel { width: 132px; }
+.dm-group-sel { width: 140px; }
+.dm-search-input { width: 220px; }
+.dm-bar-sel { width: 124px; }
+.dm-bar-search { width: 210px; }
+.dm-row-title { color: var(--text-1); font-weight: 500; }
+:deep(.dm-click-row) { cursor: pointer; }
+.dm-inline-alert { margin: 12px 24px 0; }
+.dm-empty-pad { padding: 20px 24px; }
+.dm-title-desc { min-width: 0; max-width: 440px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--font-body); font-weight: 400; }
+.dm-draft-banner { margin-bottom: 8px; }
+.dm-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
+.dm-fact-label { color: var(--text-3); }
+.dm-fact-val { color: var(--text-2); }
+.dm-def-pane { max-width: 1040px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.dm-section { padding: 10px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+.dm-section:last-child { border-bottom: 0; }
+.dm-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dm-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }
+.dm-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; margin: 0; }
+.dm-kv-row { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: baseline; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
+.dm-kv-wide { grid-column: 1 / -1; }
+.dm-kv-row dt { margin: 0; color: var(--text-3); }
+.dm-kv-row dd { margin: 0; min-width: 0; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-code-cell { display: inline-flex; align-items: center; gap: 10px; }
+.dm-default-flag { margin-left: 8px; font-size: var(--font-caption); color: var(--brand); }
+html[data-chrome="navy"] .dm-default-flag { color: #93C5FD; }
+.dm-tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dm-tab-pane :deep(.ant-table-wrapper) { padding: 0 12px; }
 .dm-table :deep(.ant-table-cell) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dm-tag-gap { margin-left: 8px; }
-.dm-nowrap { white-space: nowrap; }
-
+.dm-ell1 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-sub-wrap { max-width: 880px; padding: 20px 24px 36px; }
+.dm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.dm-form :deep(.ant-form-item), .dm-qa-form :deep(.ant-form-item) { margin-bottom: 14px; }
+.dm-check-list { display: flex; flex-direction: column; }
+.dm-check-row { display: grid; grid-template-columns: 96px 76px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
+.dm-check-note { font-size: var(--font-secondary); }
 .dm-try-box { display: flex; flex-direction: column; gap: 12px; }
-.dm-try-panel { padding: 12px; border: var(--border); border-radius: var(--radius); background: var(--g2); }
-.dm-try-hits { display: flex; flex-direction: column; gap: 8px; }
-
-.dm-ell { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dm-ft { flex-shrink: 0; }
-button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
-button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
+.dm-try-panel { padding: 12px; border: var(--border); border-radius: var(--radius-panel); background: var(--surface-subtle, var(--g2)); font-size: var(--font-secondary); }
+.dm-try-hits { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 900px) {
+  .dm-title-desc { display: none; }
+  .dm-def-pane, .dm-sub-wrap { padding: 12px 16px 28px; }
+  .dm-kv-grid, .dm-grid { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

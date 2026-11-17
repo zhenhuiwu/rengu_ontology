@@ -12,10 +12,16 @@ import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
+import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
+import Disclosure from '@/components/Disclosure.vue';
+import StatusDot from '@/components/StatusDot.vue';
+import CatalogPage from '@/components/layout/CatalogPage.vue';
+import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import ObjRef from '@/components/ObjRef.vue';
-import HoverCard from '@/components/HoverCard.vue';
 import AppPagination from '@/components/AppPagination.vue';
-import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { DEFAULT_PAGE_SIZE, useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { typeLabel } from '@/utils/typeLabels';
 import { fitColumns } from '@/tableColumns';
 import { useDrawer } from '@/composables/useDrawer';
 import { useReadonly } from '@/composables/useReadonly';
@@ -45,7 +51,7 @@ const { readonly, reason } = useReadonly();
 const baseline = shallowRef<LinkType[]>(isStaticReal() ? [] : LINKS);
 const links = reactive<LinkType[]>(baseline.value.map((l) => ({ ...l })));
 const firstId = ref('');
-const selectedId = computed(() => typeof route.query.link === 'string' ? route.query.link : firstId.value);
+const selectedId = computed(() => typeof route.query.link === 'string' ? route.query.link : '');
 interface LinkProperty { api: string; name: string; type: string }
 const catalog = shallowRef<{ objects: typeof LINK_OBJECTS; properties: Record<string, LinkProperty[]>; links: LinkType[]; paths: typeof PATH_GROUPS }>({ objects: [], properties: {}, links: [], paths: [] });
 const catalogLoading = ref(false);
@@ -63,7 +69,8 @@ const visibleIds = computed(() => new Set((isStaticReal() ? catalog.value.links 
 
 // —— 列表筛选（写进 URL）——
 const q = (k: string) => (route.query[k] as string) || '';
-const setQ = (patch: Record<string, string | undefined>) => router.replace({ query: { ...route.query, ...patch } });
+const setQ = (patch: Record<string, string | undefined>, push = false) =>
+  (push && router.push ? router.push({ query: { ...route.query, ...patch } }) : router.replace({ query: { ...route.query, ...patch } }));
 const kw = computed({ get: () => q('q'), set: (v) => setQ({ q: v || undefined }) });
 const src = computed({ get: () => q('src'), set: (v) => setQ({ src: v || undefined }) });
 const st = computed({ get: () => q('st'), set: (v) => setQ({ st: v || undefined }) });
@@ -75,39 +82,19 @@ const ST_OPTIONS = [{ value: '', label: '全部状态' }, { value: '已发布', 
 const filtered = computed(() => visible.value.filter((l) =>
   (!src.value || l.from === src.value) && (!st.value || l.status === st.value)
   && (!kw.value || l.name.includes(kw.value) || apiOf(l).includes(kw.value) || objName(l.from).includes(kw.value) || objName(l.to).includes(kw.value))));
-const LPAGE = isStaticReal() ? 10 : 18;
-const listEl = shallowRef<HTMLElement | null>(null);
+const LPAGE = DEFAULT_PAGE_SIZE;
 const listSize = shallowRef(LPAGE);
-const fitListSize = () => {
-  const h = listEl.value?.clientHeight ?? 0;
-  if (h > 0) {
-    const next = Math.max(1, Math.min(24, Math.floor((h - 16) / 36)));
-    if (next !== listSize.value) listSize.value = next;
-  }
-};
-watch(listEl, (el, _prev, onCleanup) => {
-  if (!el) return;
-  fitListSize();
-  if (typeof ResizeObserver === 'undefined') return;
-  const ro = new ResizeObserver(fitListSize);
-  ro.observe(el);
-  onCleanup(() => ro.disconnect());
-}, { flush: 'post', immediate: true });
 const lpage = ref(1);
-watch([kw, src, st], () => { lpage.value = 1; });
+watch([kw, src, st, listSize], () => { lpage.value = 1; });
 const linkPage = useStaticPage<LinkType>(() => '/link-types', () => ({ q: kw.value, src: src.value, st: st.value }), lpage, listSize);
 watch(linkPage.items, (rows) => { if (isStaticReal() && !firstId.value && rows.length) firstId.value = rows[0].id; });
 const list = computed(() => isStaticReal() ? linkPage.items.value : filtered.value.slice((lpage.value - 1) * listSize.value, lpage.value * listSize.value));
 const listTotal = computed(() => isStaticReal() ? linkPage.total.value : filtered.value.length);
 
 const apiOf = (l: LinkType) => l.api ?? l.id;
-const cur = computed(() => isStaticReal() ? links.find((l) => l.id === selectedId.value) : visible.value.find((l) => l.id === route.query.link) ?? visible.value[0]);
-// 选中项不在当前页时翻到它所在的页
-watch(() => cur.value?.id, (id) => {
-  if (isStaticReal()) return;
-  const i = filtered.value.findIndex((l) => l.id === id);
-  if (i >= 0) lpage.value = Math.floor(i / listSize.value) + 1;
-}, { immediate: true });
+const cur = computed(() => selectedId.value
+  ? (isStaticReal() ? links.find((l) => l.id === selectedId.value) : visible.value.find((l) => l.id === selectedId.value))
+  : undefined);
 
 const mode = computed({
   get: () => (route.query.mode === 'graph' ? 'graph' : 'list'),
@@ -115,12 +102,15 @@ const mode = computed({
 });
 const tab = computed({
   get: () => ['def', 'checks', 'mapping', 'paths', 'usage'].includes(route.query.tab as string) ? route.query.tab as string : 'def',
-  set: (v) => guard(() => { editing.value = false; setQ({ tab: v }); }),
+  set: (v) => guard(() => { editing.value = false; setQ({ tab: v === 'def' ? undefined : v }); }),
 });
-/** 切换关系时清掉草稿视图和两层抽屉 */
 const pick = (id: string) => guard(() => {
   editing.value = false;
-  router.replace({ query: { ...route.query, link: id, view: undefined, drawer: undefined, drawer2: undefined } });
+  void setQ({ link: id, tab: undefined, mode: undefined, view: undefined, drawer: undefined, drawer2: undefined }, true);
+});
+const toCatalog = () => guard(() => {
+  editing.value = false;
+  void setQ({ link: undefined, tab: undefined, view: undefined, drawer: undefined, drawer2: undefined }, true);
 });
 
 // —— 草稿（公共 useDraftView，kind = link）——
@@ -250,15 +240,17 @@ async function save() {
 }
 const cancelEdit = () => guard(() => { editing.value = false; });
 const CARDS: Cardinality[] = ['N : 1', '1 : N', '1 : 1', 'N : M'];
-const CARD_OPTIONS = CARDS.map((k) => ({ value: k, label: `${k}（${CARD_API[k]}）` }));
-const OBJ_OPTIONS = computed(() => objectRows.value.map((o) => ({ value: o.id, label: `${o.name}（${o.api}）${o.draft ? ' · 同单草稿' : ''}` })));
+const CARD_CN: Record<Cardinality, string> = { 'N : 1': '多对一', '1 : N': '一对多', '1 : 1': '一对一', 'N : M': '多对多' };
+const cardText = (card: Cardinality) => CARD_CN[card] ?? CARD_API[card] ?? card;
+const CARD_OPTIONS = CARDS.map((k) => ({ value: k, label: cardText(k) }));
+const OBJ_OPTIONS = computed(() => objectRows.value.map((o) => ({ value: o.id, label: `${o.name}${o.draft ? ' · 同单草稿' : ''}` })));
 const VIA_OPTIONS = computed(() => {
   const options = [...OBJ_OPTIONS.value];
   const previous = cur.value?.via;
-  if (previous && !options.some(option => option.value === previous)) options.push({ value: previous, label: `${previous} · 原有中间表` });
+  if (previous && !options.some(option => option.value === previous)) options.push({ value: previous, label: `${previous}（原有中间表）` });
   return options;
 });
-const propertyOptions = (objectId: string) => (catalog.value.properties[objectId] ?? []).map(property => ({ value: property.api, label: `${property.name}（${property.api} · ${property.type}）` }));
+const propertyOptions = (objectId: string) => (catalog.value.properties[objectId] ?? []).map(property => ({ value: property.api, label: `${property.name} · ${typeLabel(property.type)}` }));
 const propertyName = (objectId: string, api: string) => catalog.value.properties[objectId]?.find(property => property.api === api)?.name || api;
 const bindingText = (link: LinkType) => link.card === 'N : M' ? `通过 ${objName(link.via || '')} 关联` : link.fromProp && link.toProp ? `${objName(link.from)} · ${propertyName(link.from, link.fromProp)} 等于 ${objName(link.to)} · ${propertyName(link.to, link.toProp)}` : '未配置关联属性';
 const suggestion = ref<{ fromProp: string; toProp: string; reason: string } | null>(null);
@@ -324,13 +316,13 @@ const checkClass = (r: string) => (r === '阻断' ? 'c-error' : r === '警告' ?
 
 const DEF_ITEMS = computed(() => {
   const l = cur.value;
-  if (!l) return;
+  if (!l) return [];
   return [
-    { k: '基数', v: `${l.card}（${CARD_API[l.card]}）` },
-    { k: '允许为空', v: l.nullable ? '是：源端记录可以没有关联的目标，没有的不参与关联' : '否：源端每条记录都必须关联到目标' },
-    { k: '反向名称', v: l.reverse ? `${l.reverse}（从${objName(l.to)}看${objName(l.from)}）` : '' },
-    { k: '中间对象', v: l.via ?? '--' },
-    { k: '负责人', v: l.owner },
+    { k: '对应方式', v: cardText(l.card) },
+    { k: '允许为空', v: l.nullable ? '允许为空' : '必填关联' },
+    { k: '反向名称', v: l.reverse || '—' },
+    ...(l.via ? [{ k: '中间对象', v: objName(l.via) }] : []),
+    { k: '负责人', v: l.owner || '—' },
   ];
 });
 
@@ -527,356 +519,394 @@ const deletion = useDefinitionDelete('link', {
     if (current()) await loadCatalog();
   },
 });
+const catalogColumns = [
+  { title: '关系名称', key: 'name', ellipsis: true },
+  { title: '源对象', key: 'from', width: 170, ellipsis: true },
+  { title: '目标对象', key: 'to', width: 170, ellipsis: true },
+  { title: '对应方式', key: 'card', width: 120 },
+  { title: '状态', key: 'status', width: 140 },
+];
+const statusTone = (s?: string) =>
+  !s || s === '已发布' ? 'normal' : s.startsWith('草稿') ? 'draft' : s === '已驳回' ? 'error' : 'warning';
+
+const detailTabs = computed<DetailTab[]>(() => [
+  { key: 'def', label: '关系定义' },
+  { key: 'mapping', label: '物理映射与质量' },
+  { key: 'paths', label: '问数路径' },
+  { key: 'usage', label: '使用情况' },
+]);
+
+const moreMenuItems = computed<ActionMenuItem[]>(() => [
+  { key: 'graph', label: '查看关系拓扑图' },
+  { key: 'copy', label: '复制调用标识', disabled: !cur.value },
+  ...(isStaticReal() ? [{ key: 'delete', label: '删除关系类型', danger: true, disabled: !deletion.allowed.value || deletion.busy.value, tip: readonly.value ? reason.value : deletion.error.value }] : []),
+]);
+
+async function copyIdentifier() {
+  if (!cur.value) return;
+  const code = apiOf(cur.value);
+  try {
+    await navigator.clipboard?.writeText(code);
+    message.success('已复制调用标识');
+  } catch {
+    message.info(`调用标识：${code}`);
+  }
+}
+
+function onMoreSelect(key: string) {
+  if (key === 'graph') { mode.value = 'graph'; return; }
+  if (key === 'copy') { void copyIdentifier(); return; }
+  if (key === 'delete') deletion.run();
+}
+
+const newDirty = computed(() => newOpen.value && Boolean(form.name.trim() || form.to || form.desc.trim()));
+const newGuard = useUnsavedGuard(newDirty);
+const cancelNew = () => newGuard(() => { newOpen.value = false; });
+
 useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly.value || newOpen.value || editing.value || saving.value || isDraft.value);
 </script>
 
 <template>
-  <Teleport defer to="#page-extra">
-    <div class="lt-toolbar">
-      <a-segmented v-model:value="mode" :options="[{ label: '列表', value: 'list' }, { label: '关系图', value: 'graph' }]" />
-      <a-tooltip :title="readonly ? reason : ''">
-        <a-button :disabled="readonly" @click="openChange('新建关系类型', true)">新建关系类型</a-button>
-      </a-tooltip>
-      <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : deletion.error.value || '删除当前关系类型'"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除</a-button></a-tooltip>
-    </div>
-  </Teleport>
+  <!-- 第 3 级：新建或编辑关系子界面 -->
+  <SubPage v-if="newOpen || (editing && cur)" :title="newOpen ? '新建关系类型' : `编辑关系 · ${cur?.name}`"
+    :back-label="newOpen ? '返回关系类型' : '返回关系详情'" :dirty="newOpen ? newDirty : dirty" :saving="saving"
+    :can-save="newOpen ? !saving : (!saving && dirty && !formError)" @back="newOpen ? cancelNew() : cancelEdit()"
+    @cancel="newOpen ? cancelNew() : cancelEdit()" @save="newOpen ? saveNew() : save()">
+    <div class="lt-sub-wrap">
+      <a-alert v-if="catalogError" type="error" :message="catalogError" show-icon class="lt-alert">
+        <template #action><a-button size="small" @click="loadCatalog">重试目录</a-button></template>
+      </a-alert>
+      <a-form layout="vertical" :disabled="saving" class="lt-form">
+        <section class="lt-section">
+          <h3 class="lt-h3">基本信息</h3>
+          <div class="lt-grid">
+            <a-form-item label="关系名称" required><a-input v-model:value="form.name" :maxlength="64" placeholder="例如：所属门店、包含明细" /></a-form-item>
+            <a-form-item label="对应方式"><a-select v-model:value="form.card" :options="CARD_OPTIONS" /></a-form-item>
+            <a-form-item label="反向名称"><a-input v-model:value="form.reverse" :maxlength="64" placeholder="从对端看本端的称呼" /></a-form-item>
+            <a-form-item label="空值约束"><a-checkbox v-model:checked="form.nullable">允许源端记录不关联目标对象</a-checkbox></a-form-item>
+          </div>
+          <a-form-item label="业务说明"><a-textarea v-model:value="form.desc" :auto-size="{ minRows: 2, maxRows: 4 }" placeholder="简要说明该关系在业务与查询中的语义" /></a-form-item>
+          <Disclosure title="调用标识（高级）">
+            <a-form-item label="调用标识" class="lt-code-item">
+              <DefinitionCodeInput v-model:value="form.api" :disabled="saving || readonly || (!newOpen && cur?.status !== '草稿')" />
+            </a-form-item>
+          </Disclosure>
+        </section>
 
-  <div class="lt">
-    <div class="panel lt-list side-list">
-      <div class="lt-filter">
-        <a-input-search :value="kw" placeholder="搜索关系名、API 名或对象" allow-clear @change="(e: any) => (kw = e.target.value)" />
-        <div class="lt-selects">
-          <a-select v-model:value="src" :options="SRC_OPTIONS" class="lt-sel" />
-          <a-select v-model:value="st" :options="ST_OPTIONS" class="lt-sel" />
+        <section class="lt-section">
+          <div class="lt-section-head">
+            <h3 class="lt-h3">两端对象与关联条件</h3>
+            <div v-if="isStaticReal() && form.card !== 'N : M'" class="lt-ai-bar">
+              <a-button size="small" :loading="suggesting" :disabled="!form.from || !form.to || saving" @click="suggestBinding">推荐关联属性</a-button>
+              <InfoTip text="仅将两端对象与属性的名称、类型发送给已配置的模型，不包含业务数据；推荐结果需手动确认采用。" />
+            </div>
+          </div>
+          <div class="lt-grid">
+            <a-form-item label="源对象" required>
+              <a-select v-if="newOpen || isStaticReal()" v-model:value="form.from" :options="OBJ_OPTIONS" :loading="catalogLoading"
+                :disabled="catalogLoading || !!catalogError || saving" show-search option-filter-prop="label" placeholder="选择源对象类型" @change="form.fromProp = ''" />
+              <a-input v-else :value="objName(cur!.from)" disabled />
+            </a-form-item>
+            <a-form-item label="目标对象" required>
+              <a-select v-model:value="form.to" :options="OBJ_OPTIONS" :loading="catalogLoading"
+                :disabled="isStaticReal() && (catalogLoading || !!catalogError || saving)" show-search option-filter-prop="label" placeholder="选择目标对象类型" @change="form.toProp = ''" />
+            </a-form-item>
+            <a-form-item v-if="form.card === 'N : M'" label="中间对象" required class="lt-grid-wide">
+              <a-select v-if="isStaticReal()" v-model:value="form.via" :options="VIA_OPTIONS" show-search option-filter-prop="label" placeholder="选择承载多对多关联的中间对象" :disabled="catalogLoading || !!catalogError || saving" />
+              <a-input v-else v-model:value="form.via" placeholder="中间表或中间对象" />
+            </a-form-item>
+            <template v-else>
+              <a-form-item label="源端关联属性" required>
+                <a-select v-if="newOpen || isStaticReal()" v-model:value="form.fromProp" :options="propertyOptions(form.from)"
+                  :disabled="!form.from || catalogLoading || !!catalogError || saving" show-search option-filter-prop="label" placeholder="选择源对象属性" />
+                <a-input v-else v-model:value="form.fromProp" />
+              </a-form-item>
+              <a-form-item label="目标端关联属性" required>
+                <a-select v-if="newOpen || isStaticReal()" v-model:value="form.toProp" :options="propertyOptions(form.to)"
+                  :disabled="!form.to || catalogLoading || !!catalogError || saving" show-search option-filter-prop="label" placeholder="选择目标对象属性" />
+                <a-input v-else v-model:value="form.toProp" />
+              </a-form-item>
+            </template>
+          </div>
+          <div v-if="suggestion" class="lt-suggestion-bar">
+            <span>建议关联：<b>{{ propertyName(form.from, suggestion.fromProp) }}</b> ↔ <b>{{ propertyName(form.to, suggestion.toProp) }}</b><span v-if="suggestion.reason" class="c-3">（{{ suggestion.reason }}）</span></span>
+            <a-button type="link" size="small" @click="applySuggestion">采用建议</a-button>
+          </div>
+          <p v-if="!newOpen && formError" class="lt-form-err">{{ formError }}</p>
+        </section>
+      </a-form>
+    </div>
+  </SubPage>
+
+  <!-- 第 1 级：关系目录 / 拓扑图 -->
+  <CatalogPage v-else-if="!selectedId || mode === 'graph'" title="关系类型">
+    <template #filters>
+      <a-select v-model:value="src" :options="SRC_OPTIONS" class="lt-src-sel" />
+      <a-select v-model:value="st" :options="ST_OPTIONS" class="lt-st-sel" />
+      <a-input-search :value="kw" placeholder="搜索关系或对象..." allow-clear class="lt-search-input" @change="(e: any) => (kw = e.target.value)" />
+    </template>
+    <template #actions>
+      <a-button @click="mode = mode === 'graph' ? 'list' : 'graph'">{{ mode === 'graph' ? '返回列表' : '关系拓扑图' }}</a-button>
+      <a-tooltip :title="readonly ? reason : ''">
+        <a-button type="primary" :disabled="readonly" @click="openChange('新建关系类型', true)">新建关系类型</a-button>
+      </a-tooltip>
+    </template>
+
+    <a-alert v-if="linkPage.error.value || catalogError" type="error" :message="linkPage.error.value || catalogError" show-icon class="lt-inline-alert">
+      <template v-if="catalogError" #action><a-button size="small" @click="loadCatalog">重试目录</a-button></template>
+    </a-alert>
+
+    <template v-if="mode === 'graph'">
+      <div class="lt-graph-wrap">
+        <div ref="gbox" class="lt-graph">
+          <svg :width="gw" :height="gh" class="lt-svg">
+            <defs>
+              <marker id="lt-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 z" fill="var(--g8)" />
+              </marker>
+              <marker id="lt-arr-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 z" fill="var(--brand)" />
+              </marker>
+            </defs>
+            <g v-for="e in edges" :key="e.l.id" class="lt-edge" role="button" tabindex="0"
+              :aria-label="`${e.l.name}：${objName(e.l.from)} 到 ${e.l.to ? objName(e.l.to) : '未选择'}`"
+              @click="pick(e.l.id)" @keydown.enter.prevent="pick(e.l.id)" @mouseenter="hoverEdge = e.l.id" @mouseleave="hoverEdge = ''">
+              <path :d="e.d" class="lt-hit" />
+              <path :d="e.d" class="lt-line" :class="{ sel: e.l.id === cur?.id, hov: hoverEdge === e.l.id, dash: e.l.status !== '已发布' }"
+                :marker-end="e.l.id === cur?.id ? 'url(#lt-arr-sel)' : 'url(#lt-arr)'" />
+              <text v-if="hoverEdge === e.l.id && e.l.id !== cur?.id" :x="e.lx" :y="e.ly - 6" text-anchor="middle" class="lt-elabel t-12">{{ e.l.name }}</text>
+            </g>
+            <g v-for="n in graphNodes" :key="n.id" class="lt-node" :class="{ end: isEnd(n.id), draft: n.draft, link: canRef(n.id) }"
+              :role="canRef(n.id) ? 'button' : undefined" :tabindex="canRef(n.id) ? 0 : undefined"
+              @click="clickNode(n.id)" @keydown.enter.prevent="clickNode(n.id)">
+              <rect :x="n.x - NW / 2" :y="n.y - NH / 2" :width="NW" :height="NH" rx="4" />
+              <text :x="n.x" :y="n.y + 5" text-anchor="middle" class="t-14">{{ n.name }}</text>
+            </g>
+            <g v-if="selEdge" class="lt-sel-label">
+              <rect :x="selEdge.lx - 64" :y="selEdge.ly - 12" width="128" height="24" rx="4" />
+              <text :x="selEdge.lx" :y="selEdge.ly + 5" text-anchor="middle" class="t-12">{{ selEdge.l.name }}</text>
+            </g>
+          </svg>
+        </div>
+        <div v-if="cur" class="lt-gfoot">
+          <span class="lt-row-title">{{ cur.name }}</span>
+          <span class="c-2">{{ objName(cur.from) }} → {{ cur.to ? objName(cur.to) : '未选择' }} · {{ cardText(cur.card) }}</span>
+          <span class="lt-sp" />
+          <button type="button" class="ui-text-btn" @click="toDetail">查看关系详情</button>
         </div>
       </div>
-      <a-alert v-if="deletion.error.value || linkPage.error.value || definitionError || catalogError" type="error" :message="deletion.error.value || linkPage.error.value || definitionError || catalogError" show-icon><template v-if="catalogError" #action><a-button size="small" @click="loadCatalog">重试目录</a-button></template></a-alert>
-      <ul ref="listEl" class="lt-items side-list-items" :aria-busy="linkPage.loading.value">
-        <li v-for="l in list" :key="l.id" class="side-list-li">
-          <button type="button" class="side-list-item" :class="{ active: l.id === cur?.id }" :title="`${l.name} · ${objName(l.from)} → ${l.to ? objName(l.to) : '未选择'} · ${l.card}`" @click="pick(l.id)">
-            <span class="lt-row side-list-row">
-              <span class="t-14 lt-name lt-ell side-list-name">{{ l.name }}</span>
-            </span>
-          </button>
-        </li>
-      </ul>
-      <div class="lt-foot side-list-foot">
-        <AppPagination v-model:page="lpage" variant="simple" :total="listTotal" :size="listSize" unit="条" class="lt-pager" :empty="!linkPage.loading.value" empty-text="没有匹配的关系" />
-      </div>
-    </div>
+    </template>
 
-    <!-- 关系图 -->
-    <div v-if="mode === 'graph'" class="panel lt-detail">
-      <div class="lt-head">
-        <span class="t-16 fw-600 c-1">关系图<InfoTip text="点击连线选中关系，点击对象查看对象类型" /></span>
-        <span class="t-12 c-3">{{ graphNodes.length }} 个对象 · {{ graphLinks.length }} 条关系{{ src || st || kw ? '（按左侧筛选）' : '' }}</span>
-        <span class="lt-sp" />
-        <span class="t-12 c-3 lt-legend"><i class="lg-solid" aria-hidden="true" />已发布</span>
-        <span class="t-12 c-3 lt-legend"><i class="lg-dash" aria-hidden="true" />草稿 / 已驳回</span>
-      </div>
-      <div ref="gbox" class="lt-graph">
-        <svg :width="gw" :height="gh" class="lt-svg">
-          <defs>
-            <marker id="lt-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 L10 5 L0 10 z" fill="var(--g8)" />
-            </marker>
-            <marker id="lt-arr-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 L10 5 L0 10 z" fill="var(--brand)" />
-            </marker>
-          </defs>
-          <g v-for="e in edges" :key="e.l.id" class="lt-edge" role="button" tabindex="0" :aria-label="`${e.l.name}：${objName(e.l.from)} 到 ${e.l.to ? objName(e.l.to) : '未选择'}，${e.l.card}`" @click="pick(e.l.id)" @keydown.enter.prevent="pick(e.l.id)" @keydown.space.prevent @keyup.space="pick(e.l.id)" @mouseenter="hoverEdge = e.l.id" @mouseleave="hoverEdge = ''">
-            <path :d="e.d" class="lt-hit" />
-            <path :d="e.d" class="lt-line" :class="{ sel: e.l.id === cur?.id, hov: hoverEdge === e.l.id, dash: e.l.status !== '已发布' }"
-              :marker-end="e.l.id === cur?.id ? 'url(#lt-arr-sel)' : 'url(#lt-arr)'" />
-            <text v-if="hoverEdge === e.l.id && e.l.id !== cur?.id" :x="e.lx" :y="e.ly - 6" text-anchor="middle" class="lt-elabel t-12">{{ e.l.name }} · {{ e.l.card }}</text>
-          </g>
-          <g v-for="n in graphNodes" :key="n.id" class="lt-node" :class="{ end: isEnd(n.id), draft: n.draft, link: canRef(n.id) }" :role="canRef(n.id) ? 'button' : undefined" :tabindex="canRef(n.id) ? 0 : undefined" :aria-label="canRef(n.id) ? `查看对象 ${n.name}` : undefined" @click="clickNode(n.id)" @keydown.enter.prevent="clickNode(n.id)" @keydown.space.prevent @keyup.space="clickNode(n.id)">
-            <rect :x="n.x - NW / 2" :y="n.y - NH / 2" :width="NW" :height="NH" rx="4" />
-            <text :x="n.x" :y="n.y + 5" text-anchor="middle" class="t-14">{{ n.name }}</text>
-          </g>
-          <g v-if="selEdge" class="lt-sel-label">
-            <rect :x="selEdge.lx - 64" :y="selEdge.ly - 12" width="128" height="24" rx="4" />
-            <text :x="selEdge.lx" :y="selEdge.ly + 5" text-anchor="middle" class="t-12">{{ selEdge.l.name }} · {{ selEdge.l.card }}</text>
-          </g>
-        </svg>
-      </div>
-      <div v-if="cur" class="lt-gfoot">
-        <span class="t-14 fw-600 c-1 lt-title" :title="cur.name">{{ cur.name }}</span>
+    <a-table v-else :columns="catalogColumns" :data-source="list" :loading="linkPage.loading.value" :pagination="false" row-key="id" size="middle"
+      :custom-row="(record: any) => ({ onClick: () => pick(record.id), class: 'lt-click-row' })">
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'name'"><span class="lt-row-title">{{ record.name }}</span></template>
+        <template v-else-if="column.key === 'from'"><span class="c-2">{{ objName(record.from) }}</span></template>
+        <template v-else-if="column.key === 'to'"><span class="c-2">{{ record.to ? objName(record.to) : '—' }}</span></template>
+        <template v-else-if="column.key === 'card'"><span class="c-2">{{ cardText(record.card) }}</span></template>
+        <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(record.status)" :text="record.status" /></template>
+      </template>
+    </a-table>
 
-        <span class="t-14 c-2 lt-endpoints" :title="`${objName(cur.from)} → ${cur.to ? objName(cur.to) : '未选择'} · ${cur.card}`">{{ objName(cur.from) }} → {{ cur.to ? objName(cur.to) : '未选择' }} · {{ cur.card }}</span>
-        <span class="lt-sp" />
-        <button type="button" class="ui-text-btn" @click="toDetail">查看详情</button>
-      </div>
-    </div>
+    <template v-if="mode !== 'graph'" #footer>
+      <AppPagination v-model:page="lpage" v-model:size="listSize" :total="listTotal" unit="条" :empty="false" />
+    </template>
+  </CatalogPage>
 
-    <!-- 详情 -->
-    <div v-else-if="cur" class="panel lt-detail">
-      <DraftBanner v-if="!isStaticReal() && isDraft && draft" :draft="draft"
+  <!-- 第 2 级：关系详情 -->
+  <DetailPage v-else v-model:tab="tab" :title="cur?.name || selectedId" back-label="关系类型" :tabs="detailTabs" @back="toCatalog">
+    <template #status>
+      <StatusDot v-if="cur" :tone="statusTone(cur.status)" :text="cur.status" />
+    </template>
+
+    <template #actions>
+      <a-tooltip v-if="readonly" :title="reason"><a-button disabled>编辑关系</a-button></a-tooltip>
+      <a-button v-else-if="!isStaticReal() && !draft && cur" @click="openChange(cur.name)">{{ cur.status === '已驳回' ? '重新发起变更' : '发起变更' }}</a-button>
+      <a-button v-else-if="!isStaticReal() && draft && !isDraft" @click="setView('draft')">继续编辑草稿</a-button>
+      <a-tooltip v-else :title="editTip"><a-button :disabled="!canEdit" @click="beginEdit">编辑关系</a-button></a-tooltip>
+      <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+    </template>
+
+    <template #meta>
+      <DraftBanner v-if="!isStaticReal() && isDraft && draft" :draft="draft" class="lt-draft-banner"
         @submit="cr.submit" @discard="draftOnly ? message.info('这条关系只在草稿里，放弃请到变更单处理') : cr.discard()" />
-      <div class="lt-head">
-        <span class="t-20 fw-600 c-1 lt-title" :title="cur.name">{{ cur.name }}</span>
-
-        <span class="t-14 c-2 lt-endpoints" :title="`${objName(cur.from)} → ${cur.to ? objName(cur.to) : '未选择'} · ${cur.card}`">
+      <div v-if="rejectedCR" class="lt-reject">
+        <span class="c-error fw-600">{{ rejectedCR.id }} 已驳回：</span>
+        <span class="c-2">{{ rejectedCR.reviewer }} · {{ rejectedCR.rejectReason }}</span>
+      </div>
+      <div v-if="cur" class="lt-fact-bar">
+        <span>
+          <span class="lt-fact-label">连接方向：</span>
           <ObjRef v-if="canRef(cur.from)" kind="object-type" :id="cur.from">{{ objName(cur.from) }}</ObjRef><template v-else>{{ objName(cur.from) }}</template>
           →
           <ObjRef v-if="canRef(cur.to)" kind="object-type" :id="cur.to">{{ objName(cur.to) }}</ObjRef><template v-else>{{ cur.to ? objName(cur.to) : '未选择' }}</template>
-          <span class="c-3 num"> · {{ cur.card }}</span>
         </span>
-        <span class="lt-sp" />
-        <a-tooltip v-if="readonly" :title="reason"><a-button disabled>发起变更</a-button></a-tooltip>
-        <a-button v-else-if="!isStaticReal() && !draft" type="primary" @click="openChange(`${cur.name}（${apiOf(cur)}）`)">{{ cur.status === '已驳回' ? '重新发起变更' : '发起变更' }}</a-button>
-        <a-button v-else-if="!isStaticReal() && draft && !isDraft" type="primary" @click="setView('draft')">继续编辑草稿</a-button>
+        <span><span class="lt-fact-label">对应方式：</span><span class="lt-fact-val">{{ cardText(cur.card) }}</span></span>
+        <span v-if="cur.owner"><span class="lt-fact-label">负责人：</span><span class="lt-fact-val">{{ cur.owner }}</span></span>
       </div>
-      <div v-if="rejectedCR" class="lt-reject t-12">
-        <span class="c-error fw-600">{{ rejectedCR.id }} 已驳回</span>
-        <span class="c-2">{{ rejectedCR.reviewer }}：{{ rejectedCR.rejectReason }}</span>
-        <span class="c-3">尚未发布，问数中不存在这条关系</span>
-      </div>
-      <a-tabs v-model:activeKey="tab" class="lt-tabs">
-        <a-tab-pane key="def" tab="定义" />
-        <a-tab-pane key="checks" tab="定义检查" />
-        <a-tab-pane key="mapping" tab="关联映射" />
-        <a-tab-pane key="paths" tab="问数路径" />
-        <a-tab-pane key="usage" tab="使用情况" />
-      </a-tabs>
+    </template>
 
-      <!-- 定义 -->
-      <div v-if="tab === 'def'" class="lt-body lt-def">
-        <div class="lt-def-left">
-          <div class="lt-sec t-14 fw-600 lt-sec-row">
-            <span>关系定义</span>
-            <a-space v-if="editing">
-              <a-button size="small" @click="cancelEdit">取消</a-button>
-              <a-tooltip :title="formError || undefined"><a-button size="small" :disabled="!dirty || !!formError || saving" :loading="saving" @click="save">保存</a-button></a-tooltip>
-            </a-space>
-            <a-tooltip v-else :title="editTip"><a-button size="small" :disabled="!canEdit" @click="beginEdit">编辑定义</a-button></a-tooltip>
+    <a-alert v-if="deletion.error.value || definitionError" type="error" :message="deletion.error.value || definitionError" show-icon class="lt-inline-alert" />
+
+    <div v-if="!cur" class="lt-empty-pad c-3">正在读取关系定义…</div>
+
+    <!-- 关系定义 -->
+    <div v-else-if="tab === 'def' || tab === 'checks'" class="lt-def-pane">
+      <section class="lt-section">
+        <h3 class="lt-h3">语义与关联定义</h3>
+        <dl class="lt-kv-grid">
+          <div class="lt-kv-row"><dt>源对象</dt><dd><ObjRef v-if="canRef(cur.from)" kind="object-type" :id="cur.from">{{ objName(cur.from) }}</ObjRef><template v-else>{{ objName(cur.from) }}</template></dd></div>
+          <div class="lt-kv-row"><dt>目标对象</dt><dd><template v-if="cur.to"><ObjRef v-if="canRef(cur.to)" kind="object-type" :id="cur.to">{{ objName(cur.to) }}</ObjRef><template v-else>{{ objName(cur.to) }}</template></template><span v-else class="c-error">未选择</span></dd></div>
+          <div class="lt-kv-row lt-kv-wide"><dt>关联条件</dt><dd :title="bindingText(cur)">{{ bindingText(cur) }}</dd></div>
+          <div v-for="d in DEF_ITEMS" :key="d.k" class="lt-kv-row"><dt>{{ d.k }}</dt><dd :title="d.v">{{ d.v }}</dd></div>
+          <div class="lt-kv-row lt-kv-wide"><dt>业务说明</dt><dd :title="cur.desc">{{ cur.desc || '—' }}</dd></div>
+          <div class="lt-kv-row">
+            <dt>调用标识</dt>
+            <dd class="lt-code-cell">
+              <code class="num">{{ apiOf(cur) || '—' }}</code>
+              <button type="button" class="ui-text-btn" @click="copyIdentifier">复制</button>
+            </dd>
           </div>
-          <a-descriptions v-if="!editing" :column="{ xs: 1, sm: 1, md: 2 }" bordered size="small" class="lt-desc">
-            <a-descriptions-item label="显示名">{{ cur.name }}</a-descriptions-item>
-            <a-descriptions-item label="API 名"><span class="num">{{ apiOf(cur) || '--' }}</span></a-descriptions-item>
-            <a-descriptions-item label="源对象">
-              <ObjRef v-if="canRef(cur.from)" kind="object-type" :id="cur.from">{{ objName(cur.from) }}</ObjRef><template v-else>{{ objName(cur.from) }}</template>
-              <span class="c-3 num">（{{ objById(cur.from)?.api }}）</span>
-            </a-descriptions-item>
-            <a-descriptions-item label="目标对象">
-              <template v-if="cur.to">
-                <ObjRef v-if="canRef(cur.to)" kind="object-type" :id="cur.to">{{ objName(cur.to) }}</ObjRef><template v-else>{{ objName(cur.to) }}<span class="c-3">（草稿对象）</span></template>
-                <span class="c-3 num">（{{ objById(cur.to)?.api }}）</span>
-              </template>
-              <span v-else class="c-error">未选择</span>
-            </a-descriptions-item>
-            <a-descriptions-item label="关联条件" :span="2"><span class="lt-ellipsis" :title="bindingText(cur)">{{ bindingText(cur) }}</span></a-descriptions-item>
-            <a-descriptions-item v-for="d in DEF_ITEMS" :key="d.k" :label="d.k"><span class="lt-ellipsis" :title="d.v">{{ d.v || '--' }}</span></a-descriptions-item>
-            <a-descriptions-item label="说明" :span="2"><span class="lt-ellipsis" :title="cur.desc">{{ cur.desc || '--' }}</span></a-descriptions-item>
-          </a-descriptions>
-          <a-form v-else layout="horizontal" :label-col="{ style: { width: '96px' } }" class="lt-form">
-            <div class="lt-form-grid">
-              <a-form-item label="显示名"><a-input v-model:value="form.name" :maxlength="64" /></a-form-item>
-              <a-form-item label="API 名">
-                <a-tooltip :title="cur.status === '草稿' ? '' : '已发布的 API 名不可改名'"><a-input v-model:value="form.api" :maxlength="64" :disabled="cur.status !== '草稿'" placeholder="例如 order_belongs_to_store" /></a-tooltip>
-              </a-form-item>
-              <a-form-item label="源对象" html-for="link-relation-from"><a-select v-if="isStaticReal()" id="link-relation-from" v-model:value="form.from" :options="OBJ_OPTIONS" :loading="catalogLoading" :disabled="catalogLoading || !!catalogError || saving" show-search option-filter-prop="label" placeholder="选择对象类型" @change="form.fromProp = ''" /><a-input v-else id="link-relation-from" :value="objName(cur.from)" disabled /></a-form-item>
-              <a-form-item label="目标对象" html-for="link-relation-to"><a-select id="link-relation-to" v-model:value="form.to" :options="OBJ_OPTIONS" :loading="catalogLoading" :disabled="isStaticReal() && (catalogLoading || !!catalogError || saving)" @change="form.toProp = ''" show-search option-filter-prop="label" placeholder="选择对象类型" /></a-form-item>
-              <a-form-item label="基数"><a-select v-model:value="form.card" :options="CARD_OPTIONS" /></a-form-item>
-              <a-form-item label="允许为空"><a-switch v-model:checked="form.nullable" size="small" /></a-form-item>
-              <a-form-item v-if="form.card === 'N : M'" label="中间对象"><a-select v-if="isStaticReal()" v-model:value="form.via" :options="VIA_OPTIONS" show-search option-filter-prop="label" placeholder="选择当前本体的中间对象" :disabled="catalogLoading || !!catalogError || saving" /><a-input v-else v-model:value="form.via" placeholder="中间表或中间对象" /></a-form-item>
-              <template v-else>
-                <a-form-item label="源端属性" html-for="link-relation-from-prop"><a-select v-if="isStaticReal()" id="link-relation-from-prop" v-model:value="form.fromProp" :options="propertyOptions(form.from)" :disabled="!form.from || catalogLoading || !!catalogError || saving" show-search option-filter-prop="label" placeholder="选择源端属性" /><a-input v-else id="link-relation-from-prop" v-model:value="form.fromProp" /></a-form-item>
-                <a-form-item label="目标端属性" html-for="link-relation-to-prop"><a-select v-if="isStaticReal()" id="link-relation-to-prop" v-model:value="form.toProp" :options="propertyOptions(form.to)" :disabled="!form.to || catalogLoading || !!catalogError || saving" show-search option-filter-prop="label" placeholder="选择目标端属性" /><a-input v-else id="link-relation-to-prop" v-model:value="form.toProp" /></a-form-item>
-                <div v-if="isStaticReal()" class="lt-suggestion">
-                  <a-tooltip title="将两个对象的名称、属性名称和类型发送给已配置的本体模型，不发送业务数据。建议需手动采用。"><a-button :loading="suggesting" :disabled="!form.from || !form.to || saving" @click="suggestBinding">AI 推荐关联属性</a-button></a-tooltip>
-                  <span class="lt-suggestion-hint">使用推荐会将对象和属性名称、类型发送给已配置的模型，不包含业务数据。</span>
-                  <div v-if="suggestion" class="lt-suggestion-result">建议：{{ propertyName(form.from, suggestion.fromProp) }} ↔ {{ propertyName(form.to, suggestion.toProp) }} <span v-if="suggestion.reason">（{{ suggestion.reason }}）</span> <a-button type="link" size="small" @click="applySuggestion">采用建议</a-button></div>
-                </div>
-              </template>
-              <a-form-item label="反向名称"><a-input v-model:value="form.reverse" :maxlength="64" /></a-form-item>
-            </div>
-            <a-form-item label="说明"><a-textarea v-model:value="form.desc" :rows="2" placeholder="描述关系的业务含义" /></a-form-item>
-          </a-form>
+        </dl>
+      </section>
+
+      <section v-if="CHECKS?.length" class="lt-section">
+        <h3 class="lt-h3">完整性核对</h3>
+        <div v-for="c in CHECKS" :key="c.code" class="lt-check-row">
+          <span class="lt-row-title">{{ c.name }}</span>
+          <StatusDot :tone="c.result === '阻断' ? 'error' : c.result === '警告' ? 'warning' : 'normal'" :text="c.result" />
+          <span class="c-2 lt-check-note" :title="c.note">{{ c.note }}</span>
         </div>
-      </div>
-      <div v-else-if="tab === 'checks'" class="lt-body lt-def-right">
-          <div class="lt-sec t-14 fw-600">两端对象</div>
-          <div class="lt-ends">
-            <div class="lt-end">
-              <span class="t-12 c-3">源对象</span>
-              <span class="t-14 c-1 lt-ell" :title="`${objName(cur.from)} · ${objById(cur.from)?.table ?? '--'}`">{{ objName(cur.from) }}</span>
-            </div>
-            <div class="lt-arrow t-12 c-3" :title="`${cur.name} → · ${cur.card} · ← ${cur.reverse || '--'}`">
-              <span class="num">→ {{ cur.card }} →</span>
-            </div>
-            <div class="lt-end">
-              <span class="t-12 c-3">目标对象</span>
-              <span class="t-14 c-1 lt-ell" :title="`${cur.to ? objName(cur.to) : '未选择'} · ${objById(cur.to)?.table ?? '--'}`">{{ cur.to ? objName(cur.to) : '未选择' }}</span>
-            </div>
-          </div>
-          <div class="lt-sec t-14 fw-600">定义检查</div>
-          <div v-for="c in CHECKS" :key="c.code" class="lt-check">
-            <span class="t-14 c-1 lt-check-name" :title="c.note">{{ c.name }}</span>
-            <span class="t-12" :class="checkClass(c.result)">{{ c.result }}</span>
-            <span v-if="c.result !== '通过'" class="t-12 c-3 lt-check-note" :title="c.note">{{ c.note }}</span>
-          </div>
-      </div>
+      </section>
+    </div>
 
-      <!-- 关联映射 -->
-      <div v-else-if="tab === 'mapping'" class="lt-body">
-        <a-segmented v-model:value="mappingSection" :options="[{value:'source',label:'来源配置'},{value:'quality',label:'质量概况'},{value:'orphans',label:'异常记录'}]" class="lt-section-switch" aria-label="关联映射分区" />
-        <a-descriptions v-if="mappingSection === 'source'" :column="{ xs: 1, sm: 1, md: 2, lg: 3 }" bordered size="small" class="lt-desc">
-          <a-descriptions-item label="源表"><span class="num lt-ellipsis" :title="objById(cur.from)?.table">{{ objById(cur.from)?.table }}</span></a-descriptions-item>
-          <a-descriptions-item label="目标表"><span class="num lt-ellipsis" :title="objById(cur.to)?.table">{{ objById(cur.to)?.table ?? '--' }}</span></a-descriptions-item>
-          <a-descriptions-item label="关联方式">{{ cur.via ? `经中间表 ${cur.via}` : cur.nullable ? 'LEFT JOIN（允许为空）' : 'INNER JOIN 语义（不允许为空）' }}</a-descriptions-item>
-          <a-descriptions-item label="JOIN 条件" :span="3"><span class="num lt-ellipsis" :title="cur.join">{{ cur.join || '--' }}</span></a-descriptions-item>
-        </a-descriptions>
-        <template v-else-if="mappingSection === 'quality' && cur.quality">
-          <div class="lt-sec t-14 fw-600 lt-sec-row">
-            <span>关联质量</span><span class="t-12 c-3 fw-400">每日 06:00 检查 · 最近 {{ cur.quality.checkedAt }}{{ cur.status === '草稿' ? ' · 测试环境' : '' }}</span>
-          </div>
-          <div class="lt-kpis">
-            <div class="lt-kpi">
-              <span class="t-12 c-3">关联命中率<InfoTip text="源端非空关联键能在目标端找到记录的比例" /></span>
-              <span class="t-kpi fw-600" :class="hitWarn(cur.quality.hit) ? 'c-warning' : 'c-1'">{{ cur.quality.hit }}%</span>
-            </div>
-            <div class="lt-kpi">
-              <span class="t-12 c-3">孤儿记录<InfoTip text="关联键有值，但目标端不存在" /></span>
-              <span class="t-kpi fw-600" :class="cur.quality.orphans && hitWarn(cur.quality.hit) ? 'c-warning' : 'c-1'">{{ fmtInt(cur.quality.orphans) }}</span>
-            </div>
-            <div class="lt-kpi">
-              <span class="t-12 c-3">关联键为空<InfoTip :text="cur.nullable ? '允许为空，不计入命中率' : '不允许为空'" /></span>
-              <span class="t-kpi fw-600 c-1">{{ fmtInt(cur.quality.nulls) }}</span>
-            </div>
-            <div class="lt-kpi">
-              <span class="t-12 c-3">重复匹配<InfoTip :text="cur.card === 'N : 1' ? '一条源记录匹配到多条目标（应为 0）' : '目标端主键重复（应为 0）'" /></span>
-              <span class="t-kpi fw-600" :class="cur.quality.dup ? 'c-error' : 'c-1'">{{ fmtInt(cur.quality.dup) }}</span>
-            </div>
-          </div>
-          <div v-if="cur.quality.note" class="t-14 lt-ellipsis" :title="cur.quality.note" :class="hitWarn(cur.quality.hit) ? 'c-warning' : 'c-2'">{{ cur.quality.note }}</div>
-        </template>
-        <template v-else-if="mappingSection === 'orphans' && cur.quality">
-          <div ref="orphanViewport" class="lt-table-viewport"><a-table :columns="fitColumns(orphanCols)" :data-source="visibleOrphans" :pagination="false" size="small" table-layout="fixed" row-key="key">
-            <template #bodyCell="{ column, record }"><span v-if="column.key === 'count'" class="num">{{ fmtInt(record.count) }}</span></template>
-          </a-table></div>
-          <AppPagination v-model:page="orphanPage" :size="orphanSize" :total="orphanRows.length" variant="simple" :empty="false" />
-        </template>
-        <div v-else class="lt-empty t-14 c-3">暂无关联质量检查结果</div>
-      </div>
+    <!-- 物理映射与质量（去嵌套分段切换、去大号数字卡片） -->
+    <div v-else-if="tab === 'mapping'" class="lt-def-pane">
+      <section class="lt-section">
+        <h3 class="lt-h3">物理表关联配置</h3>
+        <dl class="lt-kv-grid">
+          <div class="lt-kv-row"><dt>源物理表</dt><dd class="num">{{ objById(cur.from)?.table || '—' }}</dd></div>
+          <div class="lt-kv-row"><dt>目标物理表</dt><dd class="num">{{ objById(cur.to)?.table || '—' }}</dd></div>
+          <div class="lt-kv-row"><dt>连接方式</dt><dd>{{ cur.via ? `经中间表 ${cur.via}` : cur.nullable ? '左连接（允许源端不关联目标）' : '内连接（必填关联）' }}</dd></div>
+          <div class="lt-kv-row lt-kv-wide"><dt>连接表达式</dt><dd class="num" :title="cur.join">{{ cur.join || '—' }}</dd></div>
+        </dl>
+      </section>
 
-      <!-- 问数路径 -->
-      <div v-else-if="tab === 'paths'" class="lt-body">
-        <template v-if="curGroups.length">
-          <a-segmented v-model:value="pathSection" :options="[{value:'paths',label:'可用路径'},{value:'examples',label:'解析示例'}]" class="lt-section-switch" aria-label="问数路径分区" />
-          <div ref="pathViewport" class="lt-table-viewport"><a-table :columns="fitColumns(pathSection === 'paths' ? pathColumns : exampleColumns)" :data-source="visiblePaths" :pagination="false" table-layout="fixed" size="small" row-key="key" :row-class-name="(record: any) => record.current ? 'lt-current-path' : ''" /></div>
-          <AppPagination v-model:page="pathPage" :size="pathSize" :total="pathItems.length" variant="simple" :empty="false" />
+      <section v-if="cur.quality" class="lt-section">
+        <div class="lt-section-head">
+          <h3 class="lt-h3">关联质量观察</h3>
+          <span class="c-3 t-13">最近检查：{{ cur.quality.checkedAt }}</span>
+        </div>
+        <dl class="lt-kv-grid">
+          <div class="lt-kv-row"><dt>关联命中率</dt><dd class="num" :class="{ 'c-warning': hitWarn(cur.quality.hit) }">{{ cur.quality.hit }}%</dd></div>
+          <div class="lt-kv-row"><dt>未命中源记录</dt><dd class="num" :class="{ 'c-warning': cur.quality.orphans && hitWarn(cur.quality.hit) }">{{ fmtInt(cur.quality.orphans) }}</dd></div>
+          <div class="lt-kv-row"><dt>关联键为空</dt><dd class="num">{{ fmtInt(cur.quality.nulls) }}</dd></div>
+          <div class="lt-kv-row"><dt>重复匹配</dt><dd class="num" :class="{ 'c-error': cur.quality.dup }">{{ fmtInt(cur.quality.dup) }}</dd></div>
+          <div v-if="cur.quality.note" class="lt-kv-row lt-kv-wide"><dt>备注</dt><dd>{{ cur.quality.note }}</dd></div>
+        </dl>
+        <template v-if="orphanRows.length">
+          <h4 class="lt-h4">未命中记录抽样</h4>
+          <div ref="orphanViewport" class="lt-table-viewport">
+            <a-table :columns="fitColumns(orphanCols)" :data-source="visibleOrphans" :pagination="false" size="small" table-layout="fixed" row-key="key">
+              <template #bodyCell="{ column, record }"><span v-if="column.key === 'count'" class="num">{{ fmtInt(record.count) }}</span></template>
+            </a-table>
+          </div>
+          <AppPagination v-model:page="orphanPage" v-model:size="orphanSize" :total="orphanRows.length" unit="条" :empty="false" />
         </template>
-        <template v-else>
-          <div v-if="cur.id === 'store_manager'" class="t-14 c-warning">未发布。重新提交时，门店和员工之间会有两条路径（本关系，以及“员工 → 门店 所属门店”的反向），需要指定默认路径。</div>
-          <a-descriptions :column="1" bordered size="small" class="lt-desc">
-            <a-descriptions-item label="正向">{{ objName(cur.from) }} —{{ cur.name }}→ {{ objName(cur.to) }}（{{ cur.card }}）</a-descriptions-item>
-            <a-descriptions-item label="反向">{{ objName(cur.to) }} —{{ cur.reverse || '--' }}→ {{ objName(cur.from) }}</a-descriptions-item>
-            <a-descriptions-item label="问数用法">{{ cur.desc || '--' }}</a-descriptions-item>
-          </a-descriptions>
-        </template>
-      </div>
+      </section>
+    </div>
 
-      <!-- 使用情况 -->
-      <div v-else-if="tab === 'usage'" class="lt-body">
-        <a-alert v-if="usagePage.error.value" type="error" :message="usagePage.error.value" show-icon />
-        <div ref="usageViewport" class="lt-table-viewport"><a-table :columns="fitColumns(usageCols)" :data-source="isStaticReal() ? usagePage.items.value : cur.usage.slice((up - 1) * usageSize, up * usageSize)" :loading="usagePage.loading.value" :pagination="false" size="small" table-layout="fixed" row-key="name">
+    <!-- 问数路径 -->
+    <div v-else-if="tab === 'paths'" class="lt-def-pane">
+      <template v-if="curGroups.length">
+        <section class="lt-section">
+          <h3 class="lt-h3">多路径选择规则</h3>
+          <div ref="pathViewport" class="lt-table-viewport">
+            <a-table :columns="fitColumns(pathColumns)" :data-source="resolvedPaths.slice((pathPage - 1) * pathSize, pathPage * pathSize)" :pagination="false" table-layout="fixed" size="middle" row-key="key" :row-class-name="(record: any) => record.current ? 'lt-current-path' : ''" />
+          </div>
+          <AppPagination v-model:page="pathPage" v-model:size="pathSize" :total="resolvedPaths.length" unit="条" :empty="false" />
+        </section>
+        <section v-if="resolvedExamples.length" class="lt-section">
+          <h3 class="lt-h3">解析示例</h3>
+          <a-table :columns="fitColumns(exampleColumns)" :data-source="resolvedExamples" :pagination="false" table-layout="fixed" size="small" row-key="key" />
+        </section>
+      </template>
+      <section v-else class="lt-section">
+        <h3 class="lt-h3">单路径遍历语义</h3>
+        <dl class="lt-kv-grid">
+          <div class="lt-kv-row lt-kv-wide"><dt>正向遍历</dt><dd>{{ objName(cur.from) }} — {{ cur.name }} → {{ objName(cur.to) }}（{{ cardText(cur.card) }}）</dd></div>
+          <div class="lt-kv-row lt-kv-wide"><dt>反向遍历</dt><dd>{{ objName(cur.to) }} — {{ cur.reverse || '未命名反向' }} → {{ objName(cur.from) }}</dd></div>
+          <div class="lt-kv-row lt-kv-wide"><dt>查询说明</dt><dd>{{ cur.desc || '—' }}</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <!-- 使用情况 -->
+    <div v-else-if="tab === 'usage'" class="lt-tab-pane">
+      <a-alert v-if="usagePage.error.value" type="error" :message="usagePage.error.value" show-icon class="lt-inline-alert" />
+      <div ref="usageViewport" class="paged-scroll">
+        <a-table :columns="fitColumns(usageCols)" :data-source="isStaticReal() ? usagePage.items.value : cur.usage.slice((up - 1) * usageSize, up * usageSize)" :loading="usagePage.loading.value" :pagination="false" size="middle" table-layout="fixed" row-key="name">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'name'">
               <ObjRef v-if="record.hover" :kind="record.hover.kind" :id="record.hover.id">{{ record.name }}</ObjRef>
               <span v-else class="c-1">{{ record.name }}</span>
             </template>
           </template>
-        </a-table></div>
-        <AppPagination v-model:page="up" variant="full" :total="isStaticReal() ? usagePage.total.value : cur.usage.length" v-model:size="usageSize" unit="条" :empty="false" />
+        </a-table>
       </div>
-
-
     </div>
-  </div>
-  <a-modal v-model:open="newOpen" title="新建关系类型" ok-text="保存" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="saving" :closable="!saving" :mask-closable="false" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" @ok="saveNew">
-    <a-form layout="vertical" :disabled="saving">
-      <a-form-item label="名称" required><a-input v-model:value="form.name" /></a-form-item>
-      <a-form-item label="系统编码"><DefinitionCodeInput v-model:value="form.api" :disabled="saving || readonly" /></a-form-item>
-      <a-form-item label="源对象" required><a-select v-model:value="form.from" :options="OBJ_OPTIONS" @change="form.fromProp = ''" /></a-form-item>
-      <a-form-item label="目标对象" required><a-select v-model:value="form.to" :options="OBJ_OPTIONS" @change="form.toProp = ''" /></a-form-item>
-      <a-form-item label="基数"><a-select v-model:value="form.card" :options="CARD_OPTIONS" /></a-form-item>
-      <a-form-item v-if="form.card === 'N : M'" label="中间对象"><a-select v-model:value="form.via" :options="VIA_OPTIONS" /></a-form-item>
-      <template v-else>
-        <a-form-item label="源端属性"><a-select v-model:value="form.fromProp" :options="propertyOptions(form.from)" show-search option-filter-prop="label" placeholder="选择源对象的属性" /></a-form-item>
-        <a-form-item label="目标端属性"><a-select v-model:value="form.toProp" :options="propertyOptions(form.to)" show-search option-filter-prop="label" placeholder="选择目标对象的属性" /></a-form-item>
-        <div v-if="isStaticReal()" class="lt-suggestion">
-          <a-tooltip title="将两个对象的名称、属性名称和类型发送给已配置的本体模型，不发送业务数据。建议需手动采用。"><a-button :loading="suggesting" :disabled="!form.from || !form.to || saving" @click="suggestBinding">AI 推荐关联属性</a-button></a-tooltip>
-          <span class="lt-suggestion-hint">使用推荐会将对象和属性名称、类型发送给已配置的模型，不包含业务数据。</span>
-          <div v-if="suggestion" class="lt-suggestion-result">建议：{{ propertyName(form.from, suggestion.fromProp) }} ↔ {{ propertyName(form.to, suggestion.toProp) }} <span v-if="suggestion.reason">（{{ suggestion.reason }}）</span> <a-button type="link" size="small" @click="applySuggestion">采用建议</a-button></div>
-        </div>
-      </template>
-      <a-form-item label="反向名称"><a-input v-model:value="form.reverse" /></a-form-item><a-form-item label="允许为空"><a-switch v-model:checked="form.nullable" /></a-form-item><a-form-item label="说明"><a-textarea v-model:value="form.desc" /></a-form-item>
-    </a-form>
-  </a-modal>
+
+    <template v-if="cur && tab === 'usage'" #footer>
+      <AppPagination v-model:page="up" v-model:size="usageSize" :total="isStaticReal() ? usagePage.total.value : cur.usage.length" unit="条" :empty="false" />
+    </template>
+  </DetailPage>
+
   <StartChangeModal v-model:open="changeOpen" :target-name="pendingNewCr && creating ? `${changeTarget}（重试保留草稿 ${pendingNewCr}）` : changeTarget" :title-placeholder="creating ? '例如：会员持有储值卡' : undefined" @ok="start" />
 </template>
 
 <style scoped>
-.lt-toolbar { display: flex; align-items: center; gap: 8px; flex: none; white-space: nowrap; }
-.lt-toolbar :deep(.ant-segmented) { height: var(--control-height); }
-.lt-toolbar :deep(.ant-segmented-item-label) { min-height: 28px; line-height: 28px; }
-.lt-suggestion { grid-column: 1 / -1; margin: 0 0 16px; }
-.lt-suggestion-result { margin-top: 8px; color: var(--text-2); line-height: 1.6; }
-.lt-suggestion-hint { display: inline-block; margin-left: 8px; color: var(--text-3); font-size: var(--fs-12); }
-.lt { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.lt-list { flex: none; }
-.lt-filter { padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 8px; flex: none; }
-.lt-selects { display: flex; gap: 8px; }
-.lt-sel { flex: 1; min-width: 0; }
-.lt-items { flex: 1; min-height: 0; }
-.lt-row { align-items: center; justify-content: space-between; gap: var(--space-2); }
-.lt-row .lt-name { flex: 1; min-width: 0; }
-.lt-pager { flex: 1; min-height: 0; }
-.lt-detail { flex: 1; min-width: 0; }
-.lt-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--detail-header-padding); box-sizing: border-box; flex: none; min-width: 0; }
-.lt-title, .lt-endpoints { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lt-title { flex: 0 1 auto; max-width: 28%; }
-.lt-endpoints { flex: 0 1 auto; }
-.lt-head > .ant-btn, .lt-head > .ant-tag, .lt-gfoot > .ant-tag, .lt-gfoot > .ui-text-btn { flex: none; }
-.lt-sp { flex: 1 0 0; }
-.lt-reject { display: flex; gap: 12px; align-items: center; padding: 6px 16px; border-top: var(--border); border-bottom: var(--border); background: var(--g2); flex: none; }
-.lt-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
-.lt-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.lt-body { flex: 1; min-height: 0; min-width: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
-.lt-def { max-width: 1100px; }
-.lt-def-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.lt-def-right { min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-.lt-section-switch { align-self: flex-start; flex: none; }
-.lt-table-viewport { flex: 1; min-width: 0; min-height: 0; }
-.lt-table-viewport :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-src-sel { width: 150px; }
+.lt-st-sel { width: 120px; }
+.lt-search-input { width: 220px; }
+.lt-row-title { color: var(--text-1); font-weight: 500; }
+:deep(.lt-click-row) { cursor: pointer; }
+.lt-inline-alert { margin: 12px 24px 0; }
+.lt-alert { margin-bottom: 8px; }
+.lt-empty-pad { padding: 20px 24px; }
+.lt-draft-banner { margin-bottom: 8px; }
+.lt-reject { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; font-size: var(--font-secondary); }
+.lt-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
+.lt-fact-label { color: var(--text-3); }
+.lt-fact-val { color: var(--text-2); }
+.lt-def-pane, .lt-sub-wrap { max-width: 1040px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.lt-section { padding: 10px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+.lt-section:last-child { border-bottom: 0; }
+.lt-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lt-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }
+.lt-h4 { margin: 8px 0 0; font-size: var(--font-body); font-weight: 600; color: var(--text-1); }
+.lt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.lt-grid-wide { grid-column: 1 / -1; }
+.lt-form :deep(.ant-form-item) { margin-bottom: 14px; }
+.lt-code-item { max-width: 420px; margin-bottom: 0 !important; }
+.lt-ai-bar { display: inline-flex; align-items: center; gap: 6px; }
+.lt-suggestion-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: var(--border); border-radius: var(--radius-panel); background: var(--surface-subtle, var(--g2)); font-size: var(--font-secondary); }
+.lt-form-err { margin: 0; color: var(--error); font-size: var(--font-secondary); }
+.lt-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; margin: 0; }
+.lt-kv-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: baseline; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
+.lt-kv-wide { grid-column: 1 / -1; }
+.lt-kv-row dt { margin: 0; color: var(--text-3); }
+.lt-kv-row dd { margin: 0; min-width: 0; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-code-cell { display: inline-flex; align-items: center; gap: 10px; }
+.lt-check-row { display: grid; grid-template-columns: 112px 76px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
+.lt-check-note { font-size: var(--font-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lt-tab-pane :deep(.ant-table-wrapper) { padding: 0 12px; }
+.lt-table-viewport :deep(.ant-table-cell), .lt-tab-pane :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-table-viewport :deep(.lt-current-path > td) { background: var(--brand-bg); }
-.lt-ellipsis { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lt-sec { margin-top: 4px; }
-.lt-sec-row { display: flex; justify-content: space-between; align-items: baseline; }
-.lt-desc :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
-.lt-desc :deep(.ant-descriptions-item-label) { width: 100px; white-space: nowrap; }
-.lt-desc :deep(.ant-descriptions-item-content) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 1100px) { .lt-kpis { grid-template-columns: repeat(2, 1fr); } }
-.lt-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); column-gap: 16px; }
-.lt-form :deep(.ant-form-item) { margin-bottom: 12px; }
-.lt-form :deep(.ant-form-item-label) { flex-shrink: 0; }
-.lt-form :deep(.ant-form-item-control), .lt-form :deep(.ant-select) { min-width: 0; }
-.lt-ends { display: flex; align-items: stretch; gap: 8px; }
-.lt-tbl { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lt-end { flex: 1; display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border: var(--border); border-radius: var(--radius); min-width: 0; }
-.lt-arrow { width: 120px; flex: none; display: flex; align-items: center; justify-content: center; text-align: center; }
-.lt-check { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; border-bottom: var(--border); }
-.lt-check-name { width: 104px; flex: none; }
-.lt-check-note { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lt-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-.lt-kpi { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border: var(--border); border-radius: var(--radius); }
-.lt-empty { padding: 24px 0; }
-.lt-graph { flex: 1; min-height: 0; position: relative; overflow: hidden; border-top: var(--border); }
+.lt-graph-wrap { flex: 1; min-height: 480px; display: flex; flex-direction: column; }
+.lt-graph { flex: 1; min-height: 420px; position: relative; overflow: hidden; }
 .lt-svg { position: absolute; inset: 0; display: block; }
-.lt-legend { display: inline-flex; align-items: center; gap: 6px; }
-.lg-solid, .lg-dash { display: inline-block; width: 24px; height: 0; border-top: 1.5px solid var(--g8); }
-.lg-dash { border-top-style: dashed; }
+.lt-sp { flex: 1; }
 .lt-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
 .lt-line { fill: none; stroke: var(--g8); stroke-width: 1.5; pointer-events: none; }
 .lt-line.hov { stroke: var(--g10); }
@@ -895,9 +925,9 @@ useAssistantCurrentDefinition('relation', () => selectedId.value, () => readonly
 .lt-node.end text { fill: var(--brand); }
 .lt-sel-label rect { fill: var(--g1); stroke: var(--brand); }
 .lt-sel-label text { fill: var(--brand); }
-.lt-gfoot { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; border-top: var(--border); box-sizing: border-box; flex: none; min-width: 0; }
-
-.lt-ell { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
-button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
+.lt-gfoot { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 24px; border-top: var(--border); flex: none; }
+@media (max-width: 900px) {
+  .lt-def-pane, .lt-sub-wrap { padding: 12px 16px 28px; }
+  .lt-grid, .lt-kv-grid { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

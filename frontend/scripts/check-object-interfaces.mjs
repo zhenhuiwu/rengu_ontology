@@ -64,7 +64,7 @@ for(const name of components){
   assert.deepEqual(syntax.diagnostics?.filter(d=>d.category===ts.DiagnosticCategory.Error),[],filename);
 }
 const pageSource=readFileSync(new URL('../src/pages/ontology/ObjectInterfaces.vue',import.meta.url),'utf8');
-assert.ok(pageSource.includes('<a-tab-pane key="properties" tab="属性"/>') && pageSource.includes('<a-tab-pane key="implementations" tab="实现对象"/>'), 'interface tabs have plain labels without counts');
+assert.ok(pageSource.includes("{ key: 'properties', label: '属性' }") && pageSource.includes("{ key: 'implementations', label: '实现对象' }"), 'interface tabs have plain labels without counts');
 const script=pageSource.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
 const tree=ts.createSourceFile('ObjectInterfaces.ts',script,ts.ScriptTarget.Latest,true);
 const loadList=tree.statements.find(n=>ts.isFunctionDeclaration(n) && n.name?.text==='loadList').getText(tree);

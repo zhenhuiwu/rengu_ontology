@@ -25,7 +25,7 @@ assert.equal(calls[0].query.ver, 'v1');
 assert.equal(calls[0].query.ds, 'WF-SOURCE');
 dirty.value = true; open.value = true; await out.navigate();
 assert.equal(calls.length, 1); assert.equal(open.value, true);
-const hint = source.split('\n').find((line) => line.includes('class="t-12 c-3 import-empty"'));
+const hint = source.split('\n').find((line) => line.includes('import-empty'));
 const render = Function('Vue', compile(hint, { mode: 'function', prefixIdentifiers: true }).code)(vue);
 async function html(tables, loading = false, nativeSource = false) {
   const app = vue.createSSRApp({ setup: () => ({ datasource: 'WF-SOURCE', nativeSource, tables, loading, error: '', goToSource() {} }), render });
