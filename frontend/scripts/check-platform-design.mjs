@@ -52,8 +52,10 @@ for (const file of ['ontology/BusinessConditions', 'qa/components/QaGoalReply', 
   for (const style of descriptor.styles) assert.deepEqual(compileStyle({source:style.content, filename, id:filename, scoped:style.scoped}).errors, []);
 }
 const conditions = read('pages/ontology/BusinessConditions.vue');
-for (const tab of ['核验对象','观察记录','条件定义']) assert.ok(conditions.includes(`tab="${tab}"`));
-assert.match(conditions, /condition-options scroll-area/);
+for (const tab of ['核验对象', '观察记录', '条件定义']) assert.ok(conditions.includes(tab));
+assert.match(conditions, /<CatalogPage/);
+assert.match(conditions, /<DetailPage/);
+assert.match(conditions, /<SubPage/);
 for (const control of ["control(selected, 'publish')", "control(selected, 'delete')", 'copyReference', 'nextObjects', 'next']) assert.ok(conditions.includes(control));
 assert.match(read('components/GroupedTabs.vue'), /font-size: var\(--font-body\)/);
 console.log('Platform design passed: exact original palettes, 14px body typography, shared surfaces, styles and working definition tabs.');

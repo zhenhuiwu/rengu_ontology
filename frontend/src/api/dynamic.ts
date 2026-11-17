@@ -187,7 +187,7 @@ export interface RuleScheduleRun {
   state: string; error: string | null;
   result: { candidates?: number; evaluated?: number; unknown?: number; would?: number; alerts?: number; notifications?: number; deduped?: number; actionStatus?: string } | null;
 }
-export const listRuleScheduleRuns = (id: string, page = 1) => api.get<PageResult<RuleScheduleRun>>(`/rules/${enc(id)}/runs`, { query: { page, size: 10 } });
+export const listRuleScheduleRuns = (id: string, page = 1, size = 20) => api.get<PageResult<RuleScheduleRun>>(`/rules/${enc(id)}/runs`, { query: { page, size } });
 export interface RuleVersionDto { ver: number; status: string; by: string; at: string; change: string; cr?: string | null }
 export interface TimelineDto { time: string; text: string; desc: string; status: string }
 export interface RuleHitDetailDto extends Omit<Hit, 'alert'> { alert: AlertDetailDto | null; linkedAction: ActionRunDto | null; timeline: TimelineDto[]; notification?: { notificationId: string; recipientUserId: string; notificationStatus: 'delivered'; deliveredAt: string; readAt: string | null } | null }

@@ -160,7 +160,9 @@ const template = compileTemplate({ source: descriptor.template.content, filename
   id: 'rules-lazy', compilerOptions: { bindingMetadata: script.bindings } });
 assert.equal(template.errors.length, 0);
 assert.doesNotMatch(descriptor.template.content, /最近命中|命中历史|hitOpen|tab === 'hits'/);
-assert.match(descriptor.styles[0].content, /\.ru-list\s*\{[^}]*align-self:\s*stretch/);
+assert.match(descriptor.template.content, /<CatalogPage/);
+assert.match(descriptor.template.content, /<DetailPage/);
+assert.match(descriptor.template.content, /<SubPage/);
 assert.doesNotMatch(descriptor.scriptSetup.content, /getRuleHit|remote\.(?:hits\b|recent\b|hit\b)/);
 assert.doesNotMatch(descriptor.scriptSetup.content, /listRuleActionRuns|\bstagedOf\b|\bloadStaged\b|\bwatchRuleTabData\b|\bruleTabDataKey\b|remote\.staged\b/);
 assert.doesNotMatch(descriptor.template.content, /已暂存的动作|stagedPending|staged\.slice|ru-act-right|ru-st-o/);

@@ -379,6 +379,7 @@ const catalogColumns = [
   { title: '所属对象类型', key: 'objectType', width: 200, ellipsis: true },
   { title: '成员方式', key: 'mode', width: 140 },
 ];
+const customCatalogRow = (record: Collection) => ({ onClick: () => selectItem(record), class: 'oc-click-row' });
 
 const detailTabs: DetailTab[] = [
   { key: 'definition', label: '筛选规则' },
@@ -421,8 +422,11 @@ const filterEntries = computed(() => Object.entries(selected.value?.definition.q
 </script>
 
 <template>
+  <!-- 第 3 级：自动化流程编排 -->
+  <AutomationDrawer v-if="automationOpen" v-model:open="automationOpen" :collection-target="automationCollection" />
+
   <!-- 第 3 级：新建或编辑集合子界面 -->
-  <SubPage v-if="createOpen || (editing && selected)" :title="createOpen ? '新建对象集合' : `编辑集合 · ${selected?.name}`"
+  <SubPage v-else-if="createOpen || (editing && selected)" :title="createOpen ? '新建对象集合' : `编辑集合 · ${selected?.name}`"
     :back-label="createOpen ? '返回对象集合' : '返回集合详情'" :dirty="createOpen ? createDirty : editDirty" :saving="busy"
     :can-save="!readonly && !busy && (createOpen ? !createInvalid : (editDirty && !editInvalid))" :readonly="readonly"
     @back="createOpen ? cancelCreate() : cancelEdit()" @cancel="createOpen ? cancelCreate() : cancelEdit()"
@@ -488,7 +492,7 @@ const filterEntries = computed(() => Object.entries(selected.value?.definition.q
     <DeliveryError v-else-if="error" :message="error" :details="errorDetails" class="oc-inline-alert" @close="clearError" />
 
     <a-table :columns="catalogColumns" :data-source="sets" :loading="loading" :pagination="false" row-key="id" size="middle"
-      :custom-row="(record: Collection) => ({ onClick: () => selectItem(record), class: 'oc-click-row' })">
+      :custom-row="customCatalogRow">
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'name'"><span class="oc-row-title">{{ record.name }}</span></template>
         <template v-else-if="column.key === 'objectType'"><span class="c-2">{{ objectName(record.objectType) }}</span></template>
@@ -569,8 +573,6 @@ const filterEntries = computed(() => Object.entries(selected.value?.definition.q
       <AppPagination v-model:page="rowsPage" v-model:size="rowsSize" :total="rows?.total || 0" :empty="false" unit="条" />
     </template>
   </DetailPage>
-
-  <AutomationDrawer v-model:open="automationOpen" :collection-target="automationCollection" />
 </template>
 
 <style scoped>

@@ -16,10 +16,10 @@ onBeforeUnmount(() => { alive=false;seq++;detailSeq++; });
 const enabled = computed(() => props.modelValue?.enabled === true);
 const contextPaths = computed(() => [
   ...[{value:'objectId',label:'触发对象编号'},{value:'objectKind',label:'触发对象类型'},{value:'ruleId',label:'当前规则编号'},{value:'alertId',label:'本次告警编号'}],
-  ...(props.triggerKind==='事件' ? [{value:'eventId',label:'当前事件编号'},...props.eventFields.map(field=>({value:`payload.${field.api}`,label:`事件载荷 · ${field.name}（${field.api}）`}))] : []),
+  ...(props.triggerKind==='事件' ? [{value:'eventId',label:'当前事件编号'},...props.eventFields.map(field=>({value:`payload.${field.api}`,label:`事件载荷 · ${field.name}`}))] : []),
 ]);
 const options = computed(() => {
-  const items=rows.value.map(row=>({value:JSON.stringify([row.id,row.version]),label:`${row.name} · ${row.id}`,disabled:!row.enabled}));
+  const items=rows.value.map(row=>({value:JSON.stringify([row.id,row.version]),label:row.name,disabled:!row.enabled}));
   const saved=props.modelValue;
   if(saved?.id&&!items.some(item=>item.value===JSON.stringify([saved.id,saved.version])))items.unshift({value:JSON.stringify([saved.id,saved.version]),label:`${workflow.value?.name||saved.id}（已绑定）`,disabled:false});
   return items;
@@ -61,12 +61,12 @@ onMounted(()=>{void load();});
       <div class="workflow-select"><a-input-search v-model:value="search" placeholder="搜索流程" :disabled="loading" /><a-button :loading="loading" @click="load">刷新</a-button></div>
       <a-select :value="modelValue?.id?JSON.stringify([modelValue.id,modelValue.version]):undefined" :options="options" :disabled="!editable||!enabled||loading" placeholder="选择已启用的流程" show-search option-filter-prop="label" @change="choose" />
       <AppPagination v-model:page="page" :size="10" :total="total" variant="simple" unit="个流程" :empty="false" />
-      <div v-for="input in inputs" :key="input.api" class="workflow-input"><label><a-checkbox :checked="!!modelValue?.inputs[input.api]" :disabled="!editable||!enabled||input.required" @change="toggle(input.api,input.type,$event.target.checked)">{{input.name}}</a-checkbox><small>{{input.api}} · {{input.type}}{{input.required?' · 必填':''}}</small></label><AutomationBindingEditor v-if="modelValue?.inputs[input.api]" :model-value="modelValue.inputs[input.api]" :inputs="[]" :steps="[]" :context="contextPaths" :allowed-sources="['literal','context']" :disabled="!editable||!enabled" @update:model-value="binding(input.api,$event)" /></div>
+      <div v-for="input in inputs" :key="input.api" class="workflow-input"><label><a-checkbox :checked="!!modelValue?.inputs[input.api]" :disabled="!editable||!enabled||input.required" @change="toggle(input.api,input.type,$event.target.checked)">{{input.name}}</a-checkbox><small>{{input.type}}{{input.required?' · 必填':''}}</small></label><AutomationBindingEditor v-if="modelValue?.inputs[input.api]" :model-value="modelValue.inputs[input.api]" :inputs="[]" :steps="[]" :context="contextPaths" :allowed-sources="['literal','context']" :disabled="!editable||!enabled" @update:model-value="binding(input.api,$event)" /></div>
       <p v-if="enabled" class="workflow-note">启用此流程绑定会关闭本规则的单动作自动暂存；保存规则后生效。</p>
     </template>
     <p v-if="error" class="c-error" role="alert">{{error}}</p><ul v-if="issues.length" class="workflow-errors"><li v-for="issue in issues" :key="issue">{{issue}}</li></ul>
   </section>
 </template>
 <style scoped>
-.workflow-binding{display:grid;gap:14px;border:var(--border);border-radius:10px;padding:16px;max-width:100%;min-width:0}.workflow-binding>header{display:flex;justify-content:space-between;align-items:center;gap:12px}.workflow-select{display:flex;gap:8px}.workflow-select>:first-child{flex:1;min-width:0}.workflow-input{display:grid;grid-template-columns:170px minmax(0,1fr);gap:12px;min-width:0}.workflow-input label{padding-top:4px}.workflow-input small{display:block;color:var(--g8);font-size:var(--fs-12);margin-top:4px}.workflow-note{margin:0;color:var(--g8);font-size:var(--fs-12)}.workflow-errors{margin:0;padding-left:18px;color:var(--error);font-size:var(--fs-12)}@media(max-width:1000px){.workflow-input{grid-template-columns:1fr}}
+.workflow-binding{display:grid;gap:14px;border-top:1px solid var(--line-subtle, var(--g4));padding-top:16px;max-width:100%;min-width:0}.workflow-binding>header{display:flex;justify-content:space-between;align-items:center;gap:12px}.workflow-select{display:flex;gap:8px}.workflow-select>:first-child{flex:1;min-width:0}.workflow-input{display:grid;grid-template-columns:170px minmax(0,1fr);gap:12px;min-width:0}.workflow-input label{padding-top:4px}.workflow-input small{display:block;color:var(--g8);font-size:var(--fs-12);margin-top:4px}.workflow-note{margin:0;color:var(--g8);font-size:var(--fs-12)}.workflow-errors{margin:0;padding-left:18px;color:var(--error);font-size:var(--fs-12)}@media(max-width:1000px){.workflow-input{grid-template-columns:1fr}}
 </style>

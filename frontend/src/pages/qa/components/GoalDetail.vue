@@ -117,7 +117,7 @@ async function older() {
 }
 </script>
 <template>
-  <article v-if="runtime" class="goal-detail" :aria-busy="busy">
+  <article v-if="runtime" v-show="!flowOpen" class="goal-detail" :aria-busy="busy">
     <header class="goal-heading">
       <div class="goal-heading-copy">
         <div class="goal-context">
