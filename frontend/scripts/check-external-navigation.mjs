@@ -73,7 +73,7 @@ function harness() {
   const names = 'testCall, reqBody, respBody, loadSystems, systems, systemTotal, systemPage, systemSize, systemSearch, searchSystems, systemsLoading, systemsError, openSystem, backToList, changeTab, selected, selectedId, activeTab, endpointRows, endpointTotal, endpointPage, endpointSize, endpointSearch, searchEndpoints, endpointPurpose, loadEndpoints, editEndpoint, endpointEdit, endpointConflict, persistEndpoint, page, callsSize, result, paged, loadCalls, loadLinked, AUTHS, form, formErrors';
   const js = ts.transpileModule(`${source}\nexport { ${names} };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
   const exports = {};
-  scope.run(() => runInNewContext(js, { exports, console, URL, require: name => { assert.ok(name in imports, `Missing dependency ${name}`); return imports[name]; } }));
+  scope.run(() => runInNewContext(js, { exports, console, URL, require: name => { if (name.endsWith('.vue')) return {}; assert.ok(name in imports, `Missing dependency ${name}`); return imports[name]; } }));
   return { page: exports, context, route, readonly, errors, successes, requests, writes, server, stop: () => scope.stop() };
 }
 

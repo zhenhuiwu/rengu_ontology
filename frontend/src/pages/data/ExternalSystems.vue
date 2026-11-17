@@ -9,6 +9,12 @@ import { message } from 'ant-design-vue';
 import { fitColumns } from '@/tableColumns';
 import { QuestionCircleOutlined } from '@ant-design/icons-vue';
 import AppPagination from '@/components/AppPagination.vue';
+import CatalogPage from '@/components/layout/CatalogPage.vue';
+import DetailPage from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
+import SubPage from '@/components/layout/SubPage.vue';
+import StatusDot, { type StatusTone } from '@/components/StatusDot.vue';
+import TypeBadge from '@/components/TypeBadge.vue';
 import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import ActionHttpMappingEditor from '@/pages/ontology/ActionHttpMappingEditor.vue';
 import SourceDatabaseBindingModal from './SourceDatabaseBindingModal.vue';
@@ -37,7 +43,13 @@ type DetailTab = 'overview' | 'endpoints' | 'calls';
 const activeTab = computed<DetailTab>(() => q('call') ? 'calls' : ['endpoints', 'calls'].includes(q('tab')) ? q('tab') as DetailTab : 'overview');
 const openSystem = (id: string) => setQuery({ sys: id, tab: 'overview', call: undefined, edit: undefined, result: undefined });
 const backToList = () => setQuery({ sys: undefined, tab: undefined, call: undefined, edit: undefined, result: undefined });
-const changeTab = (tab: string) => setQuery({ tab, call: undefined });
+const changeTab = (tab: unknown) => setQuery({ tab: String(tab || 'overview'), call: undefined });
+const detailTabs = [
+  { key: 'overview', label: '基本信息' },
+  { key: 'endpoints', label: '系统接口' },
+  { key: 'calls', label: '调用记录' },
+];
+const sysTone = (status?: string): StatusTone => status === '正常' ? 'normal' : status === '降级' ? 'warning' : 'draft';
 
 // 系统列表：直接包装共享的 EXT_SYSTEMS（本次会话里新建 / 编辑后，动作类型页的写回目标也能看到）
 // 真接口：列表取后台（不改共享的 mock 数组），加载前用空表单占位
@@ -62,6 +74,10 @@ function renewAuthorization(action: { id: string; version: string }) {
   const entry = authorization.value?.selected.find(s => s.id === action.id);
   if (entry) entry.version = action.version;
 }
+function setAuthPath(actionId: string, path: unknown) {
+  const row = authorization.value?.selected.find(s => s.id === actionId);
+  if (row) row.path = String(path ?? '');
+}
 async function saveAuthorization() {
   if (!authorization.value || readonly.value || authorizationBusy.value || authorizationSystem.value !== selectedId.value) return;
   if (authorization.value.selected.some(s => authorization.value!.actions.some(a => a.id === s.id && a.version !== s.version))) { message.warning('存在旧版本动作授权，请逐项更新至当前版本后再保存'); return; }
@@ -79,6 +95,16 @@ const { size: systemSize, mode: systemSizeMode } = useAdaptivePageSize({ contain
 const systemKeyword = ref(''), systemSearch = ref(''), systemsLoading = ref(false), systemsError = ref('');
 const errorText = (e: unknown) => isApiError(e) ? `${e.message}（${e.code}）` : e instanceof Error ? e.message : String(e);
 const isDbEndpoint = (endpoint?: string) => !!endpoint?.startsWith('database://');
+const switcherItems = computed<EntitySwitcherItem[]>(() =>
+  systems.map((s) => ({
+    id: s.id,
+    name: s.name,
+    group: s.category,
+    countText: s.env,
+    statusText: s.status,
+    statusTone: sysTone(s.status),
+  })),
+);
 function searchSystems() { systemKeyword.value = systemSearch.value.trim(); systemPage.value = 1; }
 const filteredSystems = computed(() => systems.filter(s => !systemKeyword.value || [s.name, s.id, s.vendor].some(v => v.toLowerCase().includes(systemKeyword.value.toLowerCase()))));
 const systemRows = computed(() => real ? systems : paginate(filteredSystems.value, { page: systemPage.value, size: systemSize.value }).items);
@@ -512,92 +538,165 @@ const deletion = useDefinitionDelete('external', {
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-tooltip v-if="!selectedId" :title="reason"><a-button type="primary" :disabled="readonly" @click="openEdit('new')">新建外部系统</a-button></a-tooltip>
+    <a-space>
+      <a-button v-if="selectedId" @click="backToList">全部系统</a-button>
+      <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly" @click="openEdit('new')">新建外部系统</a-button></a-tooltip>
+    </a-space>
   </Teleport>
-  <div class="ex">
-    <section v-if="!selectedId" class="panel ex-list" aria-label="外部系统列表">
-      <div class="ex-section-head">
-        <a-input-search v-model:value="systemSearch" class="ex-search" placeholder="搜索系统名称、编号或供应商" allow-clear @search="searchSystems" @change="!systemSearch && searchSystems()" />
-      </div>
+
+  <CatalogPage v-if="!selectedId" title="外部系统">
+    <template #filters>
+      <a-input-search v-model:value="systemSearch" class="ex-search" placeholder="搜索系统名称、编号或供应商" allow-clear @search="searchSystems" @change="!systemSearch && searchSystems()" />
+    </template>
+    <div class="ex-cat-inner">
       <a-alert v-if="systemsError" type="error" :message="systemsError" show-icon class="ex-alert"><template #action><a-button size="small" @click="loadSystems">重试</a-button></template></a-alert>
-      <div ref="systemViewport" class="ex-table paged-scroll">
+      <div ref="systemViewport" class="ex-table">
         <a-table size="small" table-layout="fixed" row-key="id" :columns="systemColumns" :data-source="systemRows" :loading="systemsLoading" :pagination="false" class="ex-systems-table" :locale="{ emptyText: systemsError ? '加载失败，请重试' : systemKeyword ? '没有符合搜索条件的系统' : '暂无外部系统' }">
           <template #bodyCell="{ column, record }">
-            <div v-if="column.key === 'name'"><a-button type="link" class="ex-name" @click="openSystem(record.id)">{{ record.name }}</a-button><div class="ex-cell-sub"><span class="num c-3 ex-cell-id">{{ record.id }}</span><a-tag class="ex-proto-tag" :color="isDbEndpoint(record.endpoint) ? 'blue' : undefined">{{ isDbEndpoint(record.endpoint) ? '数据库直写' : 'HTTP(S) 接口' }}</a-tag></div></div>
+            <div v-if="column.key === 'name'"><a-button type="link" class="ex-name" @click="openSystem(record.id)">{{ record.name }}</a-button><div class="ex-cell-sub"><span class="num c-3 ex-cell-id">{{ record.id }}</span><TypeBadge :text="isDbEndpoint(record.endpoint) ? '数据库直写' : 'HTTP(S) 接口'" /></div></div>
             <span v-else-if="column.key === 'endpoint'" class="num ex-ell" :title="record.endpoint">{{ record.endpoint }}</span>
-            <a-tag v-else-if="column.key === 'env'">{{ record.env }}</a-tag>
-            <span v-else-if="column.key === 'status'" class="ex-status" :class="{ 'tl-failed': record.status === '降级' }"><span class="ex-dot" aria-hidden="true" />{{ record.status }}</span>
+            <TypeBadge v-else-if="column.key === 'env'" :text="record.env" />
+            <StatusDot v-else-if="column.key === 'status'" :tone="sysTone(record.status)" :text="record.status" />
             <span v-else-if="column.key === 'actionCount'" class="num">{{ actionCount(record) }}</span>
             <a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" @click="openSystem(record.id)">详情</a-button>
           </template>
         </a-table>
       </div>
-      <AppPagination v-model:page="systemPage" v-model:size="systemSize" v-model:mode="systemSizeMode" :total="systemCount" :empty="false" unit="个系统" class="ex-pager" />
-    </section>
+    </div>
+    <template #footer>
+      <AppPagination v-model:page="systemPage" v-model:size="systemSize" v-model:mode="systemSizeMode" :total="systemCount" :empty="false" unit="个系统" />
+    </template>
+  </CatalogPage>
 
-    <section v-else class="panel ex-detail" aria-label="外部系统详情">
-      <div class="ex-detail-head">
-        <a-button type="text" class="ex-back" @click="backToList">← 返回系统列表</a-button>
-        <div class="ex-title"><h2>{{ selected.name || selectedId }}</h2><span v-if="selected.id" class="ex-status" :class="{ 'tl-failed': selected.status === '降级' }"><span class="ex-dot" aria-hidden="true" />{{ selected.status }}</span><a-tag v-if="selected.id">{{ selected.env }}</a-tag><a-tag v-if="selected.id" :color="selected.endpoint.startsWith('database://') ? 'blue' : undefined">{{ selected.endpoint.startsWith('database://') ? '数据库直写' : 'HTTP(S) 接口' }}</a-tag></div>
-        <div class="c-3 ex-detail-meta"><span class="num">{{ selectedId }}</span><template v-if="selected.id"> · {{ selected.category }} · {{ selected.vendor }}</template></div>
-      </div>
-      <a-tabs :active-key="activeTab" class="ex-tabs" @change="changeTab"><a-tab-pane key="overview" tab="基本信息" /><a-tab-pane key="endpoints" tab="系统接口" /><a-tab-pane key="calls" tab="调用记录" /></a-tabs>
-      <div v-if="detailLoading" class="ex-detail-loading"><a-skeleton active :paragraph="{ rows: 7 }" /></div>
-      <div v-else-if="detailError" class="ex-detail-loading"><a-alert type="error" :message="detailError" show-icon><template #action><a-button size="small" @click="loadLinked(selectedId)">重试</a-button></template></a-alert></div>
-      <template v-else-if="selected.id">
-        <div v-if="activeTab === 'overview'" class="ex-overview">
-          <div class="ex-overview-grid">
-            <section class="ex-info-card">
-              <div class="ex-card-head"><h3>基本资料</h3><a-button :disabled="readonly" @click="openEdit(selected.id)">编辑信息</a-button></div>
-              <dl class="ex-facts"><div><dt>系统名称</dt><dd :title="String(selected.name)">{{ selected.name }}</dd></div><div><dt>系统编号</dt><dd class="num" :title="String(selected.id)">{{ selected.id }}</dd></div><div><dt>类别</dt><dd :title="String(selected.category)">{{ selected.category }}</dd></div><div><dt>供应商 / 产品</dt><dd :title="String(selected.vendor)">{{ selected.vendor }}</dd></div><div><dt>运行环境</dt><dd :title="String(selected.env)">{{ selected.env }}</dd></div><div><dt>负责人</dt><dd :title="String(selected.owner || '—')">{{ selected.owner || '—' }}</dd></div></dl>
-            </section>
-            <section class="ex-info-card">
-              <div class="ex-card-head"><h3>连接与认证</h3><a-button v-if="real && !selected.endpoint.startsWith('database://')" :disabled="readonly" @click="openAuthorization">动作授权</a-button><a-button v-if="real && selected.endpoint.startsWith('database://')" :disabled="readonly" @click="databaseBindingOpen = true">数据库写回授权</a-button></div>
-              <dl class="ex-facts ex-facts-wide"><div><dt>系统基础地址</dt><dd class="num" :title="String(selected.endpoint)">{{ selected.endpoint }}</dd></div><div><dt>认证方式</dt><dd :title="String(selected.auth)">{{ selected.auth }}</dd></div><div v-if="selected.auth !== '无需授权'"><dt>凭证说明</dt><dd :title="String(selected.authDetail || '—')">{{ selected.authDetail || '—' }}</dd></div></dl>
-              <p v-if="selected.endpoint.startsWith('database://')" class="ex-note">数据库写回使用独立授权的写账号、固定动作版本和字段映射。</p>
-              <div v-else class="ex-probe-tools"><a-button v-if="real" :disabled="readonly" :loading="probeBusy" @click="openProbe">探测配置</a-button><a-tooltip :title="readonly ? reason : !real ? testUnavailable : undefined"><a-button :disabled="!real || readonly || selected.status === '停用'" :loading="testing" @click="testCall">测试调用</a-button></a-tooltip></div>
-            </section>
-            <section class="ex-info-card">
-              <div class="ex-card-head"><h3>调用策略</h3></div>
-              <dl class="ex-facts"><div><dt>幂等支持</dt><dd :title="String(selected.idempotent ? '支持' : '不支持')">{{ selected.idempotent ? '支持' : '不支持' }}</dd></div><div><dt>幂等键</dt><dd class="num" :title="String(selected.idempotent ? selected.idemKey : '—')">{{ selected.idempotent ? selected.idemKey : '—' }}</dd></div><div><dt>请求超时</dt><dd class="num">{{ selected.timeoutMs / 1000 }} 秒</dd></div><div><dt>限流</dt><dd :title="String(selected.rateLimit || '—')">{{ selected.rateLimit || '—' }}</dd></div><div class="ex-fact-full"><dt>重试策略</dt><dd :title="String(selected.retry || retryText(selected))">{{ selected.retry || retryText(selected) }}</dd></div></dl>
-              <p class="ex-note">结果未知不重试，先核实再对账。</p>
-            </section>
-            <section class="ex-info-card">
-              <div class="ex-card-head"><h3>关联动作</h3><span class="c-3">{{ linked.length }} 个动作</span></div>
-              <div ref="linkedViewport" class="ex-linked"><router-link v-for="a in linked.slice((linkedPage - 1) * linkedSize, linkedPage * linkedSize)" :key="a.id" :title="`${a.name} · ${a.id}`" :to="{ path: '/build/ontology/action-types', query: { action: a.id } }" class="ex-action-link"><span>{{ a.name }}</span><span class="num c-3">{{ a.id }} ↗</span></router-link></div>
-              <p v-if="!linked.length" class="ex-note ex-no-actions">{{ selected.usage?.text || '暂无关联动作类型' }}</p>
-              <AppPagination v-model:page="linkedPage" :size="linkedSize" :total="linked.length" variant="simple" unit="个动作" :empty="false" />
-            </section>
-          </div>
-          <div v-if="real" class="ex-danger-zone"><strong>删除系统</strong><a-tooltip :title="readonly ? reason : deletion.error.value"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除系统</a-button></a-tooltip></div>
-          <a-alert v-if="deletion.error.value" type="error" :message="deletion.error.value" show-icon />
-        </div>
+  <SubPage
+    v-else-if="databaseBindingOpen && selected.id && selected.endpoint.startsWith('database://')"
+    :readonly="true"
+    title="独立源数据库写回授权"
+    :back-label="selected.name || selectedId"
+    @back="databaseBindingOpen = false"
+  >
+    <div class="ex-sub-wrap">
+      <SourceDatabaseBindingModal v-model:open="databaseBindingOpen" inline :system-id="selected.id" />
+    </div>
+  </SubPage>
 
-        <template v-else-if="activeTab === 'endpoints'">
-          <div v-if="selected.endpoint.startsWith('database://')" class="ex-tab-empty"><h3>数据库写回授权</h3><p class="c-3">数据库系统通过授权管理目标对象、动作版本与字段映射；业务更新和幂等回执在同一源事务提交。</p><a-button :disabled="readonly || !real" @click="databaseBindingOpen = true">管理数据库写回授权</a-button></div>
-          <div v-else-if="!real" class="ex-tab-empty"><a-empty description="演示系统暂无可配置的接口目录" /></div>
-          <template v-else>
-            <div class="ex-toolbar"><a-input-search v-model:value="endpointSearch" class="ex-search" placeholder="搜索接口名称、标识或路径" allow-clear @search="searchEndpoints" @change="!endpointSearch && searchEndpoints()" /><a-select v-model:value="endpointPurpose" aria-label="接口用途" class="ex-purpose" :options="[{value:'',label:'全部用途'},{value:'probe',label:'只读探测'},{value:'action',label:'业务执行'}]" /><span class="ex-spacer" /><a-button type="primary" :disabled="readonly || endpointBusy" :loading="endpointBusy && !endpointEdit" @click="editEndpoint()">新建接口</a-button></div>
-            <a-alert v-if="endpointError" type="error" :message="endpointError" show-icon class="ex-alert"><template #action><a-button size="small" @click="loadEndpoints">重试</a-button></template></a-alert>
-            <div ref="endpointViewport" class="ex-table paged-scroll"><a-table size="small" table-layout="fixed" row-key="id" :columns="endpointColumns" :data-source="endpointRows" :loading="endpointLoading" :pagination="false" class="ex-endpoints-table" :locale="{ emptyText: endpointError ? '加载失败，请重试' : endpointKeyword || endpointPurpose ? '没有符合筛选条件的接口' : '暂无接口，可新建只读探测或业务执行接口' }">
-              <template #bodyCell="{ column, record }"><template v-if="column.key === 'name'"><strong class="ex-ell" :title="record.name">{{ record.name }}</strong><div class="num c-3 ex-cell-sub">{{ record.id }}</div></template><a-tag v-else-if="column.key === 'purpose'">{{ record.purpose === 'probe' ? '只读探测' : '业务执行' }}</a-tag><span v-else-if="column.key === 'request'" class="num ex-ell" :title="`${record.method} ${record.path}`">{{ record.method }} {{ record.path }}</span><span v-else-if="column.key === 'linked'" class="ex-ell" :title="endpointActions(record)">{{ endpointActions(record) }}</span><a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" :disabled="readonly || endpointBusy" @click="editEndpoint(record)">配置</a-button></template>
-            </a-table></div>
-            <AppPagination v-model:page="endpointPage" v-model:size="endpointSize" v-model:mode="endpointSizeMode" :total="endpointTotal" :empty="false" unit="个接口" class="ex-pager" />
-          </template>
+  <DetailPage v-else :tab="activeTab" :tabs="detailTabs" :seed="selected.id || selectedId" @update:tab="changeTab">
+    <template #switcher>
+      <EntitySwitcher
+        :active-id="selected.id || selectedId"
+        :current-name="selected.name || selectedId"
+        :current-group="selected.category"
+        :items="switcherItems"
+        search-placeholder="搜索系统名称、类别..."
+        @pick="openSystem"
+        @back-to-list="backToList"
+      >
+        <template #footer>
+          <a-button type="primary" size="small" :disabled="readonly" @click="openEdit('new')">新建外部系统</a-button>
         </template>
+      </EntitySwitcher>
+    </template>
+    <template #status>
+      <template v-if="selected.id">
+        <StatusDot :tone="sysTone(selected.status)" :text="selected.status" />
+        <TypeBadge :text="selected.env" />
+        <TypeBadge :text="selected.endpoint.startsWith('database://') ? '数据库直写' : 'HTTP(S) 接口'" />
+      </template>
+    </template>
+    <template #actions>
+      <template v-if="selected.id">
+        <a-button v-if="real && !selected.endpoint.startsWith('database://')" :disabled="readonly" @click="openAuthorization">动作授权</a-button>
+        <a-button v-else-if="real && selected.endpoint.startsWith('database://')" :disabled="readonly" @click="databaseBindingOpen = true">数据库写回授权</a-button>
+        <a-button v-if="real && !selected.endpoint.startsWith('database://')" :disabled="readonly" :loading="probeBusy" @click="openProbe">探测配置</a-button>
+        <a-tooltip v-if="!selected.endpoint.startsWith('database://')" :title="readonly ? reason : !real ? testUnavailable : undefined">
+          <a-button :disabled="!real || readonly || selected.status === '停用'" :loading="testing" @click="testCall">测试调用</a-button>
+        </a-tooltip>
+        <a-button :disabled="readonly" @click="openEdit(selected.id)">编辑信息</a-button>
+      </template>
+    </template>
+    <template #description>
+      <span class="num">{{ selected.endpoint || selectedId }}</span>
+    </template>
+    <template #meta>
+      <span>编号 <strong class="num">{{ selectedId }}</strong></span>
+      <template v-if="selected.id">
+        <span>类别 <strong>{{ selected.category }}</strong></span>
+        <span>供应商 <strong>{{ selected.vendor }}</strong></span>
+        <span>负责人 <strong>{{ selected.owner || '—' }}</strong></span>
+      </template>
+    </template>
 
-        <template v-else-if="activeTab === 'calls'">
+    <div v-if="detailLoading" class="ex-detail-loading"><a-skeleton active :paragraph="{ rows: 7 }" /></div>
+    <div v-else-if="detailError" class="ex-detail-loading"><a-alert type="error" :message="detailError" show-icon><template #action><a-button size="small" @click="loadLinked(selectedId)">重试</a-button></template></a-alert></div>
+    <template v-else-if="selected.id">
+      <div v-if="activeTab === 'overview'" class="ex-overview">
+        <div class="ex-overview-sections">
+          <section class="ex-section-block">
+            <div class="ex-card-head"><h3>基本资料与连接认证</h3></div>
+            <dl class="ex-facts">
+              <div><dt>系统名称</dt><dd :title="String(selected.name)">{{ selected.name }}</dd></div>
+              <div><dt>系统编号</dt><dd class="num" :title="String(selected.id)">{{ selected.id }}</dd></div>
+              <div><dt>类别</dt><dd :title="String(selected.category)">{{ selected.category }}</dd></div>
+              <div><dt>供应商 / 产品</dt><dd :title="String(selected.vendor)">{{ selected.vendor }}</dd></div>
+              <div><dt>运行环境</dt><dd :title="String(selected.env)">{{ selected.env }}</dd></div>
+              <div><dt>负责人</dt><dd :title="String(selected.owner || '—')">{{ selected.owner || '—' }}</dd></div>
+              <div class="ex-fact-full"><dt>系统基础地址</dt><dd class="num" :title="String(selected.endpoint)">{{ selected.endpoint }}</dd></div>
+              <div><dt>认证方式</dt><dd :title="String(selected.auth)">{{ selected.auth }}</dd></div>
+              <div v-if="selected.auth !== '无需授权'"><dt>凭证说明</dt><dd :title="String(selected.authDetail || '—')">{{ selected.authDetail || '—' }}</dd></div>
+            </dl>
+            <p v-if="selected.endpoint.startsWith('database://')" class="ex-note">数据库写回使用独立授权的写账号、固定动作版本和字段映射。</p>
+          </section>
+
+          <section class="ex-section-block">
+            <div class="ex-card-head"><h3>调用策略</h3><span class="c-3 t-12">结果未知不重试，先核实再对账</span></div>
+            <dl class="ex-facts">
+              <div><dt>幂等支持</dt><dd>{{ selected.idempotent ? '支持' : '不支持' }}</dd></div>
+              <div><dt>幂等键</dt><dd class="num">{{ selected.idempotent ? selected.idemKey : '—' }}</dd></div>
+              <div><dt>请求超时</dt><dd class="num">{{ selected.timeoutMs / 1000 }} 秒</dd></div>
+              <div><dt>限流</dt><dd>{{ selected.rateLimit || '—' }}</dd></div>
+              <div class="ex-fact-full"><dt>重试策略</dt><dd :title="String(selected.retry || retryText(selected))">{{ selected.retry || retryText(selected) }}</dd></div>
+            </dl>
+          </section>
+
+          <section class="ex-section-block">
+            <div class="ex-card-head"><h3>关联动作</h3><span class="c-3 t-12">{{ linked.length }} 个动作</span></div>
+            <div ref="linkedViewport" class="ex-linked">
+              <router-link v-for="a in linked.slice((linkedPage - 1) * linkedSize, linkedPage * linkedSize)" :key="a.id" :title="`${a.name} · ${a.id}`" :to="{ path: '/build/ontology/action-types', query: { action: a.id } }" class="ex-action-link"><span>{{ a.name }}</span><span class="num c-3">{{ a.id }} ↗</span></router-link>
+            </div>
+            <p v-if="!linked.length" class="ex-note ex-no-actions">{{ selected.usage?.text || '暂无关联动作类型' }}</p>
+            <AppPagination v-model:page="linkedPage" :size="linkedSize" :total="linked.length" variant="simple" unit="个动作" :empty="false" />
+          </section>
+        </div>
+        <div v-if="real" class="ex-danger-zone"><strong>删除系统</strong><a-tooltip :title="readonly ? reason : deletion.error.value"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除系统</a-button></a-tooltip></div>
+        <a-alert v-if="deletion.error.value" type="error" :message="deletion.error.value" show-icon />
+      </div>
+
+      <template v-else-if="activeTab === 'endpoints'">
+        <div v-if="selected.endpoint.startsWith('database://')" class="ex-tab-empty"><h3>数据库写回授权</h3><p class="c-3">数据库系统通过授权管理目标对象、动作版本与字段映射；业务更新和幂等回执在同一源事务提交。</p><a-button :disabled="readonly || !real" @click="databaseBindingOpen = true">管理数据库写回授权</a-button></div>
+        <div v-else-if="!real" class="ex-tab-empty"><a-empty description="演示系统暂无可配置的接口目录" /></div>
+        <div v-else class="ex-tab-body">
+          <div class="ex-toolbar"><a-input-search v-model:value="endpointSearch" class="ex-search" placeholder="搜索接口名称、标识或路径" allow-clear @search="searchEndpoints" @change="!endpointSearch && searchEndpoints()" /><a-select v-model:value="endpointPurpose" aria-label="接口用途" class="ex-purpose" :options="[{value:'',label:'全部用途'},{value:'probe',label:'只读探测'},{value:'action',label:'业务执行'}]" /><span class="ex-spacer" /><a-button type="primary" :disabled="readonly || endpointBusy" :loading="endpointBusy && !endpointEdit" @click="editEndpoint()">新建接口</a-button></div>
+          <a-alert v-if="endpointError" type="error" :message="endpointError" show-icon class="ex-alert"><template #action><a-button size="small" @click="loadEndpoints">重试</a-button></template></a-alert>
+          <div ref="endpointViewport" class="ex-table paged-scroll"><a-table size="small" table-layout="fixed" row-key="id" :columns="endpointColumns" :data-source="endpointRows" :loading="endpointLoading" :pagination="false" class="ex-endpoints-table" :locale="{ emptyText: endpointError ? '加载失败，请重试' : endpointKeyword || endpointPurpose ? '没有符合筛选条件的接口' : '暂无接口，可新建只读探测或业务执行接口' }">
+            <template #bodyCell="{ column, record }"><template v-if="column.key === 'name'"><strong class="ex-ell" :title="record.name">{{ record.name }}</strong><div class="num c-3 ex-cell-sub">{{ record.id }}</div></template><a-tag v-else-if="column.key === 'purpose'">{{ record.purpose === 'probe' ? '只读探测' : '业务执行' }}</a-tag><span v-else-if="column.key === 'request'" class="num ex-ell" :title="`${record.method} ${record.path}`">{{ record.method }} {{ record.path }}</span><span v-else-if="column.key === 'linked'" class="ex-ell" :title="endpointActions(record)">{{ endpointActions(record) }}</span><a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" :disabled="readonly || endpointBusy" @click="editEndpoint(record)">配置</a-button></template>
+          </a-table></div>
+          <AppPagination v-model:page="endpointPage" v-model:size="endpointSize" v-model:mode="endpointSizeMode" :total="endpointTotal" :empty="false" unit="个接口" class="ex-pager" />
+        </div>
+      </template>
+
+      <template v-else-if="activeTab === 'calls'">
+        <div class="ex-tab-body">
           <div class="ex-toolbar"><span class="c-2">调用结果</span><a-radio-group v-model:value="result" button-style="solid"><a-radio-button v-for="k in ['全部', '成功', '失败', '结果未知']" :key="k" :value="k">{{ k }}</a-radio-button></a-radio-group><span class="ex-spacer" /><a-button :loading="callsLoading" @click="loadCalls">刷新</a-button></div>
           <a-alert v-if="callsError" type="error" :message="callsError" show-icon class="ex-alert"><template #action><a-button size="small" @click="loadCalls">重试</a-button></template></a-alert>
           <div ref="callsViewport" class="ex-table paged-scroll"><a-table size="small" table-layout="fixed" row-key="id" :columns="cols" :loading="callsLoading" :data-source="paged.items" :pagination="false" class="ex-calls-table" :locale="{ emptyText: callsError ? '加载失败，请重试' : result === '全部' ? '暂无调用记录' : '暂无该结果的调用记录' }">
             <template #bodyCell="{ column, record }"><span v-if="column.key === 'time'" class="num ex-ell" :title="record.time">{{ record.time }}</span><span v-else-if="column.key === 'target'" class="num ex-ell" :title="record.target">{{ record.target }}</span><span v-else-if="column.key === 'idemKey'" class="num c-3 ex-ell" :title="record.idemKey">{{ record.idemKey ?? EMPTY }}</span><span v-else-if="column.key === 'ms'" class="num">{{ record.ms }} ms</span><span v-else-if="column.key === 'attempt'" class="num c-2">{{ record.attempt }}</span><span v-else-if="column.key === 'http'" class="num" :class="record.http && record.http !== 200 ? 'tl-failed' : ''">{{ record.http ?? EMPTY }}</span><a-tooltip v-else-if="column.key === 'actor'" :title="record.actor" placement="topLeft"><span class="ex-ell">{{ record.actor }}</span></a-tooltip><span v-else-if="column.key === 'result'" class="ex-res" :class="tl(record.result)"><QuestionCircleOutlined v-if="record.result === '结果未知'" /><span v-else class="ex-dot" aria-hidden="true" />{{ resultText(record.result) }}</span><a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" @click="openCall(record.id)">详情</a-button></template>
           </a-table></div>
           <AppPagination v-model:page="page" v-model:size="callsSize" v-model:mode="callsSizeMode" :total="callTotal" :empty="false" unit="次调用" class="ex-pager" />
-        </template>
+        </div>
       </template>
-      <a-empty v-else description="未找到该外部系统" class="ex-tab-empty" />
-    </section>
-  </div>
+    </template>
+    <a-empty v-else description="未找到该外部系统" class="ex-tab-empty" />
+  </DetailPage>
 
   <a-drawer :open="!!selectedId && !!q('call')" :width="'min(560px, 100vw)'" :title="`调用详情 · ${q('call')}`" @close="closeCall">
     <a-skeleton v-if="callLoading" active />
@@ -634,7 +733,7 @@ const deletion = useDefinitionDelete('external', {
     </template>
   </a-drawer>
 
-  <a-drawer :open="!!editKey" :width="'min(640px, 100vw)'" :title="editing ? `编辑外部系统 · ${editing.name}` : '新建外部系统'" :closable="!savingEdit" :mask-closable="!savingEdit" :keyboard="!savingEdit" @close="closeEdit">
+  <a-drawer :open="!!editKey" :width="'min(560px, 100vw)'" :title="editing ? `编辑外部系统 · ${editing.name}` : '新建外部系统'" :closable="!savingEdit" :mask-closable="!savingEdit" :keyboard="!savingEdit" @close="closeEdit">
     <a-form layout="vertical" class="ex-form" :disabled="readonly || savingEdit">
       <h3 class="ui-form-section">基本信息</h3>
       <div class="ex-row">
@@ -696,71 +795,50 @@ const deletion = useDefinitionDelete('external', {
       <div v-for="a in authorization.actions" :key="a.id" class="ex-auth-row">
         <a-checkbox :checked="authorization.selected.some(s => s.id === a.id)" @change="toggleAuthorization(a, $event.target.checked)">{{ a.name }} · {{ a.id }} · {{ a.version }}</a-checkbox>
         <template v-if="authorization.selected.some(s => s.id === a.id && s.version !== a.version)"><span>已授权 {{ authorization.selected.find(s => s.id === a.id)?.version }}，版本已过期</span><a-button size="small" @click="renewAuthorization(a)">更新授权至 {{ a.version }}</a-button></template>
-        <a-select v-if="authorization.selected.find(s => s.id === a.id)" :value="authorization.selected.find(s => s.id === a.id)?.path" :options="authorization.paths.map(path => ({ label: path, value: path }))" class="ex-auth-select" @change="(path: string) => { const row = authorization!.selected.find(s => s.id === a.id); if (row) row.path = path; }" />
+        <a-select v-if="authorization.selected.find(s => s.id === a.id)" :value="authorization.selected.find(s => s.id === a.id)?.path" :options="authorization.paths.map(path => ({ label: path, value: path }))" class="ex-auth-select" @change="setAuthPath(a.id, $event)" />
       </div>
       <p v-if="authorization.selected.some(s => !authorization!.actions.some(a => a.id === s.id))">部分原授权的动作已不再发布，保存时将移除。</p>
     </a-form>
   </a-modal>
-  <SourceDatabaseBindingModal v-if="selected.id && selected.endpoint.startsWith('database://')" v-model:open="databaseBindingOpen" :system-id="selected.id" />
 </template>
 
 <style scoped>
-.ex { flex: 1; min-height: 0; min-width: 0; display: flex; }
-.ex-list, .ex-detail { flex: 1; min-width: 0; overflow: hidden; }
-.ex h2, .ex h3, .ex p { margin: 0; }
-.ex h2 { font-size: var(--font-page); font-weight: var(--fw-strong); line-height: 26px; color: var(--g10); }
-.ex h3 { font-size: var(--font-section); font-weight: var(--fw-strong); line-height: 22px; }
-.ex-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--detail-header-padding); flex: none; }
-.ex-search { width: 340px; max-width: 100%; flex: 0 1 340px; }
+.ex-search { width: 320px; max-width: 100%; }
+.ex-cat-inner { height: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ex-sub-wrap { max-width: 1040px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
 .ex-name { height: auto; padding: 0; text-align: left; max-width: 100%; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-strong); }
 .ex-row-link { height: auto; padding: 0; }
 .ex-cell-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-12); line-height: 18px; margin-top: 4px; }
 .ex-cell-id { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-proto-tag { flex: none; margin: 0; font-size: var(--fs-12); line-height: 18px; padding-inline: 5px; }
 .ex-auth-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .ex-auth-select { min-width: 200px; flex: 1; }
-.ex-status { display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; font-size: var(--fs-14); color: var(--g8); }
-.ex-status.tl-failed { color: var(--error); }
-.ex-table { flex: 1; min-height: 0; min-width: 0; padding: 0 var(--space-5); }
-.ex-table :deep(.ant-table-thead > tr > th) { font-size: var(--fs-12); font-weight: var(--fw-strong); color: var(--g8); background: var(--g2); }
-.ex-table :deep(.ant-table-tbody > tr > td) { font-size: var(--fs-14); }
+.ex-table { flex: 1; min-height: 0; min-width: 0; }
 .ex-systems-table :deep(.ant-table-placeholder .ant-table-cell) { color: var(--g9); }
-/* Keep pagination clear of the fixed build-assistant launcher. */
-.ex-pager { flex: none; padding: var(--space-2) var(--space-5); border-top: var(--border); }
-.ex-alert { margin: 0 var(--space-5) var(--space-4); flex: none; }
-.ex-detail-head { flex: none; padding: var(--space-4) var(--space-5) 0; }
-.ex-back { padding: 0; margin-bottom: var(--space-2); height: 24px; color: var(--g8); }
-.ex-title { display: flex; align-items: center; gap: 14px; min-width: 0; flex-wrap: wrap; }
-.ex-title h2 { overflow-wrap: anywhere; }
-.ex-title :deep(.ant-tag) { margin: 0; }
-.ex-detail-meta { margin-top: 7px; font-size: var(--fs-12); line-height: 20px; overflow-wrap: anywhere; }
-.ex-tabs { flex: none; padding: 0 var(--detail-inline-padding); margin-top: var(--space-3); }
-.ex-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.ex-tabs :deep(.ant-tabs-content-holder) { display: none; }
+.ex-pager { flex: none; padding: var(--space-2) var(--space-5); border-top: 1px solid var(--divider-subtle); }
+.ex-alert { margin: 12px 24px 0; flex: none; }
 .ex-detail-loading { padding: var(--detail-body-padding); overflow: auto; }
-.ex-overview { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; padding: var(--detail-body-padding); background: var(--g2); }
-.ex-overview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: var(--space-3); flex: 1; min-height: 0; }
-.ex-info-card { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--g1); border: var(--border); border-radius: var(--radius); padding: var(--space-3); }
-.ex-card-head { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; min-height: 32px; margin-bottom: var(--space-3); }
-.ex-card-head > h3 { flex: 1; min-width: 0; }
-.ex-card-head > :deep(.ant-btn) { flex: none; }
-.ex-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; }
-.ex-facts > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--space-2); align-items: baseline; min-width: 0; }
-.ex-facts dt { color: var(--g8); font-size: var(--font-caption); line-height: 20px; }
-.ex-facts dd { margin: 0; color: var(--g10); font-size: var(--font-body); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-facts-wide, .ex-facts .ex-fact-full { grid-column: 1 / -1; }
-.ex-facts-wide { grid-template-columns: minmax(0, 1fr); }
-.ex-probe-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: var(--space-3); padding-top: var(--space-2); border-top: var(--border); }
-.ex p.ex-note { color: var(--g8); font-size: var(--font-caption); line-height: 20px; margin-top: var(--space-3); }
-.ex p.ex-no-actions { padding: 16px 0 24px; margin-top: 0; }
-.ex-linked { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 0; }
-.ex-action-link { display: flex; flex: none; justify-content: space-between; align-items: center; gap: 16px; min-height: 38px; padding: 8px 0; border-bottom: var(--border); font-size: var(--fs-14); }
+.ex-overview { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; padding: 18px 24px 28px; overflow-y: auto; gap: 20px; }
+.ex-overview-sections { display: flex; flex-direction: column; gap: 20px; max-width: 960px; }
+.ex-section-block { padding-bottom: 18px; border-bottom: 1px solid var(--divider-subtle); }
+.ex-section-block:last-child { border-bottom: 0; padding-bottom: 0; }
+.ex-card-head { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.ex-card-head > h3 { margin: 0; font-size: var(--font-section); font-weight: 600; color: var(--text-1); }
+.ex-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; margin: 0; }
+.ex-facts > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: baseline; min-width: 0; }
+.ex-facts dt { color: var(--text-3); font-size: var(--font-caption); line-height: 20px; }
+.ex-facts dd { margin: 0; color: var(--text-1); font-size: var(--font-body); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-facts .ex-fact-full { grid-column: 1 / -1; }
+p.ex-note { color: var(--text-3); font-size: var(--font-caption); line-height: 20px; margin: 10px 0 0; }
+p.ex-no-actions { padding: 12px 0; margin: 0; }
+.ex-linked { display: flex; flex-direction: column; min-height: 0; }
+.ex-action-link { display: flex; flex: none; justify-content: space-between; align-items: center; gap: 16px; min-height: 36px; padding: 6px 0; border-bottom: 1px solid var(--divider-subtle); font-size: var(--fs-14); }
 .ex-action-link:last-child { border-bottom: 0; }
 .ex-action-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-action-link > span + span { flex: none; font-size: var(--fs-12); }
-.ex-danger-zone { display: flex; flex: none; justify-content: space-between; align-items: center; gap: var(--space-4); margin-top: var(--space-3); padding: var(--space-3); border: var(--border); border-radius: var(--radius); background: var(--g1); font-size: var(--font-body); }
-.ex-overview > :deep(.ant-alert) { margin-top: 16px; }
-.ex-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-5); }
+.ex-danger-zone { display: flex; flex: none; justify-content: space-between; align-items: center; gap: var(--space-4); max-width: 960px; padding-top: 12px; border-top: 1px solid var(--divider-subtle); font-size: var(--font-body); }
+.ex-tab-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ex-tab-body > .ex-table { padding: 0 24px; }
+.ex-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: 14px 24px; }
 .ex-purpose { width: 140px; }
 .ex-spacer { flex: 1; }
 .ex-tab-empty { flex: 1; overflow: auto; padding: var(--detail-body-padding); }
@@ -786,7 +864,6 @@ const deletion = useDefinitionDelete('external', {
 .ex-form :deep(.ant-form-item) { margin-bottom: var(--space-4); }
 .ex-section { padding-top: 20px; border-top: var(--border); }
 @media (max-width: 1050px) {
-  .ex-section-head { flex-wrap: wrap; gap: 16px; }
-  .ex-section-head .ex-search { flex: 1 1 300px; }
+  .ex-facts { grid-template-columns: 1fr; }
 }
 </style>

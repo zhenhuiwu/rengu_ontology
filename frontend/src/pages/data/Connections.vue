@@ -10,9 +10,15 @@ import { computed, reactive, ref, watch, onScopeDispose } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
+import CatalogPage from '@/components/layout/CatalogPage.vue';
+import DetailPage from '@/components/layout/DetailPage.vue';
+import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
+import SubPage from '@/components/layout/SubPage.vue';
+import StatusDot, { type StatusTone } from '@/components/StatusDot.vue';
+import TypeBadge from '@/components/TypeBadge.vue';
+import Disclosure from '@/components/Disclosure.vue';
 import { fitColumns } from '@/tableColumns';
 import { formatDateTime } from '@/utils/dateTime';
-import InfoTip from '@/components/InfoTip.vue';
 import ObjectMappingModal from '@/pages/ontology/parts/ObjectMappingModal.vue';
 import GovernedBindingModal from './GovernedBindingModal.vue';
 import MirrorHistoryDrawer from './MirrorHistoryDrawer.vue';
@@ -132,10 +138,50 @@ const tab = computed<string>({
 watch([() => selected.value?.id, () => q('tab'), metadataReady], () => {
   if (selected.value && metadataReady.value && q('tab') && tab.value !== q('tab')) void setQuery({ tab: undefined });
 });
-const select = (id: string) => setQuery({ ds: id });
+const select = (id: string) => setQuery({ ds: id, mode: undefined });
+const listMode = computed(() => q('mode') === 'list');
+const openFromCatalog = (id: string) => guard(() => setQuery({ ds: id, mode: undefined }));
+function closeCdcSub() {
+  if (cdcEventMappingOpen.value) { cdcEventMappingOpen.value = false; return; }
+  cdcDetail.value = '';
+  cdcSqlOpen.value = false;
+}
 
-const statusBadge = (s: DsStatus) => (s === '异常' ? 'error' : 'default');
+const connTone = (d: Datasource): StatusTone => unavailableType(d.type) ? 'draft' : d.status === '异常' ? 'error' : d.status === '正常' ? 'normal' : 'warning';
+const tableRowKey = (r: { schema: string; name: string }) => `${r.schema}.${r.name}`;
 const typeShort: Record<DsType, string> = { PostgreSQL: 'PG', '达梦 DM8': 'DM8', '人大金仓 KingbaseES': 'KES', MySQL: 'MySQL', ERP: 'ERP', Elasticsearch: 'ES' };
+const shortTypeLabel = (t: DsType) => typeShort[t] || t;
+const switcherItems = computed<EntitySwitcherItem[]>(() =>
+  list.value.map((d) => ({
+    id: d.id,
+    name: d.name,
+    group: d.type,
+    countText: d.host,
+    statusText: unavailableType(d.type) ? '未支持' : d.status,
+    statusTone: connTone(d),
+  })),
+);
+const detailTabs = computed(() => {
+  if (!selected.value) return [];
+  const items = [{ key: 'params', label: '连接参数' }];
+  if (supportsType(selected.value.type)) items.push({ key: 'tables', label: nativeSource.value ? '索引' : '库表' });
+  if (real.value && supportsType(selected.value.type) && ['达梦 DM8', 'MySQL'].includes(selected.value.type)) {
+    items.push({ key: 'sync', label: '同步计划' });
+  }
+  return items;
+});
+const catalogCols = fitColumns([
+  { title: '数据源名称', key: 'name', width: 210, ellipsis: true },
+  { title: '类型', key: 'type', width: 140, ellipsis: true },
+  { title: '主机与数据库', key: 'addr', width: 240, ellipsis: true },
+  { title: '映射对象', key: 'objects', width: 190, ellipsis: true },
+  { title: '负责人', dataIndex: 'owner', key: 'owner', width: 96, ellipsis: true },
+  { title: '最近测试', key: 'lastTest', width: 180, ellipsis: true },
+  { title: '状态', key: 'status', width: 100 },
+]);
+const catalogRowProps = (d: Datasource) => ({
+  onClick: () => { void openFromCatalog(d.id); },
+});
 const nativeSource = computed(() => selected.value?.type === 'Elasticsearch');
 const externalType = computed(() => ['达梦 DM8', 'MySQL', 'Elasticsearch'].includes(selected.value?.type ?? ''));
 
@@ -619,62 +665,206 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-tooltip :title="reason">
-      <a-button type="primary" :disabled="readonly || !metadataReady || !supportedTypes.length" @click="openForm('new')">新建连接</a-button>
-    </a-tooltip>
+    <a-space>
+      <a-button @click="setQuery({ mode: listMode ? undefined : 'list' })">
+        {{ listMode ? (selected ? '返回详情' : '数据连接') : `全部连接（${real ? listTotal : filtered.length}）` }}
+      </a-button>
+      <a-tooltip :title="reason">
+        <a-button type="primary" :disabled="readonly || !metadataReady || !supportedTypes.length" @click="openForm('new')">新建连接</a-button>
+      </a-tooltip>
+    </a-space>
   </Teleport>
-  <a-alert v-if="metaError" type="warning" message="连接类型暂时无法加载" :description="metaError" show-icon><template #action><a-button size="small" :loading="metaLoading" @click="loadConnectorMeta">重新加载</a-button></template></a-alert>
-  <div class="cn">
-    <!-- 左：数据源列表 -->
-    <div class="panel cn-list side-list side-list-wide">
-      <div class="panel-head">
-        <span class="t-16 fw-600">数据源</span>
-        <span class="t-12 c-3">{{ list.filter((d) => d.status === '异常' || unavailableType(d.type)).length }} 个需处理</span>
-      </div>
-      <div class="cn-filter">
-        <a-select v-model:value="type" size="small" class="cn-w140" :options="['全部', ...supportedTypes].map((v) => ({ value: v, label: v === '全部' ? '全部类型' : v }))" />
-        <a-input-search v-model:value="kw" size="small" placeholder="名称 / 主机 / 库名或索引" />
-      </div>
-      <div class="cn-items side-list-items">
-        <button
-          v-for="d in listPaged.items" :key="d.id" type="button" class="cn-item side-list-item" :class="{ on: selected?.id === d.id, active: selected?.id === d.id }"
-          @click="onSelect(d.id)"
-        >
-          <span class="cn-item-l1 side-list-row" :title="`${d.name}（${d.type}）· 负责人 ${d.owner} · 最近测试 ${d.lastTest ? d.lastTest.time : '未测试'}`">
-            <span class="cn-type t-12">{{ typeShort[d.type] }}</span>
-            <span class="t-14 cn-ellip side-list-name">{{ d.name }}</span>
-            <a-badge :status="unavailableType(d.type) ? 'default' : statusBadge(d.status)" :text="unavailableType(d.type) ? '未支持' : d.status" class="cn-badge" />
-          </span>
-        </button>
-      </div>
-      <div class="side-list-foot"><AppPagination v-model:page="listPage" variant="simple" :total="real ? listTotal : filtered.length" :size="LIST_SIZE" unit="个" :empty="!!selected" /></div>
-    </div>
+  <a-alert v-if="metaError" type="warning" message="连接类型暂时无法加载" :description="metaError" show-icon class="cn-top-alert"><template #action><a-button size="small" :loading="metaLoading" @click="loadConnectorMeta">重新加载</a-button></template></a-alert>
 
-    <!-- 右：详情 -->
-    <div v-if="selected" class="panel cn-detail">
-      <div class="cn-head">
-        <div class="cn-title">
-          <span class="t-20 fw-600 c-1 cn-ellip" :title="selected.name">{{ selected.name }}</span>
-          <a-tag>{{ selected.type }}</a-tag>
-          <a-badge :status="unavailableType(selected.type) ? 'default' : statusBadge(selected.status)" :text="unavailableType(selected.type) ? '当前未支持' : selected.status" />
-          <span v-if="selected.lastTest && !unavailableType(selected.type)" class="t-14 cn-ellip" :class="selected.lastTest.ok ? 'c-2' : 'tl-failed'" :title="selected.lastTest.ok ? '' : selected.lastTest.msg">
-            最近测试 <span class="num">{{ selected.lastTest.time }}</span> · {{ selected.lastTest.ok ? `成功，${selected.lastTest.ms} ms` : selected.lastTest.msg }}
-          </span>
-          <span v-else-if="!unavailableType(selected.type)" class="t-14 c-2">尚未测试连接</span>
-          <InfoTip :text="`${selected.id} · 负责人 ${selected.owner} · 创建于 ${selected.createdAt} · 映射对象类型 ${selected.objectTypes.length ? selected.objectTypes.join('、') : EMPTY}${selected.note ? '。' + selected.note : ''}`" />
+  <CatalogPage v-if="listMode" title="数据连接">
+    <template #filters>
+      <a-select v-model:value="type" class="cn-w160" :options="['全部', ...supportedTypes].map((v) => ({ value: v, label: v === '全部' ? '全部类型' : v }))" />
+      <a-input-search v-model:value="kw" placeholder="名称 / 主机 / 库名或索引" allow-clear class="cn-w240" />
+    </template>
+    <a-table
+      size="small"
+      row-key="id"
+      :columns="catalogCols"
+      :data-source="listPaged.items"
+      :loading="listLoading"
+      :pagination="false"
+      :custom-row="catalogRowProps"
+      table-layout="fixed"
+      class="cn-catalog-table"
+    >
+      <template #bodyCell="{ column, record }">
+        <div v-if="column.key === 'name'" class="cn-cat-name">
+          <strong class="cn-ellip" :title="record.name">{{ record.name }}</strong>
+          <small class="num cn-cat-id">{{ record.id }}</small>
         </div>
-        <a-space>
-          <a-tooltip :title="readonly ? reason : !real ? '真实连接测试未启用' : !metadataReady ? '请先加载连接类型' : !supportsType(selected.type) ? '当前类型不提供连接测试' : ''"><a-button :disabled="readonly || !real || !supportsType(selected.type)" :loading="testing" @click="testConn(selected)">测试连接</a-button></a-tooltip>
-          <a-tooltip :title="reason"><a-button :disabled="readonly" @click="openForm('edit')">编辑</a-button></a-tooltip>
-          <a-tooltip :title="reason"><a-button danger :disabled="readonly" @click="remove(selected)">删除</a-button></a-tooltip>
-        </a-space>
-      </div>
+        <span v-else-if="column.key === 'type'" class="cn-cat-type">
+          <TypeBadge :text="shortTypeLabel(record.type)" />
+          <span class="cn-ellip">{{ record.type }}</span>
+        </span>
+        <span v-else-if="column.key === 'addr'" class="num cn-ellip" :title="`${record.host}:${record.port} / ${record.database}`">{{ record.host }}:{{ record.port }} / {{ record.database }}</span>
+        <span v-else-if="column.key === 'objects'" class="cn-ellip" :title="record.objectTypes.join('、')">{{ record.objectTypes.length ? `${record.objectTypes.length} 个（${record.objectTypes.slice(0, 2).join('、')}${record.objectTypes.length > 2 ? '…' : ''}）` : '暂未映射' }}</span>
+        <span v-else-if="column.key === 'lastTest'" class="num cn-ellip" :class="record.lastTest && !record.lastTest.ok ? 'tl-failed' : ''">
+          {{ record.lastTest ? `${record.lastTest.time} · ${record.lastTest.ok ? `${record.lastTest.ms} ms` : '失败'}` : '尚未测试' }}
+        </span>
+        <StatusDot v-else-if="column.key === 'status'" :tone="connTone(record)" :text="unavailableType(record.type) ? '未支持' : record.status" />
+      </template>
+    </a-table>
+    <template #footer>
+      <AppPagination v-model:page="listPage" variant="full" :total="real ? listTotal : filtered.length" :size="LIST_SIZE" unit="个" :empty="false" />
+    </template>
+  </CatalogPage>
+
+  <SubPage
+    v-else-if="governedOpen && governedObject"
+    :readonly="true"
+    :title="externalType ? '配置外部只读绑定' : '受控读取与对象组合'"
+    :back-label="selected?.name || '数据连接'"
+    @back="governedOpen = false"
+  >
+    <div class="cn-sub-wrap">
+      <ExternalReadBindingModal v-if="externalType" v-model:open="governedOpen" inline :object-id="governedObject" :datasource-type="selected?.type" @saved="onBindingSaved" />
+      <GovernedBindingModal v-else v-model:open="governedOpen" inline :object-id="governedObject" @saved="loadTables()" />
+    </div>
+  </SubPage>
+
+  <SubPage
+    v-else-if="mirrorHistory"
+    :readonly="true"
+    :title="dataHistoryOpen ? `历史数据 · ${mirrorHistory}` : `数据同步运行记录 · ${mirrorHistory}`"
+    :back-label="dataHistoryOpen ? '返回运行记录' : (selected?.name || '数据连接')"
+    @back="dataHistoryOpen ? (dataHistoryOpen = false) : (mirrorHistory = '')"
+  >
+    <template v-if="!dataHistoryOpen" #actions>
+      <a-button @click="dataHistoryOpen = true">历史数据</a-button>
+    </template>
+    <div class="cn-sub-wrap">
+      <MirrorHistoryDrawer
+        v-if="dataHistoryOpen"
+        :open="true"
+        inline
+        :object-code="mirrorHistory"
+        :readonly="readonly || effectiveRole() !== 'owner'"
+        @update:open="dataHistoryOpen = $event"
+      />
+      <template v-else>
+        <a-descriptions v-if="mirrorHistoryState" :column="2" size="small" class="cn-mirror-details">
+          <a-descriptions-item label="当前状态">{{ mirrorText(mirrorHistoryState) }}</a-descriptions-item><a-descriptions-item label="已处理 / 当前镜像">{{ fmtInt(mirrorHistoryState.processed) }} / {{ fmtInt(mirrorHistoryState.currentStored) }} 行</a-descriptions-item>
+          <a-descriptions-item label="源数据核验">{{ mirrorTime(mirrorHistoryState.dataCheckedAt) }}</a-descriptions-item><a-descriptions-item label="镜像数据写入">{{ mirrorTime(mirrorHistoryState.dataUpdatedAt) }}</a-descriptions-item>
+          <a-descriptions-item label="状态更新时间">{{ mirrorTime(mirrorHistoryState.updatedAt) }}</a-descriptions-item><a-descriptions-item label="最近任务结束">{{ mirrorTime(mirrorHistoryState.lastFinishedAt) }}</a-descriptions-item>
+          <a-descriptions-item label="删除核对">{{ mirrorHistoryState.complete && mirrorHistoryState.deletionsAligned === true ? '已完成' : '待完整同步' }}</a-descriptions-item><a-descriptions-item label="完整扫描发布">{{ mirrorTime(mirrorHistoryState.dataPublishedAt) }}</a-descriptions-item>
+          <a-descriptions-item label="任务 / 每批行数">{{ mirrorHistoryState.runId ?? EMPTY }} / {{ mirrorHistoryState.batchSize ?? EMPTY }}</a-descriptions-item><a-descriptions-item label="含旧配置保留行">{{ fmtInt(mirrorHistoryState.totalStored) }} 行</a-descriptions-item>
+          <a-descriptions-item label="源配置版本" :span="2"><span class="num">{{ mirrorHistoryState.sourceFingerprint ?? EMPTY }}</span></a-descriptions-item><a-descriptions-item label="源结构版本" :span="2"><span class="num">{{ mirrorHistoryState.structureFingerprint ?? EMPTY }}</span></a-descriptions-item>
+        </a-descriptions>
+        <a-table size="small" :loading="mirrorHistoryBusy" row-key="id" :data-source="mirrorHistoryRows" :pagination="false" table-layout="fixed" :columns="[{title:'来源',key:'trigger',width:110},{title:'状态',dataIndex:'status',key:'status',width:110},{title:'开始',dataIndex:'startedAt',key:'startedAt',width:170,ellipsis:true},{title:'读取 / 写入',key:'counts',width:120},{title:'结果',key:'result'}]">
+          <template #bodyCell="{column,record}"><span v-if="column.key === 'trigger'">{{ record.trigger === 'cdc_snapshot' ? 'CDC 初始同步' : record.trigger === 'scheduled' ? '定时' : '手动' }}</span><span v-else-if="column.key === 'status'">{{ record.status === 'succeeded' && !record.complete ? '未完成' : runLabels[record.status] || record.status }}</span><span v-else-if="column.key === 'startedAt'" class="num" :title="record.startedAt || undefined">{{ mirrorTime(record.startedAt) }}</span><span v-else-if="column.key === 'counts'">{{ record.readCount }} / {{ record.writeCount }}</span><span v-else-if="column.key === 'result'">{{ record.error || (record.complete ? '本轮扫描完成' : '尚未完整同步') }}</span></template>
+        </a-table>
+        <AppPagination v-model:page="mirrorHistoryPage" variant="simple" :total="mirrorHistoryTotal" :size="10" unit="次" />
+      </template>
+    </div>
+  </SubPage>
+
+  <SubPage
+    v-else-if="cdcDetail"
+    :readonly="true"
+    :title="cdcEventMappingOpen ? `CDC 行事实 → 事件映射 · ${cdcObject?.name || cdcDetail}` : (cdcCurrent?.supported ? (cdcBinlog ? 'MySQL binlog CDC' : '事务触发器 CDC') : 'CDC 能力状态')"
+    :back-label="cdcEventMappingOpen ? '返回 CDC 状态' : (selected?.name || '数据连接')"
+    @back="closeCdcSub"
+  >
+    <div class="cn-sub-wrap">
+      <CdcEventMappingModal v-if="cdcEventMappingOpen && cdcCurrent?.version" v-model:open="cdcEventMappingOpen" inline :object-id="cdcDetail" :version="cdcCurrent.version" :paused="!cdcCurrent.enabled" />
+      <template v-else>
+        <p class="cn-cdc-source">{{ cdcObject?.name }} · {{ cdcDetail }}</p>
+        <a-alert v-if="cdcErrors[cdcDetail]" type="error" :message="cdcErrors[cdcDetail]" show-icon />
+        <template v-if="cdcCurrent">
+          <p v-if="cdcBinlog" class="t-12">只消费已COMMIT的ROW/FULL行镜像；首次一致快照交叠回放到栅栏后发布。日志断档或DDL变化将停止并要求重建基线。</p>
+          <a-form-item v-if="cdcBinlog && cdcCurrent.supported" label="此订阅独有的复制 server-id" extra="须不同于源服务器及其他复制客户端，不能复用其他订阅的server-id"><a-input-number v-model:value="mysqlServerId" :min="1" :max="4294967295" :precision="0" :disabled="!!cdcBusy || cdcCurrent.enabled" /></a-form-item>
+          <p v-if="cdcCurrent.supported && selected?.sync.mode !== '实时（CDC）'" class="t-12">启用前，请先编辑数据源，将同步方式保存为“实时（CDC）”；保存不会自动安装或启用任何对象。</p>
+          <a-alert v-if="cdcCurrent.supported && cdcCurrent.migrationRequired" type="warning" message="CDC 数据库尚未完成 0049 升级，请联系管理员应用迁移后刷新；无需清库或解除绑定。" show-icon />
+          <a-alert v-else-if="cdcCurrent.error" type="error" :message="cdcCurrent.error" show-icon />
+          <p v-if="cdcCurrent.recoveryAction" class="t-12">{{ cdcRecovery[cdcCurrent.recoveryAction] }}</p>
+          <a-descriptions :column="2" size="small" class="cn-mirror-details">
+            <a-descriptions-item label="状态">{{ cdcPhase[cdcCurrent.phase] || cdcCurrent.phase }}</a-descriptions-item><a-descriptions-item label="采集服务">{{ cdcCurrent.workerActive ? '运行中' : '未运行' }}</a-descriptions-item>
+            <a-descriptions-item label="待处理变更">{{ cdcCurrent.pendingCount ?? '未测得' }}</a-descriptions-item><a-descriptions-item label="最近应用">{{ mirrorTime(cdcCurrent.lastAppliedAt) }}</a-descriptions-item>
+            <a-descriptions-item label="最早待处理时长">{{ cdcCurrent.sourcePendingAgeSeconds == null ? '未测得' : `${Math.ceil(cdcCurrent.sourcePendingAgeSeconds)} 秒` }}</a-descriptions-item><a-descriptions-item label="最近源触发时间">{{ mirrorTime(cdcCurrent.lastSourceEventAt) }}</a-descriptions-item>
+            <a-descriptions-item label="采集心跳">{{ mirrorTime(cdcCurrent.heartbeatAt) }}</a-descriptions-item><a-descriptions-item label="最近观测">{{ mirrorTime(cdcCurrent.lastObservedAt) }}</a-descriptions-item>
+            <a-descriptions-item label="捕获代次">{{ cdcCurrent.sourceGeneration || EMPTY }}</a-descriptions-item><a-descriptions-item label="待确认应用">{{ cdcCurrent.pendingAckCount ?? EMPTY }}</a-descriptions-item>
+            <a-descriptions-item label="变更历史">{{ cdcCurrent.rowImagesAvailable ? '逐次授权字段前后值' : '当前状态观测' }}</a-descriptions-item><a-descriptions-item v-if="!cdcBinlog" label="捕获协议">{{ cdcCurrent.captureSchemaVersion ? `v${cdcCurrent.captureSchemaVersion}` : '尚未安装' }}</a-descriptions-item>
+          </a-descriptions>
+          <p v-if="cdcCurrent.phase === 'paused'" class="t-12 c-3">{{ cdcBinlog ? '已暂停消费并保留binlog提交位置；若日志已清理，恢复时会要求重新建立基线。' : '已暂停增量消费，源端触发器仍捕获变更；恢复后继续处理积压。' }}</p>
+          <p v-if="cdcCurrent.restartRequired" class="t-12">绑定或源结构已变化，请核对读取授权与源表，重新预览并确认安装后，再重新初始化。</p>
+          <div v-if="cdcCurrent.supported" class="cn-cdc-actions">
+            <a-button :loading="cdcBusy === 'probe'" :disabled="!!cdcBusy || cdcCurrent.migrationRequired" @click="cdcAction('probe')">检测 CDC 能力</a-button>
+            <a-button v-if="cdcCurrent.rowImagesAvailable && cdcCurrent.installed" :disabled="!!cdcBusy || !cdcCurrent.version" @click="cdcEventMappingOpen = true">行事实事件映射</a-button>
+            <a-button :loading="cdcBusy === 'plan'" :disabled="readonly || !!cdcBusy || cdcCurrent.migrationRequired || cdcProbes[cdcDetail]?.supported !== true || (cdcBinlog && cdcCurrent.enabled)" @click="cdcAction('plan')">{{ cdcBinlog ? '预览订阅配置' : cdcCurrent.captureUpgradeRequired ? '预览完整变更捕获升级' : '预览安装 SQL' }}</a-button>
+            <a-button v-if="cdcCurrent.installed && !cdcCurrent.enabled && cdcCurrent.phase !== 'paused' && !cdcCurrent.restartRequired" type="primary" :disabled="workersPaused || readonly || !!cdcBusy || cdcCurrent.migrationRequired || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'enable'" @click="cdcAction('enable')">启用 CDC</a-button>
+            <a-button v-if="cdcCurrent.enabled" :disabled="readonly || !!cdcBusy" :loading="cdcBusy === 'pause'" @click="cdcAction('pause')">暂停消费</a-button>
+            <a-button v-if="cdcCurrent.enabled" :disabled="workersPaused || readonly || !!cdcBusy" :loading="cdcBusy === 'consume'" @click="cdcAction('consume')">推进当前对象</a-button>
+            <a-button v-if="cdcCurrent.phase === 'paused' && !cdcCurrent.restartRequired && cdcCurrent.recoveryAction !== 'reinitialize'" type="primary" :disabled="workersPaused || readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'resume'" @click="cdcAction('resume')">恢复消费</a-button>
+            <a-button v-if="cdcCurrent.installed && (cdcCurrent.restartRequired || cdcCurrent.recoveryAction === 'reinitialize') && !cdcCurrent.enabled" :disabled="workersPaused || readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'reinitialize'" @click="cdcAction('reinitialize')">重新初始化</a-button>
+          </div>
+          <p v-if="cdcProbes[cdcDetail]" class="cn-cdc-source">{{ cdcProbes[cdcDetail].message || cdcProbes[cdcDetail].error || cdcProbes[cdcDetail].details?.error || cdcProbes[cdcDetail].details?.message || (cdcProbes[cdcDetail].supported ? '当前对象支持事务触发器 CDC' : '当前对象不支持 CDC') }}<template v-if="cdcProbes[cdcDetail].requiredPrivileges?.length"> · 所需权限：{{ cdcProbes[cdcDetail].requiredPrivileges?.join('、') }}</template></p>
+          <template v-if="cdcCurrent.supported && cdcPlan">
+            <p class="cn-cdc-source">源表：{{ cdcPlan.capture.schema }}.{{ cdcPlan.capture.table }}。将创建捕获资源，请核对后安装。</p>
+            <p v-if="cdcBinlog" class="t-12">不执行源DDL；确认后可启用此授权表的binlog订阅。</p>
+            <p v-else class="t-12 c-3">源捕捉安装与事务栅栏 SQL 已整理，请核对并交由 DBA 执行后再确认安装。</p>
+            <div class="cn-cdc-actions"><a-button v-if="!cdcBinlog" @click="cdcSqlOpen = !cdcSqlOpen">{{ cdcSqlOpen ? '收起安装 SQL' : '查看安装 SQL' }}</a-button><a-button v-if="!cdcBinlog" @click="downloadCdcSql">下载 SQL</a-button><a-button v-if="cdcPlan.previewOnly" :disabled="readonly || !!cdcBusy" @click="prepareCaptureInstall">暂停消费并准备安装</a-button><a-button v-else type="primary" :disabled="readonly || !!cdcBusy || cdcCurrent.enabled || cdcCurrent.version !== cdcPlanVersion" :loading="cdcBusy === 'install'" @click="cdcAction('install')">{{ cdcBinlog ? '确认订阅配置' : '确认安装源捕获' }}</a-button></div>
+            <Disclosure v-if="!cdcBinlog" v-model:open="cdcSqlOpen" title="DBA CDC 安装与授权 SQL">
+              <pre class="cn-cdc-sql">{{ cdcSql }}</pre>
+              <template v-if="cdcPlan.bootstrapFenceSql">
+                <a-alert type="info" show-icon message="安装后事务栅栏" description="请求源表排他锁并 COMMIT 释放；若存在未结束事务或缺少 LOCK 权限，处理后重试同一安装计划。" class="cn-cdc-fence-note" />
+                <pre class="cn-cdc-sql">{{ cdcFenceSql }}</pre>
+              </template>
+            </Disclosure>
+          </template>
+        </template>
+      </template>
+    </div>
+  </SubPage>
+
+  <DetailPage v-else-if="selected" v-model:tab="tab" :tabs="detailTabs" :seed="selected.id">
+    <template #switcher>
+      <EntitySwitcher
+        :active-id="selected.id"
+        :current-name="selected.name"
+        :current-group="selected.type"
+        :items="switcherItems"
+        search-placeholder="搜索数据源名称、类型..."
+        @pick="onSelect"
+        @back-to-list="setQuery({ mode: 'list' })"
+      >
+        <template #footer>
+          <a-button type="primary" size="small" :disabled="readonly || !metadataReady || !supportedTypes.length" @click="openForm('new')">新建连接</a-button>
+        </template>
+      </EntitySwitcher>
+    </template>
+    <template #status>
+      <TypeBadge :text="selected.type" />
+      <StatusDot :tone="connTone(selected)" :text="unavailableType(selected.type) ? '当前未支持' : selected.status" />
+    </template>
+    <template #actions>
+      <a-tooltip :title="readonly ? reason : !real ? '真实连接测试未启用' : !metadataReady ? '请先加载连接类型' : !supportsType(selected.type) ? '当前类型不提供连接测试' : ''"><a-button :disabled="readonly || !real || !supportsType(selected.type)" :loading="testing" @click="testConn(selected)">测试连接</a-button></a-tooltip>
+      <a-tooltip :title="reason"><a-button :disabled="readonly" @click="openForm('edit')">编辑</a-button></a-tooltip>
+      <a-tooltip :title="reason"><a-button danger :disabled="readonly" @click="remove(selected)">删除</a-button></a-tooltip>
+    </template>
+    <template #description>
+      <span class="num">{{ selected.host }}:{{ selected.port }} / {{ selected.database }}</span>
+      <template v-if="!unavailableType(selected.type)">
+        ·
+        <span v-if="selected.lastTest" :class="selected.lastTest.ok ? '' : 'tl-failed'" :title="selected.lastTest.ok ? '' : selected.lastTest.msg">
+          最近测试 <span class="num">{{ selected.lastTest.time }}</span>（{{ selected.lastTest.ok ? `成功 ${selected.lastTest.ms} ms` : selected.lastTest.msg }}）
+        </span>
+        <span v-else>尚未测试连接</span>
+      </template>
+    </template>
+    <template #meta>
+      <span>编号 <strong class="num">{{ selected.id }}</strong></span>
+      <span>负责人 <strong>{{ selected.owner || EMPTY }}</strong></span>
+      <span>创建 <strong>{{ selected.createdAt }}</strong></span>
+      <span>映射对象 <strong>{{ selected.objectTypes.length ? selected.objectTypes.join('、') : EMPTY }}</strong></span>
+    </template>
+
+    <div class="cn-detail-body">
       <a-alert v-if="unavailableType(selected.type)" type="warning" message="此连接类型当前未支持" description="历史配置可查询、修改名称与负责人或删除。转换为已支持类型后，可重新配置和测试连接。" show-icon class="cn-refresh-alert" />
-      <a-tabs v-model:activeKey="tab" class="cn-tabs">
-        <a-tab-pane key="params" tab="连接参数" />
-        <a-tab-pane v-if="supportsType(selected.type)" key="tables" :tab="nativeSource ? '索引' : '库表'" />
-        <a-tab-pane v-if="real && supportsType(selected.type) && ['达梦 DM8', 'MySQL'].includes(selected.type)" key="sync" tab="同步计划" />
-      </a-tabs>
       <a-alert v-if="selected.lastTest?.msg.includes('库表清单刷新失败')" type="warning" :message="selected.lastTest.msg" show-icon class="cn-refresh-alert" />
 
       <div v-if="tab === 'params'" class="cn-body">
@@ -705,7 +895,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
           <a-input-search v-model:value="tableKw" size="small" :placeholder="nativeSource ? '索引名 / 说明' : '表名 / 说明'" class="cn-w200" />
         </div>
         <div class="paged-scroll cn-tscroll">
-          <a-table size="small" :row-key="(r: { schema: string; name: string }) => r.schema + '.' + r.name" :columns="tableCols" :data-source="tablesPaged.items" :pagination="false" table-layout="fixed">
+          <a-table size="small" :row-key="tableRowKey" :columns="tableCols" :data-source="tablesPaged.items" :pagination="false" table-layout="fixed">
             <template #bodyCell="{ column, record }">
               <span v-if="column.key === 'name'" class="num c-1">{{ record.name }}</span>
               <span v-else-if="column.key === 'rows'" class="num">{{ record.rows < 0 ? '—' : fmtInt(record.rows) }}</span>
@@ -752,88 +942,20 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         </template>
       </div>
     </div>
-    <div v-else class="panel cn-detail"><a-empty :description="kw.trim() || type !== '全部' ? '没有符合条件的数据源' : '没有数据源'" class="cn-empty" /></div>
+  </DetailPage>
+
+  <div v-else class="cn-empty-card panel">
+    <a-empty :description="kw.trim() || type !== '全部' ? '没有符合条件的数据源' : '暂无数据源，点击右上方新建连接'">
+      <a-button v-if="!readonly && metadataReady && supportedTypes.length" type="primary" @click="openForm('new')">新建连接</a-button>
+    </a-empty>
   </div>
 
   <ObjectMappingModal v-if="selected && mappingTable" v-model:open="mappingOpen" :datasource-id="selected.id" :datasource-name="selected.name" :datasource-type="selected.type" :schema="mappingTable.schema" :table="mappingTable.name" :current-object-id="mappedObjects(mappingTable)[0]?.objectId" @saved="onBindingSaved" />
-  <a-modal :open="!!cdcDetail" :title="cdcCurrent?.supported ? cdcBinlog ? 'MySQL binlog CDC' : '事务触发器 CDC' : 'CDC 能力状态'" :width="'min(880px, 94vw)'" :footer="null" :closable="!cdcBusy" :mask-closable="!cdcBusy" :keyboard="!cdcBusy" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }" @cancel="cdcDetail = ''; cdcSqlOpen = false">
-    <p class="cn-cdc-source">{{ cdcObject?.name }} · {{ cdcDetail }}</p>
-    <a-alert v-if="cdcErrors[cdcDetail]" type="error" :message="cdcErrors[cdcDetail]" show-icon />
-    <template v-if="cdcCurrent">
-      <p v-if="cdcBinlog" class="t-12">只消费已COMMIT的ROW/FULL行镜像；首次一致快照交叠回放到栅栏后发布。日志断档或DDL变化将停止并要求重建基线。</p>
-      <a-form-item v-if="cdcBinlog && cdcCurrent.supported" label="此订阅独有的复制 server-id" extra="须不同于源服务器及其他复制客户端，不能复用其他订阅的server-id"><a-input-number v-model:value="mysqlServerId" :min="1" :max="4294967295" :precision="0" :disabled="!!cdcBusy || cdcCurrent.enabled" /></a-form-item>
-      <p v-if="cdcCurrent.supported && selected?.sync.mode !== '实时（CDC）'" class="t-12">启用前，请先编辑数据源，将同步方式保存为“实时（CDC）”；保存不会自动安装或启用任何对象。</p>
-      <a-alert v-if="cdcCurrent.supported && cdcCurrent.migrationRequired" type="warning" message="CDC 数据库尚未完成 0049 升级，请联系管理员应用迁移后刷新；无需清库或解除绑定。" show-icon />
-      <a-alert v-else-if="cdcCurrent.error" type="error" :message="cdcCurrent.error" show-icon />
-      <p v-if="cdcCurrent.recoveryAction" class="t-12">{{ cdcRecovery[cdcCurrent.recoveryAction] }}</p>
-      <a-descriptions :column="2" size="small" class="cn-mirror-details">
-        <a-descriptions-item label="状态">{{ cdcPhase[cdcCurrent.phase] || cdcCurrent.phase }}</a-descriptions-item><a-descriptions-item label="采集服务">{{ cdcCurrent.workerActive ? '运行中' : '未运行' }}</a-descriptions-item>
-        <a-descriptions-item label="待处理变更">{{ cdcCurrent.pendingCount ?? '未测得' }}</a-descriptions-item><a-descriptions-item label="最近应用">{{ mirrorTime(cdcCurrent.lastAppliedAt) }}</a-descriptions-item>
-        <a-descriptions-item label="最早待处理时长">{{ cdcCurrent.sourcePendingAgeSeconds == null ? '未测得' : `${Math.ceil(cdcCurrent.sourcePendingAgeSeconds)} 秒` }}</a-descriptions-item><a-descriptions-item label="最近源触发时间">{{ mirrorTime(cdcCurrent.lastSourceEventAt) }}</a-descriptions-item>
-        <a-descriptions-item label="采集心跳">{{ mirrorTime(cdcCurrent.heartbeatAt) }}</a-descriptions-item><a-descriptions-item label="最近观测">{{ mirrorTime(cdcCurrent.lastObservedAt) }}</a-descriptions-item>
-        <a-descriptions-item label="捕获代次">{{ cdcCurrent.sourceGeneration || EMPTY }}</a-descriptions-item><a-descriptions-item label="待确认应用">{{ cdcCurrent.pendingAckCount ?? EMPTY }}</a-descriptions-item>
-        <a-descriptions-item label="变更历史">{{ cdcCurrent.rowImagesAvailable ? '逐次授权字段前后值' : '当前状态观测' }}</a-descriptions-item><a-descriptions-item v-if="!cdcBinlog" label="捕获协议">{{ cdcCurrent.captureSchemaVersion ? `v${cdcCurrent.captureSchemaVersion}` : '尚未安装' }}</a-descriptions-item>
-      </a-descriptions>
-      <p v-if="cdcCurrent.phase === 'paused'" class="t-12 c-3">{{ cdcBinlog ? '已暂停消费并保留binlog提交位置；若日志已清理，恢复时会要求重新建立基线。' : '已暂停增量消费，源端触发器仍捕获变更；恢复后继续处理积压。' }}</p>
-      <p v-if="cdcCurrent.restartRequired" class="t-12">绑定或源结构已变化，请核对读取授权与源表，重新预览并确认安装后，再重新初始化。</p>
-      <div v-if="cdcCurrent.supported" class="cn-cdc-actions">
-        <a-button :loading="cdcBusy === 'probe'" :disabled="!!cdcBusy || cdcCurrent.migrationRequired" @click="cdcAction('probe')">检测 CDC 能力</a-button>
-        <a-button v-if="cdcCurrent.rowImagesAvailable && cdcCurrent.installed" :disabled="!!cdcBusy || !cdcCurrent.version" @click="cdcEventMappingOpen = true">行事实事件映射</a-button>
-        <a-button :loading="cdcBusy === 'plan'" :disabled="readonly || !!cdcBusy || cdcCurrent.migrationRequired || cdcProbes[cdcDetail]?.supported !== true || (cdcBinlog && cdcCurrent.enabled)" @click="cdcAction('plan')">{{ cdcBinlog ? '预览订阅配置' : cdcCurrent.captureUpgradeRequired ? '预览完整变更捕获升级' : '预览安装 SQL' }}</a-button>
-        <a-button v-if="cdcCurrent.installed && !cdcCurrent.enabled && cdcCurrent.phase !== 'paused' && !cdcCurrent.restartRequired" type="primary" :disabled="workersPaused || readonly || !!cdcBusy || cdcCurrent.migrationRequired || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'enable'" @click="cdcAction('enable')">启用 CDC</a-button>
-        <a-button v-if="cdcCurrent.enabled" :disabled="readonly || !!cdcBusy" :loading="cdcBusy === 'pause'" @click="cdcAction('pause')">暂停消费</a-button>
-        <a-button v-if="cdcCurrent.enabled" :disabled="workersPaused || readonly || !!cdcBusy" :loading="cdcBusy === 'consume'" @click="cdcAction('consume')">推进当前对象</a-button>
-        <a-button v-if="cdcCurrent.phase === 'paused' && !cdcCurrent.restartRequired && cdcCurrent.recoveryAction !== 'reinitialize'" type="primary" :disabled="workersPaused || readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'resume'" @click="cdcAction('resume')">恢复消费</a-button>
-        <a-button v-if="cdcCurrent.installed && (cdcCurrent.restartRequired || cdcCurrent.recoveryAction === 'reinitialize') && !cdcCurrent.enabled" :disabled="workersPaused || readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'reinitialize'" @click="cdcAction('reinitialize')">重新初始化</a-button>
-      </div>
-      <p v-if="cdcProbes[cdcDetail]" class="cn-cdc-source">{{ cdcProbes[cdcDetail].message || cdcProbes[cdcDetail].error || cdcProbes[cdcDetail].details?.error || cdcProbes[cdcDetail].details?.message || (cdcProbes[cdcDetail].supported ? '当前对象支持事务触发器 CDC' : '当前对象不支持 CDC') }}<template v-if="cdcProbes[cdcDetail].requiredPrivileges?.length"> · 所需权限：{{ cdcProbes[cdcDetail].requiredPrivileges?.join('、') }}</template></p>
-      <template v-if="cdcCurrent.supported && cdcPlan">
-        <p class="cn-cdc-source">源表：{{ cdcPlan.capture.schema }}.{{ cdcPlan.capture.table }}。将创建捕获资源，请核对后安装。</p>
-        <p v-if="cdcBinlog" class="t-12">不执行源DDL；确认后可启用此授权表的binlog订阅。</p>
-        <p v-else class="t-12 c-3">源捕捉安装与事务栅栏 SQL 已整理，请核对并交由 DBA 执行后再确认安装。</p>
-        <div class="cn-cdc-actions"><a-button v-if="!cdcBinlog" @click="cdcSqlOpen = true">查看安装 SQL</a-button><a-button v-if="!cdcBinlog" @click="downloadCdcSql">下载 SQL</a-button><a-button v-if="cdcPlan.previewOnly" :disabled="readonly || !!cdcBusy" @click="prepareCaptureInstall">暂停消费并准备安装</a-button><a-button v-else type="primary" :disabled="readonly || !!cdcBusy || cdcCurrent.enabled || cdcCurrent.version !== cdcPlanVersion" :loading="cdcBusy === 'install'" @click="cdcAction('install')">{{ cdcBinlog ? '确认订阅配置' : '确认安装源捕获' }}</a-button></div>
-      </template>
-    </template>
-  </a-modal>
-  <a-drawer :open="!!cdcDetail && cdcSqlOpen" :z-index="1050" :width="'min(760px, 100vw)'" title="DBA CDC 安装与授权 SQL" @close="cdcSqlOpen = false">
-    <template v-if="cdcPlan">
-      <p class="cn-cdc-source">{{ cdcObject?.name }} · {{ cdcPlan.capture.schema }}.{{ cdcPlan.capture.table }}</p>
-      <pre class="cn-cdc-sql">{{ cdcSql }}</pre>
-      <template v-if="cdcPlan.bootstrapFenceSql">
-        <a-alert type="info" show-icon message="安装后事务栅栏" description="请求源表排他锁并 COMMIT 释放；若存在未结束事务或缺少 LOCK 权限，处理后重试同一安装计划。" class="cn-cdc-fence-note" />
-        <pre class="cn-cdc-sql">{{ cdcFenceSql }}</pre>
-      </template>
-    </template>
-    <template #footer>
-      <div class="ui-drawer-foot">
-        <a-button @click="downloadCdcSql">下载 SQL</a-button>
-        <a-button type="primary" @click="cdcSqlOpen = false">关闭</a-button>
-      </div>
-    </template>
-  </a-drawer>
-  <CdcEventMappingModal v-if="cdcDetail && cdcCurrent?.version" v-model:open="cdcEventMappingOpen" :object-id="cdcDetail" :version="cdcCurrent.version" :paused="!cdcCurrent.enabled" />
-  <MirrorHistoryDrawer v-model:open="dataHistoryOpen" :object-code="mirrorHistory" :readonly="readonly || effectiveRole() !== 'owner'" />
-  <a-modal :open="!!mirrorHistory" title="数据同步运行记录" :footer="null" :width="'min(760px, 94vw)'" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }" @cancel="mirrorHistory = '';dataHistoryOpen=false">
-    <a-button class="ui-mb-16" @click="dataHistoryOpen=true">历史数据</a-button>
-    <a-descriptions v-if="mirrorHistoryState" :column="2" size="small" class="cn-mirror-details">
-      <a-descriptions-item label="当前状态">{{ mirrorText(mirrorHistoryState) }}</a-descriptions-item><a-descriptions-item label="已处理 / 当前镜像">{{ fmtInt(mirrorHistoryState.processed) }} / {{ fmtInt(mirrorHistoryState.currentStored) }} 行</a-descriptions-item>
-      <a-descriptions-item label="源数据核验">{{ mirrorTime(mirrorHistoryState.dataCheckedAt) }}</a-descriptions-item><a-descriptions-item label="镜像数据写入">{{ mirrorTime(mirrorHistoryState.dataUpdatedAt) }}</a-descriptions-item>
-      <a-descriptions-item label="状态更新时间">{{ mirrorTime(mirrorHistoryState.updatedAt) }}</a-descriptions-item><a-descriptions-item label="最近任务结束">{{ mirrorTime(mirrorHistoryState.lastFinishedAt) }}</a-descriptions-item>
-      <a-descriptions-item label="删除核对">{{ mirrorHistoryState.complete && mirrorHistoryState.deletionsAligned === true ? '已完成' : '待完整同步' }}</a-descriptions-item><a-descriptions-item label="完整扫描发布">{{ mirrorTime(mirrorHistoryState.dataPublishedAt) }}</a-descriptions-item>
-      <a-descriptions-item label="任务 / 每批行数">{{ mirrorHistoryState.runId ?? EMPTY }} / {{ mirrorHistoryState.batchSize ?? EMPTY }}</a-descriptions-item><a-descriptions-item label="含旧配置保留行">{{ fmtInt(mirrorHistoryState.totalStored) }} 行</a-descriptions-item>
-      <a-descriptions-item label="源配置版本" :span="2"><span class="num">{{ mirrorHistoryState.sourceFingerprint ?? EMPTY }}</span></a-descriptions-item><a-descriptions-item label="源结构版本" :span="2"><span class="num">{{ mirrorHistoryState.structureFingerprint ?? EMPTY }}</span></a-descriptions-item>
-    </a-descriptions>
-    <a-table size="small" :loading="mirrorHistoryBusy" row-key="id" :data-source="mirrorHistoryRows" :pagination="false" :columns="[{title:'来源',key:'trigger',width:80},{title:'状态',dataIndex:'status',key:'status',width:100},{title:'开始',dataIndex:'startedAt',key:'startedAt',width:170,ellipsis:true},{title:'读取 / 写入',key:'counts',width:110},{title:'结果',key:'result'}]">
-      <template #bodyCell="{column,record}"><span v-if="column.key === 'trigger'">{{ record.trigger === 'cdc_snapshot' ? 'CDC 初始同步' : record.trigger === 'scheduled' ? '定时' : '手动' }}</span><span v-else-if="column.key === 'status'">{{ record.status === 'succeeded' && !record.complete ? '未完成' : runLabels[record.status] || record.status }}</span><span v-else-if="column.key === 'startedAt'" class="num" :title="record.startedAt || undefined">{{ mirrorTime(record.startedAt) }}</span><span v-else-if="column.key === 'counts'">{{ record.readCount }} / {{ record.writeCount }}</span><span v-else-if="column.key === 'result'">{{ record.error || (record.complete ? '本轮扫描完成' : '尚未完整同步') }}</span></template>
-    </a-table><AppPagination v-model:page="mirrorHistoryPage" variant="simple" :total="mirrorHistoryTotal" :size="10" unit="次" />
-  </a-modal>
   <a-modal v-model:open="schemaOpen" title="选择要更新的 Schema" :width="'min(520px, 94vw)'" ok-text="更新目录" :confirm-loading="schemaBusy" :closable="!schemaBusy" :mask-closable="!schemaBusy" :keyboard="!schemaBusy" :cancel-button-props="{ disabled: schemaBusy }" :ok-button-props="{disabled:!chosenSchemas.length || chosenSchemas.length > 32}" @ok="refreshSchemas">
     <p class="t-12 c-3">只读取所选 Schema 的表目录；字段和主键在选择表导入时按需读取，不复制源数据。</p>
     <a-select v-model:value="chosenSchemas" mode="multiple" show-search :options="schemas.map(s => ({value:s,label:s}))" class="ui-full" placeholder="选择 1 至 32 个 Schema" />
     <p v-if="!schemas.length" class="t-12 c-3">此连接没有可访问的 Schema。</p>
   </a-modal>
-  <ExternalReadBindingModal v-if="governedObject && externalType" v-model:open="governedOpen" :object-id="governedObject" :datasource-type="selected?.type" @saved="onBindingSaved" />
-  <GovernedBindingModal v-else-if="governedObject" v-model:open="governedOpen" :object-id="governedObject" @saved="loadTables()" />
   <a-drawer
     :open="!!formMode" :width="'min(560px, 100vw)'" :title="formMode === 'edit' ? `编辑连接 · ${selected?.name ?? ''}` : '新建数据连接'"
     :mask-closable="!saving" :closable="!saving" :keyboard="!saving" @close="closeForm"
@@ -902,26 +1024,19 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-cdc-sql { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--g2); border: var(--border); border-radius: var(--radius); font-size: var(--fs-12); }
 .cn-map-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cn-menu-name { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cn { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.cn-list { flex: none; }
-.cn-filter { display: flex; gap: 8px; padding: 10px 16px; border-bottom: var(--border); }
-.cn-w140 { width: 140px; flex: none; }
+.cn-top-alert { margin-bottom: 12px; }
+.cn-w160 { width: 160px; }
+.cn-w240 { width: 240px; }
 .cn-w200 { width: 200px; }
-.cn-items { flex: 1; min-height: 0; }
-.cn-item-l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.cn-type { flex: none; min-width: 42px; text-align: center; border: var(--border); border-radius: 4px; color: var(--g8); line-height: 18px; }
+.cn-cat-name { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.cn-cat-id { color: var(--g7); font-size: 11px; }
+.cn-cat-type { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.cn-catalog-table :deep(.ant-table-row) { cursor: pointer; }
+.cn-sub-wrap { max-width: 1080px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.cn-detail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cn-empty-card { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 32px; }
 .cn-ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.cn-badge { margin-left: auto; flex: none; }
-.cn-item :deep(.ant-badge-status-text) { color: var(--g9); font-size: var(--fs-12); line-height: 18px; font-weight: var(--fw-regular); }
-.cn-detail { flex: 1; min-width: 0; }
-.cn-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 20px 6px; }
-.cn-title { display: flex; flex: 1 1 480px; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
-.cn-title > .cn-ellip { max-width: 100%; }
-.cn-meta { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 0 20px; }
-.cn-note { margin: 8px 20px 0; padding: 6px 12px; background: var(--g2); border-radius: var(--radius); }
-.cn-tabs { padding: 0 20px; flex: none; }
-.cn-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.cn-body { flex: 1; min-height: 0; padding: 16px 20px; }
+.cn-body { flex: 1; min-height: 0; padding: 16px 20px; overflow-y: auto; }
 .cn-sync { overflow-y: auto; }
 .cn-sync-fixed { display: flex; overflow: hidden; }
 .cn-mirror-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; }

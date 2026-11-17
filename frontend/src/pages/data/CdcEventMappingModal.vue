@@ -3,7 +3,8 @@ import { computed, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import { apiClient, currentApiContext, isApiError } from '@/api/http';
 import { useReadonly } from '@/composables/useReadonly';
-const props = defineProps<{ objectId: string; version: number; paused: boolean }>();
+import OverlayShell from '@/components/layout/OverlayShell.vue';
+const props = defineProps<{ objectId: string; version: number; paused: boolean; inline?: boolean }>();
 const open = defineModel<boolean>('open', { default: false });
 const api = apiClient('data'), { readonly } = useReadonly();
 interface Mapping { eventTypeId: string; eventVersion: string; operations: string[]; fields: { target: string; source: string }[] }
@@ -36,7 +37,17 @@ async function save() {
 watch([open, () => props.objectId, context], () => { ++epoch; if (open.value) void load(); }, { immediate: true });
 </script>
 <template>
-  <a-modal v-model:open="open" title="CDC行事实 → 事件映射" :z-index="1050" :width="'min(760px, 94vw)'" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }">
+  <OverlayShell
+    v-model:open="open"
+    :inline="inline"
+    title="CDC行事实 → 事件映射"
+    :z-index="1050"
+    width="min(760px, 94vw)"
+    :closable="!busy"
+    :mask-closable="!busy"
+    :keyboard="!busy"
+    :body-style="{ maxHeight: '70vh', overflowY: 'auto' }"
+  >
     <p>选择事件并映射需要传递的字段。</p>
     <a-alert v-if="error" type="error" :message="error" show-icon />
     <a-alert v-if="!paused" type="info" message="请先暂停消费后修改映射；保留游标，恢复后继续未提交事实。" show-icon />
@@ -55,7 +66,7 @@ watch([open, () => props.objectId, context], () => { ++epoch; if (open.value) vo
       </template>
     </a-form></a-spin>
     <template #footer><a-button :disabled="busy" @click="open = false">取消</a-button><a-button type="primary" :loading="busy" :disabled="!valid" @click="save">保存映射</a-button></template>
-  </a-modal>
+  </OverlayShell>
 </template>
 <style scoped>
 .cdc-field-row { margin-bottom: 8px; }

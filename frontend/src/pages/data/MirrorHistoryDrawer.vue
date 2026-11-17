@@ -6,8 +6,9 @@ import { formatDateTime } from '@/utils/dateTime';
 import AppPagination from '@/components/AppPagination.vue';
 import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import { fitColumns } from '@/tableColumns';
+import OverlayShell from '@/components/layout/OverlayShell.vue';
 
-const props = defineProps<{ open: boolean; objectCode: string; readonly: boolean }>();
+const props = defineProps<{ open: boolean; objectCode: string; readonly: boolean; inline?: boolean }>();
 const emit = defineEmits<{ 'update:open': [boolean] }>();
 const api = apiClient('data'), qa = apiClient('qa');
 const context = () => JSON.stringify(currentApiContext());
@@ -58,7 +59,16 @@ function selectPoint(value:string){exactAsOf.value=value;asOf.value=dayjs(value)
 </script>
 
 <template>
-  <a-drawer :open="open" title="历史数据" :z-index="1050" :width="'min(1100px, 100vw)'" :body-style="{ display:'flex', flexDirection:'column', minHeight:0 }" @close="emit('update:open', false)">
+  <OverlayShell
+    :inline="inline"
+    kind="drawer"
+    :open="open"
+    title="历史数据"
+    :z-index="1050"
+    width="min(840px, 100vw)"
+    :body-style="{ display: 'flex', flexDirection: 'column', minHeight: '0' }"
+    @close="emit('update:open', false)"
+  >
     <div class="history-toolbar">
       <a-date-picker v-model:value="asOf" show-time format="YYYY-MM-DD HH:mm:ss" placeholder="选择历史时点" aria-label="历史查询时点" @change="exactAsOf=''" />
       <a-button type="primary" :loading="busy" :disabled="!asOf" @click="runQuery">查询</a-button>
@@ -79,7 +89,7 @@ function selectPoint(value:string){exactAsOf.value=value;asOf.value=dayjs(value)
         <AppPagination v-model:page="pointPage" :total="pointTotal" :size="pointSize" variant="simple" :empty="false" />
       </a-tab-pane>
     </a-tabs>
-  </a-drawer>
+  </OverlayShell>
 </template>
 <style scoped>
 .history-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:20px}.history-toolbar>:last-child{margin-left:auto}.history-error{margin-bottom:16px}.history-source{color:var(--g8);margin:0 0 16px}

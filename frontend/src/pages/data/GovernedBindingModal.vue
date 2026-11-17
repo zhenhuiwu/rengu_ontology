@@ -4,8 +4,9 @@ import { message } from 'ant-design-vue';
 import { apiClient, currentApiContext, isApiError } from '@/api/http';
 import { useReadonly } from '@/composables/useReadonly';
 import { confirmDiscard } from '@/composables/useUnsavedGuard';
+import OverlayShell from '@/components/layout/OverlayShell.vue';
 
-const props = defineProps<{ objectId: string; external?: boolean }>();
+const props = defineProps<{ objectId: string; external?: boolean; inline?: boolean }>();
 const emit = defineEmits<{ saved: [] }>();
 const open = defineModel<boolean>('open', { default: false });
 const api = apiClient('data');
@@ -97,6 +98,12 @@ async function reload() {
   if (data.value && !(await confirmDiscard())) return;
   if (current(n, ctx, id)) await load();
 }
+function onSelectMirror(editor: SourceEditor, value: unknown) {
+  selectMirror(editor, String(value ?? ''));
+}
+function onAddField(editor: SourceEditor, value: unknown) {
+  addField(editor, String(value ?? ''));
+}
 async function remove() {
   if (readonly.value || busy.value || conflict.value) return;
   const n = seq, ctx = key(), id = props.objectId;
@@ -107,7 +114,22 @@ async function remove() {
 }
 </script>
 <template>
-  <a-modal v-model:open="open" title="受控读取与对象组合" :z-index="external ? 1050 : 1000" :width="'min(1060px, 94vw)'" :body-style="{maxHeight:'calc(100vh - 190px)',overflowY:'auto'}" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :cancel-button-props="{disabled:busy}" :confirm-loading="busy" :ok-button-props="{ disabled: !valid }" ok-text="保存授权" @ok="save">
+  <OverlayShell
+    v-model:open="open"
+    :inline="inline"
+    title="受控读取与对象组合"
+    :z-index="external ? 1050 : 1000"
+    width="min(840px, 94vw)"
+    :body-style="{ maxHeight: 'calc(100vh - 190px)', overflowY: 'auto' }"
+    :closable="!busy"
+    :mask-closable="!busy"
+    :keyboard="!busy"
+    :cancel-disabled="busy"
+    :confirm-loading="busy"
+    :ok-disabled="!valid"
+    ok-text="保存授权"
+    @ok="save"
+  >
     <a-alert v-if="error" :type="conflict ? 'warning' : 'error'" :message="error" show-icon class="ui-mb-16"><template #action><a-button size="small" :disabled="busy" @click="reload">重新加载</a-button></template></a-alert>
     <a-spin :spinning="busy"><template v-if="data">
       <a-form layout="vertical" :disabled="readonly || busy">
@@ -122,7 +144,7 @@ async function remove() {
             <div class="composition-source-grid">
               <a-form-item label="来源类型"><a-select v-model:value="editor.kind" :options="[{value:'table',label:'本地归一表'},{value:'mirror',label:'受控同步镜像'}]" @change="changeKind(editor)" /></a-form-item>
               <a-form-item label="补充来源">
-                <a-select v-if="editor.kind === 'mirror'" :value="editor.source.objectType" show-search placeholder="选择已同步的对象" :options="data.mirrorSources.map(s => ({value:s.objectType,label:`${s.name ?? s.objectType} · ${s.objectType}`}))" @change="(value: string) => selectMirror(editor, value)" />
+                <a-select v-if="editor.kind === 'mirror'" :value="editor.source.objectType" show-search placeholder="选择已同步的对象" :options="data.mirrorSources.map(s => ({value:s.objectType,label:`${s.name ?? s.objectType} · ${s.objectType}`}))" @change="onSelectMirror(editor, $event)" />
                 <a-input-group v-else compact><a-input v-model:value="editor.source.table" placeholder="public 业务表名" class="composition-table-input" @change="editor.candidates = undefined" /><a-button :loading="editor.inspecting" @click="inspectSource(editor)">检查表</a-button></a-input-group>
               </a-form-item>
               <a-form-item label="基数"><a-select v-model:value="editor.source.cardinality" :options="[{value:'one',label:'一对一 · 唯一键'},{value:'many',label:'一对多 · 先聚合'}]" @change="changeCardinality(editor)" /></a-form-item>
@@ -139,7 +161,7 @@ async function remove() {
                 <a-button type="text" danger :aria-label="`移除 ${target}`" @click="delete editor.source.fields[target]">移除</a-button>
               </div>
             </div>
-            <a-select :value="undefined" placeholder="添加目标属性映射" class="composition-add-prop" :disabled="readonly || busy || !editor.candidates" :options="availableProperties(editor).map(p => ({value:p.api,label:`${p.name}（${p.api}）· ${p.type}`}))" @change="(value: string) => addField(editor, value)" />
+            <a-select :value="undefined" placeholder="添加目标属性映射" class="composition-add-prop" :disabled="readonly || busy || !editor.candidates" :options="availableProperties(editor).map(p => ({value:p.api,label:`${p.name}（${p.api}）· ${p.type}`}))" @change="onAddField(editor, $event)" />
             <p v-if="editor.source.cardinality === 'many'" class="t-12 c-3 composition-note">按关联键分别聚合后关联；计数针对非空来源值，去重计数先去重。未匹配的补充结果为空。</p>
           </a-card>
         </div>
@@ -148,7 +170,7 @@ async function remove() {
       </a-form>
       <a-popconfirm v-if="data.bound && !external" title="解除后该对象将无法通过此绑定查询或修改，确定解除？" @confirm="remove"><a-button danger :disabled="readonly || busy || conflict">解除绑定</a-button></a-popconfirm>
     </template></a-spin>
-  </a-modal>
+  </OverlayShell>
 </template>
 <style scoped>
 .composition-sources { display:grid; gap:16px; }

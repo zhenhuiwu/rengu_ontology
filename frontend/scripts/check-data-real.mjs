@@ -59,7 +59,7 @@ const page = load('pages/data/Connections.vue', {
   '@/stores/app': { useAppStore:()=>({workspace:null}) },
   '@/api/workspaces': { currentWorkspace:async(id)=>({id,role:'owner'}) },
   'ant-design-vue': { message: { error: (m) => errors.push(m), warning: (m) => errors.push(m), success: (m) => success.push(m) } },
-  '@/components/AppPagination.vue': {}, '@/components/InfoTip.vue': {}, '@/pages/ontology/parts/ObjectMappingModal.vue': {}, '@/api/objectImport': { fetchDatasourceMappings:async()=>[] },
+  '@/components/AppPagination.vue': {}, '@/components/InfoTip.vue': {}, '@/components/layout/CatalogPage.vue': {}, '@/components/layout/DetailPage.vue': {}, '@/components/layout/EntitySwitcher.vue': {}, '@/components/layout/SubPage.vue': {}, '@/components/StatusDot.vue': {}, '@/components/TypeBadge.vue': {}, '@/components/Disclosure.vue': {}, '@/pages/ontology/parts/ObjectMappingModal.vue': {}, '@/api/objectImport': { fetchDatasourceMappings:async()=>[] },
   '@/stores/confirm': { useConfirmStore: () => ({ ask: () => confirmation.promise }) },
   '@/composables/useReadonly': { useReadonly: () => ({ readonly, reason: vue.ref('') }) },
   '@/composables/useUnsavedGuard': { useUnsavedGuard: () => (fn) => fn(), confirmDiscard: async () => true },

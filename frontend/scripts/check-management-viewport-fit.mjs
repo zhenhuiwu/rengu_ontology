@@ -37,7 +37,7 @@ assert.match(read('data/DataQuality'), /title="检查运行记录"/);
 assert.match(read('data/DataQuality'), /container: historyEl/);
 assert.doesNotMatch(read('data/DataQuality'), /width: 460px|flex-direction: column; overflow: auto/);
 assert.match(read('data/ExternalSystems'), /linked\.slice/);
-assert.match(read('data/ExternalSystems'), /grid-template-rows: repeat\(2, minmax\(0, 1fr\)\)/);
+assert.match(read('data/ExternalSystems'), /\.ex-overview-sections/);
 for (const file of ['admin/Roles', 'admin/Governance', 'admin/ApiKeys', 'data/Connections', 'data/SourceSyncPanel']) assert.doesNotMatch(read(file), /:scroll="\{\s*x:/);
 assert.match(read('admin/Roles'), /permissionPages\.slice/);
 assert.match(read('admin/Roles'), /draft\.objs\.slice/);

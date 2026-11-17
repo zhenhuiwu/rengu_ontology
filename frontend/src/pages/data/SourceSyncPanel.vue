@@ -35,8 +35,10 @@ const rows = ref<SourceSyncHealth[]>([]), loading = ref(!ready.value), refreshin
 const queryPending = ref(false);
 const selectedId = ref(''), drawer = ref(false), busyId = ref(''), batchSize = ref(100);
 const context = () => JSON.stringify(currentApiContext());
-const labels = { ready: '读取就绪', partial: '部分可读', blocked: '未就绪' };
-const colors = { ready: 'success', partial: 'warning', blocked: 'error' };
+const labels: Record<SourceSyncHealth['readState'], string> = { ready: '读取就绪', partial: '部分可读', blocked: '未就绪' };
+const colors: Record<SourceSyncHealth['readState'], 'success' | 'warning' | 'error'> = { ready: 'success', partial: 'warning', blocked: 'error' };
+function readStatusColor(row: SourceSyncHealth) { return colors[row.readState]; }
+function readStatusLabel(row: SourceSyncHealth) { return labels[row.readState]; }
 const phases: Record<string, string> = { not_installed: '未启用 CDC', installed: '待启用', snapshot: '建立基线', catching_up: '追赶增量', streaming: '持续同步', paused: '已暂停', reconnecting: '正在重连', failed: '同步失败' };
 function observationText(row: SourceSyncHealth) {
   if (!row.cdc.installed) return '按镜像快照读取';
@@ -125,7 +127,7 @@ defineExpose({ refresh });
     <a-alert v-if="error" type="error" :message="error" show-icon><template #action><a-button size="small" @click="load()">重试</a-button></template></a-alert>
     <div ref="viewport" class="sync-viewport"><a-table size="small" :loading="loading" :pagination="false" :data-source="rows" row-key="objectId" table-layout="fixed" :columns="fitColumns([{ title: '对象与来源', key: 'object', width: 260 }, { title: '读取状态', key: 'read', width: 150 }, { title: '增量状态', key: 'cdc', width: 160 }, { title: '最近核验 / 镜像写入', key: 'time', width: 210 }, { title: '操作', key: 'action', width: 250 }]).map(column => ({ ...column, ellipsis: true }))"><template #bodyCell="{ column, record }">
       <template v-if="column.key === 'object'"><button type="button" class="sync-name" :title="record.name" @click="diagnose(record)">{{ record.name }}</button><div class="sync-muted sync-ellipsis" :title="record.source.objectTable || record.objectId">{{ record.source.objectTable || record.objectId }}</div></template>
-      <template v-else-if="column.key === 'read'"><a-badge :status="colors[record.readState as SourceSyncHealth['readState']]" :text="labels[record.readState as SourceSyncHealth['readState']]" /><div v-if="record.issues.length" class="sync-muted sync-ellipsis" :title="record.issues[0].message">{{ record.issues[0].message }}</div></template>
+      <template v-else-if="column.key === 'read'"><a-badge :status="readStatusColor(record)" :text="readStatusLabel(record)" /><div v-if="record.issues.length" class="sync-muted sync-ellipsis" :title="record.issues[0].message">{{ record.issues[0].message }}</div></template>
       <template v-else-if="column.key === 'cdc'"><div>{{ record.binding.declaredUniqueKey ? '视图镜像' : phases[record.cdc.phase] || record.cdc.phase }}</div><div class="sync-muted">{{ observationText(record) }}</div></template>
       <template v-else-if="column.key === 'time'"><div>{{ time(record.mirror.dataCheckedAt) }}</div><div class="sync-muted">{{ time(record.mirror.dataUpdatedAt) }}</div></template>
       <template v-else-if="column.key === 'action'"><div class="sync-row-actions"><a-button type="link" @click="diagnose(record)">诊断</a-button><a-button v-if="record.actions.includes('configure_cdc')" type="link" :disabled="readonly" @click="act('configure_cdc', record)">CDC</a-button><a-button v-if="record.actions.includes('resume_mirror')" type="link" :loading="busyId === record.objectId" :disabled="readonly || !!busyId || workersPaused" @click="act('resume_mirror', record)">继续同步</a-button><a-button v-else-if="record.actions.includes('restart_mirror')" type="link" :loading="busyId === record.objectId" :disabled="readonly || !!busyId || workersPaused" @click="act('restart_mirror', record)">{{ record.mirror.complete ? '更新镜像' : '建立镜像' }}</a-button><a-button v-else-if="record.actions.includes('cancel_mirror')" type="link" :disabled="readonly || !!busyId" @click="act('cancel_mirror', record)">停止同步</a-button></div></template>

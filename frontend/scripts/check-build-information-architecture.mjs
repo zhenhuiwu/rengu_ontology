@@ -23,5 +23,5 @@ for (const file of files) {
 const overview = read('pages/ontology/OntologyOverview.vue');
 assert.doesNotMatch(overview, /class="oo-cards"|fetchOverview\(\)/);
 assert.match(overview, /title="本体维护记录"/);
-assert.match(read('pages/data/DataQuality.vue'), /:open="summaryOpen"/);
+assert.match(read('pages/data/DataQuality.vue'), /<CatalogPage/);
 console.log('Build configuration and secondary records source checks passed.');

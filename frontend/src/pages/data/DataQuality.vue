@@ -6,6 +6,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { fitColumns } from '@/tableColumns';
 import AppPagination from '@/components/AppPagination.vue';
+import CatalogPage from '@/components/layout/CatalogPage.vue';
+import StatusDot from '@/components/StatusDot.vue';
 import { fetchCurrentAfterWrite } from '@/api/static';
 import InfoTip from '@/components/InfoTip.vue';
 import { usePagedQuery } from '@/composables/usePagedQuery';
@@ -165,15 +167,12 @@ async function saveDefinition() {
     ncOpen.value = false; editingCheck.value = undefined;
     ncBase.value = JSON.stringify(nc); message.success('检查定义已保存并生效'); await loadList();
   } catch (e) { if (current()) message.error(errorText(e)); }
-  finally { if (current()) busy.value = false; }
+    finally { if (current()) busy.value = false; }
 }
-
-const summaryOpen = ref(false);
 </script>
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-button @click="summaryOpen = true">检查概况</a-button>
     <a-space wrap>
       <a-tooltip :title="reason"><a-button :disabled="readonly || busy" @click="openNew">新建检查</a-button></a-tooltip>
       <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || busy || (real && !totalCount)" @click="runNow(true)">全部运行</a-button></a-tooltip>
@@ -197,109 +196,107 @@ const summaryOpen = ref(false);
       </div>
     </template>
   </a-drawer>
-  <div class="dq">
-    <div v-if="state.error" role="alert">加载失败：{{ state.error }} <button type="button" class="ui-text-btn" @click="loadList">重试</button></div>
-    <div class="dq-main">
-      <div class="panel dq-left">
-        <div class="dq-filters">
-          <a-select v-model:value="typeF" allow-clear placeholder="对象类型" class="dq-sel" :options="objects.map((t) => ({ value: t.key, label: `${t.name}${t.kinds.length ? '' : '（不可用）'}`, disabled: !t.kinds.length }))" />
-          <a-select v-model:value="kindF" allow-clear placeholder="检查类型" class="dq-sel" :options="KINDS.map((k) => ({ value: k, label: k }))" />
-          <a-radio-group v-model:value="resultF" button-style="solid">
-            <a-radio-button v-for="k in ['全部', '通过', '失败']" :key="k" :value="k">{{ k }}</a-radio-button>
-          </a-radio-group>
-        </div>
-        <div ref="tableEl" class="dq-table" :class="{ 'paged-scroll': pq.overflow.value }">
-          <a-table size="small" row-key="id" :loading="state.loading" :columns="cols" :data-source="paged.items" :pagination="false" :custom-row="rowProps" table-layout="fixed">
-            <template #bodyCell="{ column, record }">
-              <template v-if="real && column.key === 'schedule'">
-                <div class="dq-ellip" :title="`${record.schedule} · ${record.scheduleStatus}`">{{ record.schedule }} · {{ record.scheduleStatus }}</div>
-                <div v-if="record.scheduleError" class="t-12 tl-attention dq-ellip" :title="record.scheduleError">{{ record.scheduleError }}</div>
-                <div v-else-if="record.nextRun" class="t-12 c-3 num dq-ellip" :title="record.nextRun">下次 {{ record.nextRun }}</div>
-              </template>
-              <template v-else-if="real && column.key === 'definition'">
-                <span v-if="record.retired" class="c-3">已退休</span>
-                <router-link v-else-if="record.pending" :to="`/build/ontology/releases?cr=${record.pending.crId}`" @click.stop>{{ record.pending.retire ? '删除草稿' : record.pending.status }} · {{ record.pending.crId }}</router-link>
-                <span v-else>已发布</span>
-              </template>
-              <a-space v-else-if="real && column.key === 'edit'" @click.stop>
-                <a-button type="link" size="small" :disabled="readonly || busy || record.retired || !!record.pending && record.pending.status !== '草稿'" @click="openEdit(record)">编辑</a-button>
-                <a-button type="link" size="small" :disabled="readonly || busy || record.retired || record.hasPublished === false || !!record.pending && record.pending.status !== '草稿'" @click="deleteCheck(record)">删除</a-button>
-              </a-space>
-              <span v-else-if="column.key === 'type'">
-                <button v-if="record.result === '失败'" type="button" class="ui-text-btn dq-ellip" :title="record.typeName" @click.stop="openType(record.typeKey)">{{ record.typeName }}</button>
-                <span v-else class="c-1 dq-ellip" :title="record.typeName">{{ record.typeName }}</span>
-              </span>
-              <a-tooltip v-else-if="column.key === 'actual'" :title="record.actual"><span :class="record.result === '失败' ? 'tl-failed' : 'c-2'">{{ record.actual }}</span></a-tooltip>
-              <span v-else-if="column.key === 'result'" class="dq-res" :class="tl(record.result)"><span class="dq-dot" aria-hidden="true" />{{ record.result }}</span>
-              <span v-else-if="column.key === 'lastRun'" class="num c-2">{{ record.lastRun.slice(5) }}</span>
+
+  <CatalogPage title="数据质量">
+    <template #filters>
+      <a-select v-model:value="typeF" allow-clear placeholder="对象类型" class="dq-sel" :options="objects.map((t) => ({ value: t.key, label: `${t.name}${t.kinds.length ? '' : '（不可用）'}`, disabled: !t.kinds.length }))" />
+      <a-select v-model:value="kindF" allow-clear placeholder="检查类型" class="dq-sel" :options="KINDS.map((k) => ({ value: k, label: k }))" />
+      <a-radio-group v-model:value="resultF" button-style="solid">
+        <a-radio-button v-for="k in ['全部', '通过', '失败']" :key="k" :value="k">{{ k }}</a-radio-button>
+      </a-radio-group>
+    </template>
+
+    <div class="dq-cat-body">
+      <div v-if="state.error" class="dq-alert" role="alert">加载失败：{{ state.error }} <button type="button" class="ui-text-btn" @click="loadList">重试</button></div>
+      <div class="dq-summary-bar">
+        <span class="dq-stat">{{ real ? '生效检查项' : '检查项' }} <strong class="num">{{ totalCount }}</strong><InfoTip v-if="!real" :text="`覆盖 ${objects.length} 个对象类型`" /></span>
+        <span class="dq-stat">通过 <strong class="num">{{ passedCount }}</strong><span class="c-3 num">（{{ passRate }}{{ totalCount ? '%' : '' }}）</span></span>
+        <span class="dq-stat">失败 <strong class="num tl-failed">{{ failedCount }}</strong><InfoTip :text="`${real ? '本页' : ''}涉及 ${failedTypes.size} 个对象类型`" /></span>
+        <span class="dq-stat dq-stat-meta">检测数据快照 {{ dataCutoff }} · 最近运行 {{ lastRun || '—' }}</span>
+      </div>
+      <div ref="tableEl" class="dq-table" :class="{ 'paged-scroll': pq.overflow.value }">
+        <a-table size="small" row-key="id" :loading="state.loading" :columns="cols" :data-source="paged.items" :pagination="false" :custom-row="rowProps" table-layout="fixed">
+          <template #bodyCell="{ column, record }">
+            <template v-if="real && column.key === 'schedule'">
+              <div class="dq-ellip" :title="`${record.schedule} · ${record.scheduleStatus}`">{{ record.schedule }} · {{ record.scheduleStatus }}</div>
+              <div v-if="record.scheduleError" class="t-12 tl-attention dq-ellip" :title="record.scheduleError">{{ record.scheduleError }}</div>
+              <div v-else-if="record.nextRun" class="t-12 c-3 num dq-ellip" :title="record.nextRun">下次 {{ record.nextRun }}</div>
             </template>
-          </a-table>
-        </div>
-        <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" :empty="false" unit="项" class="dq-pager" />
+            <template v-else-if="real && column.key === 'definition'">
+              <span v-if="record.retired" class="c-3">已退休</span>
+              <router-link v-else-if="record.pending" :to="`/build/ontology/releases?cr=${record.pending.crId}`" @click.stop>{{ record.pending.retire ? '删除草稿' : record.pending.status }} · {{ record.pending.crId }}</router-link>
+              <span v-else>已发布</span>
+            </template>
+            <a-space v-else-if="real && column.key === 'edit'" @click.stop>
+              <a-button type="link" size="small" :disabled="readonly || busy || record.retired || !!record.pending && record.pending.status !== '草稿'" @click="openEdit(record)">编辑</a-button>
+              <a-button type="link" size="small" :disabled="readonly || busy || record.retired || record.hasPublished === false || !!record.pending && record.pending.status !== '草稿'" @click="deleteCheck(record)">删除</a-button>
+            </a-space>
+            <span v-else-if="column.key === 'type'">
+              <button v-if="record.result === '失败'" type="button" class="ui-text-btn dq-ellip" :title="record.typeName" @click.stop="openType(record.typeKey)">{{ record.typeName }}</button>
+              <span v-else class="c-1 dq-ellip" :title="record.typeName">{{ record.typeName }}</span>
+            </span>
+            <a-tooltip v-else-if="column.key === 'actual'" :title="record.actual"><span :class="record.result === '失败' ? 'tl-failed' : 'c-2'">{{ record.actual }}</span></a-tooltip>
+            <StatusDot v-else-if="column.key === 'result'" :tone="record.result === '失败' ? 'error' : 'normal'" :text="record.result" />
+            <span v-else-if="column.key === 'lastRun'" class="num c-2">{{ record.lastRun.slice(5) }}</span>
+          </template>
+        </a-table>
       </div>
-
-      <a-drawer :open="!!q('check')" title="检查运行记录" :width="'min(640px, 100vw)'" :body-style="{ display: 'flex', flexDirection: 'column', minHeight: 0, padding: 0 }" @close="setQuery({ check: undefined })">
-      <div v-if="selected" class="dq-right">
-        <div class="panel-head">
-          <span class="t-16 fw-600">运行历史</span>
-          <a-tooltip :title="reason"><a-button size="small" :disabled="readonly || busy || selected.retired || selected.hasPublished === false" @click="runNow(false)">立即运行</a-button></a-tooltip>
-        </div>
-        <div class="dq-hhead">
-          <div class="dq-htitle">
-            <span class="num c-3 t-12">{{ selected.id }}</span>
-            <button v-if="selected.result === '失败'" type="button" class="ui-text-btn t-14 fw-600" @click="openType(selected.typeKey)">{{ selected.typeName }}</button>
-            <span v-else class="t-14 fw-600 c-1">{{ selected.typeName }}</span>
-            <span class="t-14 fw-600 c-1">· {{ selected.kind }}</span>
-            <span class="dq-res t-12" :class="tl(selected.result)"><span class="dq-dot" aria-hidden="true" />{{ selected.result }}</span>
-            <InfoTip :text="`规则：${selected.rule} · 阈值 ${selected.threshold}${selected.note ? '。说明：' + selected.note : ''}。当前页运行记录失败 ${histFails} 次${selected.failSince ? '，自 ' + selected.failSince + ' 起持续失败' : ''}`" />
-            <span class="t-14 c-2 dq-hfail">本页失败 <span class="num">{{ histFails }}</span> 次</span>
-          </div>
-        </div>
-        <div v-if="history.error" role="alert">历史加载失败：{{ history.error }}</div>
-        <div ref="historyEl" class="dq-hist">
-          <div v-for="r in hist.items" :key="r.id ?? r.time" class="dq-hrow">
-            <span class="num c-2 dq-htime">{{ r.time }}</span>
-            <a-tooltip v-if="r.trigger === 'scheduled'" :title="`计划时点：${r.scheduledAt ?? '—'}`"><span class="t-12 c-3">定时</span></a-tooltip>
-            <span class="dq-res dq-hres" :class="tl(r.result)"><span class="dq-dot" aria-hidden="true" />{{ r.result }}</span>
-            <a-tooltip :title="r.actual"><span class="dq-ellip" :class="r.result === '失败' ? 'tl-failed' : 'c-2'">{{ r.actual }}</span></a-tooltip>
-            <span class="num c-3 dq-hms">{{ (r.ms / 1000).toFixed(1) }} 秒</span>
-          </div>
-        </div>
-        <AppPagination v-model:page="hpage" variant="simple" :total="hist.total" :size="historySize" :empty="false" unit="次运行" class="dq-pager" />
-      </div>
-      <a-empty v-else description="该检查不在当前页，请重新选择" />
-      </a-drawer>
-    </div>
-  </div>
-  <a-drawer :open="summaryOpen" title="检查概况" :width="'min(840px, 94vw)'" @close="summaryOpen = false">
-    <p class="c-3">检测数据快照 {{ dataCutoff }} · 最近运行 {{ lastRun || '—' }}</p>
-    <div class="dq-sum">
-      <div class="panel dq-kpi"><div class="t-14 c-2">{{ real ? '生效检查项' : '检查项' }}<InfoTip v-if="!real" :text="`覆盖 ${objects.length} 个对象类型`" /></div><div class="t-kpi fw-600 num c-1">{{ totalCount }}</div></div>
-      <div class="panel dq-kpi"><div class="t-14 c-2">通过</div><div class="dq-kv"><span class="t-kpi fw-600 num c-1">{{ passedCount }}</span><span class="t-14 c-2 num">{{ passRate }}{{ totalCount ? '%' : '' }}</span></div></div>
-      <div class="panel dq-kpi"><div class="t-14 c-2">失败<InfoTip :text="`${real ? '本页' : ''}涉及 ${failedTypes.size} 个对象类型`" /></div><div class="t-kpi fw-600 num tl-failed">{{ failedCount }}</div></div>
     </div>
 
+    <template #footer>
+      <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" :empty="false" unit="项" />
+    </template>
+  </CatalogPage>
+
+  <a-drawer :open="!!q('check')" title="检查运行记录" :width="'min(560px, 100vw)'" :body-style="{ display: 'flex', flexDirection: 'column', minHeight: 0, padding: 0 }" @close="setQuery({ check: undefined })">
+    <div v-if="selected" class="dq-right">
+      <div class="panel-head">
+        <span class="t-16 fw-600">运行历史</span>
+        <a-tooltip :title="reason"><a-button size="small" :disabled="readonly || busy || selected.retired || selected.hasPublished === false" @click="runNow(false)">立即运行</a-button></a-tooltip>
+      </div>
+      <div class="dq-hhead">
+        <div class="dq-htitle">
+          <span class="num c-3 t-12">{{ selected.id }}</span>
+          <button v-if="selected.result === '失败'" type="button" class="ui-text-btn t-14 fw-600" @click="openType(selected.typeKey)">{{ selected.typeName }}</button>
+          <span v-else class="t-14 fw-600 c-1">{{ selected.typeName }}</span>
+          <span class="t-14 fw-600 c-1">· {{ selected.kind }}</span>
+          <StatusDot :tone="selected.result === '失败' ? 'error' : 'normal'" :text="selected.result" />
+          <InfoTip :text="`规则：${selected.rule} · 阈值 ${selected.threshold}${selected.note ? '。说明：' + selected.note : ''}。当前页运行记录失败 ${histFails} 次${selected.failSince ? '，自 ' + selected.failSince + ' 起持续失败' : ''}`" />
+          <span class="t-14 c-2 dq-hfail">本页失败 <span class="num">{{ histFails }}</span> 次</span>
+        </div>
+      </div>
+      <div v-if="history.error" role="alert">历史加载失败：{{ history.error }}</div>
+      <div ref="historyEl" class="dq-hist">
+        <div v-for="r in hist.items" :key="r.id ?? r.time" class="dq-hrow">
+          <span class="num c-2 dq-htime">{{ r.time }}</span>
+          <a-tooltip v-if="r.trigger === 'scheduled'" :title="`计划时点：${r.scheduledAt ?? '—'}`"><span class="t-12 c-3">定时</span></a-tooltip>
+          <StatusDot class="dq-hres" :tone="r.result === '失败' ? 'error' : 'normal'" :text="r.result" />
+          <a-tooltip :title="r.actual"><span class="dq-ellip" :class="r.result === '失败' ? 'tl-failed' : 'c-2'">{{ r.actual }}</span></a-tooltip>
+          <span class="num c-3 dq-hms">{{ (r.ms / 1000).toFixed(1) }} 秒</span>
+        </div>
+      </div>
+      <AppPagination v-model:page="hpage" variant="simple" :total="hist.total" :size="historySize" :empty="false" unit="次运行" class="dq-pager" />
+    </div>
+    <a-empty v-else description="该检查不在当前页，请重新选择" />
   </a-drawer>
 </template>
 
 <style scoped>
-.dq { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
-.dq-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); flex: none; }
-.dq-kpi { padding: 12px 16px; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
-.dq-kv { display: flex; align-items: baseline; gap: 8px; }
+.dq-cat-body { height: 100%; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.dq-alert { padding: 8px 24px 0; flex: none; }
+.dq-summary-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 10px 24px; border-bottom: 1px solid var(--divider-subtle); font-size: var(--font-secondary); color: var(--text-2); flex: none; }
+.dq-stat { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dq-stat strong { color: var(--text-1); font-weight: 600; }
+.dq-stat strong.tl-failed { color: var(--error); }
+.dq-stat-meta { margin-left: auto; color: var(--text-3); }
 .dq-hfail { margin-left: auto; }
-.dq-main { flex: 1; min-width: 0; min-height: 0; display: flex; gap: var(--gap); }
-.dq-left { flex: 1 1 0; min-width: 0; overflow: hidden; }
 .dq-right { display: flex; flex-direction: column; width: 100%; flex: 1; min-width: 0; min-height: 0; }
-.dq-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px; flex: none; }
 .dq-sel { width: 160px; }
-.dq-table { flex: 1; min-width: 0; min-height: 0; max-width: 100%; overflow: auto; padding: 0 16px; }
+.dq-table { flex: 1; min-width: 0; min-height: 0; max-width: 100%; overflow: auto; padding: 8px 16px 0; }
 .dq-table :deep(.ant-table-row) { cursor: pointer; }
 .dq-table :deep(.ant-table-cell) { white-space: nowrap; }
 .dq-table :deep(.dq-row-on > td) { background: var(--brand-bg) !important; }
 .dq-pager { padding: 6px 16px 8px; }
-.dq-res { display: inline-flex; align-items: center; gap: 6px; }
-.dq-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .dq-hhead { padding: 0 16px 10px; border-bottom: var(--border); display: flex; flex-direction: column; gap: 4px; flex: none; }
 .dq-htitle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .dq-hist { flex: 1; min-height: 0; overflow: auto; }
@@ -309,7 +306,7 @@ const summaryOpen = ref(false);
 .dq-hms { flex: none; margin-left: auto; }
 .dq-ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (max-width: 1100px) {
-  .dq-sum { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  .dq-stat-meta { margin-left: 0; }
   .dq-sel { width: min(160px, 100%); }
 }
 </style>

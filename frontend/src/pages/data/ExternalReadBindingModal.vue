@@ -9,7 +9,8 @@ import { message } from 'ant-design-vue';
 import { apiClient, currentApiContext } from '@/api/http';
 import { useReadonly } from '@/composables/useReadonly';
 import { getObjectMirror, getObjectCdc, type CdcState, type MirrorState } from '@/api/datasources';
-const props = defineProps<{ objectId: string; datasourceType?: string }>();
+import OverlayShell from '@/components/layout/OverlayShell.vue';
+const props = defineProps<{ objectId: string; datasourceType?: string; inline?: boolean }>();
 const emit = defineEmits<{ saved: [] }>();
 const open = defineModel<boolean>('open', { default: false });
 const { readonly } = useReadonly();
@@ -91,60 +92,81 @@ async function remove() {
 }
 </script>
 <template>
-  <a-modal :open="open" title="配置外部只读绑定" :width="'min(640px, 94vw)'" :closable="!busy" :mask-closable="false" :keyboard="!busy" @cancel="close">
-    <a-alert v-if="error" type="error" :message="error" show-icon />
-    <a-spin :spinning="busy">
-      <template v-if="binding">
-      <a-tabs v-model:active-key="section"><a-tab-pane key="fields" tab="读取字段" /><a-tab-pane key="status" tab="绑定状态" /></a-tabs>
-      <a-alert v-if="cdcLocked" type="warning" message="修改字段或解除绑定前，请先在同步计划暂停消费。" show-icon class="ui-mb-16" />
-      <a-alert v-if="mirror?.migrationRequired || mirror?.error" type="error" :message="mirror?.migrationRequired ? mirrorUpgradeMessage : mirror?.error" show-icon class="ui-mb-16" />
-      <template v-if="section === 'fields'">
-        <a-form-item v-if="binding.sourceKind === 'view'" label="视图唯一键声明" required extra="每批读取会验证空值与重复，失败时停止发布镜像。视图不支持 binlog CDC。">
-          <a-checkbox v-model:checked="declareViewKey" :disabled="readonly || busy || cdcLocked">确认 {{ binding.requiredColumn }} 唯一且非空，用于此视图镜像身份</a-checkbox>
-        </a-form-item>
-        <a-alert v-if="removedColumns.length" type="warning" message="部分原授权字段已不可用，请核对当前字段后保存。" show-icon class="ui-mb-16" />
-        <div class="binding-head">
-          <a-input-search v-model:value="search" placeholder="搜索字段" aria-label="搜索读取字段" allow-clear class="binding-search" />
+  <template v-if="inline && compositionOpen && !nativeSource">
+    <div class="binding-sub-bar">
+      <a-button type="link" class="binding-sub-back" @click="compositionOpen = false">← 返回读取字段</a-button>
+      <span class="binding-note">配置补充来源 · {{ objectId }}</span>
+    </div>
+    <GovernedBindingModal v-model:open="compositionOpen" :object-id="objectId" external inline @saved="compositionSaved" />
+  </template>
+  <template v-else>
+    <OverlayShell
+      :inline="inline"
+      :open="open"
+      title="配置外部只读绑定"
+      width="min(640px, 94vw)"
+      :closable="!busy"
+      :mask-closable="false"
+      :keyboard="!busy"
+      @update:open="open = $event"
+      @cancel="close"
+    >
+      <a-alert v-if="error" type="error" :message="error" show-icon />
+      <a-spin :spinning="busy">
+        <template v-if="binding">
+        <a-tabs v-model:active-key="section"><a-tab-pane key="fields" tab="读取字段" /><a-tab-pane key="status" tab="绑定状态" /></a-tabs>
+        <a-alert v-if="cdcLocked" type="warning" message="修改字段或解除绑定前，请先在同步计划暂停消费。" show-icon class="ui-mb-16" />
+        <a-alert v-if="mirror?.migrationRequired || mirror?.error" type="error" :message="mirror?.migrationRequired ? mirrorUpgradeMessage : mirror?.error" show-icon class="ui-mb-16" />
+        <template v-if="section === 'fields'">
+          <a-form-item v-if="binding.sourceKind === 'view'" label="视图唯一键声明" required extra="每批读取会验证空值与重复，失败时停止发布镜像。视图不支持 binlog CDC。">
+            <a-checkbox v-model:checked="declareViewKey" :disabled="readonly || busy || cdcLocked">确认 {{ binding.requiredColumn }} 唯一且非空，用于此视图镜像身份</a-checkbox>
+          </a-form-item>
+          <a-alert v-if="removedColumns.length" type="warning" message="部分原授权字段已不可用，请核对当前字段后保存。" show-icon class="ui-mb-16" />
+          <div class="binding-head">
+            <a-input-search v-model:value="search" placeholder="搜索字段" aria-label="搜索读取字段" allow-clear class="binding-search" />
+          </div>
+          <div ref="fieldViewport" class="binding-list">
+            <a-checkbox-group v-model:value="columns" :disabled="readonly || busy || cdcLocked || mirror?.migrationRequired" class="binding-fields">
+              <a-checkbox v-for="column in binding.availableColumns" v-show="visibleColumns.has(column)"
+                :key="column" :value="column" :class="{ 'binding-field-visible': visibleColumns.has(column) }" :disabled="column === binding.requiredColumn">
+                <span class="binding-field-name" :title="column">{{ column }}</span>
+                <span v-if="column === binding.requiredColumn" class="binding-note">（主键）</span>
+              </a-checkbox>
+            </a-checkbox-group>
+            <a-empty v-if="!filtered.length" description="没有匹配的字段" :image-style="{ height: '40px' }" />
+          </div>
+          <AppPagination v-model:page="page" v-model:size="size" :total="filtered.length" variant="simple" :empty="false" />
+        </template>
+        <template v-else>
+          <a-descriptions :column="1" size="small">
+            <a-descriptions-item label="数据来源"><span class="binding-source">{{ binding.datasourceId }} · {{ nativeSource ? binding.table : `${binding.schema}.${binding.table}` }}</span></a-descriptions-item>
+            <a-descriptions-item v-if="nativeSource" label="读取方式">按授权字段直接查询 Elasticsearch</a-descriptions-item>
+            <a-descriptions-item v-else label="读取镜像">{{ mirrorSummary }}</a-descriptions-item>
+            <a-descriptions-item v-if="mirror?.dataCheckedAt" label="核验时间">{{ mirrorTime(mirror.dataCheckedAt) }}</a-descriptions-item>
+            <a-descriptions-item v-if="cdc?.installed" label="变更捕获">{{ cdc.captureMode === 'binlog' ? 'MySQL binlog CDC' : '达梦事务触发器 CDC' }} · {{ cdc.enabled ? '消费已启用' : '消费已暂停或未启用' }}</a-descriptions-item>
+          </a-descriptions>
+          <p v-if="!nativeSource && !mirror?.migrationRequired && !cdc?.enabled" class="binding-note">修改授权字段后，请在同步计划核对捕获配置并更新镜像。</p>
+          <a-button v-if="binding.version && !nativeSource" :disabled="readonly || busy || mirror?.migrationRequired" @click="compositionOpen = true">配置补充来源</a-button>
+        </template>
+        </template>
+      </a-spin>
+      <template #footer>
+        <div class="binding-footer">
+          <a-popconfirm v-if="binding?.version" title="解除后对象无法通过此绑定读取，确定解除？" @confirm="remove">
+            <a-button danger :disabled="readonly || busy || cdcLocked || mirror?.migrationRequired">解除绑定</a-button>
+          </a-popconfirm>
+          <span class="binding-spacer" />
+          <a-button :disabled="busy" @click="close">取消</a-button>
+          <a-button type="primary" :loading="busy" :disabled="!valid" @click="save">保存授权</a-button>
         </div>
-        <div ref="fieldViewport" class="binding-list">
-          <a-checkbox-group v-model:value="columns" :disabled="readonly || busy || cdcLocked || mirror?.migrationRequired" class="binding-fields">
-            <a-checkbox v-for="column in binding.availableColumns" v-show="visibleColumns.has(column)"
-              :key="column" :value="column" :class="{ 'binding-field-visible': visibleColumns.has(column) }" :disabled="column === binding.requiredColumn">
-              <span class="binding-field-name" :title="column">{{ column }}</span>
-              <span v-if="column === binding.requiredColumn" class="binding-note">（主键）</span>
-            </a-checkbox>
-          </a-checkbox-group>
-          <a-empty v-if="!filtered.length" description="没有匹配的字段" :image-style="{ height: '40px' }" />
-        </div>
-        <AppPagination v-model:page="page" v-model:size="size" :total="filtered.length" variant="simple" :empty="false" />
       </template>
-      <template v-else>
-        <a-descriptions :column="1" size="small">
-          <a-descriptions-item label="数据来源"><span class="binding-source">{{ binding.datasourceId }} · {{ nativeSource ? binding.table : `${binding.schema}.${binding.table}` }}</span></a-descriptions-item>
-          <a-descriptions-item v-if="nativeSource" label="读取方式">按授权字段直接查询 Elasticsearch</a-descriptions-item>
-          <a-descriptions-item v-else label="读取镜像">{{ mirrorSummary }}</a-descriptions-item>
-          <a-descriptions-item v-if="mirror?.dataCheckedAt" label="核验时间">{{ mirrorTime(mirror.dataCheckedAt) }}</a-descriptions-item>
-          <a-descriptions-item v-if="cdc?.installed" label="变更捕获">{{ cdc.captureMode === 'binlog' ? 'MySQL binlog CDC' : '达梦事务触发器 CDC' }} · {{ cdc.enabled ? '消费已启用' : '消费已暂停或未启用' }}</a-descriptions-item>
-        </a-descriptions>
-        <p v-if="!nativeSource && !mirror?.migrationRequired && !cdc?.enabled" class="binding-note">修改授权字段后，请在同步计划核对捕获配置并更新镜像。</p>
-        <a-button v-if="binding.version && !nativeSource" :disabled="readonly || busy || mirror?.migrationRequired" @click="compositionOpen = true">配置补充来源</a-button>
-      </template>
-      </template>
-    </a-spin>
-    <template #footer>
-      <div class="binding-footer">
-        <a-popconfirm v-if="binding?.version" title="解除后对象无法通过此绑定读取，确定解除？" @confirm="remove">
-          <a-button danger :disabled="readonly || busy || cdcLocked || mirror?.migrationRequired">解除绑定</a-button>
-        </a-popconfirm>
-        <span class="binding-spacer" />
-        <a-button :disabled="busy" @click="close">取消</a-button>
-        <a-button type="primary" :loading="busy" :disabled="!valid" @click="save">保存授权</a-button>
-      </div>
-    </template>
-  </a-modal>
-  <GovernedBindingModal v-if="!nativeSource" v-model:open="compositionOpen" :object-id="objectId" external @saved="compositionSaved" />
+    </OverlayShell>
+    <GovernedBindingModal v-if="!inline && !nativeSource" v-model:open="compositionOpen" :object-id="objectId" external @saved="compositionSaved" />
+  </template>
 </template>
 <style scoped>
+.binding-sub-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: var(--border); }
+.binding-sub-back { padding-inline: 0; height: auto; }
 .binding-source { overflow-wrap: anywhere; color: var(--g8); }
 .binding-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .binding-search { width: 200px; max-width: 100%; }

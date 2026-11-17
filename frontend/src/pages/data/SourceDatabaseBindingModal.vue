@@ -3,8 +3,9 @@ import { computed, reactive, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import { apiClient, currentApiContext } from '@/api/http';
 import { useReadonly } from '@/composables/useReadonly';
+import OverlayShell from '@/components/layout/OverlayShell.vue';
 
-const props = defineProps<{ systemId: string }>();
+const props = defineProps<{ systemId: string; inline?: boolean }>();
 const open = defineModel<boolean>('open', { default: false });
 const { readonly } = useReadonly();
 const api = apiClient('data');
@@ -77,7 +78,16 @@ async function probe() {
 }
 </script>
 <template>
-  <a-modal v-model:open="open" title="独立源数据库写回授权" :width="'min(720px, 94vw)'" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }">
+  <OverlayShell
+    v-model:open="open"
+    :inline="inline"
+    title="独立源数据库写回授权"
+    width="min(720px, 94vw)"
+    :closable="!busy"
+    :mask-closable="!busy"
+    :keyboard="!busy"
+    :body-style="{ maxHeight: '70vh', overflowY: 'auto' }"
+  >
     <p>仅更新一个已发布对象的明确授权字段。必须使用独立写账号；业务更新与幂等回执在同一源事务提交。结果未知只对账，不重发。</p>
     <a-alert v-if="error" type="error" :message="error" show-icon />
     <a-alert v-if="boundaryChanged" type="warning" message="现有授权的源对象、写账号或回执身份不可覆盖迁移，请为新身份创建独立外部系统。当前配置尚未更改。" show-icon />
@@ -99,7 +109,7 @@ async function probe() {
       <a-form-item label="执行授权"><a-checkbox v-model:checked="form.enabled">启用该系统下全部已保存动作的源数据库写回</a-checkbox></a-form-item>
     </a-form></a-spin>
     <template #footer><a-button :disabled="busy" @click="open = false">关闭</a-button><a-button :disabled="readonly || busy || !data?.binding" @click="probe">探测已保存读取与回执结构</a-button><a-button type="primary" :disabled="!valid" :loading="busy" @click="save">保存独立授权</a-button></template>
-  </a-modal>
+  </OverlayShell>
 </template>
 <style scoped>
 .db-map-select { width: 220px; }
