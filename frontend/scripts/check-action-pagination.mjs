@@ -14,7 +14,7 @@ function load(file,deps,names=''){
  const exports={};runInNewContext(js,{exports,console,AbortController,require:name=>name.endsWith('.vue')?{}:name in deps?deps[name]:(()=>{throw Error('Missing '+name);})()});return exports;
 }
 for(const kind of ['action','event']){
- const ctx=vue.reactive({demoAs:'admin',ver:'',previewAs:''}),key=()=>JSON.stringify(ctx),route=vue.reactive({query:{tab:kind==='action'?'params':'payload'}}),scope=vue.effectScope(),calls=[],errors=[];
+ const ctx=vue.reactive({demoAs:'admin',ver:'',previewAs:''}),key=()=>JSON.stringify(ctx),route=vue.reactive({query:{[kind]:'TYPE-1',tab:kind==='action'?'params':'payload'}}),scope=vue.effectScope(),calls=[],errors=[];
  const isDraft=vue.ref(false),draft=vue.ref(undefined),detailReady=vue.ref(false),readonly=vue.computed(()=>!isDraft.value);
  const head={id:'TYPE-1',name:'Database type',api:'DbType',version:'v1',group:'Group',usedBy:[],specific:[],objKind:'order',owner:'DB'};
  let detailRead=async()=>{detailReady.value=true;},pageRead=async(page,size)=>({items:[{api:'field'+page,name:'Field',envelope:false}],total:25,page:Math.min(page,3),size}),runRead=async q=>({items:[{id:'run'+q.page}],total:50,page:Math.min(q.page,5)}),listRead=async q=>({items:[head],total:30,page:Math.min(q.page,3),groups:[],sources:[]});
@@ -28,7 +28,7 @@ for(const kind of ['action','event']){
  };
  const deps={vue,'vue-router':{useRoute:()=>route,useRouter:()=>({replace:({query})=>{route.query=query;return Promise.resolve();}})},'ant-design-vue':{message:{error:e=>errors.push(String(e)),success(){},warning(){}}},'@ant-design/icons-vue':{},'@/api/action':api,'@/api/http':{currentApiContext:()=>ctx,isApiError:()=>false},
  '@/composables/useDrawer':{useDrawer:()=>({})},'@/composables/usePagedQuery':{usePagedQuery:({defaultSize})=>({page:vue.ref(1),size:vue.ref(defaultSize),defaultSize})},'@/composables/useUnsavedGuard':{useUnsavedGuard:()=>f=>f()},'@/stores/confirm':{useConfirmStore:()=>({})},
- '@/composables/useAdaptivePageSize':{useAdaptivePageSize:()=>({size:vue.ref(10),mode:vue.ref('auto'),ready:vue.ref(true)})},'@/tableColumns':{fitColumns:columns=>columns},
+ '@/composables/useAdaptivePageSize':{DEFAULT_PAGE_SIZE:20,useAdaptivePageSize:()=>({size:vue.ref(10),mode:vue.ref('auto'),ready:vue.ref(true)})},'@/tableColumns':{fitColumns:columns=>columns},
  './parts/useStaticCr': { draftFields: () => ({}), useStaticCr: () => ({ items: vue.ref([]), loading: vue.ref(false), error: vue.ref(''), head: vue.ref(null) }) },
  './parts/useDraftView':{useDraftView:()=>({draft,isDraft,readonly,editTip:vue.ref(''),reason:vue.ref('')}),draftOf:()=>undefined,forgetTarget(){}},
  '@/mock/paginate':{paginate:(rows,{page,size})=>({items:rows.slice((page-1)*size,page*size),total:rows.length})},'@/mock/actionEvent':{ACTION_TYPES:[],EVENT_TYPES:[],withSystem:x=>x},'@/mock/changes':{},'@/mock/dynamic':{},'@/mock/extsys':{extSystemById:()=>undefined},'@/mock/format':{fmtPct:()=>'',fmtInt:()=>''},'@/theme':{GRAY:new Proxy({},{get:()=>'#888'}),STATUS:new Proxy({},{get:()=>'#888'})},'@/mock/releases':{},
@@ -41,7 +41,7 @@ for(const kind of ['action','event']){
  };
  deps['./useDraftEdits']=load('pages/ontology/useDraftEdits.ts',{vue,'@/api/http':deps['@/api/http'],'ant-design-vue':deps['ant-design-vue'],'vue-router':deps['vue-router'],'@/composables/useUnsavedGuard':deps['@/composables/useUnsavedGuard'],'@/stores/confirm':deps['@/stores/confirm']});
  const names=kind==='action'?'ready,cur,LPAGE,lpage,listTotal,params,pq,runs,rq,stats,paramSec,canEdit':'ready,cur,LPAGE,lpage,listTotal,fields,fq,ready,canEdit';
- let page=scope.run(()=>load(`pages/ontology/${kind==='action'?'ActionTypes':'EventTypes'}.vue`,deps,names));await tick();assert.equal(page.LPAGE,10);assert.equal(page.ready.value,true);
+ let page=scope.run(()=>load(`pages/ontology/${kind==='action'?'ActionTypes':'EventTypes'}.vue`,deps,names));await tick();assert.equal(page.LPAGE,20);assert.equal(page.ready.value,true);
  const q=kind==='action'?page.pq:page.fq,table=kind==='action'?page.params:page.fields;
  assert.equal(q.size.value,10);assert.equal(table.value.total,25);assert.equal(calls.filter(c=>c[0]===(kind==='action'?'params':'payload')).length,1);
  const held=defer();pageRead=()=>held.promise;q.page.value=2;assert.equal(table.value.total,25,'paging retains total');held.resolve({items:[{api:'page2',envelope:false}],total:25,page:2});await tick();assert.equal(table.value.items[0].api,'page2');
@@ -56,4 +56,4 @@ for(const kind of ['action','event']){
  }
  const late=defer();pageRead=()=>late.promise;isDraft.value=false;route.query.tab=kind==='action'?'params':'payload';q.page.value=2;ctx.previewAs='viewer';assert.equal(table.value.total,0,'new identity clears page immediately');scope.stop();late.resolve({items:[{api:'PRIVATE'}],total:999,page:2});await tick();assert.notEqual(table.value.total,999);
 }
-console.log('Action/Event SFC paging passed: 10 default, backend params/payload/runs pages, aggregate stats, total retention/clamp, stable selection and draft baseline/buffer, stale/unmounted guards.');
+console.log('Action/Event SFC paging passed: 20 catalog default, backend params/payload/runs pages, aggregate stats, total retention/clamp, stable selection and draft baseline/buffer, stale/unmounted guards.');

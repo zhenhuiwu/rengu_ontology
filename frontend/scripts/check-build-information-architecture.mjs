@@ -12,10 +12,12 @@ for (const file of files) {
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: file, id: file, compilerOptions: { bindingMetadata: script.bindings } }).errors, []);
   for (const style of descriptor.styles) assert.deepEqual(compileStyle({ source: style.content, filename: file, id: file }).errors, []);
   if (file.includes('ActionTypes') || file.includes('EventTypes') || file.includes('RealFunctions')) {
-    const primary = descriptor.template.content.split(/<a-drawer[^>]*:open="secondaryOpen"/)[0];
-    assert.doesNotMatch(primary, /<EChart|key="monitor"|key="runs"|key="stats"|key="invocations"/);
-    assert.match(descriptor.template.content, /class="secondary-tabs"/);
-    assert.match(descriptor.template.content, /v-model:active[Kk]ey="configTab"|v-model:active-key="configTab"/);
+    assert.match(descriptor.template.content, /<CatalogPage/);
+    assert.match(descriptor.template.content, /<DetailPage/);
+    assert.match(descriptor.template.content, /<SubPage/);
+    assert.doesNotMatch(descriptor.template.content, /:open="secondaryOpen"|class="secondary-tabs"|1180px/);
+    const detail = descriptor.template.content.slice(descriptor.template.content.indexOf('<DetailPage'));
+    assert.doesNotMatch(detail, /<EChart/);
   }
 }
 const overview = read('pages/ontology/OntologyOverview.vue');

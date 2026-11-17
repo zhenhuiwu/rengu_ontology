@@ -22,8 +22,11 @@ for (const name of pages) {
 }
 
 const event = read('EventTypes');
-const overview = event.slice(event.indexOf('class="et-body et-definition"'), event.indexOf('class="et-body et-monitor"'));
-assert.doesNotMatch(overview, /EChart|et-stats|近 14 天/);
+assert.match(event, /<CatalogPage/);
+assert.match(event, /<DetailPage/);
+assert.match(event, /<SubPage/);
+const eventDetail = event.slice(event.indexOf('<DetailPage'));
+assert.doesNotMatch(eventDetail, /EChart|et-stats|近 14 天/);
 for (const viewport of ['payloadViewport', 'subscriberViewport', 'recentViewport']) {
   assert.match(event, new RegExp(`ref="${viewport}"`));
 }

@@ -22,7 +22,7 @@ function loadPage(name, real = true) {
     },
   };
   const imports = {
-    vue: { ...vue, watch() {}, onScopeDispose() {} }, 'vue-router': { useRoute: () => ({ query: { tab: 'used' } }), useRouter: () => ({}) },
+    vue: { ...vue, watch() {}, onScopeDispose() {} }, 'vue-router': { useRoute: () => ({ query: { action: 'A', event: 'A', tab: 'used' } }), useRouter: () => ({}) },
     'ant-design-vue': { message: { success: m => notices.push(['success', m]), warning: m => notices.push(['warning', m]), error: m => notices.push(['error', m]) } }, '@ant-design/icons-vue': {},
     '@/api/action': api, '@/api/http': { currentApiContext: () => context, isApiError: () => false },
     '@/api/fallback': { backend, fallBackIfDown: () => false },
@@ -36,7 +36,7 @@ function loadPage(name, real = true) {
     '@/composables/useDebouncedRef': { useDebouncedRef: value => value },
     '@/composables/useUnsavedGuard': { useUnsavedGuard: () => fn => fn() },
     '@/composables/usePagedQuery': { usePagedQuery: () => ({ page: vue.ref(1), size: vue.ref(12) }) },
-    '@/composables/useAdaptivePageSize': { useAdaptivePageSize: () => ({ size: vue.ref(10), mode: vue.ref('auto'), ready: vue.ref(true) }) },
+    '@/composables/useAdaptivePageSize': { DEFAULT_PAGE_SIZE: 20, useAdaptivePageSize: () => ({ size: vue.ref(10), mode: vue.ref('auto'), ready: vue.ref(true) }) },
     '@/tableColumns': { fitColumns: columns => columns },
     '@/stores/confirm': { useConfirmStore: () => ({ ask: async () => { confirms++; return true; } }) },
     '@/stores/app': { useAppStore: () => ({ workspace: { role: 'owner' } }) },

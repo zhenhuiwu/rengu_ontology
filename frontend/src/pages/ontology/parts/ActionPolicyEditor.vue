@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import Disclosure from '@/components/Disclosure.vue';
 import type { ActionParam } from '@/mock/actionEvent';
 const props = defineProps<{ initial: unknown; params: ActionParam[] }>();
-const text = ref(JSON.stringify(props.initial, null, 2));
+const initialText = JSON.stringify(props.initial, null, 2);
+const text = ref(initialText);
 const error = ref('');
+const dirty = computed(() => text.value !== initialText);
 const policy = computed<Record<string, any>>(() => { try { const value = JSON.parse(text.value); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { return {}; } });
 function set(key: string, value: unknown) { const next = { ...policy.value }; if (value === undefined) delete next[key]; else next[key] = value; text.value = JSON.stringify(next, null, 2); }
 function limit(key: string, value: unknown) { const next = { ...policy.value.limits }; if (key === 'dailyCount') delete next.dailyLimit; if (value === undefined || value === null || value === '') delete next[key]; else next[key] = value; set('limits', next); }
 function mode(value: string) { set('mode', value); if (value !== 'auto') set('limits', undefined); }
-const amountParams = computed(() => props.params.filter(p => ['金额', '整数'].includes(p.type)).map(p => ({ value: p.api, label: `${p.name}（${p.api}）` })));
+const amountParams = computed(() => props.params.filter(p => ['金额', '整数'].includes(p.type)).map(p => ({ value: p.api, label: p.name })));
 function amount(key: string, value: unknown) { if (key === 'param' && !value) { limit('amount', undefined); return; } const next = { ...policy.value.limits?.amount, [key]: value }; if (!next.param && (next.max === undefined || next.max === null)) limit('amount', undefined); else limit('amount', next); }
 function validate() {
   error.value = '';
@@ -33,23 +36,39 @@ function validate() {
   if (l.objects != null && (!Array.isArray(l.objects) || l.objects.some((v: unknown) => typeof v !== 'string' || !v.trim() || v.length > 64))) return fail('目标对象编号每项须为1至64字');
   return true;
 }
-defineExpose({ validate, value: () => JSON.parse(text.value) });
+defineExpose({ validate, value: () => JSON.parse(text.value), dirty });
 </script>
 
 <template>
-  <a-alert v-if="error" type="error" :message="error" show-icon />
-  <a-form layout="vertical">
-    <a-form-item label="执行方式" required><a-select :value="policy.mode" :options="[{value:'suggest',label:'仅建议'},{value:'confirm',label:'确认后执行'},{value:'auto',label:'满足条件后自动执行'}]" @change="mode" /></a-form-item>
-    <a-form-item label="允许调用方" extra="留空表示不额外限制；原有权限仍须满足"><a-select mode="multiple" :value="policy.callers ?? []" :options="['人','规则','AI','服务账号'].map(value => ({value,label:value}))" @change="(value: string[]) => set('callers', value.length ? value : undefined)" /></a-form-item>
-    <template v-if="policy.mode === 'auto'">
-      <a-form-item label="每日总次数"><a-input-number :value="policy.limits?.dailyCount ?? policy.limits?.dailyLimit" :min="1" :precision="0" @change="(v: number | null) => limit('dailyCount', v)" /></a-form-item>
-      <a-form-item label="每调用方每日次数"><a-input-number :value="policy.limits?.perCallerDailyCount" :min="1" :precision="0" @change="(v: number | null) => limit('perCallerDailyCount', v)" /></a-form-item>
-      <a-form-item label="金额参数"><a-select allow-clear :value="policy.limits?.amount?.param" :options="amountParams" placeholder="可选，使用已有数值参数" @change="(v: string | undefined) => amount('param', v)" /></a-form-item>
-      <a-form-item v-if="policy.limits?.amount?.param" label="金额上限"><a-input-number :value="policy.limits?.amount?.max" :min="0" @change="(v: number | null) => amount('max', v)" /></a-form-item>
-      <a-form-item label="目标对象编号" extra="可选，仅限这些对象"><a-select mode="tags" :value="policy.limits?.objects ?? []" @change="(v: string[]) => limit('objects', v.length ? v : undefined)" /></a-form-item>
-    <a-alert type="info" message="自动执行仍须满足已发布策略、对象范围和调用方；不满足时进入待确认。" show-icon />
-    </template>
-    <a-form-item label="超限处理"><a-select :value="policy.overflow ?? 'stage'" :options="[{value:'stage',label:'转为待确认'}]" @change="(v: string) => set('overflow', v)" /></a-form-item>
-    <a-collapse ghost><a-collapse-panel key="json" header="策略 JSON"><a-textarea v-model:value="text" :auto-size="{minRows:4,maxRows:12}" /></a-collapse-panel></a-collapse>
-  </a-form>
+  <div class="ap-wrap">
+    <a-alert v-if="error" type="error" :message="error" show-icon class="ap-alert" />
+    <a-form layout="vertical" class="ap-form">
+      <div class="ap-grid">
+        <a-form-item label="执行方式" required><a-select :value="policy.mode" :options="[{value:'suggest',label:'仅建议'},{value:'confirm',label:'确认后执行'},{value:'auto',label:'满足条件后自动执行'}]" @change="mode" /></a-form-item>
+        <a-form-item label="超限处理"><a-select :value="policy.overflow ?? 'stage'" :options="[{value:'stage',label:'转为待确认'}]" @change="v => set('overflow', v)" /></a-form-item>
+        <a-form-item label="允许调用方" extra="留空表示不额外限制；原有权限仍须满足" class="ap-wide"><a-select mode="multiple" :value="policy.callers ?? []" :options="['人','规则','AI','服务账号'].map(value => ({value,label:value}))" @change="value => set('callers', value.length ? value : undefined)" /></a-form-item>
+        <template v-if="policy.mode === 'auto'">
+          <a-form-item label="每日总次数"><a-input-number :value="policy.limits?.dailyCount ?? policy.limits?.dailyLimit" :min="1" :precision="0" @change="v => limit('dailyCount', v)" /></a-form-item>
+          <a-form-item label="每调用方每日次数"><a-input-number :value="policy.limits?.perCallerDailyCount" :min="1" :precision="0" @change="v => limit('perCallerDailyCount', v)" /></a-form-item>
+          <a-form-item label="金额参数"><a-select allow-clear :value="policy.limits?.amount?.param" :options="amountParams" placeholder="可选，使用已有数值参数" @change="v => amount('param', v)" /></a-form-item>
+          <a-form-item v-if="policy.limits?.amount?.param" label="金额上限"><a-input-number :value="policy.limits?.amount?.max" :min="0" @change="v => amount('max', v)" /></a-form-item>
+          <a-form-item label="目标对象编号" extra="可选，仅限这些对象" class="ap-wide"><a-select mode="tags" :value="policy.limits?.objects ?? []" @change="v => limit('objects', v.length ? v : undefined)" /></a-form-item>
+          <a-alert type="info" message="自动执行仍须满足已发布策略、对象范围和调用方；不满足时进入待确认。" show-icon class="ap-wide ap-alert" />
+        </template>
+      </div>
+      <Disclosure title="策略 JSON（高级）">
+        <a-textarea v-model:value="text" :auto-size="{minRows:4,maxRows:12}" class="num" />
+      </Disclosure>
+    </a-form>
+  </div>
 </template>
+
+<style scoped>
+.ap-wrap { display: flex; flex-direction: column; gap: 10px; }
+.ap-alert { margin-bottom: 6px; }
+.ap-form :deep(.ant-form-item) { margin-bottom: 12px; }
+.ap-form :deep(.ant-input-number) { width: 100%; }
+.ap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.ap-wide { grid-column: 1 / -1; }
+@media (max-width: 720px) { .ap-grid { grid-template-columns: minmax(0, 1fr); } }
+</style>

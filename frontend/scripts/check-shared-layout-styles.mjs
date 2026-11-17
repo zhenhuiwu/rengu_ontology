@@ -101,8 +101,11 @@ for (const page of ['ObjectTypesBody', 'LinkTypesBody', 'MetricsBody', 'Dimensio
 assert.doesNotMatch(objectTypes, /DIFF\[record\.api\]/);
 assert.doesNotMatch(read('pages/ontology/GlossaryBody.vue'), /mark\('definition'\)|before\('definition'\)/);
 const actionTypes = read('pages/ontology/ActionTypes.vue');
-assert.match(actionTypes, /key="used" tab="引用规则"/);
-assert.match(actionTypes, /key="monitor" tab="运行概况"/);
+assert.match(actionTypes, /<CatalogPage/);
+assert.match(actionTypes, /<DetailPage/);
+assert.match(actionTypes, /<SubPage/);
+assert.match(actionTypes, /key:\s*'used',\s*label:\s*'引用'/);
+assert.match(actionTypes, /sub === 'runs'/);
 for (const viewport of ['paramsViewport', 'condViewport', 'usedViewport', 'editViewport', 'effectViewport', 'runsViewport']) {
   assert.ok(actionTypes.includes(`ref="${viewport}"`), `${viewport} measures its actual allocated area`);
 }

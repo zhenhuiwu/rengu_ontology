@@ -479,11 +479,12 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px;
-  background: var(--g2);
-  border: var(--border);
-  border-radius: var(--radius);
-  margin-bottom: 12px;
+  padding: 14px 0 6px;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line-subtle, var(--g4));
+  border-radius: 0;
+  margin-bottom: 8px;
 }
 .llm-block-head {
   display: flex;

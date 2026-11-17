@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
+import Disclosure from '@/components/Disclosure.vue';
+import EditableTable, { type EditableColumn } from '@/components/EditableTable.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 
 import { computed, reactive, ref, watch } from 'vue';
@@ -54,6 +57,54 @@ function rowId(row: object) {
   if (!rowIds.has(row)) rowIds.set(row, Symbol());
   return rowIds.get(row)!;
 }
+const rowNumbers = new WeakMap<object, number>();
+let nextRowNumber = 1;
+function rowKeyId(row: object) {
+  if (!rowNumbers.has(row)) rowNumbers.set(row, nextRowNumber++);
+  return rowNumbers.get(row)!;
+}
+const dirty = computed(() => open.value && !loading.value && fingerprint.value !== (savedState.value || initialState.value));
+const formDisabled = computed(() => readonly.value || busy.value || loading.value || !validContext.value);
+const INTERNAL_TYPE_LABEL: Record<string, string> = { 字符串: '文本', 文本: '长文本', 布尔: '是/否', 枚举: '枚举选项', 枚举列表: '枚举多选' };
+const formatOptionLabels = (options?: { value: any; label: string }[]) =>
+  (options ?? []).map((o) => ({ value: o.value, label: INTERNAL_TYPE_LABEL[o.label] ?? o.label }));
+const basicFields = computed(() => fields.value.filter(f => f.k !== 'api'));
+const paramEditColumns: EditableColumn[] = [
+  { key: 'name', title: '参数名称', width: '18%' },
+  { key: 'type', title: '数据类型', width: '20%' },
+  { key: 'required', title: '必填', width: '72px', align: 'center' },
+  { key: 'def', title: '默认值', width: '20%' },
+  { key: 'rule', title: '校验规则' },
+];
+const condEditColumns: EditableColumn[] = [
+  { key: 'kind', title: '模板', width: '128px' },
+  { key: 'name', title: '条件名称', width: '18%' },
+  { key: 'expr', title: '表达式与引用' },
+  { key: 'fail', title: '不满足时提示', width: '24%' },
+];
+const payloadEditColumns: EditableColumn[] = [
+  { key: 'name', title: '字段名称', width: '18%' },
+  { key: 'type', title: '数据类型', width: '140px' },
+  { key: 'required', title: '必填', width: '72px', align: 'center' },
+  { key: 'desc', title: '说明与结构' },
+  { key: 'sample', title: '示例值', width: '20%' },
+];
+const subEditColumns: EditableColumn[] = [
+  { key: 'kind', title: '类型', width: '128px' },
+  { key: 'name', title: '订阅方', width: '24%' },
+  { key: 'filter', title: '过滤条件', width: '20%' },
+  { key: 'then', title: '收到后动作' },
+  { key: 'status', title: '状态', width: '110px' },
+];
+function tableColumns(section: string): EditableColumn[] {
+  if (section === 'params') return paramEditColumns;
+  if (section === 'conds') return condEditColumns;
+  if (section === 'payload') return payloadEditColumns;
+  return subEditColumns;
+}
+function ensureSectionBlank(section: string) {
+  return props.rowForms[section].blank();
+}
 const executionEditors = ref<{ validate: () => boolean; section: string; row: Record<string, any> }[]>([]);
 const newAction = computed(() => ({ ...form, id: form.api, target: objects.value.find(o => o.id === form.targetKind)?.name ?? '', targetApi: objects.value.find(o => o.id === form.targetKind)?.api ?? '' }) as ActionType);
 const label = computed(() => props.kind === 'action' ? '动作类型' : '事件类型');
@@ -104,7 +155,9 @@ const canSave = computed(() => !readonly.value && action.isReal() && lockVersion
   && Object.entries(props.rowForms).every(([section, spec]) => {
     const values = rows[section] ?? [];
     return new Set(values.map(row => rowKey(section, row))).size === values.length
-      && values.every(row => (section !== 'payload' || validSchema(row)) && spec.fields().every(f => !f.required || (section === 'config' && !row.sysId) || String(row[f.k] ?? '').trim()));
+      && values.every(row => (section !== 'payload' || validSchema(row))
+        && (section !== 'subs' || row.kind !== '规则' || !!String(row.ruleId ?? '').trim())
+        && spec.fields().every(f => !f.required || (section === 'config' && !row.sysId) || String(row[f.k] ?? '').trim()));
   }));
 
 async function load() {
@@ -241,6 +294,8 @@ async function save() {
   finally { busy.value = false; }
 }
 
+const actionParams = computed(() => (rows.params ?? []) as ActionParam[]);
+
 async function close() {
   if (busy.value) return;
   const key = actionContextKey(), state = fingerprint.value;
@@ -252,65 +307,186 @@ async function close() {
 </script>
 
 <template>
-  <a-drawer :open="open" :title="`新建${label}`" :width="'min(800px, 100vw)'" :closable="!busy" :mask-closable="false" :keyboard="!busy" :body-style="{ overflow: 'auto' }" @close="close">
-    <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
-    <a-alert v-if="saveError" type="error" :message="saveError" show-icon />
-    <a-alert v-if="error" type="error" :message="error" show-icon /><a-button v-if="error" @click="load">重新读取</a-button>
-    <a-button v-else-if="crId" :disabled="busy || loading" @click="async () => { if (await confirm.ask({ title: '重新载入草稿', target: crId, impact: '未保存输入将被数据库中的草稿替换' })) await load(); }">重新载入草稿</a-button>
-    <a-spin :spinning="loading">
-      <a-tabs v-model:active-key="activeTab">
-        <a-tab-pane key="def" tab="基本信息">
-          <a-form layout="vertical" :disabled="readonly || busy || loading || !validContext" class="nt-grid">
-            <a-form-item v-for="f in fields" :key="f.k" :label="f.label" :required="f.required && f.k !== 'api'" :class="{ 'nt-wide': f.kind === 'textarea' }">
-              <DefinitionCodeInput v-if="f.k === 'api'" v-model:value="form[f.k]" :disabled="!!crId || readonly || busy || loading || !validContext" />
-              <a-select v-else-if="f.kind === 'select'" v-model:value="form[f.k]" :options="choices(f)" allow-clear show-search option-filter-prop="label" />
-              <a-textarea v-else-if="f.kind === 'textarea'" v-model:value="form[f.k]" :rows="3" :maxlength="4000" />
-              <a-input v-else v-model:value="form[f.k]" :maxlength="['name', 'api'].includes(f.k) ? 64 : f.k === 'group' ? 32 : 64" />
-            </a-form-item>
-          </a-form>
-        </a-tab-pane>
-        <a-tab-pane v-for="(spec, section) in rowForms" :key="section" :tab="spec.title" force-render>
-          <div class="nt-row-tools">
-            <a-select v-if="rows[section]?.length" v-model:value="selectedRows[section]" :aria-label="`选择${spec.title}`" show-search option-filter-prop="label" :options="rows[section].map((row, index) => ({ value: index, label: String(row.name || row.api || row.target || `${spec.title} ${index + 1}`) }))" />
-            <a-button :disabled="readonly || busy || loading || !validContext || (section === 'config' && rows[section]?.length > 0)" @click="addRow(String(section))"><PlusOutlined />添加{{ spec.title }}</a-button>
-          </div>
-          <a-empty v-if="!rows[section]?.length" :description="`暂无${spec.title}`" :image-style="{ height: '40px' }" />
-          <div v-for="(row, index) in rows[section]" v-show="selectedRows[section] === index" :key="rowId(row)" class="nt-row">
-            <div class="nt-row-head t-14 fw-600"><span>{{ row.name || spec.title }}</span><a-button type="text" danger :disabled="readonly || busy || loading || !validContext" @click="remove(String(section), index)">移除</a-button></div>
-            <ActionExecutionEditor v-if="kind === 'action' && (section === 'edits' || section === 'effects')" ref="executionEditors" v-model="rows[section][index]" :disabled="readonly || busy || loading || !validContext" :section="section" :action="newAction" :params="(rows.params ?? []) as ActionParam[]" />
-            <a-form v-else layout="vertical" class="nt-grid" :disabled="readonly || busy || loading || !validContext">
-              <a-form-item v-if="kind === 'action' && section === 'conds'" class="nt-wide" label="引用业务条件（可选）">
-                <ConditionReferencePicker v-model:value="row.expr" :object-type="form.targetKind" :disabled="readonly || busy || loading || !validContext"
-                  @selected="condition => Object.assign(row, { kind: '上下文对象', name: row.name || '核验已发布业务条件', fail: '未满足：' + condition.name })" />
-              </a-form-item>
-              <a-form-item v-for="f in spec.fields()" :key="f.k" :label="f.label" :required="f.required && f.k !== 'api'">
-                <HttpEndpointSelect v-if="kind === 'action' && section === 'config' && f.k === 'endpoint'" v-model="rows[section][index]" :disabled="readonly || busy || loading || !validContext" />
-                <DefinitionCodeInput v-else-if="f.k === 'api'" v-model:value="row[f.k]" :disabled="readonly || busy || loading || !validContext" />
-                <a-select v-else-if="f.kind === 'select'" v-model:value="row[f.k]" :options="rowChoices(section, f)" />
-                <a-switch v-else-if="f.kind === 'switch'" v-model:checked="row[f.k]" />
-                <a-textarea v-else-if="f.kind === 'textarea'" v-model:value="row[f.k]" :rows="2" />
-                <a-input v-else v-model:value="row[f.k]" :disabled="readonly || busy || loading || !validContext || (section === 'config' && !row.sysId)" />
+  <SubPage v-if="open" :title="`新建${label}`" :back-label="`返回${label}`" :dirty="dirty" :saving="busy" :can-save="canSave"
+    @back="close" @cancel="close" @save="save">
+    <template v-if="crId" #actions>
+      <a-button :disabled="busy || loading" @click="async () => { if (await confirm.ask({ title: '重新载入草稿', target: crId, impact: '未保存输入将被数据库中的草稿替换' })) await load(); }">重新载入草稿</a-button>
+    </template>
+
+    <div class="nt-wrap">
+      <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
+      <a-alert v-if="saveError" type="error" :message="saveError" show-icon />
+      <a-alert v-if="error" type="error" :message="error" show-icon>
+        <template #action><a-button size="small" @click="load">重新读取</a-button></template>
+      </a-alert>
+
+      <a-spin :spinning="loading">
+        <div class="nt-form">
+          <section data-new-section="def" class="nt-section">
+            <h3 class="nt-h3">基本信息</h3>
+            <a-form layout="vertical" :disabled="formDisabled" class="nt-grid">
+              <a-form-item v-for="f in basicFields" :key="f.k" :label="f.label" :required="f.required" :class="{ 'nt-wide': f.kind === 'textarea' }">
+                <a-select v-if="f.kind === 'select'" v-model:value="form[f.k]" :options="choices(f)" allow-clear show-search option-filter-prop="label" />
+                <a-textarea v-else-if="f.kind === 'textarea'" v-model:value="form[f.k]" :rows="3" :maxlength="4000" />
+                <a-input v-else v-model:value="form[f.k]" :maxlength="f.k === 'group' ? 32 : 64" />
               </a-form-item>
             </a-form>
-            <PayloadSchemaEditor v-if="kind === 'event' && section === 'payload'" :node="row" :disabled="readonly || busy || loading || !validContext" />
-          </div>
-        </a-tab-pane>
-      </a-tabs>
-    </a-spin>
-    <template #footer>
-      <div class="nt-footer"><a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" :disabled="!canSave" @click="save">保存</a-button></div>
-    </template>
-  </a-drawer>
+            <Disclosure title="调用标识（高级）">
+              <template #extra><span class="num">{{ form.api }}</span></template>
+              <a-form layout="vertical" :disabled="!!crId || formDisabled">
+                <a-form-item label="调用标识" class="nt-code-item">
+                  <DefinitionCodeInput v-model:value="form.api" :disabled="!!crId || formDisabled" />
+                </a-form-item>
+              </a-form>
+            </Disclosure>
+          </section>
+
+          <section v-for="(spec, section) in rowForms" :key="section" :data-new-section="section" class="nt-section">
+            <div class="nt-sec-head">
+              <h3 class="nt-h3">{{ spec.title }}</h3>
+              <a-button v-if="section === 'edits' || section === 'effects'" :disabled="formDisabled" @click="addRow(String(section))">+ 添加{{ spec.title }}</a-button>
+              <a-button v-else-if="section === 'config' && !rows[section]?.length" :disabled="formDisabled" @click="addRow('config')">配置外部写回</a-button>
+            </div>
+
+            <!-- 可编辑表格：params / conds / payload / subs -->
+            <EditableTable v-if="['params', 'conds', 'payload', 'subs'].includes(String(section))"
+              v-model:rows="rows[section]" :columns="tableColumns(String(section))"
+              :row-key="(row) => rowKeyId(row)" :create-row="() => ensureSectionBlank(String(section))"
+              :add-text="`添加${spec.title}`" :empty-text="`暂无${spec.title}`" :disabled="formDisabled">
+              <template v-if="section === 'params'" #cell-name="{ row }">
+                <a-input v-model:value="row.name" :disabled="formDisabled" placeholder="参数名称" />
+              </template>
+              <template v-if="section === 'params'" #cell-type="{ row }">
+                <a-select v-model:value="row.type" :disabled="formDisabled"
+                  :options="formatOptionLabels(rowChoices(section, spec.fields().find(f => f.k === 'type') ?? { k: 'type', label: '类型' }))" />
+              </template>
+              <template v-if="section === 'params'" #cell-required="{ row }">
+                <a-switch v-model:checked="row.required" :disabled="formDisabled" />
+              </template>
+              <template v-if="section === 'params'" #cell-def="{ row }">
+                <a-input v-model:value="row.def" :disabled="formDisabled" placeholder="默认值（可选）" />
+              </template>
+              <template v-if="section === 'params'" #cell-rule="{ row }">
+                <a-input v-model:value="row.rule" :disabled="formDisabled" placeholder="校验规则（可选）" />
+              </template>
+
+              <template v-if="section === 'conds'" #cell-kind="{ row }">
+                <a-select v-model:value="row.kind" :disabled="formDisabled"
+                  :options="spec.fields().find(f => f.k === 'kind')?.options" />
+              </template>
+              <template v-if="section === 'conds'" #cell-name="{ row }">
+                <a-input v-model:value="row.name" :disabled="formDisabled" placeholder="条件名称" />
+              </template>
+              <template v-if="section === 'conds'" #cell-expr="{ row }">
+                <div class="nt-stack">
+                  <ConditionReferencePicker v-model:value="row.expr" :object-type="form.targetKind" :disabled="formDisabled"
+                    @selected="condition => Object.assign(row, { kind: '上下文对象', name: row.name || '核验已发布业务条件', fail: '未满足：' + condition.name })" />
+                  <a-textarea v-model:value="row.expr" :disabled="formDisabled" :rows="2" placeholder="表达式" />
+                </div>
+              </template>
+              <template v-if="section === 'conds'" #cell-fail="{ row }">
+                <a-input v-model:value="row.fail" :disabled="formDisabled" placeholder="不满足时提示" />
+              </template>
+
+              <template v-if="section === 'payload'" #cell-name="{ row }">
+                <a-input v-model:value="row.name" :disabled="formDisabled" placeholder="字段名称" />
+              </template>
+              <template v-if="section === 'payload'" #cell-type="{ row }">
+                <a-select v-model:value="row.type" :disabled="formDisabled"
+                  :options="formatOptionLabels(spec.fields().find(f => f.k === 'type')?.options)" />
+              </template>
+              <template v-if="section === 'payload'" #cell-required="{ row }">
+                <a-switch v-model:checked="row.required" :disabled="formDisabled" />
+              </template>
+              <template v-if="section === 'payload'" #cell-desc="{ row }">
+                <div class="nt-stack">
+                  <a-input v-model:value="row.desc" :disabled="formDisabled" placeholder="字段说明" />
+                  <PayloadSchemaEditor v-if="row.type === '对象' || row.type === '数组'" :node="row" :disabled="formDisabled" />
+                </div>
+              </template>
+              <template v-if="section === 'payload'" #cell-sample="{ row }">
+                <a-input v-model:value="row.sample" :disabled="formDisabled" placeholder="示例值" />
+              </template>
+
+              <template v-if="section === 'subs'" #cell-kind="{ row }">
+                <a-select v-model:value="row.kind" :disabled="formDisabled"
+                  :options="spec.fields().find(f => f.k === 'kind')?.options" />
+              </template>
+              <template v-if="section === 'subs'" #cell-name="{ row }">
+                <div class="nt-stack">
+                  <a-input v-model:value="row.name" :disabled="formDisabled" placeholder="订阅方名称" />
+                  <a-input v-if="row.kind === '规则'" v-model:value="row.ruleId" :disabled="formDisabled" placeholder="关联规则编号" />
+                </div>
+              </template>
+              <template v-if="section === 'subs'" #cell-filter="{ row }">
+                <a-input v-model:value="row.filter" :disabled="formDisabled" placeholder="留空匹配全部" />
+              </template>
+              <template v-if="section === 'subs'" #cell-then="{ row }">
+                <a-input v-model:value="row.then" :disabled="formDisabled" placeholder="触发后续处理" />
+              </template>
+              <template v-if="section === 'subs'" #cell-status="{ row }">
+                <a-select v-model:value="row.status" :disabled="formDisabled"
+                  :options="spec.fields().find(f => f.k === 'status')?.options" />
+              </template>
+            </EditableTable>
+
+            <!-- 本体编辑 / 副作用：所有行同时可见，1px 分隔 -->
+            <template v-else-if="section === 'edits' || section === 'effects'">
+              <div v-if="!rows[section]?.length" class="nt-empty">暂无{{ spec.title }}</div>
+              <div v-for="(row, index) in rows[section]" :key="rowKeyId(row)" class="nt-block-item">
+                <div class="nt-row-head">
+                  <span class="nt-row-title">{{ row.name || row.target || `${spec.title} ${index + 1}` }}</span>
+                  <button type="button" class="ui-text-btn nt-remove-btn" :disabled="formDisabled" @click="remove(String(section), index)">移除</button>
+                </div>
+                <ActionExecutionEditor ref="executionEditors" v-model="rows[section][index]" :disabled="formDisabled"
+                  :section="section" :action="newAction" :params="actionParams" />
+              </div>
+            </template>
+
+            <!-- 外部写回配置 -->
+            <template v-else-if="section === 'config'">
+              <div v-if="!rows.config?.length" class="nt-empty">默认仅在本体内生效，未配置外部写回</div>
+              <div v-for="(row, index) in rows.config" :key="rowKeyId(row)" class="nt-block-item">
+                <div class="nt-row-head">
+                  <span class="nt-row-title">外部写回配置</span>
+                  <button type="button" class="ui-text-btn nt-remove-btn" :disabled="formDisabled" @click="remove('config', index)">移除</button>
+                </div>
+                <a-form layout="vertical" class="nt-grid" :disabled="formDisabled">
+                  <a-form-item v-for="f in spec.fields()" :key="f.k" :label="f.label" :required="f.required && !!row.sysId">
+                    <HttpEndpointSelect v-if="f.k === 'endpoint'" v-model="rows.config[index]" :disabled="formDisabled" />
+                    <a-select v-else-if="f.kind === 'select'" v-model:value="row[f.k]" :options="rowChoices(section, f)" />
+                    <a-input v-else v-model:value="row[f.k]" :disabled="formDisabled || !row.sysId" />
+                  </a-form-item>
+                </a-form>
+              </div>
+            </template>
+          </section>
+        </div>
+      </a-spin>
+    </div>
+  </SubPage>
 </template>
 
 <style scoped>
+.nt-wrap { max-width: 1120px; padding: 16px 24px 40px; display: flex; flex-direction: column; gap: 12px; }
+.nt-form { display: flex; flex-direction: column; font-size: var(--font-body); }
+.nt-section { padding: 16px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+.nt-section:first-child { padding-top: 4px; }
+.nt-section:last-child { border-bottom: 0; }
+.nt-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.nt-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }
 .nt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; }
 .nt-wide { grid-column: 1 / -1; }
-.nt-row { padding: 16px; border: var(--border); border-radius: var(--radius); }
-.nt-row-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-.nt-row-tools :deep(.ant-select) { flex: 1; min-width: 160px; }
-.nt-row-head, .nt-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.nt-row-head { margin-bottom: 12px; }
-.nt-footer { justify-content: flex-end; }
-@media (max-width: 600px) { .nt-grid { grid-template-columns: minmax(0, 1fr); } }
+.nt-code-item { max-width: 420px; margin-bottom: 0 !important; }
+.nt-stack { display: flex; flex-direction: column; gap: 6px; }
+.nt-block-item { padding: 12px 0; border-top: 1px solid var(--line-subtle, var(--g4)); }
+.nt-row-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.nt-row-title { font-weight: 500; color: var(--text-1); }
+.nt-remove-btn { color: var(--text-3); }
+.nt-remove-btn:hover:not(:disabled) { color: var(--error); }
+.nt-empty { color: var(--text-3); padding: 8px 0; }
+@media (max-width: 720px) {
+  .nt-wrap { padding: 12px 16px 32px; }
+  .nt-grid { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

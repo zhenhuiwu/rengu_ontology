@@ -66,6 +66,8 @@ export interface DraftEditsOptions {
   readonly?: Ref<boolean>;
   /** 保存成功后让页面重新拉取定义（以服务端为准） */
   onSaved?: () => Promise<void> | void;
+  /** 同一次保存合并提交的额外段（例如基本信息 def 标量字段与推演合同） */
+  extraSections?: () => { section: string; rows: SectionChange[] }[];
 }
 
 export function useDraftEdits(o: DraftEditsOptions) {
@@ -182,7 +184,7 @@ export function useDraftEdits(o: DraftEditsOptions) {
     } catch (e) { loaded.delete(p); message.error(`读取草稿改动失败：${errText(e)}`); }
   }, { immediate: true });
 
-  async function save() {
+  async function save(): Promise<boolean> {
     const d = o.draft.value;
     const context = JSON.stringify([currentApiContext(), o.targetId()]);
     const reportFailure = (title: string, cause: unknown) => {
@@ -190,28 +192,33 @@ export function useDraftEdits(o: DraftEditsOptions) {
         Modal.error({ title, content: errText(cause), okText: '知道了' });
       }
     };
+    const mergedChanges = () => [
+      ...sections.map((x) => ({ section: x.name, rows: x.changes() })),
+      ...(o.extraSections?.() ?? []),
+    ].filter((x) => x.rows.length);
     if (direct.value) {
-      if (busy) return;
-      const changes = sections.map((x) => ({ section: x.name, rows: x.changes() })).filter((x) => x.rows.length);
-      if (!changes.length) { message.info('没有需要保存的改动'); return; }
+      if (busy) return false;
+      const changes = mergedChanges();
+      if (!changes.length) { message.info('没有需要保存的改动'); return false; }
       busy = true;
       try { await o.writer!.save('', changes); }
-      catch (e) { reportFailure('保存失败', e); return; }
+      catch (e) { reportFailure('保存失败', e); return false; }
       finally { busy = false; }
       // 以服务端为准：清掉本地基线，再让页面重新拉取定义
       Object.keys({ ...saved, ...working }).filter((k) => k.startsWith(prefix())).forEach((k) => { delete saved[k]; delete working[k]; });
-      try { await o.onSaved?.(); } catch (e) { message.error(`保存成功，但重新加载失败：${errText(e)}`); return; }
+      try { await o.onSaved?.(); } catch (e) { message.error(`保存成功，但重新加载失败：${errText(e)}`); return false; }
       message.success('已保存并生效');
-      return;
+      return true;
     }
     if (writing() && d) {
-      if (busy) return;
-      const changes = sections.map((x) => ({ section: x.name, rows: x.changes() })).filter((x) => x.rows.length);
+      if (busy) return false;
+      const changes = mergedChanges();
       busy = true;
-      try { if (changes.length) await o.writer!.save(d.id, changes); } catch (e) { reportFailure('保存草稿失败', e); return; } finally { busy = false; }
+      try { if (changes.length) await o.writer!.save(d.id, changes); } catch (e) { reportFailure('保存草稿失败', e); return false; } finally { busy = false; }
     }
     Object.keys(working).filter((k) => k.startsWith(prefix())).forEach((k) => { saved[k] = working[k]; delete working[k]; });
     message.success('已保存到草稿');
+    return true;
   }
   function revert() { Object.keys(working).filter((k) => k.startsWith(prefix())).forEach((k) => delete working[k]); }
   const guardRaw = useUnsavedGuard(() => dirty.value);

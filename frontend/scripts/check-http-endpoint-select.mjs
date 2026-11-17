@@ -71,19 +71,28 @@ assert.doesNotMatch(mappingDescriptor.template.content, /<p class="hint">/);
 assert.match(mappingDescriptor.template.content, /<InfoTip text="响应字段名/);
 assert.match(mappingDescriptor.template.content, /v-if="lifecycleIssue"/);
 
-for (const [path, modalPattern] of [
-  ['../src/pages/data/ExternalSystems.vue', /<a-modal[^>]*:open="!!endpointEdit"[^>]*>/],
-  ['../src/pages/ontology/ActionTypes.vue', /<a-modal[^>]*v-model:open="editor.open"[^>]*>/],
-]) {
+{
+  const path = '../src/pages/data/ExternalSystems.vue';
   const { descriptor: host, errors } = parse(fs.readFileSync(new URL(path, import.meta.url), 'utf8'), { filename: path });
   assert.deepEqual(errors, []);
   const script = compileScript(host, { id: path });
   assert.deepEqual(compileTemplate({ id: path, filename: path, source: host.template.content,
     compilerOptions: { bindingMetadata: script.bindings, expressionPlugins: ['typescript'] } }).errors, []);
-  const modal = host.template.content.match(modalPattern)?.[0];
+  const modal = host.template.content.match(/<a-modal[^>]*:open="!!endpointEdit"[^>]*>/)?.[0];
   assert.ok(modal, `${path} retains its existing modal`);
   assert.match(modal, /:body-style="[^"]*maxHeight: '65vh', overflowY: 'auto'/, 'only the modal body scrolls');
-  if (path.endsWith('ActionTypes.vue')) assert.match(modal, /:body-style="real && editor.sec === 'config' \?/);
+}
+{
+  const path = '../src/pages/ontology/ActionTypes.vue';
+  const { descriptor: host, errors } = parse(fs.readFileSync(new URL(path, import.meta.url), 'utf8'), { filename: path });
+  assert.deepEqual(errors, []);
+  const script = compileScript(host, { id: path });
+  assert.deepEqual(compileTemplate({ id: path, filename: path, source: host.template.content,
+    compilerOptions: { bindingMetadata: script.bindings } }).errors, []);
+  assert.match(host.template.content, /<SubPage/);
+  assert.match(host.template.content, /<HttpEndpointSelect/);
+  assert.match(host.template.content, /<ActionHttpMappingEditor/);
+  assert.doesNotMatch(host.template.content, /v-model:open="editor\.open"|min\(900px/);
 }
 
 const mappingProps = vue.reactive({ modelValue: {

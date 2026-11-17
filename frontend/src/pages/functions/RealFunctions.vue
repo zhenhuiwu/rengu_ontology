@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
-import { DeleteOutlined } from '@ant-design/icons-vue';
+import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
+import Disclosure from '@/components/Disclosure.vue';
+import StatusDot from '@/components/StatusDot.vue';
+import CatalogPage from '@/components/layout/CatalogPage.vue';
+import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import { createDefinitionCode, functionCodeName } from '@/utils/definitionCode';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
@@ -29,6 +34,14 @@ let alive = true;
 onBeforeUnmount(() => { alive = false; });
 const q = (key: string) => typeof route.query[key] === 'string' ? route.query[key] as string : '';
 const setQuery = (patch: Record<string, string | undefined>) => router.replace({ query: { ...route.query, ...patch } });
+const pushQuery = (patch: Record<string, string | undefined>) => {
+  const query: LocationQueryRaw = { ...route.query };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined || value === '') delete query[key];
+    else query[key] = value;
+  }
+  return router.push ? router.push({ query }) : router.replace({ query });
+};
 const context = () => JSON.stringify(currentApiContext());
 function captured() {
   const ctx = { ...currentApiContext() }, key = context();
@@ -42,12 +55,28 @@ const detailContext = ref('');
 const listEl = ref<HTMLElement | null>(null);
 const { size: PAGE_SIZE } = useAdaptivePageSize({ container: listEl, rowHeight: 36, rowSelector: '.fn-item', reserve: 16, min: 5, max: 40, initialSize: 10, onSizeChange: () => { lpage.value = 1; } });
 const listScope = ref('');
-const tab = computed({ get: () => ['def', 'config', 'test', 'invocations', 'jobs', 'references'].includes(q('tab')) ? q('tab') : 'def', set: (v: string) => setQuery({ tab: v === 'def' ? undefined : v }) });
-const secondaryTabs = ['test', 'invocations', 'jobs', 'references'];
-const secondaryOpen = computed(() => secondaryTabs.includes(tab.value));
-const lastConfigTab = ref('def');
-const configTab = computed({ get: () => secondaryOpen.value ? lastConfigTab.value : tab.value, set: (value: string) => { tab.value = value; } });
-watch(tab, value => { if (!secondaryTabs.includes(value)) lastConfigTab.value = value; }, { immediate: true });
+
+const DETAIL_TABS = ['def', 'io', 'references'] as const;
+const debugSubOpen = computed(() => !!q('fn') && (q('sub') === 'debug' || ['test', 'invocations', 'jobs'].includes(q('tab'))));
+const debugView = computed<'debug' | 'jobs'>({
+  get: () => ((q('tab') === 'jobs' || q('dview') === 'jobs') && fn.value?.runtimeMode === 'remote_job' ? 'jobs' : 'debug'),
+  set: (v) => {
+    void setQuery({
+      sub: 'debug',
+      tab: undefined,
+      dview: v === 'jobs' ? 'jobs' : undefined,
+      ...(v !== 'jobs' ? { job: undefined } : {}),
+    });
+  },
+});
+const tab = computed({
+  get: () => {
+    const raw = q('tab');
+    if (raw === 'config') return 'io';
+    return (DETAIL_TABS as readonly string[]).includes(raw) ? raw : 'def';
+  },
+  set: (v: string) => setQuery({ sub: undefined, tab: v === 'def' ? undefined : v }),
+});
 
 const inputViewport = ref<HTMLElement | null>(null), schemaViewport = ref<HTMLElement | null>(null), referenceViewport = ref<HTMLElement | null>(null);
 const inputPage = ref(1), schemaPage = ref(1), referencePage = ref(1), schemaSide = ref('input');
@@ -55,6 +84,7 @@ const { size: inputSize } = useAdaptivePageSize({ container: inputViewport, rowH
 const { size: schemaSize } = useAdaptivePageSize({ container: schemaViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, onSizeChange: () => { schemaPage.value = 1; } });
 const { size: referenceSize } = useAdaptivePageSize({ container: referenceViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, onSizeChange: () => { referencePage.value = 1; } });
 watch(() => [fn.value?.id, schemaSide.value], () => { inputPage.value = 1; schemaPage.value = 1; referencePage.value = 1; });
+
 const remote = computed(() => fn.value?.runtimeMode?.startsWith('remote_') ?? false);
 const isLlm = computed(() => fn.value?.runtimeMode === 'llm');
 const runtimeLabel = (mode?: FunctionRuntimeMode) => mode === 'remote_job' ? '异步任务' : mode === 'remote_http' ? '远程计算' : mode === 'llm' ? 'AI 语义函数' : '本地本体函数';
@@ -73,7 +103,6 @@ async function loadList() {
     if (!c.current() || seq !== listSeq) return;
     items.value = data.items; total.value = data.total;
     if (lpage.value !== data.page) lpage.value = data.page;
-    if (!q('fn') && data.items[0]) await setQuery({ fn: data.items[0].id });
   } catch (e) { if (c.current() && seq === listSeq) loadError.value = fail(e); }
   finally { if (c.current() && seq === listSeq) loading.value = false; }
 }
@@ -87,7 +116,7 @@ async function loadDetail() {
     fn.value = data; detailContext.value = c.key; resetTest();
   } catch (e) { if (c.current() && seq === detailSeq) detailError.value = fail(e); }
 }
-watch([kw, statusF], () => { lpage.value = 1; });
+watch([kw, statusF, PAGE_SIZE], () => { lpage.value = 1; });
 watch(() => JSON.stringify([context(), kw.value, statusF.value, lpage.value, PAGE_SIZE.value]), () => { void loadList(); }, { immediate: true });
 watch(() => JSON.stringify([context(), q('fn')]), () => { void loadDetail(); });
 watch(() => JSON.stringify([context(), q('fn')]), (_, previous) => { if (previous && q('job')) void setQuery({ job: undefined }); }, { flush: 'sync' });
@@ -394,6 +423,7 @@ async function saveCode() {
   await persist(value);
 }
 watch(formOpen, (open) => { if (open && !isNew.value && codeDirty.value) form.code = codeDraft.value; });
+
 const signature = computed(() => fn.value ? `def ${fn.value.name}(${fn.value.inputs.map(p => `${p.name}: ${p.type}`).join(', ')}) -> ${fn.value.output.type}` : '');
 const inputColumns = fitColumns([{ title: '参数', dataIndex: 'name', width: 240, ellipsis: true }, { title: '类型', dataIndex: 'type', width: 200, ellipsis: true }, { title: '说明', dataIndex: 'desc', width: 400, ellipsis: true }]);
 const contractColumns = fitColumns([{ title: '字段', dataIndex: 'name', width: 320, ellipsis: true }, { title: '类型', dataIndex: 'type', width: 180, ellipsis: true }, { title: '说明', dataIndex: 'desc', width: 340, ellipsis: true }]);
@@ -408,7 +438,55 @@ const displayedSchema = computed(() => {
   const contract = fn.value?.runtimeMode === 'llm' ? fn.value?.llm : fn.value?.remote;
   return contractRows(schemaSide.value === 'input' ? contract?.inputSchema : contract?.outputSchema, schemaSide.value);
 });
-// Immediate detail loading follows ref initialization, including direct function URL entry.
+
+const statusTone = (s?: string) => (s === '已发布' ? 'normal' : s === '草稿' ? 'draft' : 'warning');
+const shownStatus = computed(() => fn.value?.status || '已发布');
+const activeInputSchema = computed(() => (isLlm.value ? fn.value?.llm?.inputSchema : fn.value?.remote?.inputSchema));
+const customCatalogRow = (record: FunctionRow) => ({
+  onClick: () => guard(() => pushQuery({ fn: record.id, form: undefined, tab: undefined, sub: undefined })),
+  class: 'fn-click-row',
+});
+const refRowKey = (row: { kind: string; name: string }) => `${row.kind}:${row.name}`;
+const refColumns = [{ title: '类型', dataIndex: 'kind', width: '25%', ellipsis: true }, { title: '名称', dataIndex: 'name', ellipsis: true }];
+
+const catalogColumns = [
+  { title: '函数名称', key: 'title', ellipsis: true },
+  { title: '执行方式', key: 'mode', width: 160 },
+  { title: '返回类型', key: 'output', width: 140, ellipsis: true },
+  { title: '状态', key: 'status', width: 120 },
+];
+
+const detailTabs = computed<DetailTab[]>(() => [
+  { key: 'def', label: '定义' },
+  { key: 'io', label: '输入输出' },
+  { key: 'references', label: '引用', count: fn.value?.usedBy.length || undefined },
+]);
+
+const headerFacts = computed(() => {
+  if (!fn.value) return [];
+  return [
+    ['执行方式', runtimeLabel(fn.value.runtimeMode)],
+    ['请求超时', `${fn.value.timeoutS} 秒`],
+    ['近 7 天调用', `${fn.value.calls7dIncomplete ? '至少 ' : ''}${fn.value.calls7d} 次`],
+    ['平均耗时', fn.value.avgMs ? `${fn.value.avgMs} ms` : '—'],
+  ];
+});
+
+const toCatalog = () => guard(() => pushQuery({ fn: undefined, sub: undefined, tab: undefined, form: undefined, job: undefined, dview: undefined }));
+const closeDebugSub = () => guard(() => pushQuery({ sub: undefined, tab: undefined, job: undefined, dview: undefined }));
+const openDebugSub = (mode: 'debug' | 'jobs' = 'debug') => pushQuery({ sub: 'debug', tab: undefined, dview: mode === 'jobs' ? 'jobs' : undefined });
+
+async function copyIdentifier(text?: string) {
+  const idText = text || fn.value?.name;
+  if (!idText) return;
+  try {
+    await navigator.clipboard?.writeText(idText);
+    message.success('已复制调用标识');
+  } catch {
+    message.info(`调用标识：${idText}`);
+  }
+}
+
 void loadDetail();
 const deletion = useDefinitionDelete('function', {
   target: () => fn.value ? { id: fn.value.id, name: `${fn.value.title}（${fn.value.name}）` } : undefined,
@@ -418,282 +496,404 @@ const deletion = useDefinitionDelete('function', {
     ++detailSeq;
     fn.value = undefined; detailError.value = '';
     items.value = items.value.filter(item => item.id !== id);
-    await setQuery({ fn: undefined, form: undefined });
+    await setQuery({ fn: undefined, sub: undefined, form: undefined, dview: undefined });
     if (current()) await loadList();
   },
 });
+
+const moreMenuItems = computed<ActionMenuItem[]>(() => [
+  ...(!remote.value ? [{ key: 'assist', label: 'AI 辅助修改', disabled: readonly.value || saving.value || fn.value?.status !== '已发布', tip: reason.value }] : []),
+  ...(fn.value?.runtimeMode === 'remote_job' ? [{ key: 'jobs', label: '异步任务列表' }] : []),
+  { key: 'copy', label: '复制调用标识', disabled: !fn.value?.name },
+  { key: 'delete', label: '删除函数', danger: true, disabled: !deletion.allowed.value || deletion.busy.value, tip: reason.value },
+]);
+
+function onMoreSelect(key: string) {
+  if (key === 'assist') { assistEdit(); return; }
+  if (key === 'jobs') { void openDebugSub('jobs'); return; }
+  if (key === 'copy') { void copyIdentifier(); return; }
+  if (key === 'delete') deletion.run();
+}
+
 useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readonly.value || formOpen.value || saving.value);
 </script>
 
 <template>
-  <Teleport defer to="#page-extra">
-    <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || saving" @click="guard(() => setQuery({ form: 'new' }))">新建函数</a-button></a-tooltip>
-  </Teleport>
-  <div class="fn">
-    <aside class="panel fn-list side-list" aria-label="函数列表">
-      <div class="fn-filters">
-        <a-input-search v-model:value="kw" placeholder="搜索名称或标识" aria-label="搜索函数" allow-clear />
-        <a-select v-model:value="statusF" aria-label="函数状态" :options="['全部', '已发布', '草稿', '已停用'].map(v => ({ value: v, label: v === '全部' ? '全部状态' : v }))" />
+  <!-- 第 3 级 A：新建 / 编辑函数子界面 -->
+  <SubPage v-if="formOpen" :title="isNew ? '新建函数' : `编辑函数 · ${fn?.title || fn?.name || ''}`"
+    :back-label="isNew || !q('fn') ? '返回函数列表' : '返回函数详情'" :dirty="formDirty" :saving="saving"
+    :can-save="!readonly && formDirty && (isNew || !!fn)" :readonly="readonly"
+    @back="closeForm" @cancel="closeForm" @save="save">
+    <div class="fn-sub-wrap">
+      <a-alert v-if="saveError" type="error" :message="saveError" show-icon class="fn-form-error" />
+
+      <a-form layout="vertical" :model="form" class="fn-form">
+        <!-- 基本信息 -->
+        <section class="fn-sub-section">
+          <h3 class="fn-h3">基本信息</h3>
+          <div class="fn-form-grid">
+            <a-form-item label="名称" required><a-input v-model:value="form.title" aria-label="函数名称" :disabled="saving" :maxlength="128" placeholder="输入函数的业务名称" /></a-form-item>
+            <a-form-item label="执行模式"><a-select v-model:value="form.runtimeMode" aria-label="执行模式" :disabled="saving" :options="[{ value: 'local', label: '本地本体函数（支持 ont SDK）' }, { value: 'llm', label: 'AI 语义函数（AIP Logic）' }, { value: 'remote_http', label: '远程同步计算' }, { value: 'remote_job', label: '远程异步任务' }]" @change="changeMode" /></a-form-item>
+            <a-form-item label="说明" class="fn-form-wide"><a-textarea v-model:value="form.desc" aria-label="函数说明" :disabled="saving" :rows="3" placeholder="说明函数的用途" /></a-form-item>
+          </div>
+          <Disclosure title="调用标识（高级）">
+            <template #extra><span class="num">{{ isNew && form.runtimeMode === 'local' && !form.code.trim() ? '从代码自动识别' : form.name }}</span></template>
+            <a-form-item label="调用标识" class="fn-code-item">
+              <span v-if="isNew && form.runtimeMode === 'local' && !form.code.trim()" class="c-3">从代码自动识别</span>
+              <DefinitionCodeInput v-else v-model:value="form.name" :disabled="!isNew || saving || form.runtimeMode === 'local'" />
+            </a-form-item>
+          </Disclosure>
+        </section>
+
+        <!-- 计算配置 -->
+        <section class="fn-sub-section">
+          <h3 class="fn-h3">计算配置</h3>
+          <div class="fn-form-grid">
+            <a-form-item label="单次请求超时（秒）"><a-input-number v-model:value="form.timeoutS" aria-label="单次请求超时" :disabled="saving" :min="1" :max="form.runtimeMode === 'remote_http' || form.runtimeMode === 'remote_job' ? selectedTarget?.timeoutS ?? 60 : 60" /></a-form-item>
+            <a-form-item v-if="form.runtimeMode === 'remote_job'" label="任务期限（秒）" required><a-input-number v-model:value="form.jobTimeoutS" aria-label="任务期限" :disabled="saving" :min="1" :max="selectedTarget?.jobTimeoutS ?? 3600" :precision="0" /></a-form-item>
+          </div>
+          <template v-if="form.runtimeMode === 'remote_http' || form.runtimeMode === 'remote_job'">
+            <a-alert v-if="targetsError" type="error" :message="targetsError" show-icon />
+            <a-alert v-else-if="!availableTargets.length && !targetsLoading" type="info" message="暂无可用远程计算目标，请先配置计算服务。" show-icon />
+            <a-form-item label="计算目标" required><a-select :value="form.target || undefined" aria-label="计算目标" :disabled="saving" :loading="targetsLoading" :options="availableTargets.map(target => ({ value: `${target.key}@${target.revision}`, label: `${target.label} · ${target.revision}${target.resourceLabels?.length ? ' · ' + target.resourceLabels.join(' / ') : ''}` }))" @change="chooseTarget" /></a-form-item>
+            <template v-if="selectedTarget">
+              <Disclosure title="输入结构"><a-table size="small" row-key="name" :pagination="false" :columns="contractColumns" :data-source="contractRows(selectedTarget.inputSchema, 'input')" /></Disclosure>
+              <Disclosure title="输出结构"><a-table size="small" row-key="name" :pagination="false" :columns="contractColumns" :data-source="contractRows(selectedTarget.outputSchema, 'output')" /></Disclosure>
+            </template>
+          </template>
+          <FunctionLlmEditor v-else-if="form.runtimeMode === 'llm'" v-model:spec="form.llm" v-model:prompt="form.code" :disabled="saving" />
+          <a-form-item v-else label="代码" required>
+            <FunctionSdkHelper :function-name="form.name" :disabled="saving" @insert="form.code = $event" />
+            <FunctionCodeEditor v-model="form.code" :disabled="saving" />
+          </a-form-item>
+          <p v-if="!isNew" class="fn-muted">已有动作绑定保持原计算配置，需要时请更新动作配置。</p>
+        </section>
+
+        <!-- 参数与示例 -->
+        <section class="fn-sub-section">
+          <h3 class="fn-h3">参数说明与示例</h3>
+          <div v-for="(param, index) in form.inputDescriptions" :key="index" class="fn-param-row">
+            <a-form-item label="参数名"><a-input v-model:value="param.name" :aria-label="`参数名 ${index + 1}`" :disabled="saving" :maxlength="64" placeholder="代码签名中的参数名" /></a-form-item>
+            <a-form-item label="说明"><a-textarea v-model:value="param.desc" :aria-label="`${param.name || '新参数'} 的说明`" :disabled="saving" :maxlength="8192" :auto-size="{ minRows: 1, maxRows: 3 }" /></a-form-item>
+            <a-button type="link" danger :disabled="saving" :aria-label="`移除 ${param.name || '新参数'} 的说明`" @click="form.inputDescriptions.splice(index, 1)">移除</a-button>
+          </div>
+          <div><a-button :disabled="saving || form.inputDescriptions.length >= 32" @click="form.inputDescriptions.push({ name: '', desc: '' })">+ 添加参数说明</a-button></div>
+          <a-form-item label="返回值说明" class="fn-form-gap"><a-textarea v-model:value="form.outputDescription" aria-label="返回值说明" :disabled="saving" :rows="2" :maxlength="8192" /></a-form-item>
+          <div class="fn-form-grid">
+            <a-form-item label="示例输入（JSON 对象）"><a-textarea v-model:value="form.sampleIn" aria-label="示例输入" :disabled="saving" :rows="6" class="num" /></a-form-item>
+            <a-form-item label="示例输出（JSON）"><a-textarea v-model:value="form.sampleOut" aria-label="示例输出" :disabled="saving" :rows="6" class="num" /></a-form-item>
+          </div>
+        </section>
+      </a-form>
+    </div>
+  </SubPage>
+
+  <!-- 第 1 级：函数目录 -->
+  <CatalogPage v-else-if="!q('fn')" title="函数">
+    <template #filters>
+      <a-select v-model:value="statusF" aria-label="函数状态" class="fn-status-sel" :options="['全部', '已发布', '草稿', '已停用'].map(v => ({ value: v, label: v === '全部' ? '全部状态' : v }))" />
+      <a-input-search v-model:value="kw" placeholder="搜索函数名称..." aria-label="搜索函数" allow-clear class="fn-search-input" />
+    </template>
+    <template #actions>
+      <a-tooltip :title="reason">
+        <a-button type="primary" :disabled="readonly || saving" @click="guard(() => setQuery({ form: 'new' }))">新建函数</a-button>
+      </a-tooltip>
+    </template>
+
+    <a-alert v-if="deletion.error.value || loadError" type="error" :message="deletion.error.value || loadError" show-icon class="fn-inline-alert" />
+    <a-table :columns="catalogColumns" :data-source="items" :loading="loading" :pagination="false" row-key="id" size="middle"
+      :custom-row="customCatalogRow">
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'title'"><span class="fn-row-title">{{ record.title || record.name }}</span></template>
+        <template v-else-if="column.key === 'mode'"><span class="c-2">{{ runtimeLabel(record.runtimeMode) }}</span></template>
+        <template v-else-if="column.key === 'output'"><code class="num">{{ record.output?.type || '—' }}</code></template>
+        <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(record.status)" :text="record.status || '已发布'" /></template>
+      </template>
+    </a-table>
+
+    <template #footer>
+      <AppPagination v-model:page="lpage" v-model:size="PAGE_SIZE" :total="total" unit="个" :empty="false" />
+    </template>
+  </CatalogPage>
+
+  <!-- 第 3 级 B：代码编辑与调试同屏子界面 -->
+  <SubPage v-else-if="debugSubOpen" :title="`代码编辑与调试 · ${fn?.title || fn?.name || q('fn')}`" back-label="返回函数详情"
+    :dirty="codeDirty" :saving="saving" :can-save="codeDirty && !readonly" :readonly="remote || readonly"
+    :save-text="isLlm ? '保存 Prompt' : '保存代码'"
+    @back="closeDebugSub" @cancel="codeDraft = codeBase" @save="saveCode">
+    <template v-if="fn?.runtimeMode === 'remote_job'" #actions>
+      <div class="fn-sub-switch">
+        <a-button :type="debugView === 'debug' ? 'primary' : 'default'" @click="debugView = 'debug'">调试与调用记录</a-button>
+        <a-button :type="debugView === 'jobs' ? 'primary' : 'default'" @click="debugView = 'jobs'">异步任务</a-button>
       </div>
-      <a-alert v-if="deletion.error.value || loadError" type="error" :message="deletion.error.value || loadError" show-icon />
-      <ul ref="listEl" class="fn-items side-list-items" :aria-busy="loading">
-        <li v-if="!items.length && !loading" class="side-list-li"><a-empty description="暂无函数" /></li>
-        <li v-for="item in items" :key="item.id" class="side-list-li">
-          <button type="button" class="fn-item side-list-item" :class="{ active: item.id === q('fn') }" :title="`${item.title || item.name} · ${item.name}`" @click="guard(() => setQuery({ fn: item.id, form: undefined }))">
-            <span class="fn-list-text"><span class="t-14 fn-ellip">{{ item.title || item.name }}</span></span>
-          </button>
-        </li>
-      </ul>
-      <div class="side-list-foot"><AppPagination v-model:page="lpage" variant="simple" :total="total" :size="PAGE_SIZE" unit="个函数" :empty="false" /></div>
-    </aside>
-    <div class="panel fn-detail">
+    </template>
+
+    <div class="fn-debug-page">
       <a-result v-if="detailError" status="error" title="函数加载失败" :sub-title="detailError" />
-      <a-empty v-else-if="!fn" description="请选择函数" />
+      <div v-else-if="!fn" class="fn-wait"><a-spin /></div>
       <template v-else>
-        <header class="fn-head">
-          <div class="fn-heading">
-            <div class="fn-title"><h2 class="t-20 fw-600 c-1">{{ fn.title || fn.name }}</h2></div>
-          </div>
-          <div class="fn-actions">
-            <a-tooltip v-if="!remote" :title="reason"><a-button :disabled="readonly || saving || fn.status !== '已发布'" @click="assistEdit">AI 辅助修改</a-button></a-tooltip>
-            <a-tooltip :title="reason"><a-button :disabled="readonly || saving" @click="setQuery({ form: 'edit' })">编辑函数</a-button></a-tooltip>
-            <a-button @click="tab = 'invocations'">记录与引用</a-button>
-            <a-button type="primary" @click="tab = 'test'">测试运行</a-button>
-            <a-button danger aria-label="删除函数" title="删除函数" :loading="deletion.busy.value" :disabled="!deletion.allowed.value || deletion.busy.value" @click="deletion.run"><DeleteOutlined /></a-button>
-          </div>
-        </header>
-        <div v-if="fn.pending" class="fn-pending t-12 c-2">变更中：<router-link :to="{ path: '/build/ontology/releases', query: { cr: fn.pending.cr } }">{{ fn.pending.cr }}</router-link>（{{ fn.pending.status }}）</div>
         <a-alert v-if="pendingJobIntent" type="warning" show-icon :message="`原提交待核对 · ${pendingJobIntent.submittedAt}`" :description="pendingJobError || '提交回执尚未确认，请查询原提交。'">
           <template #action><a-button :loading="running" @click="lookupSubmission">查询原提交</a-button></template>
         </a-alert>
-        <a-tabs v-model:active-key="configTab" class="fn-tabs">
-          <a-tab-pane key="def" tab="定义" />
-          <a-tab-pane key="config" :tab="remote ? '计算配置' : isLlm ? 'Prompt 与合同' : '代码与配置'" />
 
-        </a-tabs>
-        <div v-if="configTab === 'def'" class="fn-body fn-definition">
-          <p v-if="fn.desc" class="fn-description t-14 c-2" :title="fn.desc">{{ fn.desc }}</p>
-          <section class="fn-section fn-input-section">
-            <h3 class="t-16 fw-600">输入参数</h3>
-            <div ref="inputViewport" class="fn-table-viewport"><a-table size="small" row-key="name" table-layout="fixed" :pagination="false" :data-source="fn.inputs.slice((inputPage - 1) * inputSize, inputPage * inputSize)" :columns="inputColumns" :locale="{ emptyText: '无需输入参数' }" /></div>
-            <AppPagination v-model:page="inputPage" :size="inputSize" :total="fn.inputs.length" variant="simple" unit="个参数" :empty="false" />
-          </section>
-          <section class="fn-section">
-            <h3 class="t-16 fw-600">返回值</h3>
-            <div class="fn-return"><code class="t-14" :title="fn.output.type">{{ fn.output.type }}</code><span class="t-14 c-2" :title="fn.output.desc">{{ fn.output.desc || '—' }}</span></div>
-          </section>
-          <div class="fn-signature" :title="signature"><span>调用签名</span><code>{{ signature }}</code></div>
-        </div>
-        <div v-else-if="configTab === 'config'" class="fn-body fn-config">
-          <section class="fn-section">
-            <h3 class="t-16 fw-600">执行配置</h3>
-            <dl class="fn-facts">
-              <div><dt>执行方式</dt><dd>{{ runtimeLabel(fn.runtimeMode) }}</dd></div>
-              <div><dt>请求超时</dt><dd>{{ fn.timeoutS }} 秒</dd></div>
-              <div v-if="!remote && !isLlm"><dt>运行环境</dt><dd>受控 AST 沙箱 + ont 本体 SDK</dd></div>
-              <template v-if="isLlm">
-                <div><dt>模型通道</dt><dd>{{ fn.llm?.modelUsage === 'ontology' ? '本体建模模型（ontology）' : '智能问答模型（qa）' }}</dd></div>
-                <div><dt>采样温度</dt><dd>{{ fn.llm?.temperature ?? 0 }}</dd></div>
-                <div><dt>本体挂载</dt><dd>{{ fn.llm?.contextBindings?.length ? `${fn.llm.contextBindings.length} 项关联对象上下文` : '仅输入参数' }}</dd></div>
-              </template>
-              <div v-if="fn.runtimeMode === 'remote_job'"><dt>任务期限</dt><dd>{{ fn.remote?.jobTimeoutS }} 秒</dd></div>
-              <template v-if="remote">
-                <div><dt>计算目标</dt><dd :title="fn.remote?.targetKey">{{ fn.remote?.targetKey }}</dd></div>
-                <div><dt>实现修订</dt><dd>{{ fn.remote?.revision }}</dd></div>
-                <div v-if="fn.remote?.resourceLabels?.length"><dt>计算资源</dt><dd>{{ fn.remote.resourceLabels.join(' / ') }}</dd></div>
-              </template>
-            </dl>
-          </section>
-          <section v-if="remote || isLlm" class="fn-section fn-schema-section">
-            <a-segmented v-model:value="schemaSide" :options="[{ value: 'input', label: '输入结构' }, { value: 'output', label: '输出结构' }]" aria-label="函数数据结构" />
-            <div ref="schemaViewport" class="fn-table-viewport"><a-table size="small" row-key="name" table-layout="fixed" :pagination="false" :columns="contractColumns" :data-source="displayedSchema.slice((schemaPage - 1) * schemaSize, schemaPage * schemaSize)" /></div>
-            <AppPagination v-model:page="schemaPage" :size="schemaSize" :total="displayedSchema.length" variant="simple" unit="个字段" :empty="false" />
-          </section>
-          <section v-if="!remote" class="fn-section fn-code-section">
-            <div class="fn-section-head"><h3 class="t-16 fw-600">{{ isLlm ? 'Prompt 模板' : '函数代码' }}</h3><a-button type="primary" :disabled="!codeDirty || readonly" :loading="saving" @click="saveCode">{{ isLlm ? '保存 Prompt' : '保存代码' }}</a-button></div>
-            <FunctionSdkHelper v-if="!isLlm" :function-name="fn.name" :disabled="readonly || saving" @insert="codeDraft = $event" />
-            <FunctionCodeEditor v-model="codeDraft" :disabled="readonly || saving" />
-          </section>
-        </div>
+        <template v-if="debugView === 'jobs'">
+          <FunctionJobs :function-id="fn.id" :job-id="q('job')" @select="setQuery({ job: $event || undefined })" />
+        </template>
 
-      </template>
-    </div>
-  </div>
+        <div v-else class="fn-debug-stack">
+          <!-- 上半区：代码 / Prompt 与测试运行同屏 -->
+          <div class="fn-debug-split">
+            <section v-if="!remote" class="fn-debug-col">
+              <div class="fn-sub-head">
+                <h3 class="fn-h3">{{ isLlm ? 'Prompt 模板' : '函数代码' }}</h3>
+                <span class="fn-muted">{{ isLlm ? 'AI 语义指令' : 'AST 沙箱' }}</span>
+              </div>
+              <FunctionSdkHelper v-if="!isLlm" :function-name="fn.name" :disabled="readonly || saving" @insert="codeDraft = $event" />
+              <FunctionCodeEditor v-model="codeDraft" :disabled="readonly || saving" />
+            </section>
 
-  <a-drawer v-if="fn" :open="secondaryOpen" title="函数调试与记录" :width="'min(1180px, 94vw)'" :body-style="{display:'flex',flexDirection:'column',minHeight:0,padding:0}" @close="tab = lastConfigTab">
-    <a-tabs v-model:active-key="tab" class="secondary-tabs"><a-tab-pane key="test" tab="测试运行" /><a-tab-pane key="invocations" tab="调用记录" /><a-tab-pane key="jobs" tab="异步任务" v-if="fn?.runtimeMode === 'remote_job'" /><a-tab-pane key="references" tab="引用" /></a-tabs>
-        <div v-if="tab === 'test'" class="fn-body fn-test">
-          <section class="fn-tcol">
-            <div class="fn-thead"><h3 class="t-16 fw-600">输入</h3><a-button type="link" :disabled="running" @click="resetTest">恢复示例</a-button></div>
-            <div class="fn-input-scroll">
-              <FunctionInput v-if="(remote && fn.remote?.inputSchema) || (isLlm && fn.llm?.inputSchema)" v-model="remoteInput" :schema="(isLlm ? fn.llm?.inputSchema : fn.remote?.inputSchema)!" :disabled="running || readonly" />
-              <div v-else-if="fn.inputs.length" class="fn-fields">
-                <div v-for="param in fn.inputs" :key="param.name" class="fn-field">
-                  <label class="fn-field-label" :for="`fn-in-${param.name}`"><span>{{ param.desc || param.name }}</span><span v-if="param.desc" class="num">{{ param.name }}</span><span class="fn-param-type">{{ param.type }}</span></label>
-                  <span v-if="editorKind(param.type) === 'bool'" class="switch-field"><a-switch :id="`fn-in-${param.name}`" :checked="fieldValues[param.name] === true" :disabled="running || readonly" @change="setField(param.name, $event)" /><span>{{ fieldValues[param.name] === true ? '是' : '否' }}</span></span>
-                  <a-input-number v-else-if="editorKind(param.type) === 'int' || editorKind(param.type) === 'num'" :id="`fn-in-${param.name}`" :value="typeof fieldValues[param.name] === 'number' ? fieldValues[param.name] : undefined" :precision="editorKind(param.type) === 'int' ? 0 : undefined" :disabled="running || readonly" @update:value="setField(param.name, $event)" />
-                  <a-textarea v-else-if="editorKind(param.type) === 'json'" :id="`fn-in-${param.name}`" :value="typeof fieldValues[param.name] === 'string' ? fieldValues[param.name] : ''" :disabled="running || readonly" :auto-size="{ minRows: 3, maxRows: 8 }" placeholder="填写 JSON" @update:value="setField(param.name, $event)" />
-                  <a-input v-else :id="`fn-in-${param.name}`" :value="fieldValues[param.name] == null ? '' : String(fieldValues[param.name])" :disabled="running || readonly" @update:value="setField(param.name, $event)" />
+            <section class="fn-debug-col fn-test-col">
+              <div class="fn-sub-head">
+                <h3 class="fn-h3">测试运行</h3>
+                <div class="fn-test-actions">
+                  <a-button type="link" size="small" :disabled="running" @click="resetTest">恢复示例</a-button>
+                  <a-tooltip :title="reason">
+                    <a-popconfirm v-if="fn.runtimeMode === 'remote_job'" title="使用当前输入提交远程计算任务？" @confirm="runTest">
+                      <a-button type="primary" :loading="running" :disabled="readonly || saving || !!pendingJobIntent">提交任务</a-button>
+                    </a-popconfirm>
+                    <a-button v-else type="primary" :loading="running" :disabled="readonly || saving" @click="runTest">运行测试</a-button>
+                  </a-tooltip>
                 </div>
               </div>
-              <a-textarea v-else v-model:value="testInput" aria-label="函数测试输入" class="fn-ta num" :auto-size="{ minRows: 8, maxRows: 20 }" />
+
+              <div class="fn-input-box">
+                <FunctionInput v-if="(remote || isLlm) && activeInputSchema" v-model="remoteInput" :schema="activeInputSchema" :disabled="running || readonly" />
+                <div v-else-if="fn.inputs.length" class="fn-fields">
+                  <div v-for="param in fn.inputs" :key="param.name" class="fn-field">
+                    <label class="fn-field-label" :for="`fn-in-${param.name}`"><span>{{ param.desc || param.name }}</span><span v-if="param.desc" class="num">{{ param.name }}</span><span class="fn-param-type">{{ param.type }}</span></label>
+                    <span v-if="editorKind(param.type) === 'bool'" class="switch-field"><a-switch :id="`fn-in-${param.name}`" :checked="fieldValues[param.name] === true" :disabled="running || readonly" @change="setField(param.name, $event)" /><span>{{ fieldValues[param.name] === true ? '是' : '否' }}</span></span>
+                    <a-input-number v-else-if="editorKind(param.type) === 'int' || editorKind(param.type) === 'num'" :id="`fn-in-${param.name}`" :value="typeof fieldValues[param.name] === 'number' ? fieldValues[param.name] : undefined" :precision="editorKind(param.type) === 'int' ? 0 : undefined" :disabled="running || readonly" @update:value="setField(param.name, $event)" />
+                    <a-textarea v-else-if="editorKind(param.type) === 'json'" :id="`fn-in-${param.name}`" :value="typeof fieldValues[param.name] === 'string' ? fieldValues[param.name] : ''" :disabled="running || readonly" :auto-size="{ minRows: 3, maxRows: 8 }" placeholder="填写 JSON" @update:value="setField(param.name, $event)" />
+                    <a-input v-else :id="`fn-in-${param.name}`" :value="fieldValues[param.name] == null ? '' : String(fieldValues[param.name])" :disabled="running || readonly" @update:value="setField(param.name, $event)" />
+                  </div>
+                </div>
+                <a-textarea v-else v-model:value="testInput" aria-label="函数测试输入" class="fn-ta num" :auto-size="{ minRows: 6, maxRows: 16 }" />
+              </div>
+
+              <div class="fn-result-box">
+                <div class="fn-sub-head">
+                  <span class="fn-result-title">{{ testOut ? '运行结果' : '示例输出' }}</span>
+                  <span v-if="testOut" class="fn-muted num">{{ testOut.ms }} ms · {{ testOut.at }}</span>
+                  <span v-else class="fn-muted">尚未运行</span>
+                </div>
+                <a-alert v-if="testError" type="error" :message="testError" show-icon />
+                <a-button v-if="pendingJobIntent" @click="debugView = 'jobs'">核对异步任务</a-button>
+                <pre class="fn-pre fn-out num">{{ testOut ? JSON.stringify(testOut.output, null, 2) : JSON.stringify(fn.sampleOut, null, 2) }}</pre>
+              </div>
+            </section>
+          </div>
+
+          <!-- 下半区：同屏调用记录 -->
+          <section class="fn-invocations-section">
+            <div class="fn-sub-head">
+              <h3 class="fn-h3">调用记录</h3>
+              <span class="fn-muted num">近 7 天调用 {{ fn.calls7dIncomplete ? '至少 ' : '' }}{{ fn.calls7d }} 次 · 平均耗时 {{ fn.avgMs }} ms</span>
             </div>
-            <div class="fn-trun">
-              <a-tooltip :title="reason">
-                <a-popconfirm v-if="fn.runtimeMode === 'remote_job'" title="使用当前输入提交远程计算任务？" @confirm="runTest"><a-button type="primary" :loading="running" :disabled="readonly || saving || !!pendingJobIntent">提交任务</a-button></a-popconfirm>
-                <a-button v-else type="primary" :loading="running" :disabled="readonly || saving" @click="runTest">运行</a-button>
-              </a-tooltip>
+            <FunctionInvocations :function-id="fn.id" :refresh-key="testOut?.at" />
+          </section>
+        </div>
+      </template>
+    </div>
+  </SubPage>
+
+  <!-- 第 2 级：函数详情页 -->
+  <DetailPage v-else v-model:tab="tab" :title="fn?.title || fn?.name || q('fn')" back-label="函数" :tabs="detailTabs" @back="toCatalog">
+    <template #status>
+      <span v-if="fn?.desc" class="fn-title-desc" :title="fn.desc">{{ fn.desc }}</span>
+      <StatusDot :tone="statusTone(shownStatus)" :text="shownStatus" />
+    </template>
+
+    <template #actions>
+      <a-button @click="openDebugSub('debug')">代码编辑与调试</a-button>
+      <a-tooltip :title="reason">
+        <a-button type="primary" :disabled="readonly || saving" @click="setQuery({ form: 'edit' })">编辑函数</a-button>
+      </a-tooltip>
+      <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+    </template>
+
+    <template #meta>
+      <div v-if="fn?.pending" class="fn-pending">变更中：<router-link :to="{ path: '/build/ontology/releases', query: { cr: fn.pending.cr } }">{{ fn.pending.cr }}</router-link>（{{ fn.pending.status }}）</div>
+      <a-alert v-if="pendingJobIntent" type="warning" show-icon :message="`原提交待核对 · ${pendingJobIntent.submittedAt}`" :description="pendingJobError || '提交回执尚未确认，请查询原提交。'" class="fn-job-alert">
+        <template #action><a-button :loading="running" @click="lookupSubmission">查询原提交</a-button></template>
+      </a-alert>
+      <div v-if="fn" class="fn-fact-bar">
+        <span v-for="[label, value] in headerFacts" :key="label" class="fn-fact-item">
+          <span class="fn-fact-label">{{ label }}：</span><span class="fn-fact-val" :title="value">{{ value }}</span>
+        </span>
+      </div>
+    </template>
+
+    <a-alert v-if="deletion.error.value" type="error" :message="deletion.error.value" show-icon class="fn-inline-alert" />
+    <a-result v-if="detailError" status="error" title="函数加载失败" :sub-title="detailError" />
+    <div v-else-if="!fn" class="fn-wait"><a-spin /></div>
+    <template v-else>
+      <!-- 页签 1：定义 -->
+      <div v-if="tab === 'def'" class="fn-detail-pane">
+        <section class="fn-sub-section">
+          <h3 class="fn-h3">执行配置</h3>
+          <dl class="fn-facts">
+            <div><dt>执行方式</dt><dd>{{ runtimeLabel(fn.runtimeMode) }}</dd></div>
+            <div><dt>请求超时</dt><dd>{{ fn.timeoutS }} 秒</dd></div>
+            <div v-if="!remote && !isLlm"><dt>运行环境</dt><dd>受控 AST 沙箱 + ont 本体 SDK</dd></div>
+            <template v-if="isLlm">
+              <div><dt>模型通道</dt><dd>{{ fn.llm?.modelUsage === 'ontology' ? '本体建模模型（ontology）' : '智能问答模型（qa）' }}</dd></div>
+              <div><dt>采样温度</dt><dd>{{ fn.llm?.temperature ?? 0 }}</dd></div>
+              <div><dt>本体挂载</dt><dd>{{ fn.llm?.contextBindings?.length ? `${fn.llm.contextBindings.length} 项关联对象上下文` : '仅输入参数' }}</dd></div>
+            </template>
+            <div v-if="fn.runtimeMode === 'remote_job'"><dt>任务期限</dt><dd>{{ fn.remote?.jobTimeoutS }} 秒</dd></div>
+            <template v-if="remote">
+              <div><dt>计算目标</dt><dd :title="fn.remote?.targetKey">{{ fn.remote?.targetKey }}</dd></div>
+              <div><dt>实现修订</dt><dd>{{ fn.remote?.revision }}</dd></div>
+              <div v-if="fn.remote?.resourceLabels?.length"><dt>计算资源</dt><dd>{{ fn.remote.resourceLabels.join(' / ') }}</dd></div>
+            </template>
+          </dl>
+        </section>
+
+        <section v-if="!remote" class="fn-sub-section">
+          <div class="fn-sub-head">
+            <h3 class="fn-h3">{{ isLlm ? 'Prompt 模板' : '函数代码' }}</h3>
+            <a-button @click="openDebugSub('debug')">在调试台编辑与测试</a-button>
+          </div>
+          <pre class="fn-pre num">{{ fn.code || '—' }}</pre>
+        </section>
+
+        <Disclosure title="开发者信息">
+          <dl class="fn-facts">
+            <div>
+              <dt>调用标识</dt>
+              <dd class="fn-code-cell"><code class="num">{{ fn.name }}</code><button type="button" class="ui-text-btn" @click="copyIdentifier()">复制</button></dd>
             </div>
-          </section>
-          <section class="fn-tcol fn-result">
-            <div class="fn-thead"><h3 class="t-16 fw-600">{{ testOut ? '运行结果' : '示例输出' }}</h3><span v-if="testOut" class="t-12 c-3">{{ testOut.ms }} ms · {{ testOut.at }}</span><span v-else class="t-12 c-3">尚未运行</span></div>
-            <a-alert v-if="testError" type="error" :message="testError" show-icon />
-            <a-button v-if="pendingJobIntent" @click="tab = 'jobs'">核对异步任务</a-button>
-            <pre class="fn-pre fn-out num">{{ testOut ? JSON.stringify(testOut.output, null, 2) : JSON.stringify(fn.sampleOut, null, 2) }}</pre>
-          </section>
-        </div>
-        <div v-else-if="tab === 'jobs'" class="fn-body fn-vers"><FunctionJobs :function-id="fn.id" :job-id="q('job')" @select="setQuery({ job: $event || undefined })" /></div>
-        <div v-else-if="tab === 'invocations'" class="fn-body fn-vers">
-          <div class="fn-record-summary t-12 c-2"><span>近 7 天生产调用 <strong>{{ fn.calls7dIncomplete ? '至少 ' : '' }}{{ fn.calls7d }} 次</strong></span><span>平均耗时 <strong>{{ fn.avgMs }} ms</strong></span></div>
-          <FunctionInvocations :function-id="fn.id" :refresh-key="testOut?.at" />
-        </div>
-        <div v-else-if="tab === 'references'" class="fn-body fn-references">
-          <div ref="referenceViewport" class="fn-table-viewport"><a-table size="small" table-layout="fixed" :row-key="(row: { kind: string; name: string }) => `${row.kind}:${row.name}`" :pagination="false" :data-source="fn.usedBy.slice((referencePage - 1) * referenceSize, referencePage * referenceSize)" :columns="[{ title: '类型', dataIndex: 'kind', width: '25%', ellipsis: true }, { title: '名称', dataIndex: 'name', ellipsis: true }]" :locale="{ emptyText: '暂无动作或规则引用' }" /></div>
-          <AppPagination v-model:page="referencePage" :size="referenceSize" :total="fn.usedBy.length" variant="simple" unit="条引用" :empty="false" />
-        </div>
-  </a-drawer>
-  <a-drawer :open="formOpen" :width="'min(960px, 100vw)'" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" :title="isNew ? '新建函数' : `编辑函数 · ${fn?.title || fn?.name || ''}`" @close="closeForm">
-    <a-alert v-if="saveError" type="error" :message="saveError" show-icon class="fn-form-error" />
-    <a-tabs v-model:active-key="formTab" class="fn-form-tabs"><a-tab-pane key="basic" tab="基本信息" /><a-tab-pane key="execution" tab="计算配置" /><a-tab-pane key="metadata" tab="参数与示例" /></a-tabs>
-    <a-form layout="vertical" :model="form" class="fn-form">
-      <section v-show="formTab === 'basic'" class="fn-form-grid">
-        <a-form-item label="名称" required><a-input v-model:value="form.title" aria-label="函数名称" :disabled="saving" :maxlength="128" placeholder="输入函数的业务名称" /></a-form-item>
-        <a-form-item label="调用标识"><span v-if="isNew && form.runtimeMode === 'local' && !form.code.trim()" class="c-3">从代码自动识别</span><DefinitionCodeInput v-else v-model:value="form.name" :disabled="!isNew || saving || form.runtimeMode === 'local'" /></a-form-item>
-        <a-form-item label="说明" class="fn-form-wide"><a-textarea v-model:value="form.desc" aria-label="函数说明" :disabled="saving" :rows="4" placeholder="说明函数的用途" /></a-form-item>
-      </section>
-      <section v-show="formTab === 'execution'">
-        <div class="fn-form-grid">
-          <a-form-item label="执行模式"><a-select v-model:value="form.runtimeMode" aria-label="执行模式" :disabled="saving" :options="[{ value: 'local', label: '本地本体函数（支持 ont SDK）' }, { value: 'llm', label: 'AI 语义函数（AIP Logic）' }, { value: 'remote_http', label: '远程同步计算' }, { value: 'remote_job', label: '远程异步任务' }]" @change="changeMode" /></a-form-item>
-          <a-form-item label="单次请求超时（秒）"><a-input-number v-model:value="form.timeoutS" aria-label="单次请求超时" :disabled="saving" :min="1" :max="form.runtimeMode === 'remote_http' || form.runtimeMode === 'remote_job' ? selectedTarget?.timeoutS ?? 60 : 60" /></a-form-item>
-          <a-form-item v-if="form.runtimeMode === 'remote_job'" label="任务期限（秒）" required><a-input-number v-model:value="form.jobTimeoutS" aria-label="任务期限" :disabled="saving" :min="1" :max="selectedTarget?.jobTimeoutS ?? 3600" :precision="0" /></a-form-item>
-        </div>
-        <template v-if="form.runtimeMode === 'remote_http' || form.runtimeMode === 'remote_job'">
-          <a-alert v-if="targetsError" type="error" :message="targetsError" show-icon />
-          <a-alert v-else-if="!availableTargets.length && !targetsLoading" type="info" message="暂无可用远程计算目标，请先配置计算服务。" show-icon />
-          <a-form-item label="计算目标" required><a-select :value="form.target || undefined" aria-label="计算目标" :disabled="saving" :loading="targetsLoading" :options="availableTargets.map(target => ({ value: `${target.key}@${target.revision}`, label: `${target.label} · ${target.revision}${target.resourceLabels?.length ? ' · ' + target.resourceLabels.join(' / ') : ''}` }))" @change="chooseTarget" /></a-form-item>
-          <template v-if="selectedTarget">
-            <details class="fn-disclosure"><summary>输入结构</summary><a-table size="small" row-key="name" :pagination="false" :columns="contractColumns" :data-source="contractRows(selectedTarget.inputSchema, 'input')" /></details>
-            <details class="fn-disclosure"><summary>输出结构</summary><a-table size="small" row-key="name" :pagination="false" :columns="contractColumns" :data-source="contractRows(selectedTarget.outputSchema, 'output')" /></details>
-          </template>
+            <div>
+              <dt>调用签名</dt>
+              <dd class="fn-code-cell"><code class="num" :title="signature">{{ signature }}</code></dd>
+            </div>
+          </dl>
+        </Disclosure>
+      </div>
+
+      <!-- 页签 2：输入输出 -->
+      <div v-else-if="tab === 'io'" class="fn-detail-pane">
+        <template v-if="remote || isLlm">
+          <div class="fn-sub-head">
+            <h3 class="fn-h3">数据结构合同</h3>
+            <div class="fn-sub-switch">
+              <a-button :type="schemaSide === 'input' ? 'primary' : 'default'" @click="schemaSide = 'input'">输入结构</a-button>
+              <a-button :type="schemaSide === 'output' ? 'primary' : 'default'" @click="schemaSide = 'output'">输出结构</a-button>
+            </div>
+          </div>
+          <div ref="schemaViewport" class="fn-table-viewport paged-scroll">
+            <a-table size="middle" row-key="name" table-layout="fixed" :pagination="false" :columns="contractColumns" :data-source="displayedSchema.slice((schemaPage - 1) * schemaSize, schemaPage * schemaSize)" />
+          </div>
         </template>
-        <FunctionLlmEditor v-else-if="form.runtimeMode === 'llm'" v-model:spec="form.llm" v-model:prompt="form.code" :disabled="saving" />
-        <a-form-item v-else label="代码" required>
-          <FunctionSdkHelper :function-name="form.name" :disabled="saving" @insert="form.code = $event" />
-          <FunctionCodeEditor v-model="form.code" :disabled="saving" />
-        </a-form-item>
-        <p v-if="!isNew" class="t-12 c-3 fn-form-note">已有动作绑定保持原计算配置，需要时请更新动作配置。</p>
-      </section>
-      <section v-show="formTab === 'metadata'">
-        <h3 class="ui-form-section">参数说明</h3>
-        <div v-for="(param, index) in form.inputDescriptions" :key="index" class="fn-param-row">
-          <a-form-item label="参数名"><a-input v-model:value="param.name" :aria-label="`参数名 ${index + 1}`" :disabled="saving" :maxlength="64" placeholder="代码签名中的参数名" /></a-form-item>
-          <a-form-item label="说明"><a-textarea v-model:value="param.desc" :aria-label="`${param.name || '新参数'} 的说明`" :disabled="saving" :maxlength="8192" :auto-size="{ minRows: 1, maxRows: 3 }" /></a-form-item>
-          <a-button type="link" danger :disabled="saving" :aria-label="`移除 ${param.name || '新参数'} 的说明`" @click="form.inputDescriptions.splice(index, 1)">移除</a-button>
+        <template v-else>
+          <section class="fn-sub-section fn-input-section">
+            <h3 class="fn-h3">输入参数</h3>
+            <div ref="inputViewport" class="fn-table-viewport paged-scroll">
+              <a-table size="middle" row-key="name" table-layout="fixed" :pagination="false" :data-source="fn.inputs.slice((inputPage - 1) * inputSize, inputPage * inputSize)" :columns="inputColumns" :locale="{ emptyText: '无需输入参数' }" />
+            </div>
+          </section>
+          <section class="fn-sub-section">
+            <h3 class="fn-h3">返回值</h3>
+            <dl class="fn-facts">
+              <div><dt>返回类型</dt><dd><code class="num" :title="fn.output.type">{{ fn.output.type }}</code></dd></div>
+              <div><dt>返回值说明</dt><dd :title="fn.output.desc">{{ fn.output.desc || '—' }}</dd></div>
+            </dl>
+          </section>
+        </template>
+      </div>
+
+      <!-- 页签 3：引用 -->
+      <div v-else-if="tab === 'references'" class="fn-tab-pane">
+        <div ref="referenceViewport" class="fn-table-viewport paged-scroll">
+          <a-table size="middle" table-layout="fixed" :row-key="refRowKey" :pagination="false"
+            :data-source="fn.usedBy.slice((referencePage - 1) * referenceSize, referencePage * referenceSize)"
+            :columns="refColumns"
+            :locale="{ emptyText: '暂无动作或规则引用' }" />
         </div>
-        <a-button :disabled="saving || form.inputDescriptions.length >= 32" @click="form.inputDescriptions.push({ name: '', desc: '' })">添加参数说明</a-button>
-        <a-form-item label="返回值说明" class="fn-form-gap"><a-textarea v-model:value="form.outputDescription" aria-label="返回值说明" :disabled="saving" :rows="2" :maxlength="8192" /></a-form-item>
-        <div class="fn-form-grid">
-          <a-form-item label="示例输入（JSON 对象）"><a-textarea v-model:value="form.sampleIn" aria-label="示例输入" :disabled="saving" :rows="6" class="num" /></a-form-item>
-          <a-form-item label="示例输出（JSON）"><a-textarea v-model:value="form.sampleOut" aria-label="示例输出" :disabled="saving" :rows="6" class="num" /></a-form-item>
-        </div>
-      </section>
-    </a-form>
-    <template #footer><div class="fn-foot"><a-button :disabled="saving" @click="closeForm">取消</a-button><a-button type="primary" :loading="saving" :disabled="readonly || !formDirty || (!isNew && !fn)" @click="save">保存</a-button></div></template>
-  </a-drawer>
+      </div>
+    </template>
+
+    <template v-if="fn && !detailError && (tab === 'io' || tab === 'references')" #footer>
+      <AppPagination v-if="tab === 'io' && (remote || isLlm)" v-model:page="schemaPage" :size="schemaSize" :total="displayedSchema.length" unit="个字段" :empty="false" />
+      <AppPagination v-else-if="tab === 'io'" v-model:page="inputPage" :size="inputSize" :total="fn.inputs.length" unit="个参数" :empty="false" />
+      <AppPagination v-else v-model:page="referencePage" :size="referenceSize" :total="fn.usedBy.length" unit="条引用" :empty="false" />
+    </template>
+  </DetailPage>
 </template>
 
 <style scoped>
-.fn { flex: 1; min-height: 0; min-width: 0; display: flex; gap: var(--gap); }
-.fn-list { flex: none; }
-.fn-filters { display: grid; gap: 8px; padding: 12px 12px 8px; flex: none; }
-.fn-items { flex: 1; min-height: 0; }
-.fn-item { min-height: 36px; }
-.fn-list-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
-.fn-ellip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.fn-detail { flex: 1; min-width: 0; }
-.fn-detail > .ant-empty, .fn-detail > .ant-result { margin: auto; }
-.fn-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3) var(--space-5); padding: var(--detail-header-padding); flex: none; }
-.fn-heading { flex: 1; min-width: 240px; }
-.fn-title, .fn-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-width: 0; }
-h2, h3 { margin: 0; color: var(--g10); }
-.fn-title h2 { font-size: var(--font-page); line-height: 26px; overflow-wrap: anywhere; }
-.fn-section-head h3, .fn-thead h3 { font-size: var(--font-section); line-height: 22px; }
-.fn-actions { flex: none; gap: 8px; }
-.fn-actions :deep(.ant-btn) { white-space: nowrap; }
-.fn-pending { padding: 0 var(--space-5) var(--space-3); }
-.fn-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
-.fn-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.fn-body { flex: 1; min-height: 0; min-width: 0; padding: var(--detail-body-padding); }
-.fn-definition, .fn-config, .fn-references { display: flex; flex-direction: column; gap: var(--space-3); }
+.fn-status-sel { width: 140px; }
+.fn-search-input { width: 220px; }
+.fn-row-title { color: var(--text-1); font-weight: 500; }
+:deep(.fn-click-row) { cursor: pointer; }
+.fn-inline-alert { margin: 12px 24px 0; }
+.fn-title-desc { min-width: 0; max-width: 440px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--font-body); font-weight: 400; }
+.fn-pending { margin-bottom: 6px; font-size: var(--font-secondary); color: var(--text-2); }
+.fn-job-alert { margin-bottom: 8px; }
+.fn-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
+.fn-fact-item { display: inline-flex; align-items: baseline; min-width: 0; max-width: 340px; }
+.fn-fact-label { flex: none; color: var(--text-3); }
+.fn-fact-val { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-wait { display: flex; align-items: center; justify-content: center; min-height: 240px; }
+.fn-tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.fn-tab-pane :deep(.ant-table-wrapper) { padding: 0 12px; }
+.fn-detail-pane, .fn-sub-wrap { max-width: 1120px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 12px; }
+.fn-sub-section { padding: 14px 0 18px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+.fn-sub-section:first-child { padding-top: 4px; }
+.fn-sub-section:last-child { border-bottom: 0; }
+.fn-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.fn-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }
+.fn-muted { color: var(--text-3); margin: 0; font-size: var(--font-secondary); }
+.fn-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; margin: 0; }
+.fn-facts > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
+.fn-facts dt { color: var(--text-3); }
+.fn-facts dd { margin: 0; min-width: 0; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-code-cell { display: inline-flex; align-items: center; gap: 10px; }
+.fn-pre { margin: 0; background: var(--g2); border: var(--border); border-radius: var(--radius); padding: 12px 14px; font-size: var(--font-secondary); white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 360px; line-height: 1.55; }
 .fn-table-viewport { flex: 1; min-height: 0; min-width: 0; }
-.fn-input-section, .fn-schema-section, .fn-code-section { flex: 1; min-height: 0; }
-.fn-config > .fn-section:first-child { flex: none; }
-.fn-code-section :deep(.fn-code) { flex: 1; min-height: 0; }
-.fn-code-section :deep(textarea) { min-height: 0; height: 100%; resize: none; }
-.fn-signature { display: flex; flex: none; align-items: baseline; gap: var(--space-3); }
-.fn-signature span { color: var(--text-3); flex: none; }
-.fn-signature code { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fn-section { display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: var(--space-5); min-width: 0; }
-.fn-section:last-child { margin-bottom: 0; }
-.fn-section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.fn-description { margin: 0; max-width: 100%; font-size: var(--font-body); line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
-.fn-return { display: grid; grid-template-columns: minmax(80px, .3fr) minmax(0, 1fr); align-items: baseline; gap: var(--space-3); padding: 12px 16px; border: var(--border); border-radius: var(--radius); }
-.fn-return code, .fn-return span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fn-return code { color: var(--g10); }
-.fn-pre { margin: 0; background: var(--g2); border: var(--border); border-radius: var(--radius); padding: var(--space-3); font-size: var(--font-caption); white-space: pre; overflow: auto; line-height: 20px; }
-.fn-disclosure { min-width: 0; margin-bottom: 16px; }
-.fn-disclosure > summary { cursor: pointer; color: var(--g9); padding: 12px 0; }
-.fn-disclosure > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.fn-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; margin: 0; }
-.fn-facts > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: var(--border); }
-.fn-facts dt { color: var(--g8); }
-.fn-facts dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fn-test { display: flex; gap: 24px; }
-.fn-tcol { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-.fn-result { padding-left: 24px; border-left: var(--border); }
-.fn-thead { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; align-items: center; min-height: 36px; flex: none; }
-.fn-input-scroll { flex: 1; min-height: 0; overflow: auto; padding: 8px 4px 8px 0; }
-.fn-fields { display: grid; align-content: start; gap: 20px; }
-.fn-field { display: grid; gap: 8px; min-width: 0; }
-.fn-field-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; color: var(--g8); font-size: var(--fs-12); }
-.fn-field-label > span:first-child { color: var(--g10); font-size: var(--fs-14); }
-.fn-param-type { margin-left: auto; }
-.fn-field :deep(.ant-input-number) { width: 100%; }
-.fn-trun { display: flex; justify-content: flex-end; padding-top: 12px; border-top: var(--border); flex: none; }
-.fn-out { flex: 1; min-height: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.fn-vers { display: flex; flex-direction: column; gap: 16px; }
-.fn-record-summary { display: flex; flex-wrap: wrap; gap: 8px 24px; flex: none; }
-.fn-foot { display: flex; justify-content: flex-end; gap: 8px; }
-.fn-form-tabs { margin-bottom: 24px; }
-.fn-form-error { margin-bottom: 16px; }
+.fn-input-section { flex: 1; min-height: 0; }
+.fn-form-error { margin-bottom: 4px; }
 .fn-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
 .fn-form-wide { grid-column: 1 / -1; }
 .fn-form :deep(.ant-input-number) { width: 100%; }
-.fn-form-note { margin-top: 20px; }
-.fn-form-gap { margin-top: 24px; }
+.fn-code-item { max-width: 420px; margin-bottom: 0 !important; }
+.fn-form-gap { margin-top: 8px; }
 .fn-param-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 12px; align-items: start; }
 .fn-param-row > .ant-btn { margin-top: 30px; }
-button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
-button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
-@media (max-width: 1100px) {
-  .fn-head, .fn-body { padding: 16px; }
-  .fn-tabs { padding-inline: 16px; }
-  .fn-test { gap: var(--space-4); }
-  .fn-result { padding-left: var(--space-4); }
-}
-@media (max-width: 700px) {
-  .fn-facts, .fn-form-grid { grid-template-columns: minmax(0, 1fr); }
+.fn-sub-switch { display: inline-flex; align-items: center; gap: 6px; }
+.fn-debug-page { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.fn-debug-stack { display: flex; flex-direction: column; gap: 24px; }
+.fn-debug-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 24px; align-items: start; }
+.fn-debug-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fn-test-col { gap: 14px; }
+.fn-test-actions { display: flex; align-items: center; gap: 8px; }
+.fn-input-box { max-height: 340px; overflow: auto; }
+.fn-fields { display: grid; align-content: start; gap: 14px; }
+.fn-field { display: grid; gap: 6px; min-width: 0; }
+.fn-field-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; color: var(--text-3); font-size: var(--font-secondary); }
+.fn-field-label > span:first-child { color: var(--text-1); font-size: var(--font-body); }
+.fn-param-type { margin-left: auto; }
+.fn-field :deep(.ant-input-number) { width: 100%; }
+.fn-ta { resize: vertical; }
+.fn-result-box { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line-subtle, var(--g4)); }
+.fn-result-title { font-weight: 500; color: var(--text-1); }
+.fn-out { max-height: 260px; }
+.fn-invocations-section { padding-top: 20px; border-top: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+@media (max-width: 900px) {
+  .fn-title-desc { display: none; }
+  .fn-facts, .fn-form-grid, .fn-debug-split { grid-template-columns: minmax(0, 1fr); }
   .fn-param-row { grid-template-columns: minmax(0, 1fr) auto; }
   .fn-param-row .ant-form-item:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .fn-detail-pane, .fn-sub-wrap, .fn-debug-page { padding: 12px 16px 24px; }
 }
 </style>

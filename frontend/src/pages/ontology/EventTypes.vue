@@ -1,22 +1,25 @@
 <script setup lang="ts">
-import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
-import { createDefinitionCode } from '@/utils/definitionCode';
-
 /**
- * 事件类型：左侧事件列表，右侧详情。页签：概览 / 载荷字段 / 订阅方 / 近期事件。
- * URL：?event= 选中项，?tab= 页签，?fpage/fsize 载荷字段分页，?range= 时间范围 + ?epage= 近期事件分页，?view=draft 草稿，?ver= 历史版本只读。
- * 真接口（开关 action 打开）：左侧列表（来源 / 关键字 / 分页）走 GET /event-types；详情（含 specific）、载荷字段、订阅方、
- * 近期事件（GET /event-types/{id}/events，按时间范围 / 结果 / 页码取）、
- * 概览的运行健康 / 近 14 天事件数（…/stats）按选中类型取，真模式加载或失败为空态。
- * 规则名、草稿写入（versioning）仍读 mock。
+ * 事件类型（三级页面结构）：
+ *   第 1 级 目录页（无 ?event=）：全宽事件目录 + 来源/关键词筛选 + 固定 20 条分页。
+ *   第 2 级 详情页（?event=）：名称与状态、一行关键事实、≤2 个常驻按钮 + 更多菜单、平铺页签（载荷 / 订阅方 / 投递设置）。
+ *   第 3 级 子界面（&sub=edit | &sub=runs）：编辑事件（基本信息、去重设置、载荷字段、订阅方一页编辑一次保存）；模拟触发与运行记录（近期事件 / 模拟触发 / 运行统计 / 投递异常）。
  */
 import PayloadSchemaEditor from './PayloadSchemaEditor.vue';
 import PayloadValueEditor from './PayloadValueEditor.vue';
 import { computed, reactive, ref, watch, onScopeDispose } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { Empty, message } from 'ant-design-vue';
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
+import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
 import InfoTip from '@/components/InfoTip.vue';
+import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
+import Disclosure from '@/components/Disclosure.vue';
+import EditableTable, { type EditableColumn } from '@/components/EditableTable.vue';
+import StatusDot from '@/components/StatusDot.vue';
+import CatalogPage from '@/components/layout/CatalogPage.vue';
+import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import SubPage from '@/components/layout/SubPage.vue';
+import { createDefinitionCode } from '@/utils/definitionCode';
 import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
 import ObjRef from '@/components/ObjRef.vue';
 import EChart from '@/components/EChart.vue';
@@ -24,6 +27,7 @@ import EventDeliveries from '@/components/EventDeliveries.vue';
 import DeliveryExceptions from '@/components/DeliveryExceptions.vue';
 import { useDrawer } from '@/composables/useDrawer';
 import { usePagedQuery } from '@/composables/usePagedQuery';
+import { DEFAULT_PAGE_SIZE, useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import { fitColumns } from '@/tableColumns';
 import { useDebouncedRef } from '@/composables/useDebouncedRef';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
@@ -41,11 +45,10 @@ import {
 import DraftBanner from './parts/DraftBanner.vue';
 import StartChangeModal from './parts/StartChangeModal.vue';
 import NewActionEventForm from './parts/NewActionEventForm.vue';
-import BasicDefinitionEditor from './parts/BasicDefinitionEditor.vue';
 import { useAssistantDraft, useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import { useDraftView, draftOf, forgetTarget } from './parts/useDraftView';
 import { draftFields, useStaticCr } from './parts/useStaticCr';
-import { useDraftEdits, type DiffRow } from './useDraftEdits';
+import { useDraftEdits, type DiffRow, type SectionChange } from './useDraftEdits';
 import { isApiError } from '@/api/http';
 import {
   actionApi, actionContextKey, snapshotReady, loadSnapshot, invalidateActionSnapshot, eventDetailReady, loadEventDetail, listEventPayload, listEventTypes, eventTypes, payloadOf, subscribersOf, type EventTypeRow,
@@ -58,19 +61,35 @@ const router = useRouter();
 const drawer = useDrawer();
 const confirm = useConfirmStore();
 const app = useAppStore();
+const navigate = (query: LocationQueryRaw, push = false) =>
+  (push && router.push ? router.push({ query }) : router.replace?.({ query }));
 
-/* 左侧列表 */
+const TYPE_DISPLAY: Record<string, string> = {
+  字符串: '文本', string: '文本', text: '文本',
+  文本: '长文本', long_text: '长文本',
+  整数: '整数', int: '整数', integer: '整数',
+  小数: '小数', decimal: '小数', number: '小数',
+  布尔: '是/否', boolean: '是/否', bool: '是/否',
+  枚举: '枚举选项', enum: '枚举选项',
+  数组: '列表', array: '列表',
+  日期: '日期', date: '日期',
+  日期时间: '日期时间', timestamp: '日期时间', datetime: '日期时间',
+};
+const formatFieldType = (raw?: string) => (raw ? (TYPE_DISPLAY[raw] ?? raw) : '—');
+
+/* 第 1 级目录列表与固定 20 条分页 */
 const source = ref('全部');
 const kw = ref('');
 const searchKw = useDebouncedRef(kw);
 const filtered = computed(() => EVENT_TYPES.filter((e) => (source.value === '全部' || e.source === source.value)
-  && (!searchKw.value || e.name.includes(searchKw.value))));
-const LPAGE = actionApi.isReal() ? 10 : 22;
+  && (!searchKw.value || e.name.includes(searchKw.value) || e.object.includes(searchKw.value))));
+const LPAGE = DEFAULT_PAGE_SIZE ?? 20;
+const listSize = ref(LPAGE);
 const lpage = ref(1);
 const deleteTick = ref(0);
-watch([source, searchKw], () => { lpage.value = 1; });
+watch([source, searchKw, listSize], () => { lpage.value = 1; });
 
-/* 真接口：列表分页 / 筛选走后台，目录只读轻头，选中类型才读详情；编辑须等完整基线，真模式空数据不借演示类型 */
+/* 真接口：列表分页 / 筛选走后台，目录只读轻头，选中类型才读详情 */
 const real = actionApi.isReal();
 let mounted = true;
 onScopeDispose(() => { mounted = false; });
@@ -82,45 +101,78 @@ const realList = reactive<{ key: string; items: EventTypeRow[]; total: number; s
 const apiMsg = (e: unknown) => (isApiError(e) ? e.message : String(e));
 if (real) {
   watch(actionContextKey, () => { const key = actionContextKey(); loadErr.value = ''; loadSnapshot().catch((e) => { if (mounted && key === actionContextKey()) loadErr.value = apiMsg(e); }); }, { immediate: true });
-  watch([source, searchKw, lpage, actionContextKey, deleteTick], async () => {
+  watch([source, searchKw, lpage, listSize, actionContextKey, deleteTick], async () => {
     const n = ++listSeq; const key = actionContextKey();
     listRequest?.abort(); listRequest = new AbortController();
     listLoading.value = true;
     if (realList.key !== key) Object.assign(realList, { key, items: [], total: 0, sources: [] });
     try {
-      const r = await listEventTypes({ source: source.value, kw: searchKw.value, page: lpage.value, size: LPAGE }, listRequest.signal);
+      const r = await listEventTypes({ source: source.value, kw: searchKw.value, page: lpage.value, size: listSize.value }, listRequest.signal);
       if (mounted && n === listSeq && key === actionContextKey()) { Object.assign(realList, { items: r.items, total: r.total, sources: r.sources }); if (r.page && r.page !== lpage.value) lpage.value = r.page; }
     } catch (e) { if (mounted && n === listSeq && key === actionContextKey() && (e as Error)?.name !== 'AbortError') { Object.assign(realList, { items: [], total: 0 }); message.error(`事件类型列表加载失败：${apiMsg(e)}`); } }
     finally { if (n === listSeq) listLoading.value = false; }
   }, { immediate: true });
 }
 onScopeDispose(() => { ++listSeq; listRequest?.abort(); });
-/** 真实模式加载和错误均保持真实空态；演示数据仅用于显式 mock 模式。 */
+
 const live = computed(() => real);
-const ready = computed(() => !real || snapshotReady() && (!cur.value.id || eventDetailReady(cur.value.id, isDraft.value)));
-const sources = computed(() => (live.value ? realList.key === actionContextKey() ? realList.sources : ['全部'] : EVENT_SOURCES));
-const list = computed<EventTypeRow[]>(() => (live.value ? realList.key === actionContextKey() ? realList.items : [] : paginate(filtered.value, { page: lpage.value, size: LPAGE }).items));
-const listTotal = computed(() => (live.value ? realList.key === actionContextKey() ? realList.total : 0 : filtered.value.length));
+const selected = computed(() => (typeof route.query.event === 'string' ? route.query.event : ''));
 const emptyEvent: EventType = { id: '', name: '', api: '', source: '数据同步', sourceRef: '', object: '', objectApi: '', status: '已发布', version: '', owner: '', desc: '', dedupKey: '', dedupWindow: '', retention: '', delivery: '', ordering: '', weekly: 0, specific: [] };
 const cur = computed<EventType>(() => {
+  if (!selected.value) return emptyEvent;
   const all = eventTypes();
-  return (route.query.event ? all.find((e) => e.id === route.query.event) : all[0]) ?? (real ? emptyEvent : EVENT_TYPES[0]);
+  return all.find((e) => e.id === selected.value) ?? emptyEvent;
 });
-const RESET = { view: undefined, fpage: undefined, fsize: undefined, epage: undefined };
+const ready = computed(() => !real || snapshotReady() && (!cur.value.id || eventDetailReady(cur.value.id, isDraft.value)));
+const sources = computed(() => (live.value ? realList.key === actionContextKey() ? realList.sources : ['全部'] : EVENT_SOURCES));
+const list = computed<EventTypeRow[]>(() => (live.value ? realList.key === actionContextKey() ? realList.items : [] : paginate(filtered.value, { page: lpage.value, size: listSize.value }).items));
+const listTotal = computed(() => (live.value ? realList.key === actionContextKey() ? realList.total : 0 : filtered.value.length));
+const RESET = { view: undefined, fpage: undefined, fsize: undefined, spage: undefined, ssize: undefined, epage: undefined, esize: undefined };
 
-const TABS = ['overview', 'payload', 'subs', 'stats', 'recent', 'exceptions'];
+/* 第 2 级与第 3 级路由 */
+const DETAIL_TABS = ['payload', 'subs', 'delivery'] as const;
+const rawTab = computed(() => (typeof route.query.tab === 'string' ? route.query.tab : ''));
+const sub = computed(() => {
+  if (!selected.value) return '';
+  const s = typeof route.query.sub === 'string' ? route.query.sub : '';
+  if (s) return s;
+  if (['stats', 'recent', 'exceptions'].includes(rawTab.value)) return 'runs';
+  return '';
+});
 const tab = computed({
-  get: () => (TABS.includes(route.query.tab as string) ? (route.query.tab as string) : 'overview'),
-  set: (v) => router.replace({ query: { ...route.query, ...RESET, view: route.query.view, tab: v === 'overview' ? undefined : v } }),
+  get: () => {
+    if (sub.value === 'runs') return ['stats', 'recent', 'exceptions'].includes(rawTab.value) ? rawTab.value : 'recent';
+    if (rawTab.value === 'overview') return 'delivery';
+    return (DETAIL_TABS as readonly string[]).includes(rawTab.value) ? rawTab.value : 'payload';
+  },
+  set: (v) => navigate({
+    ...route.query,
+    ...RESET,
+    view: route.query.view,
+    sub: ['stats', 'recent', 'exceptions'].includes(v) ? 'runs' : undefined,
+    tab: v === 'payload' ? undefined : v,
+  }),
 });
-const secondaryTabs = ['stats', 'recent', 'exceptions'];
-const secondaryOpen = computed(() => secondaryTabs.includes(tab.value));
-const lastConfigTab = ref('overview');
-const configTab = computed({ get: () => secondaryOpen.value ? lastConfigTab.value : tab.value, set: (value: string) => { tab.value = value; } });
-watch(tab, value => { if (!secondaryTabs.includes(value)) lastConfigTab.value = value; }, { immediate: true });
+const simulationOpen = ref(false);
+const runsView = computed<'recent' | 'simulate' | 'stats' | 'exceptions'>({
+  get: () => {
+    if (rawTab.value === 'stats' || route.query.rview === 'stats') return 'stats';
+    if (rawTab.value === 'exceptions' || route.query.rview === 'exceptions') return 'exceptions';
+    if (route.query.rview === 'simulate' || simulationOpen.value) return 'simulate';
+    return 'recent';
+  },
+  set: (v) => {
+    simulationOpen.value = v === 'simulate';
+    void navigate({
+      ...route.query,
+      sub: 'runs',
+      rview: v === 'recent' ? undefined : v,
+      tab: ['stats', 'recent', 'exceptions'].includes(rawTab.value) ? undefined : route.query.tab,
+    });
+  },
+});
 
-
-/* 保存即生效：真实模式下不建草稿，已发布定义直接可编辑，保存后立即生成版本 */
+/* 保存即生效 */
 const view = useDraftView('event', () => cur.value.id);
 const { readonly, reason } = view;
 const isDraft = computed(() => (real ? !readonly.value : view.isDraft.value));
@@ -134,6 +186,7 @@ if (real) watch([actionContextKey, () => cur.value.id, isDraft], async () => {
   try { await loadEventDetail(id, isDraft.value); }
   catch (e) { if (mounted && key === actionContextKey() && id === cur.value.id) loadErr.value = apiMsg(e); }
 }, { immediate: true, flush: 'sync' });
+
 const crTarget = () => ({ id: cur.value.id, name: `${cur.value.name}（${cur.value.api}）` });
 const dedupCr = useStaticCr('event', crTarget, { draft, start, setView, cancel });
 const dedupValues = computed(() => ({ dedupKey: cur.value.dedupKey, dedupWindow: cur.value.dedupWindow,
@@ -146,11 +199,6 @@ const dedupSnapshot = ref('');
 const dedupDirty = computed(() => dedupOpen.value && JSON.stringify(dedupForm) !== dedupSnapshot.value);
 const dedupGuard = useUnsavedGuard(dedupDirty);
 const canEditDedup = computed(() => real && isDraft.value && !readonly.value && ready.value && !dedupSaving.value);
-function editDedup() {
-  if (!canEditDedup.value) return;
-  Object.assign(dedupForm, { dedupKey: String(dedupValues.value.dedupKey ?? ''), dedupWindow: String(dedupValues.value.dedupWindow ?? '') });
-  dedupSnapshot.value = JSON.stringify(dedupForm); dedupOpen.value = true;
-}
 async function saveDedup() {
   if (!canEditDedup.value || dedupSaving.value || !dedupDirty.value) return;
   const key = actionContextKey(), id = cur.value.id;
@@ -173,15 +221,21 @@ async function saveDedup() {
   } finally { dedupSaving.value = false; }
 }
 watch([actionContextKey, () => cur.value.id], () => { dedupOpen.value = false; });
-const de = useDraftEdits({ draft, isDraft, editTip: viewTip, targetId: () => cur.value.id, targetName: () => `${cur.value.name}（${cur.value.api}）`, writer: crWriter('event', crTarget), ready: () => ready.value, direct: real, readonly, onSaved: async () => {
-  const key = actionContextKey(), id = cur.value.id;
-  invalidateActionSnapshot();
-  try { await loadEventDetail(id, true); }
-  finally { if (mounted && key === actionContextKey()) deleteTick.value++; }
-} });
-/** 放弃草稿（确认卡在 useDraftEdits.discard）：写库模式下删库成功后用 cancel 撤掉本对象在登记表里的登记并切回已发布版；开关关着同以前（mock 登记不动） */
+
+const extraDefSections = ref<{ section: string; rows: SectionChange[] }[]>([]);
+const de = useDraftEdits({
+  draft, isDraft, editTip: viewTip, targetId: () => cur.value.id, targetName: () => `${cur.value.name}（${cur.value.api}）`,
+  writer: crWriter('event', crTarget), ready: () => ready.value, direct: real, readonly,
+  extraSections: () => extraDefSections.value,
+  onSaved: async () => {
+    const key = actionContextKey(), id = cur.value.id;
+    invalidateActionSnapshot();
+    try { await loadEventDetail(id, true); }
+    finally { if (mounted && key === actionContextKey()) deleteTick.value++; }
+  },
+});
+
 const onDiscard = () => de.discard(() => { const d = draft.value; if (crWriteOn() && d) cancel(d.id); else setView('published'); });
-/* 刷新后恢复（写库模式）：按库里的草稿登记重新登记本页对象，库里已没有的 mock 登记去掉；本对象的草稿行由 useDraftEdits 读回 */
 if (crWriteOn() && !real) {
   const key = actionContextKey();
   crRestore('event').then(({ pairs, inDb }) => {
@@ -190,28 +244,20 @@ if (crWriteOn() && !real) {
     for (const [cr, id] of pairs) start({ join: cr, target: id });
   }).catch((e) => message.error(`读取变更单草稿失败：${crErrText(e)}`));
 }
-/** 发起变更 / 加入：VITE_PALANTIR_CR_WRITE 开着时先写库（失败弹错，不进草稿），关着同以前 */
 async function onStart(opts: { join?: string; title?: string; desc?: string }) {
   if (creating.value) { createOptions.value = opts; createOpen.value = true; creating.value = false; return; }
   try { start(await crStart({ kind: 'event', ...crTarget() }, opts)); } catch (e) { message.error(`发起变更失败：${crErrText(e)}`); }
 }
 const creating = ref(false);
-async function onBasicSaved(id: string) {
-  const key = actionContextKey();
-  await onCreated(id);
-  if (key !== actionContextKey() || cur.value.id !== id) return;
-  try { await loadEventDetail(id, true); }
-  catch (cause) { if (key === actionContextKey() && cur.value.id === id) message.warning(`基本信息已保存，刷新失败：${apiMsg(cause)}`); }
-}
 async function onCreated(id: string) {
   const key = actionContextKey();
   try {
     invalidateActionSnapshot();
     await loadSnapshot();
-    const result = await listEventTypes({ source: source.value, kw: searchKw.value, page: lpage.value, size: LPAGE });
+    const result = await listEventTypes({ source: source.value, kw: searchKw.value, page: lpage.value, size: listSize.value });
     if (key !== actionContextKey()) return;
     Object.assign(realList, { items: result.items, total: result.total, sources: result.sources });
-    await router.replace({ query: { ...route.query, event: id, view: undefined } });
+    await navigate({ ...route.query, event: id, sub: undefined, view: undefined });
   } catch (e) { message.error(`刷新事件类型失败：${apiMsg(e)}`); }
 }
 const createOpen = ref(false);
@@ -224,16 +270,33 @@ const { canEdit: draftCanEdit, editTip, dirty, bannerDraft } = de;
 const canEdit = computed(() => draftCanEdit.value && ready.value);
 const changeOpen = ref(false);
 const changeTarget = ref('');
-const openChange = (name: string, isNew = false) => { if (isNew && real) { createOptions.value = {}; createOpen.value = true; return; } creating.value = isNew; changeTarget.value = name; changeOpen.value = true; };
-/** 切换左侧选中项：清掉抽屉与分页；有未保存修改先确认 */
-const pick = (id: string) => de.guard(() => router.replace({ query: { ...route.query, ...RESET, drawer: undefined, drawer2: undefined, event: id } }));
+const openChange = (name: string, isNew = false) => {
+  if (isNew && real) { createOptions.value = {}; createOpen.value = true; return; }
+  creating.value = isNew; changeTarget.value = name; changeOpen.value = true;
+};
+
+const pick = (id: string) => de.guard(() => navigate({
+  ...route.query, ...RESET, sub: undefined, tab: undefined, rview: undefined, drawer: undefined, drawer2: undefined, event: id,
+}, true));
+const toCatalog = () => de.guard(() => navigate({
+  ...route.query, ...RESET, sub: undefined, tab: undefined, rview: undefined, event: undefined,
+}, true));
+const openSub = (name?: 'edit' | 'runs', extra: Record<string, string | undefined> = {}) => {
+  if (!name) simulationOpen.value = false;
+  return navigate({
+    ...route.query,
+    sub: name || undefined,
+    tab: name ? undefined : (['stats', 'recent', 'exceptions'].includes(rawTab.value) ? undefined : route.query.tab),
+    rview: name === 'runs' ? extra.rview : undefined,
+    ...extra,
+  }, true);
+};
 
 const fieldSec = de.section<PayloadField>('payload', () => cur.value.specific, (f) => f.api);
 const subSec = de.section<Subscriber>('subs', () => subscribersOf(cur.value), (x) => x.name);
 const SECS = { payload: fieldSec, subs: subSec } as const;
 type SecName = keyof typeof SECS;
 const flat = <T extends object>(rows: DiffRow<T>[]) => rows.filter(row => row.mark !== '删除').map((r) => ({ ...r.data, _key: r.key, _mark: r.mark }));
-const editCol = (cols: any[]) => fitColumns(isDraft.value ? [...cols, { title: '操作', key: '_op', width: 96 }] : cols);
 const delRow = (r: { _mark: string; _env?: boolean }) => (r._mark === '删除' ? 'et-del' : '');
 
 interface FieldDef { k: string; label: string; kind?: 'input' | 'select' | 'switch'; options?: { value: any; label: string }[]; required?: boolean }
@@ -246,19 +309,11 @@ const FORMS: Record<SecName, { title: string; fields: () => FieldDef[]; blank: (
     { k: 'desc', label: '说明' }, { k: 'sample', label: '示例' }] },
   subs: { title: '订阅方', blank: () => ({ kind: '自动化', name: '', filter: '全部', then: '', status: '启用', weekly: 0 }), fields: () => [
     { k: 'kind', label: '类型', kind: 'select', options: opt(['规则', '自动化', '通知', '外部订阅']) },
-    ...(editor.form.kind === '规则' ? [{ k: 'ruleId', label: '规则编号', required: true }] : []),
     { k: 'name', label: '订阅方', required: true }, { k: 'filter', label: '过滤条件' }, { k: 'then', label: '收到后', required: true },
     { k: 'status', label: '状态', kind: 'select', options: opt(['启用', '停用']) }] },
 };
 const createForms = FORMS;
-const editor = reactive<{ open: boolean; sec: SecName; key: string | null; form: Record<string, any> }>({ open: false, sec: 'payload', key: null, form: {} });
-const editorDef = computed(() => FORMS[editor.sec]);
-function openAdd(sec: SecName) { if (!canEdit.value) return; Object.assign(editor, { open: true, sec, key: null, form: FORMS[sec].blank() }); }
-function openEdit(sec: SecName, key: string) {
-  if (!canEdit.value) return;
-  const row = SECS[sec].rows.value.find((r) => r.key === key);
-  if (row) Object.assign(editor, { open: true, sec, key, form: JSON.parse(JSON.stringify(row.data)) });
-}
+
 function validSchema(node: any, depth = 0): boolean {
   if (depth > 4) return false;
   if (node.type === '对象') {
@@ -268,54 +323,174 @@ function validSchema(node: any, depth = 0): boolean {
   if (node.type === '数组') return !!node.schema?.item && validSchema(node.schema.item, depth + 1);
   return true;
 }
-const editorValid = computed(() => editorDef.value.fields().every(f => !f.required || String(editor.form[f.k] ?? '').trim())
-  && (editor.sec !== 'payload' || validSchema(editor.form)));
-function saveEditor() {
-  if (editor.sec === 'subs') editor.form.filter = String(editor.form.filter ?? '').trim() || '全部';
-  const miss = editorDef.value.fields().find((f) => f.required && !String(editor.form[f.k] ?? '').trim());
-  if (miss) { message.warning(`请填写${miss.label}`); return; }
-  if (editor.sec === 'subs' && editor.form.kind !== '规则') editor.form.ruleId = null;
-  if (editor.sec === 'payload' && editor.key === null && payloadOf(cur.value).some((f) => f.api === editor.form.api)) { message.warning('API 名与已有字段（含信封字段）重复'); return; }
-  if (editor.sec === 'payload' && !validSchema(editor.form)) { message.warning('请完整填写嵌套字段，且同级 API 名不能重复'); return; }
-  const sec = SECS[editor.sec] as { add: (d: any) => boolean; update: (k: string, d: any) => void };
-  if (editor.key === null) { if (!sec.add({ ...editor.form })) { message.warning('已存在同名项'); return; } }
-  else sec.update(editor.key, { ...editor.form });
-  editor.open = false;
-}
-const delItem = (sec: SecName, key: string) => canEdit.value && SECS[sec].remove(key);
-const restoreItem = (sec: SecName, key: string) => canEdit.value && SECS[sec].restore(key);
 
+/* 第 3 级：编辑事件子界面（基本信息、去重设置、载荷字段、订阅方一页编辑一次保存） */
+const editBasic = reactive({ name: '', desc: '', dedupKey: '', dedupWindow: '' });
+const editBasicBaseline = ref({ name: '', desc: '', dedupKey: '', dedupWindow: '' });
+const editPayload = ref<PayloadField[]>([]);
+const editSubs = ref<Subscriber[]>([]);
+const editSnapshot = ref('');
+const editInitScope = ref('');
+const editSaving = ref(false);
+const editRowKeys = new WeakMap<object, number>();
+let nextEditRowKey = 1;
+const editRowKey = (row: object) => {
+  if (!editRowKeys.has(row)) editRowKeys.set(row, nextEditRowKey++);
+  return editRowKeys.get(row)!;
+};
+const editPayloadColumns: EditableColumn[] = [
+  { key: 'name', title: '字段名称', width: '18%' },
+  { key: 'type', title: '数据类型', width: '140px' },
+  { key: 'required', title: '必填', width: '68px', align: 'center' },
+  { key: 'desc', title: '说明与嵌套结构' },
+  { key: 'sample', title: '示例值', width: '20%' },
+];
+const editSubColumns: EditableColumn[] = [
+  { key: 'kind', title: '类型', width: '124px' },
+  { key: 'name', title: '订阅方', width: '24%' },
+  { key: 'filter', title: '过滤条件', width: '20%' },
+  { key: 'then', title: '收到后动作' },
+  { key: 'status', title: '状态', width: '110px' },
+];
+const editFieldTypeOptions = FIELD_TYPES.map(v => ({ value: v, label: TYPE_DISPLAY[v] ?? v }));
+const editSignature = () => JSON.stringify([editBasic, editPayload.value, editSubs.value]);
+const editSubDirty = computed(() => sub.value === 'edit' && !!editSnapshot.value && editSignature() !== editSnapshot.value);
+const editGuard = useUnsavedGuard(editSubDirty);
+
+function initEditSub() {
+  editBasicBaseline.value = {
+    name: cur.value.name,
+    desc: cur.value.desc ?? '',
+    dedupKey: String(dedupValues.value.dedupKey ?? ''),
+    dedupWindow: String(dedupValues.value.dedupWindow ?? ''),
+  };
+  Object.assign(editBasic, editBasicBaseline.value);
+  editPayload.value = JSON.parse(JSON.stringify(flat(fieldSec.rows.value)));
+  editSubs.value = JSON.parse(JSON.stringify(flat(subSec.rows.value)));
+  editSnapshot.value = editSignature();
+}
+function openEditSub() {
+  if (!canEdit.value) return;
+  initEditSub();
+  editInitScope.value = JSON.stringify([actionContextKey(), cur.value.id, isDraft.value]);
+  void navigate({ ...route.query, sub: 'edit', tab: undefined }, true);
+}
+watch(() => [sub.value, ready.value, cur.value.id, actionContextKey(), isDraft.value] as const, ([s, isReady, id, key, d]) => {
+  if (s !== 'edit') { editInitScope.value = ''; return; }
+  const scope = JSON.stringify([key, id, d]);
+  if (isReady && id && editInitScope.value !== scope) {
+    editInitScope.value = scope;
+    initEditSub();
+  }
+}, { immediate: true });
+function closeEditSub() {
+  if (editSaving.value) return;
+  void editGuard(() => {
+    de.revert();
+    editInitScope.value = '';
+    void openSub();
+  });
+}
+
+function syncSectionDiff<T extends object>(
+  sec: { rows: { value: DiffRow<T>[] }; add: (d: T) => boolean; update: (k: string, d: T) => void; remove: (k: string) => void },
+  nextRows: T[],
+  keyOf: (item: T) => string,
+) {
+  const existingKeys = new Set(sec.rows.value.filter(r => r.mark !== '删除').map(r => r.key));
+  const nextKeys = new Set(nextRows.map(keyOf));
+  for (const key of existingKeys) {
+    if (!nextKeys.has(key)) sec.remove(key);
+  }
+  for (const item of nextRows) {
+    const row = JSON.parse(JSON.stringify(item)) as T;
+    const key = keyOf(row);
+    if (existingKeys.has(key)) sec.update(key, row);
+    else sec.add(row);
+  }
+}
+
+async function saveEditSub() {
+  if (!canEdit.value || editSaving.value) return;
+  if (real && !editBasic.name.trim()) { message.warning('请填写事件名称'); return; }
+  if (real && editBasicBaseline.value.dedupWindow && !editBasic.dedupWindow.trim()) { message.warning('请填写去重窗口'); return; }
+  if (editPayload.value.some(f => !f.name.trim())) { message.warning('请填写全部载荷字段名称'); return; }
+  const envApis = new Set(envelope.value.map(f => f.api));
+  if (new Set(editPayload.value.map(f => f.api)).size !== editPayload.value.length || editPayload.value.some(f => envApis.has(f.api))) {
+    message.warning('字段标识不能重复或与平台信封字段冲突'); return;
+  }
+  if (editPayload.value.some(f => !validSchema(f))) { message.warning('请完整填写嵌套字段，且同级 API 名不能重复'); return; }
+  if (editSubs.value.some(s => !s.name.trim() || !s.then.trim() || (s.kind === '规则' && !String(s.ruleId ?? '').trim()))) {
+    message.warning('请完整填写订阅方名称、触发处理及关联规则编号'); return;
+  }
+  if (new Set(editSubs.value.map(s => s.name.trim())).size !== editSubs.value.length) { message.warning('订阅方名称不能重复'); return; }
+
+  const normalizedSubs = editSubs.value.map(s => ({
+    ...s,
+    filter: String(s.filter ?? '').trim() || '全部',
+    ruleId: s.kind === '规则' ? s.ruleId : undefined,
+  }));
+
+  editSaving.value = true;
+  try {
+    syncSectionDiff(fieldSec, editPayload.value, f => f.api);
+    syncSectionDiff(subSec, normalizedSubs, x => x.name);
+
+    const defRows: SectionChange[] = [];
+    if (real) {
+      const nextName = editBasic.name.trim();
+      if (nextName !== editBasicBaseline.value.name) defRows.push({ key: 'name', op: 'update', before: editBasicBaseline.value.name, after: nextName });
+      if (editBasic.desc !== editBasicBaseline.value.desc) defRows.push({ key: 'desc', op: 'update', before: editBasicBaseline.value.desc, after: editBasic.desc });
+      if (editBasic.dedupKey !== editBasicBaseline.value.dedupKey) defRows.push({ key: 'dedupKey', op: 'update', before: cur.value.dedupKey, after: editBasic.dedupKey });
+      if (editBasic.dedupWindow !== editBasicBaseline.value.dedupWindow) defRows.push({ key: 'dedupWindow', op: 'update', before: cur.value.dedupWindow, after: editBasic.dedupWindow });
+    }
+    extraDefSections.value = defRows.length ? [{ section: 'def', rows: defRows }] : [];
+
+    const savedOk = await de.save();
+    if (!savedOk) {
+      extraDefSections.value = [];
+      de.revert();
+      return;
+    }
+    extraDefSections.value = [];
+    editInitScope.value = '';
+    void openSub();
+  } finally {
+    editSaving.value = false;
+  }
+}
+
+/* 模拟触发 */
 const simulation = ref<EventSimulation | null>(null);
 const simulating = ref(false);
-const simulationOpen = ref(false);
 const simulationPayload = ref<Record<string, any>>({});
-watch([() => cur.value.id, actionContextKey, isDraft], () => { simulation.value = null; });
+watch([() => cur.value.id, actionContextKey, isDraft], () => { simulation.value = null; simulationOpen.value = false; });
 async function simulate() {
-  if (real && (readonly.value || dirty.value || simulating.value)) return;
+  if (real && (readonly.value || dirty.value || editSubDirty.value || simulating.value)) return;
   simulationPayload.value = {};
   simulationOpen.value = true;
+  if (sub.value !== 'runs') void navigate({ ...route.query, sub: 'runs', rview: 'simulate', tab: undefined }, true);
+  else if (runsView.value !== 'simulate') runsView.value = 'simulate';
 }
 async function submitSimulation() {
   const e = cur.value;
   const missing = e.specific.find(f => f.required && simulationPayload.value[f.api] == null);
   if (missing) { message.warning(`请填写必填字段：${missing.name}`); return; }
-  if (!real) { simulationOpen.value = false; message.success(`测试事件已投递 ${liveSubs.value.filter((s) => s.status !== '停用').length} 个订阅方的测试通道`); return; }
+  if (!real) { message.success(`测试事件已投递 ${liveSubs.value.filter((s) => s.status !== '停用').length} 个订阅方的测试通道`); return; }
   const key = actionContextKey(); const id = e.id;
   simulating.value = true;
   try {
     const result = await simulateEvent(id, 'published', undefined, simulationPayload.value);
-    if (key === actionContextKey() && id === cur.value.id) { simulationOpen.value = false; simulation.value = result; }
+    if (key === actionContextKey() && id === cur.value.id) simulation.value = result;
     message.info(result.message);
   } catch (e) { message.error(`模拟校验失败：${crErrText(e)}`); }
   finally { simulating.value = false; }
 }
 
-/* 概览 */
+/* 统计与订阅 */
 const subs = computed(() => flat(subSec.rows.value));
 const liveSubs = computed(() => subs.value.filter((x) => x._mark !== '删除'));
-/* 真接口：选中类型的运行健康和趋势；类型或上下文对不上时保持空态 */
 const rt = reactive<{ key: string; typeId: string; stats: EventStats | null; err: string }>({ key: '', typeId: '', stats: null, err: '' });
-/* 统计加载失败时显示错误和重试。 */
 let rtSeq = 0;
 async function loadRt(id: string) {
   const k = ++rtSeq; const key = actionContextKey();
@@ -330,8 +505,8 @@ async function loadRt(id: string) {
     Object.assign(rt, { typeId: id, stats: null, err });
   }
 }
-if (real) watch([() => cur.value.id, actionContextKey, ready, tab], () => {
-  if (['stats', 'recent', 'exceptions'].includes(tab.value)) void loadRt(cur.value.id);
+if (real) watch([() => cur.value.id, actionContextKey, ready, tab, sub, runsView], () => {
+  if (['stats', 'recent', 'exceptions'].includes(tab.value) || sub.value === 'runs') void loadRt(cur.value.id);
 }, { immediate: true });
 const rtOn = computed(() => live.value && rt.key === actionContextKey() && rt.typeId === cur.value.id);
 const daily = computed(() => (live.value ? (rtOn.value ? rt.stats?.daily ?? [] : []) : eventDaily(cur.value.id, cur.value.weekly)));
@@ -386,11 +561,11 @@ const fieldRows = computed(() => [...flat(fieldSec.rows.value), ...envelope.valu
 const payloadPage = reactive({ items: [] as (PayloadField & { _key: string; _mark: string; _env: boolean })[], total: 0 });
 if (real) {
   let seq = 0, scope = '';
-  watch([actionContextKey, () => cur.value.id, ready, isDraft, tab, fq.page, fq.size], async () => {
+  watch([actionContextKey, () => cur.value.id, ready, isDraft, tab, sub, fq.page, fq.size], async () => {
     const n = ++seq, key = actionContextKey(), id = cur.value.id;
     const nextScope = JSON.stringify([key, id]);
     if (scope !== nextScope) { scope = nextScope; payloadPage.items = []; payloadPage.total = 0; }
-    if (!ready.value || !id || isDraft.value || tab.value !== 'payload') return;
+    if (!ready.value || !id || isDraft.value || sub.value || tab.value !== 'payload') return;
     try {
       const r = await listEventPayload(id, fq.page.value, fq.size.value);
       if (!mounted || n !== seq || key !== actionContextKey()) return;
@@ -400,40 +575,38 @@ if (real) {
   }, { immediate: true, flush: 'sync' });
 }
 const fields = computed(() => real && !isDraft.value ? payloadPage : paginate(fieldRows.value, { page: fq.page.value, size: fq.size.value }));
-const fieldCols = computed(() => editCol([
-  { title: '字段', dataIndex: 'name', width: 140 },
-  { title: 'API 名', dataIndex: 'api', width: 150 },
-  { title: '类型', dataIndex: 'type', width: 100 },
+const fieldCols = fitColumns([
+  { title: '字段名称', key: 'name', width: 180 },
+  { title: '类型', key: 'type', width: 120 },
   { title: '必填', key: 'required', width: 72 },
   { title: '说明', dataIndex: 'desc', ellipsis: { showTitle: true } },
-  { title: '示例', dataIndex: 'sample', width: 260, ellipsis: { showTitle: true } },
-]));
+  { title: '示例', dataIndex: 'sample', width: 240, ellipsis: { showTitle: true } },
+]);
 
 /* 订阅方 */
-const subCols = computed(() => editCol([
+const subCols = fitColumns([
   { title: '类型', dataIndex: 'kind', width: 96 },
   { title: '订阅方', key: 'name', width: 280 },
   { title: '过滤条件', dataIndex: 'filter', width: 220, ellipsis: { showTitle: true } },
   { title: '收到后', dataIndex: 'then', ellipsis: { showTitle: true } },
   { title: '近 7 天投递', key: 'weekly', width: 120, align: 'right' as const },
-  { title: '状态', key: 'status', width: 88 },
-]));
+  { title: '状态', key: 'status', width: 96 },
+]);
 
-/* 近期事件（事件流：先选时间范围，游标分页） */
+/* 近期事件 */
 const RANGES = [{ label: '近 24 小时', value: '24h' }, { label: '近 7 天', value: '7d' }];
 const range = computed({
   get: () => (route.query.range === '24h' ? '24h' : '7d'),
-  set: (v) => router.replace({ query: { ...route.query, range: v === '7d' ? undefined : v, epage: undefined } }),
+  set: (v) => navigate({ ...route.query, range: v === '7d' ? undefined : v, epage: undefined }),
 });
 const OUTCOMES = ['全部', '已投递', '已生成告警', '已去重', '部分投递', '投递失败', ...(real ? ['待投递'] : [])];
 const outcome = computed({
   get: () => (OUTCOMES.includes(route.query.oc as string) ? (route.query.oc as string) : '全部'),
-  set: (v) => router.replace({ query: { ...route.query, oc: v === '全部' ? undefined : v, epage: undefined } }),
+  set: (v) => navigate({ ...route.query, oc: v === '全部' ? undefined : v, epage: undefined }),
 });
 const eq = usePagedQuery({ defaultSize: 10, prefix: 'e', adaptive: { container: recentViewport, rowHeight: 37, rowSelector: '.ant-table-tbody > tr.ant-table-row', min: 1, max: 50 } });
 const CUTOFF_24H = '2026-10-24 15:42:18';
 const recentRows = computed(() => recentAll.value.filter((r) => (range.value === '7d' || r.at >= CUTOFF_24H) && (outcome.value === '全部' || r.outcome === outcome.value)));
-/* 真接口：近期事件页签按 range / 结果 / 页码走后台分页 */
 const realRecent = reactive<{ key: string; items: EventRecord[]; total: number; err: string }>({ key: '', items: [], total: 0, err: '' });
 const recentKey = computed(() => JSON.stringify([actionContextKey(), cur.value.id, range.value, outcome.value, eq.page.value, eq.size.value]));
 let recentSeq = 0, recentScope = '';
@@ -442,11 +615,10 @@ const recentLoading = ref(false);
 const recentScopeKey = () => JSON.stringify([actionContextKey(), cur.value.id, range.value, outcome.value, eq.size.value]);
 async function loadRecent(force = false) {
   const key = recentKey.value;
-  if (!mounted || !real || !ready.value || !cur.value.id || tab.value !== 'recent') {
+  if (!mounted || !real || !ready.value || !cur.value.id || !(tab.value === 'recent' || (sub.value === 'runs' && runsView.value === 'recent'))) {
     if (recentLoading.value) { ++recentSeq; recentRequest?.abort(); realRecent.key = ''; recentLoading.value = false; }
     return;
   }
-  // A duplicate watcher notification must not invalidate the request already serving this key.
   if (!force && realRecent.key === key) return;
   const k = ++recentSeq;
   recentRequest?.abort(); recentRequest = new AbortController(); recentLoading.value = true;
@@ -462,7 +634,7 @@ async function loadRecent(force = false) {
     Object.assign(realRecent, { key, items: [], total: 0, err });
   } finally { if (k === recentSeq) recentLoading.value = false; }
 }
-if (real) watch([recentKey, () => tab.value, ready], () => loadRecent(), { immediate: true });
+if (real) watch([recentKey, () => tab.value, sub, runsView, ready], () => loadRecent(), { immediate: true });
 onScopeDispose(() => { ++recentSeq; recentRequest?.abort(); });
 const rtErr = computed(() => (rtOn.value ? rt.err : ''));
 const recentErr = computed(() => (live.value && realRecent.key === recentKey.value ? realRecent.err : ''));
@@ -476,316 +648,456 @@ const recentCols = fitColumns([
   { title: '延迟', key: 'lat', width: 96, align: 'right' as const },
   { title: '结果', key: 'outcome', width: 120 },
 ]);
-const outcomeBadge = (o: EventRecord['outcome']) => (o === '投递失败' ? 'error' : o === '待投递' ? 'warning' : 'default');
+const outcomeTone = (o: EventRecord['outcome']) => (o === '投递失败' ? 'error' : o === '待投递' || o === '部分投递' ? 'warning' : 'normal');
+const statusTone = (s: string) => (s === '已发布' ? 'normal' : s === '草稿' || s.startsWith('草稿') ? 'draft' : 'warning');
+
+const headerFacts = computed(() => [
+  ['来源', cur.value.source || '—'],
+  ['触发对象', cur.value.object || '—'],
+  ['去重窗口', String(dedupValues.value.dedupWindow || '未设置')],
+  ['保留期', cur.value.retention || '—'],
+  ['负责人', cur.value.owner || '—'],
+]);
+
+const detailTabs = computed<DetailTab[]>(() => [
+  { key: 'payload', label: '载荷', count: fields.value.total || undefined },
+  { key: 'subs', label: '订阅方', count: liveSubs.value.length || undefined },
+  { key: 'delivery', label: '投递设置' },
+]);
 
 const deletion = useDefinitionDelete('event', {
   target: () => cur.value.id ? { id: cur.value.id, name: `${cur.value.name}（${cur.value.api}）` } : undefined,
-  enabled: () => real && !readonly.value && ready.value && !dirty.value && !createOpen.value && !dedupOpen.value,
+  enabled: () => real && !readonly.value && ready.value && !dirty.value && !editSubDirty.value && !createOpen.value && !dedupOpen.value,
   context: actionContextKey,
   afterDelete: async (id, current) => {
     invalidateActionSnapshot();
     realList.items = realList.items.filter(item => item.id !== id);
-    await router.replace({ query: { ...route.query, event: undefined, view: undefined } });
+    await navigate({ ...route.query, event: undefined, sub: undefined, view: undefined });
     if (!current()) return;
     await loadSnapshot();
     if (current()) deleteTick.value++;
   },
 });
-useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value || createOpen.value || dirty.value || isDraft.value);
+
+const moreMenuItems = computed<ActionMenuItem[]>(() => [
+  { key: 'simulate', label: '模拟触发', disabled: cur.value.status === '草稿' || (real && (readonly.value || dirty.value)) },
+  { key: 'stats', label: '运行概况统计' },
+  { key: 'copy', label: '复制调用标识', disabled: !cur.value.api },
+  ...(real ? [{ key: 'delete', label: '删除事件类型', danger: true, disabled: !deletion.allowed.value || deletion.busy.value, tip: readonly.value ? reason.value : deletion.error.value }] : []),
+]);
+
+async function copyIdentifier() {
+  if (!cur.value.api) return;
+  try {
+    await navigator.clipboard?.writeText(cur.value.api);
+    message.success('已复制调用标识');
+  } catch {
+    message.info(`调用标识：${cur.value.api}`);
+  }
+}
+
+function onMoreSelect(key: string) {
+  if (key === 'simulate') { void simulate(); return; }
+  if (key === 'stats') { void openSub('runs', { rview: 'stats' }); return; }
+  if (key === 'copy') { void copyIdentifier(); return; }
+  if (key === 'delete') deletion.run();
+}
+
+const catalogColumns = [
+  { title: '事件名称', key: 'name', ellipsis: true },
+  { title: '来源', key: 'source', width: 140 },
+  { title: '触发对象', key: 'object', width: 180, ellipsis: true },
+  { title: '状态', key: 'status', width: 130 },
+];
+const customCatalogRow = (record: EventTypeRow) => ({ onClick: () => pick(record.id), class: 'et-click-row' });
+
+useAssistantCurrentDefinition('event', () => cur.value.id, () => readonly.value || createOpen.value || dirty.value || editSubDirty.value || isDraft.value);
 </script>
 
 <template>
-  <Teleport defer to="#page-extra">
-    <a-tooltip v-if="real" :title="readonly ? reason : deletion.error.value || (dirty ? '请先保存或放弃当前编辑' : '删除当前事件类型')"><a-button danger :disabled="!deletion.allowed.value" :loading="deletion.busy.value" @click="deletion.run">删除</a-button></a-tooltip>
-    <a-tooltip :title="!real ? '需要真实接口' : readonly ? reason : ''"><a-button :disabled="readonly || !real" @click="openChange('新建事件类型', true)">新建事件类型</a-button></a-tooltip>
-  </Teleport>
-
-  <a-alert v-if="deletion.error.value" type="error" :message="deletion.error.value" show-icon />
-  <div v-if="!ready" class="panel et-wait">
-    <span v-if="loadErr" class="c-3">事件类型加载失败：{{ loadErr }}</span><a-spin v-else />
-  </div>
-  <div v-else class="et">
-    <div class="panel et-list side-list">
-      <div class="et-filter">
-        <a-input-search v-model:value="kw" placeholder="搜索名称" class="et-kw" />
-        <a-select v-model:value="source" :options="sources.map((g) => ({ value: g, label: g === '全部' ? '全部来源' : g }))" class="et-sel" />
-      </div>
-      <ul class="et-items side-list-items" :aria-busy="listLoading" :class="{ 'et-items-loading': listLoading, 'et-items-empty': !list.length }">
-        <li v-if="!listLoading && !list.length"><a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" description="没有匹配的事件类型" /></li>
-        <a-tooltip v-for="e in list" :key="e.id" placement="right" :mouse-enter-delay="0.4" :title="`${e.api} · ${e.source} · ${e.object}`">
-          <li class="side-list-li">
-            <button type="button" class="side-list-item" :class="{ active: e.id === cur.id }" @click="pick(e.id)">
-              <span class="et-row side-list-row">
-                <span class="t-14 et-name side-list-name">{{ e.name }}</span>
-              </span>
-            </button>
-          </li>
-        </a-tooltip>
-      </ul>
-      <div class="et-foot side-list-foot">
-        <span v-if="!listTotal" class="t-12 c-3 num">共 0 个事件</span>
-        <AppPagination v-else v-model:page="lpage" variant="simple" :total="listTotal" :size="LPAGE" unit="个事件" class="et-pager" />
-      </div>
-    </div>
-
-    <div v-if="live && !cur.id" class="panel et-detail et-wait">
-      <a-empty description="暂无事件类型或所选类型不存在" />
-    </div>
-    <div v-else class="panel et-detail">
-      <DraftBanner v-if="isDraft && bannerDraft" :draft="bannerDraft"
-        @submit="de.submit()" @discard="onDiscard()" />
-      <div class="et-head">
-        <div class="et-heading"><div class="et-heading-title"><span class="t-20 fw-600 c-1" :title="cur.name">{{ cur.name }}</span></div></div>
-        <span class="et-sp" />
-        <a-button @click="tab = 'recent'">运行记录</a-button>
-        <BasicDefinitionEditor v-if="real" kind="event" :target="cur" :disabled="!ready || dirty" @saved="onBasicSaved" />
-        <a-tooltip :title="real && readonly ? reason : real && dirty ? '请先保存草稿后校验' : undefined"><span><a-button :loading="simulating" :disabled="cur.status === '草稿' || (real && (readonly || dirty))" @click="simulate">模拟触发</a-button></span></a-tooltip>
-        <a-tooltip v-if="!real && readonly" :title="reason"><a-button disabled>发起变更</a-button></a-tooltip>
-        <a-button v-else-if="!real && !draft" type="primary" @click="openChange(`${cur.name}（${cur.api}）`)">发起变更</a-button>
-        <a-button v-else-if="!real && draft && !isDraft" type="primary" @click="setView('draft')">继续编辑草稿</a-button>
-      </div>
-      <a-tabs v-model:activeKey="configTab" class="et-tabs">
-        <a-tab-pane key="overview" tab="概览" />
-        <a-tab-pane key="payload" tab="事件属性（载荷）" />
-        <a-tab-pane key="subs" tab="订阅方" />
-
-      </a-tabs>
-
-      <!-- 定义与运行观测各自使用完整视口。 -->
-      <div v-if="configTab === 'overview'" class="et-body et-definition">
-          <div class="et-sec t-14 fw-600 et-sec-row"><span>基本信息</span><a-button v-if="real && isDraft" size="small" :disabled="!canEditDedup" @click="editDedup">编辑去重设置</a-button></div>
-          <a-descriptions :column="2" bordered size="small" class="et-desc">
-            <a-descriptions-item label="来源">{{ cur.source }}</a-descriptions-item>
-            <a-descriptions-item label="来源说明">
-              <template v-if="cur.ruleId"><ObjRef kind="rule" :id="cur.ruleId">{{ cur.ruleId }}</ObjRef><span class="et-gap">{{ RULES[cur.ruleId]?.name || cur.sourceRef }}</span></template>
-              <span v-else class="et-read-value" :title="cur.sourceRef">{{ cur.sourceRef }}</span>
-            </a-descriptions-item>
-            <a-descriptions-item label="触发对象">{{ cur.object }}（{{ cur.objectApi }}）</a-descriptions-item>
-            <a-descriptions-item label="负责人">{{ cur.owner }}</a-descriptions-item>
-            <a-descriptions-item label="说明" :span="2"><span class="et-read-value" :title="cur.desc">{{ cur.desc || '—' }}</span></a-descriptions-item>
-            <a-descriptions-item label="载荷摘要" :span="2"><span class="et-read-value" :title="flat(fieldSec.rows.value).map(f => f.name).join('、')">{{ flat(fieldSec.rows.value).map(f => f.name).join('、') || '—' }}</span></a-descriptions-item>
-            <a-descriptions-item><template #label>去重键<InfoTip :text="dedupKeyHelp" /></template><span class="et-read-value num" :title="dedupValues.dedupKey">{{ dedupValues.dedupKey }}</span></a-descriptions-item>
-            <a-descriptions-item><template #label>去重窗口<InfoTip :text="dedupWindowHelp" /></template>{{ dedupValues.dedupWindow }}</a-descriptions-item>
-            <a-descriptions-item label="投递保证"><span class="et-read-value" :title="cur.delivery">{{ cur.delivery }}</span></a-descriptions-item>
-            <a-descriptions-item label="顺序"><span class="et-read-value" :title="cur.ordering">{{ cur.ordering }}</span></a-descriptions-item>
-            <a-descriptions-item label="保留期"><span class="et-read-value" :title="cur.retention">{{ cur.retention }}</span></a-descriptions-item>
-          </a-descriptions>
-      </div>
-      <!-- 载荷字段 -->
-      <div v-else-if="configTab === 'payload'" class="et-body">
-        <div class="et-tool">
-          <span class="t-14 c-1">载荷字段 {{ fields.total }} 个</span><InfoTip text="事件属性对应载荷字段，可选择对象或数组定义嵌套结构，例如 config；通用信封字段由平台提供，不可修改" />
-          <span class="et-sp" />
-          <template v-if="isDraft">
-            <span class="t-12" :class="dirty ? 'c-warning' : 'c-3'">{{ dirty ? '有未保存的修改' : real ? '已保存并生效' : de.locked.value ? '历史变更单已锁定' : '草稿已保存' }}</span>
-            <a-button size="small" :disabled="!dirty" @click="de.revert()">撤销修改</a-button>
-            <a-button size="small" :disabled="!dirty || !ready" @click="de.save()">{{ real ? '保存' : '保存草稿' }}</a-button>
-          </template>
-          <a-tooltip :title="editTip"><a-button size="small" :disabled="!canEdit" @click="openAdd('payload')">新增字段</a-button></a-tooltip>
-        </div>
-        <div ref="payloadViewport" class="paged-scroll">
-          <a-table :columns="fieldCols" :data-source="fields.items" :pagination="false" size="small" row-key="_key" :row-class-name="delRow">
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'required'">{{ record.required ? '是' : '否' }}</template>
-              <template v-else-if="column.dataIndex === 'name'">{{ record.name }}<span v-if="record._env"> · 信封</span></template>
-              <template v-else-if="column.key === '_mark'"><a-tag v-if="record._mark">{{ record._mark }}</a-tag></template>
-              <template v-else-if="column.key === '_op'">
-                <span v-if="record._env" class="t-12 c-3">信封字段</span>
-                <a-space v-else-if="record._mark === '删除'"><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="restoreItem('payload', record._key)">恢复</button></a-space>
-                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="openEdit('payload', record._key)">编辑</button><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="delItem('payload', record._key)">删除</button></a-space>
-              </template>
-            </template>
-          </a-table>
-        </div>
-        <AppPagination v-model:page="fq.page.value" v-model:size="fq.size.value" v-model:mode="fq.mode.value" variant="full" :total="fields.total" :default-size="fq.defaultSize" :empty="false" />
-      </div>
-
-      <!-- 订阅方 -->
-      <div v-else-if="configTab === 'subs'" class="et-body">
-        <div class="et-tool">
-          <span class="t-14 c-1">订阅方 {{ liveSubs.length }} 个</span><InfoTip text="规则、自动化、通知和外部订阅都按同一份载荷接收；点规则编号在当前页查看规则" />
-          <span class="et-sp" />
-          <template v-if="isDraft">
-            <span class="t-12" :class="dirty ? 'c-warning' : 'c-3'">{{ dirty ? '有未保存的修改' : real ? '已保存并生效' : de.locked.value ? '历史变更单已锁定' : '草稿已保存' }}</span>
-            <a-button size="small" :disabled="!dirty" @click="de.revert()">撤销修改</a-button>
-            <a-button size="small" :disabled="!dirty || !ready" @click="de.save()">{{ real ? '保存' : '保存草稿' }}</a-button>
-          </template>
-          <a-tooltip :title="editTip"><a-button size="small" :disabled="!canEdit" @click="openAdd('subs')">新增订阅</a-button></a-tooltip>
-        </div>
-        <div ref="subscriberViewport" class="paged-scroll">
-        <a-table :columns="subCols" :data-source="subscriberPage.items" :pagination="false" size="small" row-key="_key" :row-class-name="delRow">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'">
-              <template v-if="record.ruleId"><ObjRef kind="rule" :id="record.ruleId">{{ record.ruleId }}</ObjRef></template><span :class="{ 'et-gap': record.ruleId }">{{ record.name }}</span>
-            </template>
-            <template v-else-if="column.key === 'weekly'"><span class="num">{{ fmtInt(record.weekly) }}</span></template>
-            <template v-else-if="column.key === 'status'">
-              <a-badge :status="record.status === '异常' ? 'warning' : 'default'" :text="record.status" />
-            </template>
-            <template v-else-if="column.key === '_mark'"><a-tag v-if="record._mark">{{ record._mark }}</a-tag></template>
-              <template v-else-if="column.key === '_op'">
-                <a-space v-if="record._mark === '删除'"><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="restoreItem('subs', record._key)">恢复</button></a-space>
-                <a-space v-else><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="openEdit('subs', record._key)">编辑</button><button type="button" class="ui-text-btn" :disabled="!canEdit" @click="delItem('subs', record._key)">删除</button></a-space>
-              </template>
-          </template>
-        </a-table>
-        </div>
-        <AppPagination v-model:page="sq.page.value" v-model:size="sq.size.value" v-model:mode="sq.mode.value" :total="subscriberPage.total" variant="full" :empty="false" />
-      </div>
-
-
-    </div>
-  </div>
-
-  <a-drawer :open="secondaryOpen" title="事件运行记录" :width="'min(1180px, 94vw)'" :body-style="{display:'flex',flexDirection:'column',minHeight:0,padding:0}" @close="tab = lastConfigTab">
-    <a-tabs v-model:active-key="tab" class="secondary-tabs"><a-tab-pane key="stats" tab="运行概况" /><a-tab-pane key="recent" tab="近期事件" /><a-tab-pane key="exceptions" tab="投递异常" v-if="real" /></a-tabs>
-      <div v-if="tab === 'stats'" class="et-body et-monitor">
-          <div class="et-sec t-14 fw-600"><span>近 14 天事件数</span><span class="fw-400 c-2"> · 截至 {{ asOf }}</span></div>
-          <template v-if="cur.status !== '草稿'">
-            <div v-if="rtErr" class="et-err t-12"><span class="c-error et-err-m" :title="rtErr">运行统计加载失败：{{ rtErr }}</span><a-button size="small" @click="loadRt(cur.id)">重试</a-button></div>
-            <div class="et-chart"><EChart :option="chartOption" /></div>
-            <div class="et-stats">
-              <div><span class="t-12 c-3">近 7 天</span><span class="t-16 fw-600 c-1 num">{{ fmtInt(weekly) }}</span></div>
-              <div><span class="t-12 c-3">处理延迟 P95</span><span class="t-16 fw-600 c-1 num">{{ health.p95 == null ? '未知' : `${health.p95} 毫秒` }}</span></div>
-              <div v-if="live"><span class="t-12 c-3">待投递（尚未投递）</span><span class="t-16 fw-600 c-1 num">{{ health.pending }}</span></div>
-              <div><span class="t-12 c-3">去重丢弃（近期样本）</span><span class="t-16 fw-600 c-1 num">{{ health.dedup }}</span></div>
-              <div><span class="t-12 c-3">投递失败 / 部分投递</span><span class="t-16 fw-600 num"><span :class="health.failed ? 'c-error' : 'c-1'">{{ health.failed }}</span><span class="c-3"> / </span><span class="c-1">{{ health.partial }}</span></span></div>
-            </div>
-          </template>
-          <a-empty v-else class="et-empty" description="草稿未发布，暂无事件" />
-      </div>
-
-      <!-- 近期事件 -->
-      <div v-else-if="tab === 'recent'" class="et-body">
-        <div class="et-tool">
-          <a-segmented v-model:value="range" :options="RANGES" size="small" />
-          <a-segmented v-model:value="outcome" :options="OUTCOMES" size="small" />
-          <InfoTip text="事件流按时间倒序，点事件编号查看投递过程" />
-          <span class="et-sp" /><a-button v-if="real && app.workspace?.role === 'owner'" size="small" :disabled="!canSettleInert" :loading="inertBusy" @click="settleInert">核对无订阅事件</a-button>
-        </div>
-        <div v-if="recentErr" class="et-err t-12"><span class="c-error et-err-m" :title="recentErr">近期事件加载失败：{{ recentErr }}</span><a-button size="small" @click="loadRecent(true)">重试</a-button></div>
-        <div ref="recentViewport" class="paged-scroll">
-          <a-table :columns="recentCols" :data-source="recent.items" :loading="recentLoading" :pagination="false" table-layout="fixed" size="small" row-key="id"
-            :locale="{ emptyText: cur.status === '草稿' ? '草稿未发布，暂无事件' : '该时间范围内没有事件' }">
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'id'"><button type="button" class="ui-text-btn num et-event-id" :title="record.id" @click="drawer.open('event', record.id)">{{ record.id }}</button></template>
-              <template v-else-if="column.key === 'obj'">
-                <span :title="record.objLabel"><ObjRef v-if="record.objKind" :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef>
-                <span v-else class="num">{{ record.objLabel }}</span></span>
-              </template>
-              <template v-else-if="column.key === 'subs'"><span class="num">{{ record.subscribers }}</span></template>
-              <template v-else-if="column.key === 'lat'"><span class="num">{{ record.latencyMs == null ? '未知' : `${record.latencyMs} 毫秒` }}</span></template>
-              <template v-else-if="column.key === 'outcome'"><a-badge :status="outcomeBadge(record.outcome)" :text="eventOutcomeText(record)" /></template>
-            </template>
-          </a-table>
-        </div>
-        <AppPagination v-model:page="eq.page.value" variant="simple" class="et-pg-nt" :total="recent.total" :size="eq.size.value" unit="个事件" :empty="false">
-          <template #extra><span class="t-12 c-2">保留期 {{ cur.retention }}</span><InfoTip text="事件流不显示总数" /></template>
-        </AppPagination>
-      </div>
-
-      <div v-else-if="tab === 'exceptions' && real" class="et-body">
-        <DeliveryExceptions :key="cur.id" :type-id="cur.id" />
-      </div>
-
-  </a-drawer>
-  <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="onStart" />
+  <!-- 第 3 级：新建事件子界面 -->
   <NewActionEventForm v-if="real" :assistant-draft="assistantDraft" v-model:open="createOpen" kind="event" :options="createOptions" :row-forms="createForms" @saved="onCreated" />
-  <a-modal :open="dedupOpen" title="编辑去重设置" ok-text="保存" :width="'min(520px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="dedupSaving" :keyboard="!dedupSaving" :cancel-button-props="{ disabled: dedupSaving }"
-    :closable="!dedupSaving" :mask-closable="false" :ok-button-props="{ disabled: !canEditDedup || !dedupDirty || !dedupForm.dedupWindow.trim() }"
-    @ok="saveDedup" @cancel="dedupGuard(() => { dedupOpen = false; })">
-    <a-form layout="vertical">
-      <a-form-item html-for="event-dedup-key"><template #label>去重键<InfoTip :text="dedupKeyHelp" /></template><a-input id="event-dedup-key" v-model:value="dedupForm.dedupKey" :disabled="dedupSaving" placeholder="留空时按事件 ID 去重" /></a-form-item>
-      <a-form-item html-for="event-dedup-window" required><template #label>去重窗口<InfoTip :text="dedupWindowHelp" /></template><a-input id="event-dedup-window" v-model:value="dedupForm.dedupWindow" :disabled="dedupSaving" placeholder="例如 24 小时" /></a-form-item>
-    </a-form>
-  </a-modal>
-  <a-modal v-model:open="editor.open" :title="`${editor.key === null ? '新增' : '编辑'}${editorDef.title}`" ok-text="确定" cancel-text="取消" :width="'min(520px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :ok-button-props="{ disabled: !canEdit || !editorValid }" @ok="saveEditor">
-    <a-form layout="vertical" class="et-form">
-      <a-form-item v-for="f in editorDef.fields()" :key="f.k" :label="f.label" :required="f.required && f.k !== 'api'">
-        <DefinitionCodeInput v-if="f.k === 'api'" v-model:value="editor.form[f.k]" :disabled="!canEdit || editor.key !== null" />
-        <a-select v-else-if="f.kind === 'select'" v-model:value="editor.form[f.k]" :options="f.options" />
-        <a-switch v-else-if="f.kind === 'switch'" v-model:checked="editor.form[f.k]" />
-        <a-input v-else v-model:value="editor.form[f.k]" :placeholder="editor.sec === 'subs' && f.k === 'filter' ? '留空匹配全部事件' : undefined" />
-      </a-form-item>
-      <PayloadSchemaEditor v-if="editor.open && editor.sec === 'payload'" :node="editor.form" :disabled="!canEdit" />
-      <div v-if="editor.sec === 'payload' && ['对象', '数组'].includes(editor.form.type)" class="t-12 c-3">示例用于模拟触发，请填写与定义一致的 JSON 值。</div>
-    </a-form>
-    <div class="t-12 c-3">点“保存”立即生效并记录修改。</div>
-  </a-modal>
-  <a-modal v-model:open="simulationOpen" title="模拟触发" ok-text="触发测试" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :confirm-loading="simulating" :closable="!simulating" :mask-closable="false" :keyboard="!simulating" :cancel-button-props="{ disabled: simulating }" @ok="submitSimulation">
-    <p class="t-12 c-3">填写测试载荷；必填项需填写，嵌套必填项由服务端校验。</p>
-    <div v-for="field in cur.specific" :key="field.api" class="ui-mb-12">
-      <div>{{ field.name }} <span v-if="field.required" class="c-error">（必填）</span></div>
-      <PayloadValueEditor :node="field" v-model="simulationPayload[field.api]" />
-    </div>
-  </a-modal>
-  <a-modal :open="!!simulation" title="模拟触发结果" :width="'min(680px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :footer="null" @cancel="simulation = null">
-    <template v-if="simulation">
-      <a-alert type="info" :message="simulation.message" show-icon />
-      <a-list :data-source="simulation.checks" size="small">
-        <template #renderItem="{ item }"><a-list-item><span class="t-14">{{ item.name }}：{{ item.message }}</span></a-list-item></template>
-      </a-list>
-      <template v-if="simulation.testEventId">
-        <div class="t-12 c-3">测试事件：{{ simulation.testEventId }}</div>
-        <EventDeliveries :event-id="simulation.testEventId" />
+
+  <template v-if="!createOpen">
+    <!-- 第 1 级：事件目录 -->
+    <CatalogPage v-if="!selected" title="事件类型">
+      <template #filters>
+        <a-select v-if="sources.length > 1" v-model:value="source" :options="sources.map((g) => ({ value: g, label: g === '全部' ? '全部来源' : g }))" class="et-src-sel" />
+        <a-input-search v-model:value="kw" placeholder="搜索事件名称..." allow-clear class="et-search-input" />
       </template>
-    </template>
-  </a-modal>
+      <template #actions>
+        <a-tooltip :title="!real ? '需要真实接口' : readonly ? reason : ''">
+          <a-button type="primary" :disabled="readonly || !real" @click="openChange('新建事件类型', true)">新建事件类型</a-button>
+        </a-tooltip>
+      </template>
+
+      <a-alert v-if="loadErr" type="error" :message="`事件类型加载失败：${loadErr}`" show-icon class="et-inline-alert" />
+      <a-table :columns="catalogColumns" :data-source="list" :loading="listLoading || (real && !snapshotReady())" :pagination="false" row-key="id" size="middle"
+        :custom-row="customCatalogRow">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'"><span class="et-row-title">{{ record.name }}</span></template>
+          <template v-else-if="column.key === 'source'"><span class="c-2">{{ record.source || '—' }}</span></template>
+          <template v-else-if="column.key === 'object'"><span class="c-2">{{ record.object || '—' }}</span></template>
+          <template v-else-if="column.key === 'status'"><StatusDot :tone="statusTone(record.status)" :text="record.status || '已发布'" /></template>
+        </template>
+      </a-table>
+
+      <template #footer>
+        <AppPagination v-model:page="lpage" v-model:size="listSize" :total="listTotal" unit="个" :empty="false" />
+      </template>
+    </CatalogPage>
+
+    <!-- 第 3 级：编辑事件子界面 -->
+    <SubPage v-else-if="sub === 'edit'" :title="`编辑事件 · ${cur.name || selected}`" back-label="返回事件详情"
+      :dirty="editSubDirty" :saving="editSaving" :can-save="canEdit && ready && !editSaving" :readonly="!canEdit"
+      @back="closeEditSub" @cancel="closeEditSub" @save="saveEditSub">
+      <div class="et-sub-wrap">
+        <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
+        <a-alert v-else-if="loadErr" type="error" :message="`事件详情加载失败：${loadErr}`" show-icon />
+
+        <a-spin :spinning="!ready">
+          <div class="et-edit-sections">
+            <!-- 基本信息与去重设置 -->
+            <section class="et-sub-section">
+              <h3 class="et-h3">基本信息与去重设置</h3>
+              <a-form layout="vertical" :disabled="!canEdit || !real" class="et-edit-grid">
+                <a-form-item label="事件名称" required><a-input v-model:value="editBasic.name" :maxlength="120" /></a-form-item>
+                <a-form-item label="触发对象"><a-input :value="cur.object || '—'" disabled /></a-form-item>
+                <a-form-item>
+                  <template #label>去重键<InfoTip :text="dedupKeyHelp" /></template>
+                  <a-input v-model:value="editBasic.dedupKey" placeholder="留空时按事件 ID 去重" />
+                </a-form-item>
+                <a-form-item :required="!!editBasicBaseline.dedupWindow">
+                  <template #label>去重窗口<InfoTip :text="dedupWindowHelp" /></template>
+                  <a-input v-model:value="editBasic.dedupWindow" placeholder="例如 24 小时" />
+                </a-form-item>
+                <a-form-item label="说明" class="et-wide"><a-textarea v-model:value="editBasic.desc" :rows="3" /></a-form-item>
+              </a-form>
+            </section>
+
+            <!-- 载荷字段 -->
+            <section class="et-sub-section">
+              <div class="et-sub-head">
+                <h3 class="et-h3">事件载荷字段<InfoTip text="可选择对象或数组定义嵌套结构；平台通用信封字段自动附带，不可修改" /></h3>
+              </div>
+              <EditableTable v-model:rows="editPayload" :columns="editPayloadColumns" :row-key="editRowKey"
+                :create-row="() => FORMS.payload.blank()" add-text="添加字段" empty-text="暂无自定义载荷字段" :disabled="!canEdit">
+                <template #cell-name="{ row }"><a-input v-model:value="row.name" :disabled="!canEdit" placeholder="字段名称" /></template>
+                <template #cell-type="{ row }"><a-select v-model:value="row.type" :disabled="!canEdit" :options="editFieldTypeOptions" /></template>
+                <template #cell-required="{ row }"><a-switch v-model:checked="row.required" :disabled="!canEdit" /></template>
+                <template #cell-desc="{ row }">
+                  <div class="et-cell-stack">
+                    <a-input v-model:value="row.desc" :disabled="!canEdit" placeholder="字段说明" />
+                    <PayloadSchemaEditor v-if="row.type === '对象' || row.type === '数组'" :node="row" :disabled="!canEdit" />
+                  </div>
+                </template>
+                <template #cell-sample="{ row }"><a-input v-model:value="row.sample" :disabled="!canEdit" placeholder="示例值" /></template>
+              </EditableTable>
+
+              <Disclosure v-if="envelope.length" title="平台通用信封字段（只读）">
+                <dl class="et-kv-grid">
+                  <div v-for="env in envelope" :key="env.api" class="et-kv-row">
+                    <dt>{{ env.name }}</dt>
+                    <dd>{{ formatFieldType(env.type) }}<template v-if="env.desc"> · {{ env.desc }}</template></dd>
+                  </div>
+                </dl>
+              </Disclosure>
+            </section>
+
+            <!-- 订阅方 -->
+            <section class="et-sub-section">
+              <h3 class="et-h3">订阅方</h3>
+              <EditableTable v-model:rows="editSubs" :columns="editSubColumns" :row-key="editRowKey"
+                :create-row="() => FORMS.subs.blank()" add-text="添加订阅方" empty-text="暂无订阅方" :disabled="!canEdit">
+                <template #cell-kind="{ row }"><a-select v-model:value="row.kind" :disabled="!canEdit" :options="['规则', '自动化', '通知', '外部订阅'].map(v => ({ value: v, label: v }))" /></template>
+                <template #cell-name="{ row }">
+                  <div class="et-cell-stack">
+                    <a-input v-model:value="row.name" :disabled="!canEdit" placeholder="订阅方名称" />
+                    <a-input v-if="row.kind === '规则'" v-model:value="row.ruleId" :disabled="!canEdit" placeholder="关联规则编号" />
+                  </div>
+                </template>
+                <template #cell-filter="{ row }"><a-input v-model:value="row.filter" :disabled="!canEdit" placeholder="留空匹配全部事件" /></template>
+                <template #cell-then="{ row }"><a-input v-model:value="row.then" :disabled="!canEdit" placeholder="收到后处理" /></template>
+                <template #cell-status="{ row }"><a-select v-model:value="row.status" :disabled="!canEdit" :options="['启用', '停用'].map(v => ({ value: v, label: v }))" /></template>
+              </EditableTable>
+            </section>
+          </div>
+        </a-spin>
+      </div>
+    </SubPage>
+
+    <!-- 第 3 级：模拟触发与运行记录子界面 -->
+    <SubPage v-else-if="sub === 'runs'" :title="`模拟触发与运行记录 · ${cur.name || selected}`" back-label="返回事件详情" readonly @back="openSub()">
+      <template #actions>
+        <div class="et-sub-switch" role="tablist" aria-label="事件运行与模拟视图">
+          <a-button :type="runsView === 'recent' ? 'primary' : 'default'" @click="runsView = 'recent'">近期事件</a-button>
+          <a-button :type="runsView === 'simulate' ? 'primary' : 'default'" :disabled="cur.status === '草稿' || (real && (readonly || dirty))" @click="simulate">模拟触发</a-button>
+          <a-button :type="runsView === 'stats' ? 'primary' : 'default'" @click="runsView = 'stats'">运行概况</a-button>
+          <a-button v-if="real" :type="runsView === 'exceptions' ? 'primary' : 'default'" @click="runsView = 'exceptions'">投递异常</a-button>
+        </div>
+      </template>
+
+      <div class="et-runs-page">
+        <!-- 近期事件 -->
+        <template v-if="runsView === 'recent'">
+          <div class="et-runs-tools">
+            <a-segmented v-model:value="range" :options="RANGES" size="small" />
+            <a-segmented v-model:value="outcome" :options="OUTCOMES" size="small" />
+            <InfoTip text="事件流按时间倒序，点事件编号查看投递过程" />
+            <span class="et-sp" />
+            <a-button v-if="real && app.workspace?.role === 'owner'" :disabled="!canSettleInert" :loading="inertBusy" @click="settleInert">核对无订阅事件</a-button>
+          </div>
+          <div v-if="recentErr" class="et-err"><span class="c-error et-err-m" :title="recentErr">近期事件加载失败：{{ recentErr }}</span><a-button size="small" @click="loadRecent(true)">重试</a-button></div>
+          <div ref="recentViewport" class="paged-scroll et-table-viewport">
+            <a-table :columns="recentCols" :data-source="recent.items" :loading="recentLoading" :pagination="false" table-layout="fixed" size="middle" row-key="id"
+              :locale="{ emptyText: cur.status === '草稿' ? '草稿未发布，暂无事件' : '该时间范围内没有事件' }">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'id'"><button type="button" class="ui-text-btn num et-event-id" :title="record.id" @click="drawer.open('event', record.id)">{{ record.id }}</button></template>
+                <template v-else-if="column.key === 'obj'">
+                  <span :title="record.objLabel"><ObjRef v-if="record.objKind" :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef>
+                  <span v-else class="num">{{ record.objLabel }}</span></span>
+                </template>
+                <template v-else-if="column.key === 'subs'"><span class="num">{{ record.subscribers }}</span></template>
+                <template v-else-if="column.key === 'lat'"><span class="num">{{ record.latencyMs == null ? '未知' : `${record.latencyMs} 毫秒` }}</span></template>
+                <template v-else-if="column.key === 'outcome'"><StatusDot :tone="outcomeTone(record.outcome)" :text="eventOutcomeText(record)" /></template>
+              </template>
+            </a-table>
+          </div>
+          <AppPagination v-model:page="eq.page.value" v-model:size="eq.size.value" :total="recent.total" :default-size="eq.defaultSize" unit="条" :empty="false">
+            <template #extra><span class="et-muted">保留期 {{ cur.retention }}</span></template>
+          </AppPagination>
+        </template>
+
+        <!-- 模拟触发与校验结果（同屏完成，无连续弹窗） -->
+        <div v-else-if="runsView === 'simulate'" class="et-sim-split">
+          <section class="et-sim-col">
+            <div class="et-sub-head">
+              <h3 class="et-h3">测试载荷输入</h3>
+              <a-button type="primary" :loading="simulating" :disabled="cur.status === '草稿' || (real && (readonly || dirty))" @click="submitSimulation">触发测试</a-button>
+            </div>
+            <div v-if="!cur.specific.length" class="et-muted">该事件无自定义载荷字段，可直接点击触发测试。</div>
+            <div v-for="field in cur.specific" :key="field.api" class="et-sim-field">
+              <label class="et-sim-label">{{ field.name }} <span v-if="field.required" class="c-error">*</span></label>
+              <PayloadValueEditor :node="field" v-model="simulationPayload[field.api]" />
+            </div>
+          </section>
+
+          <section class="et-sim-col et-sim-result" aria-live="polite">
+            <h3 class="et-h3">模拟结果与投递链路</h3>
+            <a-empty v-if="!simulation" description="填写测试载荷后点击“触发测试”查看校验与订阅投递效果" />
+            <template v-else>
+              <a-alert type="info" :message="simulation.message" show-icon />
+              <ul v-if="simulation.checks.length" class="et-sim-checks">
+                <li v-for="(item, idx) in simulation.checks" :key="idx"><strong>{{ item.name }}</strong>：{{ item.message }}</li>
+              </ul>
+              <template v-if="simulation.testEventId">
+                <div class="et-muted">测试事件编号：<span class="num">{{ simulation.testEventId }}</span></div>
+                <EventDeliveries :event-id="simulation.testEventId" />
+              </template>
+            </template>
+          </section>
+        </div>
+
+        <!-- 运行概况 -->
+        <div v-else-if="runsView === 'stats'" class="et-monitor">
+          <template v-if="cur.status !== '草稿'">
+            <div class="et-sub-head">
+              <h3 class="et-h3">近 14 天事件趋势</h3>
+              <span class="et-muted">截至 {{ asOf }}</span>
+            </div>
+            <div v-if="rtErr" class="et-err"><span class="c-error et-err-m" :title="rtErr">运行统计加载失败：{{ rtErr }}</span><a-button size="small" @click="loadRt(cur.id)">重试</a-button></div>
+            <dl class="et-kv-grid">
+              <div class="et-kv-row"><dt>近 7 天事件数</dt><dd class="num">{{ fmtInt(weekly) }}</dd></div>
+              <div class="et-kv-row"><dt>处理延迟 P95</dt><dd class="num">{{ health.p95 == null ? '未知' : `${health.p95} 毫秒` }}</dd></div>
+              <div v-if="live" class="et-kv-row"><dt>待投递</dt><dd class="num">{{ health.pending }}</dd></div>
+              <div class="et-kv-row"><dt>去重丢弃</dt><dd class="num">{{ health.dedup }}</dd></div>
+              <div class="et-kv-row"><dt>投递异常</dt><dd class="num"><span :class="{ 'c-error': health.failed }">{{ health.failed }}</span> 失败 / {{ health.partial }} 部分</dd></div>
+            </dl>
+            <div class="et-chart"><EChart :option="chartOption" /></div>
+          </template>
+          <a-empty v-else class="et-empty" description="草稿未发布，暂无事件统计" />
+        </div>
+
+        <!-- 投递异常 -->
+        <template v-else-if="runsView === 'exceptions' && real">
+          <DeliveryExceptions :key="cur.id" :type-id="cur.id" />
+        </template>
+      </div>
+    </SubPage>
+
+    <!-- 第 2 级：事件详情页 -->
+    <DetailPage v-else v-model:tab="tab" :title="cur.name || selected" back-label="事件类型" :tabs="detailTabs" @back="toCatalog">
+      <template #status>
+        <span v-if="cur.desc" class="et-title-desc" :title="cur.desc">{{ cur.desc }}</span>
+        <StatusDot :tone="statusTone(cur.status || '已发布')" :text="cur.status || '已发布'" />
+      </template>
+
+      <template #actions>
+        <a-button @click="openSub('runs')">模拟触发与运行记录</a-button>
+        <template v-if="real">
+          <a-tooltip :title="readonly ? reason : ''">
+            <a-button type="primary" :disabled="!canEdit" @click="openEditSub()">编辑事件</a-button>
+          </a-tooltip>
+        </template>
+        <template v-else>
+          <a-tooltip v-if="readonly" :title="reason"><a-button disabled>发起变更</a-button></a-tooltip>
+          <a-button v-else-if="!draft" type="primary" @click="openChange(`${cur.name}（${cur.api}）`)">发起变更</a-button>
+          <a-button v-else-if="!isDraft" type="primary" @click="setView('draft')">继续编辑草稿</a-button>
+          <a-button v-else type="primary" :disabled="!canEdit" @click="openEditSub()">编辑事件</a-button>
+        </template>
+        <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+      </template>
+
+      <template #meta>
+        <DraftBanner v-if="isDraft && bannerDraft" :draft="bannerDraft" class="et-draft-banner" @submit="de.submit()" @discard="onDiscard()" />
+        <div class="et-fact-bar">
+          <span v-for="[label, value] in headerFacts" :key="label" class="et-fact-item">
+            <span class="et-fact-label">{{ label }}：</span><span class="et-fact-val" :title="value">{{ value }}</span>
+          </span>
+        </div>
+      </template>
+
+      <a-alert v-if="deletion.error.value" type="error" :message="deletion.error.value" show-icon class="et-inline-alert" />
+      <a-alert v-if="loadErr" type="error" :message="`事件类型加载失败：${loadErr}`" show-icon class="et-inline-alert" />
+      <a-empty v-else-if="live && ready && !cur.id" description="所选事件类型不存在" class="et-empty" />
+      <div v-else-if="!ready" class="et-wait"><a-spin /></div>
+      <template v-else>
+        <!-- 页签 1：载荷字段（无 API 名列） -->
+        <div v-if="tab === 'payload'" class="et-tab-pane">
+          <div ref="payloadViewport" class="paged-scroll">
+            <a-table :columns="fieldCols" :data-source="fields.items" :pagination="false" size="middle" row-key="_key" :row-class-name="delRow"
+              :locale="{ emptyText: '暂无载荷字段' }">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'name'">
+                  <span class="et-row-title">{{ record.name }}</span><span v-if="record._env" class="et-muted"> · 信封</span>
+                </template>
+                <template v-else-if="column.key === 'type'"><span class="c-2">{{ formatFieldType(record.type) }}</span></template>
+                <template v-else-if="column.key === 'required'">{{ record.required ? '是' : '否' }}</template>
+              </template>
+            </a-table>
+          </div>
+        </div>
+
+        <!-- 页签 2：订阅方 -->
+        <div v-else-if="tab === 'subs'" class="et-tab-pane">
+          <div ref="subscriberViewport" class="paged-scroll">
+            <a-table :columns="subCols" :data-source="subscriberPage.items" :pagination="false" size="middle" row-key="_key" :row-class-name="delRow"
+              :locale="{ emptyText: '暂无订阅方' }">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'name'">
+                  <template v-if="record.ruleId"><ObjRef kind="rule" :id="record.ruleId">{{ record.ruleId }}</ObjRef></template><span :class="{ 'et-gap': record.ruleId }">{{ record.name }}</span>
+                </template>
+                <template v-else-if="column.key === 'weekly'"><span class="num">{{ fmtInt(record.weekly) }}</span></template>
+                <template v-else-if="column.key === 'status'">
+                  <StatusDot :tone="record.status === '异常' ? 'warning' : record.status === '停用' ? 'draft' : 'normal'" :text="record.status" />
+                </template>
+              </template>
+            </a-table>
+          </div>
+        </div>
+
+        <!-- 页签 3：投递设置与开发者信息 -->
+        <div v-else-if="tab === 'delivery'" class="et-delivery-pane">
+          <section class="et-sub-section">
+            <h3 class="et-h3">事件来源与投递策略</h3>
+            <dl class="et-kv-grid">
+              <div class="et-kv-row"><dt>来源</dt><dd>{{ cur.source || '—' }}</dd></div>
+              <div class="et-kv-row">
+                <dt>来源说明</dt>
+                <dd>
+                  <template v-if="cur.ruleId"><ObjRef kind="rule" :id="cur.ruleId">{{ cur.ruleId }}</ObjRef><span class="et-gap">{{ RULES[cur.ruleId]?.name || cur.sourceRef }}</span></template>
+                  <span v-else :title="cur.sourceRef">{{ cur.sourceRef || '—' }}</span>
+                </dd>
+              </div>
+              <div class="et-kv-row"><dt>触发对象</dt><dd>{{ cur.object || '—' }}</dd></div>
+              <div class="et-kv-row"><dt>负责人</dt><dd>{{ cur.owner || '—' }}</dd></div>
+              <div class="et-kv-row"><dt>去重键<InfoTip :text="dedupKeyHelp" /></dt><dd class="num" :title="String(dedupValues.dedupKey || '')">{{ dedupValues.dedupKey || '事件 ID' }}</dd></div>
+              <div class="et-kv-row"><dt>去重窗口<InfoTip :text="dedupWindowHelp" /></dt><dd>{{ dedupValues.dedupWindow || '—' }}</dd></div>
+              <div class="et-kv-row"><dt>投递保证</dt><dd :title="cur.delivery">{{ cur.delivery || '—' }}</dd></div>
+              <div class="et-kv-row"><dt>顺序保证</dt><dd :title="cur.ordering">{{ cur.ordering || '—' }}</dd></div>
+              <div class="et-kv-row"><dt>保留期</dt><dd>{{ cur.retention || '—' }}</dd></div>
+              <div class="et-kv-row"><dt>说明</dt><dd :title="cur.desc">{{ cur.desc || '—' }}</dd></div>
+            </dl>
+          </section>
+
+          <Disclosure title="开发者信息">
+            <dl class="et-kv-grid">
+              <div class="et-kv-row">
+                <dt>调用标识</dt>
+                <dd class="et-code-cell"><code class="num">{{ cur.api || '—' }}</code><button v-if="cur.api" type="button" class="ui-text-btn" @click="copyIdentifier">复制</button></dd>
+              </div>
+              <div v-if="cur.objectApi" class="et-kv-row"><dt>触发对象标识</dt><dd class="num">{{ cur.objectApi }}</dd></div>
+            </dl>
+          </Disclosure>
+        </div>
+      </template>
+
+      <template v-if="!loadErr && ready && cur.id && (tab === 'payload' || tab === 'subs')" #footer>
+        <AppPagination v-if="tab === 'payload'" v-model:page="fq.page.value" v-model:size="fq.size.value" :total="fields.total" :default-size="fq.defaultSize" unit="个" :empty="false" />
+        <AppPagination v-else v-model:page="sq.page.value" v-model:size="sq.size.value" :total="subscriberPage.total" :default-size="sq.defaultSize" unit="个" :empty="false" />
+      </template>
+    </DetailPage>
+  </template>
+
+  <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="onStart" />
 </template>
 
 <style scoped>
-.et-event-id { display: block; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.et { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.et-list { flex: none; align-self: stretch; }
-.et-wait { display: flex; align-items: center; justify-content: center; min-height: 240px; }
-.et-filter { padding: 12px 12px 8px; display: flex; gap: 8px; flex: none; }
-.et-kw { flex: 1; min-width: 0; }
-.et-sel { width: 108px; flex: none; }
-.et-items { flex: 1; min-height: 0; }
-.et-items-empty { display: flex; align-items: center; justify-content: center; }
-.et-items-loading { opacity: .6; pointer-events: none; }
-.et-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.et-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.et-pager { flex: 1; min-height: 0; }
-.et-detail { flex: 1; min-width: 0; }
-.et-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding: var(--detail-header-padding); flex: none; }
-.et-heading { min-width: 0; }
-.et-heading-title > .t-20 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.et-heading-title { display: flex; align-items: center; flex-wrap: nowrap; gap: 12px; }
-.et-head :deep(.ant-tag) { margin-inline-end: 0; }
-.et-sp { flex: 1; }
-.et-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
-.et-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
-.et-body { flex: 1; min-height: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
-.et-definition { min-width: 0; }
-.et-read-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.et-monitor .et-chart { flex: 1; min-height: 140px; max-height: 340px; height: auto; }
-.et-monitor .et-stats { flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.et-body :deep(.ant-table-cell) { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.et-desc :deep(.ant-descriptions-item-content) { max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.et-ov-content { display: flex; gap: 32px; flex: none; min-height: 100%; }
-.et-ov-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
-.et-ov-right { width: 360px; flex: none; display: flex; flex-direction: column; gap: 16px; padding-left: 24px; border-left: var(--border); }
-.et-sec { margin-top: 4px; }
-.et-sec-row { display: flex; justify-content: space-between; align-items: center; }
-.et-chart { height: 200px; }
-.et-err { display: flex; align-items: center; gap: 8px; padding: 6px 0; white-space: nowrap; }
-.et-err-m { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.et-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.et-stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 12px; border: var(--border); border-radius: var(--radius); white-space: nowrap; }
-.et-desc.et-desc :deep(.ant-descriptions-view > table) { table-layout: fixed; width: 100%; }
-.et-desc :deep(.ant-descriptions-item-label) { width: 96px; color: var(--g8); font-size: var(--font-caption); padding: 8px 12px; }
-.et-desc :deep(.ant-descriptions-item-content) { white-space: nowrap; line-height: 20px; padding: 8px 12px; }
-.et-pg-nt > :deep(.num:first-child) { display: none; }
-.et-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.et-empty { margin-top: 32px; }
-
-.et-tool { display: flex; align-items: center; gap: 8px; flex: none; }
+.et-src-sel { width: 150px; }
+.et-search-input { width: 220px; }
+.et-row-title { color: var(--text-1); font-weight: 500; }
+:deep(.et-click-row) { cursor: pointer; }
+.et-inline-alert { margin: 12px 24px 0; }
+.et-title-desc { min-width: 0; max-width: 440px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--font-body); font-weight: 400; }
+.et-draft-banner { margin-bottom: 8px; }
+.et-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
+.et-fact-item { display: inline-flex; align-items: baseline; min-width: 0; max-width: 360px; }
+.et-fact-label { flex: none; color: var(--text-3); }
+.et-fact-val { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.et-tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.et-tab-pane :deep(.ant-table-wrapper) { padding: 0 12px; }
+.et-tab-pane :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.et-delivery-pane { max-width: 1120px; padding: 12px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.et-sub-wrap { max-width: 1120px; padding: 16px 24px 40px; display: flex; flex-direction: column; gap: 12px; }
+.et-edit-sections { display: flex; flex-direction: column; }
+.et-sub-section { padding: 16px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+.et-sub-section:first-child { padding-top: 4px; }
+.et-sub-section:last-child { border-bottom: 0; }
+.et-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.et-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); display: inline-flex; align-items: center; gap: 6px; }
+.et-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.et-wide { grid-column: 1 / -1; }
+.et-cell-stack { display: flex; flex-direction: column; gap: 6px; }
+.et-muted { color: var(--text-3); }
+.et-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; margin: 0; }
+.et-kv-row { display: grid; grid-template-columns: 108px minmax(0, 1fr); align-items: baseline; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
+.et-kv-row dt { margin: 0; color: var(--text-3); display: inline-flex; align-items: center; gap: 4px; }
+.et-kv-row dd { margin: 0; min-width: 0; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.et-code-cell { display: inline-flex; align-items: center; gap: 10px; }
 .et-gap { margin-left: 4px; }
-.et-form :deep(.ant-form-item) { margin-bottom: 12px; }
-@media (max-width: 1500px) { .et-ov-content { flex-direction: column; } .et-ov-right { width: 100%; padding: 24px 0 0; border-left: 0; border-top: var(--border); } .et-chart { height: 180px; } }
-@media (max-width: 1100px) { .et-head, .et-body { padding: 16px; } .et-tabs { padding: 0 16px; } }
-:deep(.et-del td) { text-decoration: line-through; color: var(--g8); }
-button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
-button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
+.et-wait { display: flex; align-items: center; justify-content: center; min-height: 240px; }
+.et-empty { margin: 48px 0; }
+.et-sub-switch { display: inline-flex; align-items: center; gap: 6px; }
+.et-runs-page { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px 24px 20px; gap: 12px; }
+.et-runs-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.et-sp { flex: 1; }
+.et-table-viewport { flex: 1; min-width: 0; min-height: 0; }
+.et-event-id { display: block; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.et-err { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.et-err-m { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.et-monitor { display: flex; flex-direction: column; gap: 16px; max-width: 1120px; }
+.et-chart { height: 240px; }
+.et-sim-split { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.2fr); gap: 28px; align-items: start; }
+.et-sim-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.et-sim-result { padding-left: 24px; border-left: 1px solid var(--line-subtle, var(--g4)); }
+.et-sim-field { display: flex; flex-direction: column; gap: 6px; }
+.et-sim-label { font-weight: 500; color: var(--text-1); }
+.et-sim-checks { margin: 0; padding-left: 18px; color: var(--text-2); }
+:deep(.et-del td) { text-decoration: line-through; color: var(--text-3); }
+@media (max-width: 900px) {
+  .et-title-desc { display: none; }
+  .et-edit-grid, .et-kv-grid, .et-sim-split { grid-template-columns: minmax(0, 1fr); }
+  .et-sim-result { padding-left: 0; padding-top: 16px; border-left: 0; border-top: 1px solid var(--line-subtle, var(--g4)); }
+  .et-sub-wrap, .et-delivery-pane, .et-runs-page { padding: 12px 16px 24px; }
+}
 </style>

@@ -92,17 +92,24 @@ const columns = fitColumns([{ title: '任务编号', key: 'id', width: 230 }, { 
 </script>
 
 <template>
-  <div v-if="functionId" class="function-jobs">
+  <div v-if="lineage && job && job.invocationId" class="job-lineage-wrap">
+    <div class="lineage-bar">
+      <button type="button" class="lineage-back" @click="lineage = false">← 返回任务详情</button>
+      <span class="lineage-title">运行血缘 · <span class="num">{{ job.id }}</span></span>
+    </div>
+    <div class="job-lineage"><RuntimeLineage :runtime-root="{ kind: 'function', runId: job.invocationId || '' }" /></div>
+  </div>
+  <div v-if="functionId" v-show="!(lineage && job && job.invocationId)" class="function-jobs">
     <div class="job-toolbar"><a-select v-model:value="status" aria-label="任务状态" class="job-status" :options="[{value:'',label:'全部状态'}, ...Object.entries(labels).map(([value,label]) => ({value,label}))]" /><a-button :loading="loading" @click="loadList">刷新</a-button></div>
     <a-alert v-if="error" type="error" :message="error" show-icon />
-    <div ref="tableEl" class="job-table paged-scroll"><a-table size="small" row-key="id" :loading="loading" :data-source="rows" :columns="columns" :pagination="false" table-layout="fixed"><template #bodyCell="{column,record}">
+    <div ref="tableEl" class="job-table paged-scroll"><a-table size="middle" row-key="id" :loading="loading" :data-source="rows" :columns="columns" :pagination="false" table-layout="fixed"><template #bodyCell="{column,record}">
       <a-button v-if="column.key==='id'" type="link" class="job-link num" :title="record.id" @click="emit('select',record.id)">{{record.id}}</a-button>
       <div v-else-if="column.key==='target'" class="job-cell"><span class="job-ellipsis" :title="record.targetKey">{{record.targetKey}}</span><small class="t-12 job-ellipsis" :title="[record.revision,...record.resourceLabels].join(' · ')">{{[record.revision,...record.resourceLabels].join(' · ')}}</small></div>
       <div v-else-if="column.key==='status'" class="job-cell"><a-tag :color="color(record.status)">{{labels[record.status]}}</a-tag><small v-if="record.progress!=null" class="t-12 num">{{record.progress}}%</small></div>
     </template></a-table></div>
-    <AppPagination v-model:page="page" variant="simple" :total="total" :size="pageSize" :empty="false" unit="个任务" />
+    <AppPagination v-model:page="page" v-model:size="pageSize" :total="total" :empty="false" unit="个任务" />
   </div>
-  <a-drawer :open="!!jobId" title="异步函数任务" :z-index="props.drawerZIndex ?? 1000" :width="'min(760px, 100vw)'" @close="emit('select','')">
+  <a-drawer :open="!!jobId && !(lineage && job && job.invocationId)" title="异步函数任务" :z-index="props.drawerZIndex ?? 1000" :width="'min(720px, 100vw)'" @close="emit('select','')">
     <div class="job-detail">
       <a-spin v-if="detailLoading" /><a-alert v-if="detailError" type="error" :message="detailError" show-icon />
       <template v-if="job">
@@ -137,11 +144,14 @@ const columns = fitColumns([{ title: '任务编号', key: 'id', width: 230 }, { 
       </template>
     </div>
   </a-drawer>
-  <a-drawer :open="lineage&&!!job" title="运行血缘" :z-index="props.drawerZIndex ? props.drawerZIndex + 10 : 1050" :width="'min(1280px, 100vw)'" @close="lineage=false"><div v-if="job&&lineage" class="job-lineage"><RuntimeLineage :runtime-root="{kind:'function',runId:job.invocationId}" /></div></a-drawer>
 </template>
 
 <style scoped>
-.function-jobs { flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:16px; }
+.function-jobs, .job-lineage-wrap { flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:16px; }
+.lineage-bar { flex:none;display:flex;align-items:center;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line-subtle, var(--g4)); }
+.lineage-back { padding:0;border:0;background:transparent;color:var(--text-3);font:inherit;cursor:pointer; }
+.lineage-back:hover { color:var(--text-1); }
+.lineage-title { font-weight:600;color:var(--text-1); }
 .job-toolbar { display:flex;flex:none;justify-content:space-between;align-items:center;gap:16px; }
 .job-toolbar :deep(.ant-tag) { margin:0; }
 .job-table :deep(.ant-table-thead > tr > th) { color:var(--g8);font-weight:400; }
@@ -160,5 +170,5 @@ const columns = fitColumns([{ title: '任务编号', key: 'id', width: 230 }, { 
 .job-actions { padding-top:16px;border-top:var(--border); }
 small { display:block;color:var(--g8); }
 pre { margin:0;max-height:360px;overflow:auto;background:var(--g2);border:var(--border);border-radius:var(--radius);padding:16px;white-space:pre-wrap;overflow-wrap:anywhere; }
-.job-lineage { height:calc(100vh - 120px);display:flex; }
+.job-lineage { flex:1;min-height:420px;display:flex; }
 </style>
