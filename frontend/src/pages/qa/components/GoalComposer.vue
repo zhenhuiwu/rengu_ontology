@@ -6,6 +6,7 @@ import * as conditions from '@/api/conditions';
 import type { GoalInput, Criterion } from '@/api/goals';
 import GoalScopePicker from './GoalScopePicker.vue';
 import GoalCriterion from './GoalCriterion.vue';
+import Disclosure from '@/components/Disclosure.vue';
 const model = defineModel<GoalInput>({ required: true });
 const sampling = computed(() => {
   const result: Criterion[] = [];
@@ -275,12 +276,12 @@ watch(
         <p v-if="peopleError" role="alert">{{ peopleError }}</p>
       </a-form-item>
     </template>
-    <details
+    <Disclosure
       v-if="model.deliverable === 'business' && (conditionOptions.length || hasMoreConditions || conditionError || additions.length || model.acceptance || sampling.length)"
       class="goal-composer-advanced"
-      :open="!!model.acceptance || !!sampling.length"
+      :default-open="!!model.acceptance || !!sampling.length"
+      title="完成条件与持续检查"
     >
-      <summary>完成条件与持续检查</summary>
       <a-form-item
         v-if="
           model.deliverable === 'business' &&
@@ -396,7 +397,7 @@ watch(
         :labels="criterionLabels"
       />
       <p v-else class="mode-help">可选用已发布条件补充本次完成标准。</p>
-    </details>
+    </Disclosure>
   </a-form>
 </template>
 <style scoped>
@@ -407,19 +408,11 @@ watch(
   margin-top: 8px;
 }
 .goal-composer-advanced {
-  border-top: 1px solid var(--line-subtle, var(--g5));
   margin-top: 4px;
-  padding-top: 4px;
 }
-.goal-composer-advanced > summary {
-  cursor: pointer;
+.goal-composer-advanced :deep(.dc-title) {
   font-size: var(--font-caption, 12px);
-  line-height: 22px;
   color: var(--text-2);
-  padding: 10px 0;
-}
-.goal-composer-advanced[open] > summary {
-  margin-bottom: 10px;
 }
 .goal-composer-advanced h4 {
   font-size: var(--font-body, 13px);

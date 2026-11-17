@@ -5,6 +5,7 @@ import { currentApiContext, apiClient } from '@/api/http';
 import { invalidateStaticAfterWrite } from '@/api/static';
 import { invalidateActionSnapshot } from '@/api/action';
 import { applyBuildStep, createBuildPlan, generateBuildPlan, getBuildPlan, listBuildPlans, reviewBuildStep, reviseBuildStep, type BuildPlan, type BuildPlanSummary, type BuildStep } from '@/api/autoOntologyPlans';
+import Disclosure from '@/components/Disclosure.vue';
 
 const app = useAppStore();
 const plans = ref<BuildPlanSummary[]>([]);
@@ -114,12 +115,15 @@ watch(scope, () => {
   void run(refresh);
 }, { immediate: true, flush: 'sync' });
 onBeforeUnmount(() => generation++);
+function onSelectPlan(value: unknown) {
+  if (typeof value === 'string' && value) void choose(value);
+}
 </script>
 
 <template>
   <div class="build-plans">
     <div class="plan-controls">
-      <a-select :value="selected || undefined" placeholder="选择已保存构建计划" aria-label="构建计划" :disabled="busy" @change="(id: string) => choose(id)">
+      <a-select :value="selected || undefined" placeholder="选择已保存构建计划" aria-label="构建计划" :disabled="busy" @change="onSelectPlan">
         <a-select-option v-for="item in plans" :key="item.id" :value="item.id">{{ item.title }} · {{ status[item.state] || item.state }}</a-select-option>
       </a-select>
       <a-button :loading="busy" @click="run(refresh)">刷新计划</a-button>
@@ -136,14 +140,14 @@ onBeforeUnmount(() => generation++);
     </div>
     <a-alert v-if="error" type="error" show-icon :message="error" />
     <div v-if="plan" class="plan-steps">
-      <details v-if="plan.specification?.verification?.engineering?.some(item => item.readiness !== 'configured')"><summary>待补工程配置</summary>
+      <Disclosure v-if="plan.specification?.verification?.engineering?.some(item => item.readiness !== 'configured')" title="待补工程配置">
         <template v-for="item in plan.specification.verification.engineering" :key="item.objectType">
           <div v-if="item.readiness !== 'configured'"><strong>{{ item.name || item.objectType }}</strong><p v-for="gap in item.gaps" :key="gap.code">{{ gap.message }}</p></div>
         </template>
-      </details>
-      <details v-if="plan.coverage?.questions.length"><summary>需求覆盖</summary>
+      </Disclosure>
+      <Disclosure v-if="plan.coverage?.questions.length" title="需求覆盖">
         <p v-for="item in plan.coverage.questions" :key="item.id">{{ item.question }} · {{ item.state === 'saved' ? '定义已保存' : item.state === 'planned' ? '已纳入构建' : '待补齐' }}<template v-if="item.deferred"> · {{ item.deferred }}</template></p>
-      </details>
+      </Disclosure>
       <h3>{{ plan.title }} <small>{{ status[plan.state] || plan.state }} · 修订 {{ plan.lockVersion }}</small></h3>
       <p class="plan-help">逐步审阅后保存定义。每步保存回执持久保留，刷新后可接续。定义变化需重新审阅。</p>
       <article v-for="(step, index) in plan.steps" :key="step.key" class="plan-step">
@@ -157,14 +161,13 @@ onBeforeUnmount(() => generation++);
           <div class="plan-buttons"><a-button :disabled="busy" @click="saveRevision(step)">保存字段并重新审阅</a-button><a-button :disabled="busy" @click="editing = ''">取消编辑</a-button></div>
         </template>
         <template v-else>
-          <details v-if="!step.review"><summary>查看待审阅字段</summary><pre>{{ display(step.patch) }}</pre></details>
+          <Disclosure v-if="!step.review" title="查看待审阅字段"><pre>{{ display(step.patch) }}</pre></Disclosure>
           <div v-if="step.review" class="step-review">
             <a-alert v-if="step.review.changedSincePlanning" type="warning" show-icon message="定义已变化，请核对当前原值与建议差异" />
             <a-checkbox-group v-if="step.state !== 'applied'" v-model:value="fields[step.key]" :options="Object.keys(step.review.patch)" :disabled="busy || readonly" />
-            <details v-for="section in step.review.sections" :key="section.section" open>
-              <summary>{{ section.section }} · {{ section.rows.length }} 项差异</summary>
+            <Disclosure v-for="section in step.review.sections" :key="section.section" default-open :title="`${section.section} · ${section.rows.length} 项差异`">
               <div v-for="row in section.rows" :key="row.key" class="diff-row"><strong>{{ row.key }} {{ row.op }}</strong><div class="diff-values"><div><small>原值</small><pre>{{ display(row.before) }}</pre></div><div><small>建议值</small><pre>{{ display(row.after) }}</pre></div></div></div>
-            </details>
+            </Disclosure>
           </div>
           <div v-if="step.state !== 'applied' && !readonly" class="plan-buttons">
             <a-button :disabled="busy || !ready(step)" @click="review(step)">{{ step.review ? '重新读取并审阅' : '读取原定义并审阅' }}</a-button>
@@ -188,8 +191,7 @@ h3 { margin: 0; font-size: var(--fs-16); font-weight: var(--fw-strong); color: v
 h3 small { margin-left: 8px; font-weight: var(--fw-regular); }
 .plan-step { border: var(--border); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .step-title { justify-content: space-between; }
-details { border: var(--border); border-radius: 6px; padding: 8px; }
-summary { cursor: pointer; color: var(--g9); }
+.plan-steps :deep(.dc) { border: var(--border); border-radius: 6px; padding: 0 10px; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; font-size: var(--fs-12); max-height: 260px; overflow: auto; }
 .diff-row { padding: 8px 0; border-top: var(--border); }
 .diff-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

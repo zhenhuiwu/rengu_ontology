@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch } fro
 import * as goals from '@/api/goals';
 import GoalResourcePicker from './GoalResourcePicker.vue';
 import { goalModeLabel } from '../goalPresentation';
+import Disclosure from '@/components/Disclosure.vue';
 const states: Record<string, string> = {
   created: '已创建目标',
   merged: '已继续原目标',
@@ -450,17 +451,16 @@ onBeforeUnmount(() => { listRequest++; });
             @click="retry(row)"
             >重试原触发记录</a-button
           >
-          <details>
-            <summary>事件与处理依据</summary>
+          <Disclosure title="事件与处理依据">
             <pre>{{ JSON.stringify(row, null, 2) }}</pre>
-          </details>
+          </Disclosure>
         </div>
       </article>
       <a-pagination
         :current="historyPage"
         :total="historyTotal"
         :page-size="20"
-        @change="(p: number) => history && showHistory(history, p)"
+        @change="history && showHistory(history, $event)"
     /></a-drawer>
   </section>
 </template>

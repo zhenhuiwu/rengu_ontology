@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import type { QaQueryExecution, QaQuerySource } from '@/api/qa';
 import { formatTableValue } from '@/utils/dateTime';
+import Disclosure from '@/components/Disclosure.vue';
 
 const props = defineProps<{ sources?: QaQuerySource[]; execution?: QaQueryExecution }>();
 const sources = computed(() => {
@@ -30,8 +31,9 @@ const cdcNotice = (source: QaQuerySource) => {
 </script>
 
 <template>
-  <details v-if="sources.length || execution?.steps?.length" class="qa-query-sources t-12">
-    <summary><span>数据来源<template v-if="execution?.steps?.length">与查询过程</template></span><span class="qa-source-names">{{ [...new Set(sources.map(source => source.sourceType || '数据库'))].join(' · ') }}</span></summary>
+  <Disclosure v-if="sources.length || execution?.steps?.length" class="qa-query-sources t-12">
+    <template #title><span>数据来源<template v-if="execution?.steps?.length">与查询过程</template></span></template>
+    <template #extra><span class="qa-source-names">{{ [...new Set(sources.map(source => source.sourceType || '数据库'))].join(' · ') }}</span></template>
     <div class="qa-source-content">
       <ul v-if="sources.length" class="qa-source-list">
         <li v-for="(source, index) in sources" :key="index"><span>{{ sourceName(source) }}<span v-if="source.dataVersion != null" class="qa-source-version">数据版本 {{ source.dataVersion }}</span></span><span v-if="readTime(source) || capturedTime(source)" class="qa-source-times"><span v-if="readTime(source)">读取时间：<time>{{ readTime(source) }}</time></span><span v-if="capturedTime(source)">{{ capturedTime(source)?.label }}：<time>{{ capturedTime(source)?.value }}</time></span></span><span v-if="cdcNotice(source)" class="qa-source-freshness c-warning">{{ cdcNotice(source) }}</span></li>
@@ -41,17 +43,14 @@ const cdcNotice = (source: QaQuerySource) => {
         <li v-for="step in execution.steps" :key="step.id"><span>{{ step.name || step.object || step.id }}</span><span class="qa-step-result"><template v-if="step.reused">复用本轮结果</template><template v-else-if="typeof step.rows === 'number'">读取 {{ step.rows }} 条</template><span v-if="typeof step.elapsedMs === 'number'">{{ (step.elapsedMs / 1000).toFixed(2) }} 秒</span></span></li>
       </ol>
     </div>
-  </details>
+  </Disclosure>
 </template>
 
 <style scoped>
-.qa-query-sources { margin: 0 40px 10px 0; color: var(--g9); }
+.qa-query-sources { margin: 0 40px 10px 0; color: var(--g9); border-top: 0; }
 .qa-source-version { margin-left: 12px; color: var(--g8); }
 .qa-consistency { margin: 8px 0; color: var(--g8); }
-summary { cursor: pointer; padding: 7px 12px; width: fit-content; max-width: 100%; border-radius: var(--radius); }
-summary:hover { background: var(--g2); }
-summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.qa-source-names { margin-left: 12px; color: var(--g9); overflow-wrap: anywhere; }
+.qa-source-names { color: var(--g9); overflow-wrap: anywhere; }
 .qa-source-content { margin-top: 4px; padding: 8px 16px; border: var(--border); border-radius: var(--radius); background: var(--g1); }
 .qa-source-list { margin: 0; padding: 0; list-style: none; }
 .qa-source-times { display: grid; gap: 4px; }

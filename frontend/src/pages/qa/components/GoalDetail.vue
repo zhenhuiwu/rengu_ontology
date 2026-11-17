@@ -8,6 +8,7 @@ import GoalPlanValidation from './GoalPlanValidation.vue';
 import { goalStatus, goalTools, goalModeLabel } from '../goalPresentation';
 import AutomationDrawer from '@/pages/ontology/parts/AutomationDrawer.vue';
 import FunctionJobs from '@/pages/functions/FunctionJobs.vue';
+import Disclosure from '@/components/Disclosure.vue';
 import { useRouter } from 'vue-router';
 import { currentApiContext } from '@/api/http';
 const props = defineProps<{ task: ReadTask; disabled?: boolean }>();
@@ -132,10 +133,9 @@ async function older() {
           >
         </div>
         <h3>{{ title }}</h3>
-        <details v-if="task.goal !== title" class="goal-request">
-          <summary>完整事项</summary>
+        <Disclosure v-if="task.goal !== title" class="goal-request" title="完整事项">
           <p class="goal-summary">{{ task.goal }}</p>
-        </details>
+        </Disclosure>
       </div>
       <a-space :size="6">
         <a-button
@@ -245,14 +245,13 @@ async function older() {
         >立即核验</a-button
       >
     </div>
-    <details
+    <Disclosure
       v-if="runtime.plan && !task.evidenceUnavailable"
       class="goal-support goal-plan"
-      :open="runtime.phase === 'plan_ready' || runtime.phase === 'executing'"
+      :default-open="runtime.phase === 'plan_ready' || runtime.phase === 'executing'"
+      title="操作方案"
     >
-      <summary>
-        操作方案 <span>{{ runtime.plan.steps.length }} 个步骤</span>
-      </summary>
+      <template #extra>{{ runtime.plan.steps.length }} 个步骤</template>
       <p v-if="runtime.plan.summary" class="goal-summary">
         {{ runtime.plan.summary }}
       </p>
@@ -270,8 +269,7 @@ async function older() {
                     : "待处理"
               }}</small>
             </div>
-            <details>
-              <summary>操作内容</summary>
+            <Disclosure title="操作内容">
               <p v-if="step.dependsOn.length" class="goal-muted">
                 依赖
                 {{
@@ -285,11 +283,11 @@ async function older() {
                 }}
               </p>
               <pre>{{ JSON.stringify(step.arguments, null, 2) }}</pre>
-            </details>
+            </Disclosure>
           </div>
         </li>
       </ol>
-    </details>
+    </Disclosure>
     <section
       v-else-if="
         recentEvidence.length && !task.evidenceUnavailable && !terminal
@@ -305,14 +303,13 @@ async function older() {
         </li>
       </ul>
     </section>
-    <details
+    <Disclosure
       v-if="resources.length || cursor"
       class="goal-support"
-      :open="!!runtime.waiting"
+      :default-open="!!runtime.waiting"
+      title="关联运行"
     >
-      <summary>
-        关联运行 <span>{{ resources.length }}</span>
-      </summary>
+      <template #extra>{{ resources.length }}</template>
       <div class="goal-resource-list">
         <button
           v-for="r in resources"
@@ -333,30 +330,29 @@ async function older() {
           >读取更早的运行</a-button
         >
       </div>
-    </details>
-    <details
+    </Disclosure>
+    <Disclosure
       v-if="!task.evidenceUnavailable"
       class="goal-support"
-      :open="
+      :default-open="
         runtime.phase === 'unverifiable' || runtime.phase === 'effect_mismatch'
       "
+      title="验收与依据"
     >
-      <summary>验收与依据</summary>
       <section v-if="runtime.deliverable === 'business' && runtime.acceptance">
         <GoalCriterion
           :criterion="runtime.acceptance"
           :result="mainAcceptance"
           :labels="runtime.acceptanceLabels"
         />
-        <details v-if="runtime.planVerification?.length">
-          <summary>方案承诺</summary>
+        <Disclosure v-if="runtime.planVerification?.length" title="方案承诺">
           <GoalCriterion
             v-for="(condition, index) in runtime.planVerification"
             :key="index"
             :criterion="condition"
             :result="runtime.lastAcceptance?.children?.[index + 1]"
           />
-        </details>
+        </Disclosure>
         <p v-if="task.nextWakeAt" class="goal-muted">
           {{ runtime.phase === "waiting_data" ? "等待截止时间" : "下次检查" }}
           {{ new Date(task.nextWakeAt).toLocaleString() }}
@@ -377,8 +373,7 @@ async function older() {
                   : "结果待核对"
               }}</small>
               <p class="goal-muted">{{ item.requestText }}</p>
-              <details>
-                <summary>固定版本与证据</summary>
+              <Disclosure title="固定版本与证据">
                 <p>{{ item.resourceId }} · {{ item.version }}</p>
                 <p>
                   证据
@@ -387,21 +382,18 @@ async function older() {
                       ?.evidenceStepId || "尚无成功结果"
                   }}
                 </p>
-              </details>
+              </Disclosure>
             </div>
           </li>
         </ul>
       </section>
-    </details>
-    <details class="goal-support goal-evidence">
-      <summary>
-        处理记录 <span>{{ task.id }}</span>
-      </summary>
+    </Disclosure>
+    <Disclosure class="goal-support goal-evidence" title="处理记录">
+      <template #extra>{{ task.id }}</template>
       <a-button v-if="cursor" :loading="busy" @click="older"
         >读取更早记录</a-button
       >
-      <details v-for="step in [...more, ...task.steps]" :key="step.id">
-        <summary>{{ step.name || step.operation }} · {{ step.state }}</summary>
+      <Disclosure v-for="step in [...more, ...task.steps]" :key="step.id" :title="`${step.name || step.operation} · ${step.state}`">
         <p v-if="step.errorMessage" class="goal-error">
           {{ step.errorMessage }}
         </p>
@@ -412,13 +404,13 @@ async function older() {
             2,
           )
         }}</pre>
-      </details>
+      </Disclosure>
       <p class="goal-muted">
         截止 {{ new Date(runtime.deadline).toLocaleString() }} · 模型
         {{ task.budget.modelUsed }}/{{ task.budget.modelLimit }} · 读取
         {{ task.budget.used }}/{{ task.budget.limit }}
       </p>
-    </details>
+    </Disclosure>
   </article>
   <AutomationDrawer v-if="flowOpen" v-model:open="flowOpen" :run-id="flowId" />
   <FunctionJobs v-if="jobId" :job-id="jobId" @select="jobId = $event" />
@@ -501,31 +493,11 @@ async function older() {
   overflow-wrap: anywhere;
 }
 .goal-support {
-  border-top: 1px solid var(--line-subtle, var(--g5));
   padding: 0;
 }
-.goal-support > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.goal-support :deep(.dc-head) {
   min-height: 42px;
   font-size: var(--font-caption, 12px);
-  color: var(--text-2);
-  cursor: pointer;
-}
-.goal-support > summary > span {
-  color: var(--text-3);
-  font-size: var(--font-caption, 12px);
-  font-weight: 400;
-  margin-left: auto;
-  max-width: 65%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.goal-support[open] > summary {
-  color: var(--text-1);
-  font-weight: 500;
 }
 .goal-support section {
   padding: 12px 0;
@@ -649,16 +621,9 @@ async function older() {
 .goal-resource:hover {
   border-color: var(--brand);
 }
-.goal-detail details details {
+.goal-detail :deep(.dc .dc) {
   margin-bottom: 8px;
 }
-.goal-detail summary {
-  cursor: pointer;
-  color: var(--text-3);
-  font-size: var(--font-caption, 12px);
-  line-height: 1.8;
-}
-.goal-detail summary:focus-visible,
 .goal-resource:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;

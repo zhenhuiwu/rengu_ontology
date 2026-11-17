@@ -20,6 +20,7 @@ import { assistantFieldLabels } from '@/composables/useAssistantDraft';
 import QaReplyText from '@/pages/qa/components/QaReplyText.vue';
 import BuildJobHistory from './BuildJobHistory.vue';
 import AssistantQueue from './AssistantQueue.vue';
+import Disclosure from './Disclosure.vue';
 import { useAssistantQueue } from '@/composables/useAssistantQueue';
 
 const app = useAppStore();
@@ -57,6 +58,16 @@ const error = ref('');
 const notice = ref('');
 const historyOpen = ref(false);
 const detailOpen = ref(false);
+const activePane = ref<'chat' | 'detail' | 'history'>('chat');
+const capabilityStateNames: Record<string, string> = { defined: '定义可用', configured: '配置就绪', inactive: '尚未启用', needs_configuration: '配置待补齐', unverifiable: '暂时无法核验' };
+const dataReadStateNames: Record<string, string> = { readable: '实际读取成功', empty: '当前可见范围没有记录', not_ready: '工程配置待补齐', unverifiable: '读取尚未核实' };
+watch(historyOpen, value => { if (value) activePane.value = 'history'; else if (activePane.value === 'history') activePane.value = 'chat'; });
+watch(detailOpen, value => { if (value) activePane.value = 'detail'; else if (activePane.value === 'detail') activePane.value = 'chat'; });
+function switchPane(next: 'chat' | 'detail' | 'history') {
+  if (next === 'history') { detailOpen.value = false; activePane.value = 'history'; if (!historyOpen.value) void showHistory(); return; }
+  if (next === 'detail') { if (!plan.value) return; historyOpen.value = false; detailOpen.value = true; activePane.value = 'detail'; return; }
+  historyOpen.value = false; detailOpen.value = false; activePane.value = 'chat';
+}
 const messages = ref<HTMLElement | null>(null);
 const selectedDefinition = ref<AssistantCurrentDefinition>();
 const restoredPlanId = ref('');
@@ -697,17 +708,24 @@ onBeforeUnmount(() => { disposed = true; generation++; stopPolling(); window.rem
 </script>
 
 <template>
-  <div v-if="open" class="assistant">
+  <div v-if="open" class="assistant" :class="{ maximized }">
     <section class="assistant-panel" :class="{ maximized }" role="dialog" aria-modal="false" aria-label="构建助手">
       <header class="assistant-header">
-        <strong>构建助手</strong>
+        <div class="assistant-title-tabs">
+          <strong>构建助手</strong>
+          <nav class="assistant-tabs" aria-label="构建助手视图">
+            <button type="button" class="assistant-tab" :class="{ active: activePane === 'chat' }" @click="switchPane('chat')">对话</button>
+            <button type="button" class="assistant-tab" :class="{ active: activePane === 'detail' }" :disabled="!plan" @click="switchPane('detail')">生成项</button>
+            <button type="button" class="assistant-tab" :class="{ active: activePane === 'history' }" :disabled="busy || jobBusy" @click="switchPane('history')">历史</button>
+          </nav>
+        </div>
         <div class="assistant-header-actions">
-          <a-tooltip title="构建历史"><button type="button" class="icon-button" aria-label="构建历史" :disabled="busy || jobBusy" @click="showHistory()"><HistoryOutlined /></button></a-tooltip>
-          <a-tooltip title="新建对话"><button type="button" class="icon-button" aria-label="新建对话" :disabled="busy || jobBusy" @click="newConversation"><PlusOutlined /></button></a-tooltip>
+          <a-tooltip title="新建对话"><button type="button" class="icon-button" aria-label="新建对话" :disabled="busy || jobBusy" @click="newConversation(); switchPane('chat')"><PlusOutlined /></button></a-tooltip>
           <button type="button" class="icon-button" :aria-label="maximized ? '恢复窗口' : '放大窗口'" @click="maximized = !maximized"><FullscreenExitOutlined v-if="maximized" /><FullscreenOutlined v-else /></button>
           <button type="button" class="icon-button" aria-label="关闭构建助手" @click="open = false"><CloseOutlined /></button>
         </div>
       </header>
+      <template v-if="activePane === 'chat'">
       <div ref="messages" class="assistant-body" aria-live="polite" aria-relevant="additions">
         <button v-if="nextBefore !== null" type="button" class="text-button" :disabled="busy" @click="loadEarlier">读取更早消息</button>
         <div class="conversation">
@@ -749,102 +767,111 @@ onBeforeUnmount(() => { disposed = true; generation++; stopPolling(); window.rem
           <div class="composer-actions"><span>Enter 发送 · Shift + Enter 换行</span><a-button type="primary" :disabled="!prompt.trim() || queued.submitting.value || !!queued.uncertain.value || readonly" :loading="queued.submitting.value" aria-label="发送构建需求" @click="submitMessage"><template #icon><SendOutlined /></template></a-button></div>
         </div>
       </div>
-    </section>
-  </div>
-  <a-drawer v-model:open="historyOpen" title="构建历史" :width="'min(400px, 100vw)'" :z-index="1080">
-    <div v-if="legacyPreview" class="legacy-preview">
-      <button type="button" class="text-button" @click="legacyPreview = undefined">返回构建历史</button>
-      <p class="assistant-note">旧版对话和草稿可在这里核对，继续构建会重新读取当前定义。</p>
-      <article v-for="(turn, index) in legacyPreview.history" :key="index" class="legacy-turn"><strong>{{ turn.role === 'user' ? '你' : '构建助手' }}</strong><QaReplyText :text="legacyReply(turn)" /></article>
-      <details v-if="legacyPreview.draft"><summary>原始草稿</summary><pre>{{ display(legacyPreview.draft) }}</pre></details>
-      <p v-if="legacyPreview.prompt" class="assistant-note">未发送内容 {{ legacyPreview.prompt }}</p>
-      <a-button type="primary" :disabled="busy || readonly" @click="continueLegacy">在新对话继续构建</a-button>
-    </div>
-    <div v-else class="build-history-list">
-      <p v-if="historyError && !renameTarget" class="assistant-error" role="alert">{{ historyError }}</p>
-      <div v-for="item in conversations" :key="item.id" class="history-row">
-        <button type="button" class="history-item" :title="item.title" :class="{ active: conversation?.id === item.id }" :disabled="busy" @click="chooseConversation(item.id)"><strong>{{ item.title }}</strong></button>
-        <a-tooltip v-if="!readonly" title="重命名"><button type="button" class="icon-button" :disabled="busy" aria-label="重命名对话" @click="renameTarget = item; renameTitle = item.title; historyError = ''"><EditOutlined /></button></a-tooltip>
-        <a-popconfirm v-if="!readonly" title="删除这段对话？" ok-text="删除" cancel-text="取消" @confirm="removeConversation(item.id)"><button type="button" class="icon-button" :disabled="busy" aria-label="删除对话"><DeleteOutlined /></button></a-popconfirm>
+      </template>
+
+      <div v-else-if="activePane === 'detail'" class="assistant-body">
+        <div v-if="plan" class="build-definition-list">
+          <a-space v-if="!readonly">
+            <a-button size="small" :disabled="busy || jobBusy || backgroundActive" @click="checkConstruction()">重新核对</a-button>
+            <a-button size="small" :disabled="busy || jobBusy || backgroundActive || !!pendingSteps.length" @click="checkConstruction(true)">检查实际读取</a-button>
+          </a-space>
+          <p v-if="busy" role="status">正在处理，请稍候。</p>
+          <p v-if="error" class="assistant-error" role="alert">{{ error }}</p>
+          <Disclosure v-if="plan.coverage?.questions.length" title="需求覆盖">
+            <p v-for="item in plan.coverage.questions" :key="item.id">{{ item.question }} · {{ item.state === 'saved' ? '定义已保存' : item.state === 'planned' ? '已纳入本次构建' : '待补齐' }}<template v-if="item.deferred"> · {{ item.deferred }}</template></p>
+          </Disclosure>
+          <p v-if="plan.specification?.verification && !plan.specification.verification.available" class="assistant-error">部分已保存定义尚未完成读回核对。</p>
+          <Disclosure v-if="engineeringGaps.length" title="待补工程配置">
+            <div v-for="item in engineeringGaps" :key="item.objectType"><strong>{{ item.name || item.objectType }}</strong>
+              <p v-for="gap in item.gaps" :key="gap.code">{{ gap.message }}<template v-if="gap.fields?.length">（{{ gap.fields.join('、') }}）</template></p>
+            </div>
+          </Disclosure>
+          <Disclosure v-if="plan.specification?.verification?.capabilities?.length" title="能力核对">
+            <div v-for="item in plan.specification.verification.capabilities" :key="item.kind + item.id">
+              <strong>{{ item.name || item.id }}</strong> · {{ capabilityStateNames[item.state] || item.state }}
+              <p v-for="(issue, index) in item.issues" :key="index">{{ issue.message || issue.code }}</p>
+            </div>
+          </Disclosure>
+          <Disclosure v-if="plan.specification?.verification?.dataReads?.length" default-open title="实际读取结果">
+            <p v-for="item in plan.specification.verification.dataReads" :key="item.objectType">{{ item.objectType }} · {{ dataReadStateNames[item.state] || item.state }}<template v-if="item.reason"> · {{ item.reason }}</template><template v-if="item.dataRead && item.sourceComplete === false"> · 来源尚不完整</template></p>
+          </Disclosure>
+          <Disclosure v-if="plan.job" title="后台作业记录"><BuildJobHistory v-if="activePane === 'detail'" :key="plan.id" :plan-id="plan.id" /></Disclosure>
+          <p class="assistant-note">{{ planSummary }}，保存时按依赖顺序处理。</p>
+          <article v-for="step in plan.steps" :key="step.key" class="definition-step">
+            <div class="definition-heading"><strong>{{ stepName(step) }}</strong><span :class="{ 'saved-state': step.state === 'applied' }">{{ stateNames[step.state] || step.state }}</span></div>
+            <p class="assistant-note">{{ targetNames[step.target] }} · {{ step.targetId ? '修改' : '新建' }}<template v-if="step.dependsOn.length"> · 依赖 {{ dependencyNames(step) }}</template></p>
+            <p v-if="step.error" class="assistant-error" role="alert">{{ step.error.message }}</p>
+            <ul v-if="step.error?.issues?.length" class="definition-issues"><li v-for="(issue, index) in step.error.issues" :key="index">{{ issue.field }} {{ issue.message }}</li></ul>
+            <Disclosure title="定义详情"><dl><template v-for="(value, key) in step.patch" :key="key"><dt>{{ assistantFieldLabels[String(key)] || key }}</dt><dd><pre>{{ display(value) }}</pre></dd></template></dl></Disclosure>
+            <p v-if="step.receipt" class="assistant-note">保存编号 {{ step.receipt.targetId }}</p>
+          </article>
+        </div>
+        <a-empty v-else description="当前会话暂无构建方案" />
       </div>
-      <button v-if="nextConversation !== null" type="button" class="text-button" :disabled="busy" @click="showHistory(nextConversation ?? 0)">继续读取对话</button>
-      <details v-if="plans.length" class="legacy-history"><summary>构建计划</summary><button v-for="item in plans" :key="item.id" type="button" class="history-item" :title="item.title" :disabled="busy" @click="choosePlan(item.id)"><strong>{{ item.title }}</strong></button></details>
-      <details v-if="legacyConversations.length" class="legacy-history"><summary>旧版对话与草稿</summary><button v-for="item in legacyConversations" :key="item.key" type="button" class="history-item" :title="item.title" :disabled="busy" @click="legacyPreview = item"><strong>{{ item.title }}</strong></button></details>
-      <a-empty v-if="!conversations.length && !plans.length && !legacyConversations.length && !historyError" description="暂无构建记录" />
-    </div>
-  </a-drawer>
-  <a-modal :open="!!renameTarget" title="重命名对话" :confirm-loading="busy" :ok-button-props="{ disabled: !renameTitle.trim() || busy }" @cancel="renameTarget = undefined" @ok="renameConversation">
-    <a-input v-model:value="renameTitle" :maxlength="120" aria-label="对话名称" @press-enter="renameConversation" />
-    <p v-if="historyError" class="assistant-error" role="alert">{{ historyError }}</p>
-  </a-modal>
-  <a-drawer v-model:open="detailOpen" title="构建内容" :width="'min(560px, 100vw)'" :z-index="1080">
-    <div v-if="plan" class="build-definition-list">
-      <a-space v-if="!readonly">
-        <a-button size="small" :disabled="busy || jobBusy || backgroundActive" @click="checkConstruction()">重新核对</a-button>
-        <a-button size="small" :disabled="busy || jobBusy || backgroundActive || !!pendingSteps.length" @click="checkConstruction(true)">检查实际读取</a-button>
-      </a-space>
-      <p v-if="busy" role="status">正在处理，请稍候。</p>
-      <p v-if="error" class="assistant-error" role="alert">{{ error }}</p>
-      <details v-if="plan.coverage?.questions.length"><summary>需求覆盖</summary>
-        <p v-for="item in plan.coverage.questions" :key="item.id">{{ item.question }} · {{ item.state === 'saved' ? '定义已保存' : item.state === 'planned' ? '已纳入本次构建' : '待补齐' }}<template v-if="item.deferred"> · {{ item.deferred }}</template></p>
-      </details>
-      <p v-if="plan.specification?.verification && !plan.specification.verification.available" class="assistant-error">部分已保存定义尚未完成读回核对。</p>
-      <details v-if="engineeringGaps.length"><summary>待补工程配置</summary>
-        <div v-for="item in engineeringGaps" :key="item.objectType"><strong>{{ item.name || item.objectType }}</strong>
-          <p v-for="gap in item.gaps" :key="gap.code">{{ gap.message }}<template v-if="gap.fields?.length">（{{ gap.fields.join('、') }}）</template></p>
+
+      <div v-else class="assistant-body">
+        <div v-if="legacyPreview" class="legacy-preview">
+          <button type="button" class="text-button" @click="legacyPreview = undefined">返回构建历史</button>
+          <p class="assistant-note">旧版对话和草稿可在这里核对，继续构建会重新读取当前定义。</p>
+          <article v-for="(turn, index) in legacyPreview.history" :key="index" class="legacy-turn"><strong>{{ turn.role === 'user' ? '你' : '构建助手' }}</strong><QaReplyText :text="legacyReply(turn)" /></article>
+          <Disclosure v-if="legacyPreview.draft" title="原始草稿"><pre>{{ display(legacyPreview.draft) }}</pre></Disclosure>
+          <p v-if="legacyPreview.prompt" class="assistant-note">未发送内容 {{ legacyPreview.prompt }}</p>
+          <a-button type="primary" :disabled="busy || readonly" @click="continueLegacy(); switchPane('chat')">在新对话继续构建</a-button>
         </div>
-      </details>
-      <details v-if="plan.specification?.verification?.capabilities?.length"><summary>能力核对</summary>
-        <div v-for="item in plan.specification.verification.capabilities" :key="item.kind + item.id">
-          <strong>{{ item.name || item.id }}</strong> · {{ ({ defined: '定义可用', configured: '配置就绪', inactive: '尚未启用', needs_configuration: '配置待补齐', unverifiable: '暂时无法核验' } as Record<string, string>)[item.state] || item.state }}
-          <p v-for="(issue, index) in item.issues" :key="index">{{ issue.message || issue.code }}</p>
+        <div v-else class="build-history-list">
+          <p v-if="historyError && !renameTarget" class="assistant-error" role="alert">{{ historyError }}</p>
+          <div v-for="item in conversations" :key="item.id" class="history-row">
+            <button type="button" class="history-item" :title="item.title" :class="{ active: conversation?.id === item.id }" :disabled="busy" @click="chooseConversation(item.id)"><strong>{{ item.title }}</strong></button>
+            <a-tooltip v-if="!readonly" title="重命名"><button type="button" class="icon-button" :disabled="busy" aria-label="重命名对话" @click="renameTarget = item; renameTitle = item.title; historyError = ''"><EditOutlined /></button></a-tooltip>
+            <a-popconfirm v-if="!readonly" title="删除这段对话？" ok-text="删除" cancel-text="取消" @confirm="removeConversation(item.id)"><button type="button" class="icon-button" :disabled="busy" aria-label="删除对话"><DeleteOutlined /></button></a-popconfirm>
+          </div>
+          <button v-if="nextConversation !== null" type="button" class="text-button" :disabled="busy" @click="showHistory(nextConversation ?? 0)">继续读取对话</button>
+          <Disclosure v-if="plans.length" class="legacy-history" title="构建计划"><button v-for="item in plans" :key="item.id" type="button" class="history-item" :title="item.title" :disabled="busy" @click="choosePlan(item.id)"><strong>{{ item.title }}</strong></button></Disclosure>
+          <Disclosure v-if="legacyConversations.length" class="legacy-history" title="旧版对话与草稿"><button v-for="item in legacyConversations" :key="item.key" type="button" class="history-item" :title="item.title" :disabled="busy" @click="legacyPreview = item"><strong>{{ item.title }}</strong></button></Disclosure>
+          <a-empty v-if="!conversations.length && !plans.length && !legacyConversations.length && !historyError" description="暂无构建记录" />
         </div>
-      </details>
-      <details v-if="plan.specification?.verification?.dataReads?.length" open><summary>实际读取结果</summary>
-        <p v-for="item in plan.specification.verification.dataReads" :key="item.objectType">{{ item.objectType }} · {{ ({ readable: '实际读取成功', empty: '当前可见范围没有记录', not_ready: '工程配置待补齐', unverifiable: '读取尚未核实' } as Record<string, string>)[item.state] || item.state }}<template v-if="item.reason"> · {{ item.reason }}</template><template v-if="item.dataRead && item.sourceComplete === false"> · 来源尚不完整</template></p>
-      </details>
-      <details v-if="plan.job"><summary>后台作业记录</summary><BuildJobHistory v-if="detailOpen" :key="plan.id" :plan-id="plan.id" /></details>
-      <p class="assistant-note">{{ planSummary }}，保存时按依赖顺序处理。</p>
-      <article v-for="step in plan.steps" :key="step.key" class="definition-step">
-        <div class="definition-heading"><strong>{{ stepName(step) }}</strong><span :class="{ 'saved-state': step.state === 'applied' }">{{ stateNames[step.state] || step.state }}</span></div>
-        <p class="assistant-note">{{ targetNames[step.target] }} · {{ step.targetId ? '修改' : '新建' }}<template v-if="step.dependsOn.length"> · 依赖 {{ dependencyNames(step) }}</template></p>
-        <p v-if="step.error" class="assistant-error" role="alert">{{ step.error.message }}</p>
-        <ul v-if="step.error?.issues?.length" class="definition-issues"><li v-for="(issue, index) in step.error.issues" :key="index">{{ issue.field }} {{ issue.message }}</li></ul>
-        <details><summary>定义详情</summary><dl><template v-for="(value, key) in step.patch" :key="key"><dt>{{ assistantFieldLabels[String(key)] || key }}</dt><dd><pre>{{ display(value) }}</pre></dd></template></dl></details>
-        <p v-if="step.receipt" class="assistant-note">保存编号 {{ step.receipt.targetId }}</p>
-      </article>
-    </div>
-  </a-drawer>
+      </div>
+    </section>
+    <a-modal :open="!!renameTarget" title="重命名对话" :confirm-loading="busy" :ok-button-props="{ disabled: !renameTitle.trim() || busy }" @cancel="renameTarget = undefined" @ok="renameConversation">
+      <a-input v-model:value="renameTitle" :maxlength="120" aria-label="对话名称" @press-enter="renameConversation" />
+      <p v-if="historyError" class="assistant-error" role="alert">{{ historyError }}</p>
+    </a-modal>
+  </div>
 </template>
 
 <style scoped>
 .assistant { position: fixed; top: calc(var(--topbar-h) + 8px); right: 16px; z-index: 1010; }
 .assistant-panel { width: min(680px, calc(100vw - 32px)); height: min(780px, calc(100dvh - var(--topbar-h) - 24px)); display: flex; flex-direction: column; background: var(--g1); border: var(--border); border-radius: 12px; box-shadow: 0 16px 48px #172a4d2b; overflow: hidden; font-size: 13px; }
-.assistant-panel.maximized { position: fixed; inset: 16px; width: auto; height: auto; }
-.assistant-header { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 18px; border-bottom: var(--border); }
-.assistant-header > strong { color: var(--g10); font-size: 14px; font-weight: var(--fw-strong); }
-.assistant-header-actions { display: flex; align-items: center; gap: 4px; }
-.icon-button { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: 5px; background: transparent; color: var(--g8); cursor: pointer; }
+.assistant-panel.maximized { position: fixed; inset: 16px; width: auto; height: auto; z-index: 1020; }
+.assistant-header { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: var(--border); }
+.assistant-title-tabs { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.assistant-title-tabs > strong { color: var(--g10); font-size: 14px; font-weight: var(--fw-strong); white-space: nowrap; }
+.assistant-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface-subtle, var(--g2)); }
+.assistant-tab { height: 24px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.assistant-tab:hover:not(:disabled) { color: var(--text-1); }
+.assistant-tab.active { background: var(--surface-panel, var(--g1)); color: var(--brand); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+.assistant-header-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.icon-button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 5px; background: transparent; color: var(--g8); cursor: pointer; }
 .icon-button:hover:not(:disabled), .text-button:hover:not(:disabled) { color: var(--brand); background: var(--g2); }
 button:disabled { cursor: default; opacity: .5; }
-button:focus-visible, summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.assistant-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 24px; }
+button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.assistant-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 18px; }
 .assistant-panel.maximized .assistant-body, .assistant-panel.maximized .assistant-composer { width: min(100%, 880px); margin-inline: auto; }
-.conversation { display: flex; flex-direction: column; gap: 24px; }
-.conversation-turn { min-width: 0; max-width: 100%; font-size: 13px; line-height: 1.85; color: var(--g10); overflow-wrap: anywhere; }
-.conversation-turn.user { align-self: flex-end; max-width: 88%; padding: 10px 14px; border-radius: 10px; background: var(--brand-bg); }
+.conversation { display: flex; flex-direction: column; gap: 18px; }
+.conversation-turn { min-width: 0; max-width: 100%; font-size: 13px; line-height: 1.75; color: var(--g10); overflow-wrap: anywhere; }
+.conversation-turn.user { align-self: flex-end; max-width: 88%; padding: 9px 13px; border-radius: 10px; background: var(--brand-bg); }
 .conversation-turn.assistant { align-self: flex-start; width: 100%; }
 .conversation-turn p { margin: 0; white-space: pre-wrap; }
-.assistant-pending { color: var(--g8); margin: 18px 0 0; }
-.build-summary { margin-top: 22px; padding: 14px 16px; border: var(--border); border-radius: 8px; }
+.assistant-pending { color: var(--g8); margin: 16px 0 0; }
+.build-summary { margin-top: 18px; padding: 12px 14px; border: var(--border); border-radius: 8px; }
 .summary-heading, .summary-actions, .definition-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .summary-actions { flex-wrap: wrap; }
 .summary-heading strong { min-width: 0; font-size: 13px; color: var(--g10); font-weight: var(--fw-strong); overflow-wrap: anywhere; }
 .summary-heading > span, .definition-heading > span { flex-shrink: 0; font-size: 12px; color: var(--g8); }
-.build-summary > p { color: var(--g8); font-size: 12px; line-height: 1.8; margin: 6px 0 12px; }
+.build-summary > p { color: var(--g8); font-size: 12px; line-height: 1.7; margin: 6px 0 10px; }
 .text-button { border: 0; background: transparent; padding: 4px 0; font-size: 12px; color: var(--brand); cursor: pointer; }
 .saved-state { color: var(--success) !important; }
-.assistant-composer { flex-shrink: 0; padding: 14px 20px 18px; width: 100%; }
+.assistant-composer { flex-shrink: 0; padding: 12px 16px 14px; width: 100%; }
 .assistant-input-box { border: var(--border); border-radius: 10px; padding: 5px 7px 7px; }
 .assistant-input-box:focus-within { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-bg); }
 .assistant-composer :deep(textarea) { resize: none; border: 0; box-shadow: none; background: transparent; font-size: 13px; color: var(--g10); }
@@ -861,19 +888,17 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--brand); o
 .history-item.active, .history-item:hover { border-color: var(--brand); background: var(--brand-bg); }
 .definition-step { padding: 0 0 16px; border-bottom: var(--border); }
 .definition-heading strong { color: var(--g10); font-size: 13px; overflow-wrap: anywhere; }
-.definition-step details { margin-top: 12px; }
-.definition-step summary { color: var(--g8); cursor: pointer; font-size: 12px; }
-.definition-step dl { margin: 12px 0 0; }
-.definition-step dt { font-size: 12px; color: var(--g8); margin: 10px 0 4px; }
+.definition-step :deep(.dc) { margin-top: 10px; }
+.definition-step dl { margin: 8px 0 0; }
+.definition-step dt { font-size: 12px; color: var(--g8); margin: 8px 0 4px; }
 .definition-step dd { margin: 0; }
 .definition-step pre { font-size: 12px; line-height: 1.7; padding: 8px 10px; margin: 0; background: var(--g2); border-radius: 5px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
 .definition-issues { color: var(--error); padding-left: 18px; font-size: 12px; }
-.legacy-history summary, .legacy-preview summary { color: var(--g8); cursor: pointer; font-size: 12px; margin-bottom: 12px; }
 .legacy-history .history-item { width: 100%; margin-top: 8px; }
-.legacy-preview { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
+.legacy-preview { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
 .legacy-preview > .text-button { align-self: flex-start; }
 .legacy-turn > strong { display: block; margin-bottom: 6px; color: var(--g8); font-size: 12px; }
 .legacy-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; max-height: 320px; overflow: auto; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-@media (max-width: 640px) { .assistant { top: var(--topbar-h); right: 0; } .assistant-panel { width: 100vw; height: calc(100dvh - var(--topbar-h)); border-radius: 0; } .assistant-panel.maximized { inset: 0; } .assistant-body { padding: 20px 16px; } .assistant-composer { padding: 12px; } .composer-actions > span { visibility: hidden; } .summary-heading { align-items: flex-start; } }
+@media (max-width: 640px) { .assistant { top: var(--topbar-h); right: 0; } .assistant-panel { width: 100vw; height: calc(100dvh - var(--topbar-h)); border-radius: 0; } .assistant-panel.maximized { inset: 0; } .assistant-body { padding: 16px; } .assistant-composer { padding: 12px; } .composer-actions > span { visibility: hidden; } .summary-heading { align-items: flex-start; } }
 </style>

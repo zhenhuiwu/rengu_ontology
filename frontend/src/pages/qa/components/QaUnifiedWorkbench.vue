@@ -15,6 +15,7 @@ import { HistoryOutlined, MoreOutlined, PlusOutlined, DownOutlined, AuditOutline
 import { goalModeLabel } from '../goalPresentation';
 import { useAssistantQueue } from '@/composables/useAssistantQueue';
 import AssistantQueue from '@/components/AssistantQueue.vue';
+import Disclosure from '@/components/Disclosure.vue';
 import { useRoute, useRouter } from 'vue-router';
 
 const props = defineProps<{ applied: boolean; actionRuns: Record<string, QaActionRun>; actionIssues: Record<string, string>; actionBusy: boolean }>();
@@ -137,7 +138,7 @@ watch(wb.busy, value => { if (value) adjusting.value = false; });
         <a-alert v-if="wb.historyError.value" type="error" :message="wb.historyError.value" show-icon><template #action><a-button size="small" :loading="wb.historyLoading.value" @click="wb.loadHistory">重新读取历史</a-button></template></a-alert>
         <a-alert v-if="wb.detailError.value" type="error" :message="wb.detailError.value" show-icon><template #action><a-button size="small" :loading="wb.loading.value" @click="wb.loadDetail()">重新读取会话</a-button></template></a-alert>
         <div v-if="wb.pending.value && !wb.busy.value" class="unified-pending"><p v-if="wb.pending.value.body" class="preserve-text">原消息：{{ wb.pending.value.body.message }}</p><p class="t-12 c-2">原请求编号：{{ wb.pending.value.id }}。本页不会自动重复发送。</p><a-space wrap><a-button :disabled="wb.busy.value" @click="wb.recover">查询原请求</a-button><a-button v-if="wb.pending.value.notaccepted && wb.pending.value.body" :disabled="wb.busy.value || !wb.canRetry.value" @click="wb.retryPending">重试原请求</a-button><a-button v-if="wb.pending.value.notaccepted" :disabled="wb.busy.value" @click="wb.releaseUnaccepted">放弃未接收的请求</a-button></a-space></div>
-        <details v-if="(wb.detail.value?.linkedTasks.length ?? 0) > 1" class="unified-linked"><summary>查看此前事项</summary><p v-for="item in wb.detail.value?.linkedTasks" :key="item.id"><a-button type="link" :disabled="wb.busy.value || !!wb.pending.value" @click="wb.selectTask(item.id)">{{ item.goal }}</a-button></p></details>
+        <Disclosure v-if="(wb.detail.value?.linkedTasks.length ?? 0) > 1" class="unified-linked" title="查看此前事项"><p v-for="item in wb.detail.value?.linkedTasks" :key="item.id"><a-button type="link" :disabled="wb.busy.value || !!wb.pending.value" @click="wb.selectTask(item.id)">{{ item.goal }}</a-button></p></Disclosure>
         <template v-if="wb.task.value && !taskAnchor && (!wb.detail.value || $route.query.task===wb.task.value.id)">
           <div v-if="!wb.detail.value" class="qa-u legacy-question"><span class="qa-bubble">{{ wb.task.value.goal }}</span></div>
           <QaGoalReply :task="wb.task.value" :disabled="taskDisabled" :paused="wb.paused.value" @update="wb.loadDetail(true)" @details="detailsOpen=true" @edit="requestAdjustment" @scope="scopeOpen=true" @choose="wb.chooseCandidate($event)" @supplement="wb.submit($event)" @control="wb.taskAction($event)" />
@@ -203,7 +204,6 @@ watch(wb.busy, value => { if (value) adjusting.value = false; });
 .unified-pending p { margin: 0; overflow-wrap: anywhere; }
 .preserve-text { white-space: pre-wrap; }
 .unified-linked { margin: 12px 0 20px; color: var(--text-3); font-size: var(--fs-12); }
-.unified-linked summary { cursor: pointer; }
 .unified-linked p { overflow-wrap: anywhere; }
 @media (max-width: 1100px) { .unified-sidebar { width: 224px; }.unified-toolbar { padding: 10px 16px; } }
 @media (max-width: 700px) { .unified-workbench { border-radius: 6px; }.unified-main :deep(.qa-conv) { padding: 12px 16px 20px; }.unified-main :deep(.qa-composer) { padding: 8px 10px 12px; }.unified-toolbar { min-height: 42px; padding: 5px 10px; gap: 6px; } }

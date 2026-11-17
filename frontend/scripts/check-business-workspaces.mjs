@@ -125,7 +125,7 @@ assert.match(officeSource, /按名称搜索设备/);
 for (const operation of ['start_repair', 'report_repair', 'accept_repair', 'reject_repair', 'cancel_ticket']) assert.ok(officeSource.includes(operation));
 const detail = read(files[2]);
 assert.match(detail, /class="goal-result"/);
-assert.match(detail, /<summary>验收与依据/);
+assert.match(detail, /title="验收与依据"/);
 assert.match(detail, /control\('approve'\)/);
 assert.match(detail, /runtime\.plan\.steps/);
 console.log('Business workspaces passed: structured panes, source-safe selection, history reads, Plan compatibility and device discovery.');

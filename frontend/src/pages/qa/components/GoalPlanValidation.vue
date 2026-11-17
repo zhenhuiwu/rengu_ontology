@@ -4,6 +4,7 @@ import * as goals from '@/api/goals';
 import type { ReadTask } from '@/api/qaTasks';
 import { currentApiContext } from '@/api/http';
 import { formatDateTime } from '@/utils/dateTime';
+import Disclosure from '@/components/Disclosure.vue';
 
 const props = defineProps<{ task: ReadTask; disabled?: boolean }>();
 const observation = ref<goals.PlanValidation | null>(null);
@@ -104,19 +105,19 @@ onBeforeUnmount(() => { sequence++; });
       </div>
       <p v-if="current.hypothetical" class="validation-note">推演结果依据核验时的状态与已建模效果。实际执行时继续检查操作条件，完成后核验业务状态。</p>
       <ul v-if="current.assumptions?.length" class="validation-issues"><li v-for="assumption in current.assumptions" :key="assumption">{{ assumption }}</li></ul>
-      <details v-if="current.scenarios?.length"><summary>查看结果情景</summary>
+      <Disclosure v-if="current.scenarios?.length" title="查看结果情景">
         <article v-for="(scenario, index) in current.scenarios" :key="index">
           <strong>{{ scenario.outcomes.filter(o => o.reachable !== false).map(o => `${stepName(o.stepId)} · ${o.name}`).join('，') || '已建模方案' }}</strong>
           <p v-if="scenario.blockedSteps?.length">前序结果阻断了 {{ scenario.blockedSteps.map(stepName).join('、') }}。</p>
           <p>{{ scenario.status === 'valid' ? '此情景下满足目标条件' : scenario.status === 'invalid' ? '此情景下未满足目标条件' : '此情景仍有无法核验的部分' }}</p>
           <p v-for="(issue, i) in scenario.issues" :key="i">{{ issue.message }}</p>
         </article>
-      </details>
-      <details v-if="current.timeline?.temporal && current.timeline.schedule?.length"><summary>查看时间安排</summary>
+      </Disclosure>
+      <Disclosure v-if="current.timeline?.temporal && current.timeline.schedule?.length" title="查看时间安排">
         <p v-for="step in current.timeline.schedule" :key="step.id">{{ stepName(step.id) }} · 最早 {{ step.earliestStartSeconds }} 秒开始，{{ step.latestFinishSeconds === null ? '完成时间尚未确定' : `最晚 ${step.latestFinishSeconds} 秒完成` }}</p>
         <p v-if="current.timeline.holdSeconds">方案结束后继续观测 {{ current.timeline.holdSeconds }} 秒。</p>
         <p v-for="(risk, index) in current.timeline.deadlineRisks" :key="index">{{ risk.message }}</p>
-      </details>
+      </Disclosure>
       <p v-if="current.predictedGoal !== undefined" class="validation-prediction">
         {{ current.predictedGoal ? '预计执行后满足目标条件。' : '预计执行后仍有目标条件未满足。' }}
       </p>
@@ -126,8 +127,7 @@ onBeforeUnmount(() => { sequence++; });
           <span>{{ issue.message }}</span>
         </li>
       </ul>
-      <details v-if="current.steps.length" class="validation-steps">
-        <summary>查看逐步推演</summary>
+      <Disclosure v-if="current.steps.length" class="validation-steps" title="查看逐步推演">
         <article v-for="step in current.steps" :key="step.id">
           <div><strong>{{ stepName(step.id) }}</strong><span>{{ stepLabels[step.status] || '核验记录' }}</span></div>
           <ul v-if="step.changes?.length">
@@ -137,18 +137,16 @@ onBeforeUnmount(() => { sequence++; });
             </li>
           </ul>
         </article>
-      </details>
-      <details class="validation-evidence">
-        <summary>验证依据与记录</summary>
+      </Disclosure>
+      <Disclosure class="validation-evidence" title="验证依据与记录">
         <p v-if="current.engine">验证器 {{ current.engine }}</p>
         <p v-if="current.planHash">方案标识 {{ current.planHash }}</p>
         <pre>{{ JSON.stringify(current, null, 2) }}</pre>
-      </details>
-      <details v-if="manual && saved" class="validation-evidence">
-        <summary>查看制定时的验证</summary>
+      </Disclosure>
+      <Disclosure v-if="manual && saved" class="validation-evidence" title="查看制定时的验证">
         <p>{{ labels[saved.status] }} · {{ formatDateTime(saved.observedAt) }}</p>
         <pre>{{ JSON.stringify(saved, null, 2) }}</pre>
-      </details>
+      </Disclosure>
     </template>
     <p v-else class="validation-note">当前方案尚无独立验证记录。</p>
   </section>
@@ -170,7 +168,6 @@ onBeforeUnmount(() => { sequence++; });
 .validation-steps ul { display: grid; gap: 8px; padding-left: 20px; margin: 12px 0 0; }
 .validation-steps li { overflow-wrap: anywhere; }
 .validation-steps li > span:first-child { margin-right: 12px; }
-.validation-steps summary, .validation-evidence summary { cursor: pointer; font-size: var(--fs-12); color: var(--text-3); padding: 6px 0; }
 .validation-evidence { margin-top: 12px; }
 .validation-evidence p { font-size: var(--fs-12); color: var(--text-3); overflow-wrap: anywhere; }
 .validation-evidence pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-12); }

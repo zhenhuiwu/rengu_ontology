@@ -92,9 +92,11 @@ const crumbs = computed(() => {
           <router-view v-else :key="`${workspaceKey}:${definitionRefresh}`" />
         </div>
       </main>
+      <div v-if="showBuildAssistant" class="app-assistant-dock" :class="{ 'dock-active': app.assistantOpen && !compactWorkbench }">
+        <BuildAssistant :key="workspaceKey" />
+      </div>
     </div>
     <a-drawer :open="route.name !== 'workspaces' && compactWorkbench && navigationDrawer" title="业务导航" width="260" :body-style="{ padding: 0, display: 'flex', minHeight: 0 }" @close="closeWorkbenchNavigation" @after-open-change="afterNavigationChange"><SideNav class="sn-overlay" /></a-drawer>
-    <BuildAssistant v-if="showBuildAssistant" :key="workspaceKey" />
     <DetailDrawer v-if="!app.workspaceLoading && !app.workspaceError" :key="workspaceKey" />
     <ConfirmActionModal v-if="!app.workspaceLoading" :key="workspaceKey" />
   </div>
@@ -109,4 +111,23 @@ const crumbs = computed(() => {
 .page-body { flex: 1; min-height: 0; min-width: 0; padding: var(--gap); display: flex; flex-direction: column; }
 .navigation-toggle { width:28px;height:28px;padding:0;color:var(--text-3); }
 .sn-overlay { width:100%;border:0; }
+.app-assistant-dock { display: contents; }
+@media (min-width: 1100px) {
+  .app-assistant-dock.dock-active { display: flex; flex: none; height: 100%; min-height: 0; }
+  .app-assistant-dock.dock-active :deep(.assistant:not(.maximized)) {
+    position: static;
+    width: 420px;
+    height: 100%;
+    flex: none;
+    z-index: auto;
+    border-left: 1px solid var(--line-subtle, var(--g5));
+  }
+  .app-assistant-dock.dock-active :deep(.assistant:not(.maximized) .assistant-panel) {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
 </style>

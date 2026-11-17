@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { QaConditionCheck } from '@/api/qa';
 import { formatDateTime } from '@/utils/dateTime';
+import Disclosure from '@/components/Disclosure.vue';
 defineProps<{ checks?: QaConditionCheck[] }>();
 const labels: Record<string, string> = {
   true: '已满足',
@@ -17,11 +18,10 @@ const labels: Record<string, string> = {
         {{ labels[check.truth] }}
       </a-tag>
       <p>由本体条件核验器计算 · {{ formatDateTime(check.observedAt) }}</p>
-      <details>
-        <summary>查看核验对象与版本</summary>
+      <Disclosure title="查看核验对象与版本">
         <p>对象：{{ check.objectId }} · 条件版本：{{ check.version }}</p>
         <p>观察记录：{{ check.observationId }}</p>
-      </details>
+      </Disclosure>
     </article>
   </section>
 </template>
@@ -40,14 +40,10 @@ const labels: Record<string, string> = {
 .condition-checks strong {
   margin-right: 12px;
 }
-.condition-checks p,
-.condition-checks summary {
+.condition-checks p {
   font-size: var(--fs-12);
   color: var(--text-3);
   margin: 8px 0;
   overflow-wrap: anywhere;
-}
-.condition-checks summary {
-  cursor: pointer;
 }
 </style>

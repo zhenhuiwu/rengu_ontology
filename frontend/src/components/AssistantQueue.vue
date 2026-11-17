@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { DeleteOutlined, EditOutlined, LoadingOutlined } from '@ant-design/icons-vue';
 import type { QueuedMessage } from '@/api/assistantQueue';
 import { assistantProgress, changeQueuedMessage } from '@/api/assistantQueue';
+import Disclosure from '@/components/Disclosure.vue';
 const props = defineProps<{ items: QueuedMessage[]; error?: string; uncertain?: boolean; disabled?: boolean; more?: boolean }>();
 const emit = defineEmits<{ change: [item: QueuedMessage, operation: 'edit' | 'cancel' | 'retry', message?: string]; updated: []; recover: []; retry: []; more: [] }>();
 const waiting = computed(() => props.items.filter(item => item.editable || item.state === 'failed'));
@@ -54,14 +55,15 @@ async function save() {
 </script>
 <template>
   <section v-if="items.length || error || uncertain" class="assistant-queue" aria-label="处理过程与消息队列">
-    <details v-if="shown" :key="shown.id" :open="!!current">
-      <summary><LoadingOutlined v-if="current?.state === 'running'" spin /> {{ current ? '正在处理' : '处理过程' }}<span :title="shown.message">{{ shown.message }}</span></summary>
+    <Disclosure v-if="shown" :key="shown.id" :default-open="!!current">
+      <template #title><LoadingOutlined v-if="current?.state === 'running'" spin /> {{ current ? '正在处理' : '处理过程' }}</template>
+      <template #extra><span class="queued-summary-msg" :title="shown.message">{{ shown.message }}</span></template>
       <p class="queued-message">{{ shown.message }}</p>
       <ol><li v-for="event in shown.progress?.slice(-4)" :key="event.id">{{ event.label }}</li></ol>
       <a-button type="link" size="small" @click="readProgress(shown)">完整过程</a-button>
       <p v-if="current?.error" role="status">{{ current.error }}</p>
-    </details>
-    <details v-if="waiting.length" open><summary>待处理 {{ waiting.length }}</summary>
+    </Disclosure>
+    <Disclosure v-if="waiting.length" default-open :title="`待处理 ${waiting.length}`">
       <div v-for="item in visibleWaiting" :key="item.id" class="queued-row">
         <span :title="item.message">{{ item.message }}</span>
         <a-button v-if="item.editable" type="text" size="small" aria-label="编辑排队消息" :disabled="disabled" @click="edit(item)"><EditOutlined /></a-button>
@@ -70,8 +72,11 @@ async function save() {
         <p v-if="item.error">{{ item.error }}</p>
       </div>
       <a-pagination v-if="waiting.length > 3" v-model:current="page" :total="waiting.length" :page-size="3" simple size="small" />
-    </details>
-    <details v-if="earlier.length" :open="historyOpen"><summary>此前的处理过程</summary><div v-for="item in visibleHistory" :key="item.id" class="queued-row"><span :title="item.message">{{ item.message }}</span><a-button type="link" size="small" @click="readProgress(item)">查看</a-button></div><a-pagination v-if="earlier.length > 3" v-model:current="historyPage" :total="earlier.length" :page-size="3" simple size="small" /></details>
+    </Disclosure>
+    <Disclosure v-if="earlier.length" v-model:open="historyOpen" title="此前的处理过程">
+      <div v-for="item in visibleHistory" :key="item.id" class="queued-row"><span :title="item.message">{{ item.message }}</span><a-button type="link" size="small" @click="readProgress(item)">查看</a-button></div>
+      <a-pagination v-if="earlier.length > 3" v-model:current="historyPage" :total="earlier.length" :page-size="3" simple size="small" />
+    </Disclosure>
     <p v-if="error" role="alert">{{ error }}</p>
     <a-space v-if="uncertain"><a-button size="small" @click="emit('recover')">核对原消息</a-button><a-button size="small" @click="emit('retry')">重试原提交</a-button></a-space>
     <a-button v-if="more" type="link" size="small" @click="historyOpen = true; emit('more')">更早的处理记录</a-button>
@@ -88,8 +93,8 @@ async function save() {
 </template>
 <style scoped>
 .assistant-queue{font-size:var(--font-caption,12px);color:var(--text-3);padding:8px 0;min-width:0}
-summary{display:flex;align-items:center;gap:8px;cursor:pointer;min-width:0;line-height:24px}
-summary span,.queued-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.queued-summary-msg,.queued-row>span{display:inline-block;max-width:180px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.queued-row>span{max-width:none;flex:1}
 ol{margin:8px 0;padding-left:22px;line-height:1.8}.queued-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;padding:3px 0}.queued-row p{flex-basis:100%;margin:0;color:var(--error)}p{margin:5px 0;overflow-wrap:anywhere}
 .queued-message{white-space:pre-wrap;color:var(--text-2);line-height:1.7}
 </style>

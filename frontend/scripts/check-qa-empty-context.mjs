@@ -120,7 +120,7 @@ assert.equal(output.isSupersededAction(revision), false);
 output.suggestAction(revision); assert.equal(emitted[0][2], 'A2');
 detail.value.turns.pop(); oldAction.answer.action.supersededBy = 'A2';
 assert.equal(output.isSupersededAction(oldAction), true, 'persisted supersession remains effective without the new card loaded');
-const previewTemplate = descriptor.template.content.match(/<details v-if="live"[\s\S]*?<\/details>/)[0];
+const previewTemplate = descriptor.template.content.match(/<Disclosure v-if="live"[\s\S]*?<\/Disclosure>/)[0];
 const previewCompiled = compileTemplate({ source: previewTemplate, filename, id: `${filename}-action-preview` });
 assert.equal(previewCompiled.errors.length, 0);
 const previewRender = {};
@@ -128,10 +128,11 @@ runInNewContext(ts.transpileModule(previewCompiled.code, { compilerOptions: { mo
 for (const amount of [40, 35, 30]) {
   const t = { answer: { action: { stage: { objKind: 'PltPlatform', objId: 'TARGET-1' }, params: { amount, nested: { unit: 'km' } } } } };
   const app = vue.createSSRApp({ setup: () => ({ t, live: true, parameterText: output.parameterText }), render: previewRender.render });
+  app.component('Disclosure', { props: ['title', 'open', 'defaultOpen'], template: '<section :data-open="String(!!(open ?? defaultOpen))"><span>{{ title }}</span><div><slot /></div></section>' });
   const markup = await renderToString(app);
-  assert.ok(markup.includes('<summary>查看目标和参数</summary>') && markup.includes('PltPlatform') && markup.includes('TARGET-1'));
+  assert.ok(markup.includes('查看目标和参数') && markup.includes('PltPlatform') && markup.includes('TARGET-1'));
   assert.ok(markup.includes(`<dd>${amount}</dd>`) && markup.includes('km'));
-  assert.ok(!markup.includes(' open'), 'the read-only preview starts collapsed');
+  assert.ok(markup.includes('data-open="false"'), 'the read-only preview starts collapsed');
 }
 assert.equal(emitted.length, 1, 'rendering previews never stages or emits a suggestion');
 console.log('QA per-turn scope snapshots, default range, raw clarification and historical selection fences passed; provider calls: 0.');

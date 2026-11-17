@@ -20,6 +20,7 @@ import QaQuerySources from './QaQuerySources.vue';
 import QaConditionChecks from './QaConditionChecks.vue';
 import QaReplyText from './QaReplyText.vue';
 import ActionReviewPanel from '@/pages/ops/ActionReview.vue';
+import Disclosure from '@/components/Disclosure.vue';
 import type { QaDynamicAnswer, QaSessionDetail } from '@/api/qa';
 import type { QaRealTurn, QaChainAnswer, QaClarifyAnswer, QaActionAnswer, QaAlertRef, QaActionSuggest, QaActionRun } from '@/api/qa';
 import { actionDispatching, actionPhaseText, canQueryReceipt, localEffectsPending, localEffectsText } from '@/pages/ops/localEffects';
@@ -172,7 +173,7 @@ const chainMeta = (turn: ChainTurn) => {
 };
 type ClarifyTurn = Extract<QaRealTurn, { answer: QaClarifyAnswer }>;
 const canClarify = (t: QaRealTurn) => !readonly.value && !sending.value && !loading.value && !creating.value && !updatingScope.value && !needsSync.value && TURNS.value[TURNS.value.length - 1]?.id === t.id;
-function onClarify(t: QaRealTurn, label: string) { if (canClarify(t) && t.kind === 'answer' && t.answer.card === 'clarify') send(label); }
+function onClarify(t: QaRealTurn, label: unknown) { if (canClarify(t) && t.kind === 'answer' && t.answer.card === 'clarify') send(String(label ?? '')); }
 function chosenOf(t: QaRealTurn): string | null {
   if (t.kind !== 'answer' || t.answer.card !== 'clarify') return null;
   const ct = t as ClarifyTurn;
@@ -246,13 +247,12 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
         <span v-else-if="live && !t.answer.action.runId && t.answer.action.stageVersion !== 1" class="t-12 c-3">历史动作卡无法确认是否已执行，请重新提问后发起。</span>
         <a-tooltip v-else-if="t.answer.action.canStage !== false && (!actionRuns[t.id] || actionRuns[t.id].status === '待确认')" :title="reason || (operationReadOnly ? operationReason : '') || actionIssues[t.id] || actionRuns[t.id]?.can?.reasons?.confirm || (t.answer.action.dryRun.passed === false ? '动作校验未通过，请核对条件后重新提问' : '在当前页面确认目标和参数后执行')"><a-button size="small" :disabled="readonly || operationReadOnly || actionBusy || !!actionIssues[t.id] || actionRuns[t.id]?.can?.confirm === false || (t.answer.action.dryRun.passed === false && (!t.answer.action.runId || !!actionRuns[t.id]))" @click="suggestAction(t)">{{ t.answer.action.runId && !actionRuns[t.id] ? '查看状态' : '确认并执行' }}</a-button></a-tooltip>
         <a-tag v-else-if="t.answer.action.canStage === false">仅建议</a-tag>
-        <details v-if="live" class="qa-action-preview">
-          <summary>查看目标和参数</summary>
+        <Disclosure v-if="live" class="qa-action-preview" title="查看目标和参数">
           <div>目标：{{ t.answer.action.stage.objKind || '—' }} · {{ t.answer.action.stage.objId || '—' }}</div>
           <dl><template v-for="(value, key) in t.answer.action.params" :key="key"><dt>{{ key }}</dt><dd>{{ parameterText(value) }}</dd></template></dl>
-        </details>
+        </Disclosure>
       </div>
-      <details v-if="concise" class="qa-definition-evidence"><summary>查看操作检查</summary><ActionReviewPanel v-bind="t.answer.action.dryRun" /></details>
+      <Disclosure v-if="concise" class="qa-definition-evidence" title="查看操作检查"><ActionReviewPanel v-bind="t.answer.action.dryRun" /></Disclosure>
       <ActionReviewPanel v-else v-bind="t.answer.action.dryRun" />
     </template>
     <template v-else-if="isChain(t)">
@@ -261,9 +261,9 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
         <QaReplyText class="qa-b-txt" :text="t.answer.text" />
         <span v-if="chainMeta(t)" class="t-12 c-3 qa-b-meta">{{ chainMeta(t) }}</span>
       </div>
-      <details v-if="t.answer.definition" class="qa-definition-evidence"><summary>查看定义依据</summary>
+      <Disclosure v-if="t.answer.definition" class="qa-definition-evidence" title="查看定义依据">
         <p v-for="(item, index) in t.answer.table.items" :key="index" class="qa-text">{{ item.c0 }}</p>
-      </details>
+      </Disclosure>
       <QaResultView v-else :id="`qa-result-${t.id}`" :table="t.answer.table" :question="t.question" :session-id="activeId" :turn-id="t.id" :request="chartRequests[t.id]" />
       <QaQuerySources :sources="t.answer.dataSources" :execution="t.answer.queryExecution" /><a-button v-if="nextEvidencePage(t)" size="small" :disabled="readonly" @click="emit('submit', `继续上一项查询的第 ${nextEvidencePage(t)} 页，保留原来的范围、筛选和时间口径。`)">读取下一页数据</a-button>
     </template>
@@ -275,7 +275,7 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
     <template v-else-if="t.kind === 'answer'">
     <div v-if="t.answer.card === 'text'" class="qa-b qa-b-ans"><ApartmentOutlined class="qa-b-av" /><div class="qa-b-txt"><QaReplyText :text="t.answer.text" /><div v-if="t.answer.sourceLabel" class="qa-answer-source">来源：{{ t.answer.sourceLabel }}</div></div></div>
     <QaStoreAnswer v-else-if="t.answer.card === 'store'" :card="t.answer" :turn-id="live ? t.id : undefined" />
-    <QaAnswer v-else-if="t.answer.card !== 'rule'" :card="t.answer" :turn-id="live ? t.id : undefined" :vote="'vote' in t ? t.vote : undefined" :chosen="chosenOf(t)" :clarify-disabled="!canClarify(t)" @suggest="emit('suggest')" @clarify="(l: string) => onClarify(t, l)" />
+    <QaAnswer v-else-if="t.answer.card !== 'rule'" :card="t.answer" :turn-id="live ? t.id : undefined" :vote="'vote' in t ? t.vote : undefined" :chosen="chosenOf(t)" :clarify-disabled="!canClarify(t)" @suggest="emit('suggest')" @clarify="onClarify(t, $event)" />
     </template>
     <div v-else-if="t.kind === 'denied'" class="qa-b">
       <LockOutlined class="c-3" />
@@ -290,7 +290,7 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
     </div>
     <QaQuerySources v-if="t.kind === 'empty'" :sources="t.dataSources" :execution="t.queryExecution" />
     </template>
-    <details v-if="concise && t.kind==='answer' && 'conditionChecks' in t.answer && t.answer.conditionChecks?.length" class="qa-definition-evidence"><summary>查看核验依据</summary><QaConditionChecks :checks="t.answer.conditionChecks" /></details>
+    <Disclosure v-if="concise && t.kind==='answer' && 'conditionChecks' in t.answer && t.answer.conditionChecks?.length" class="qa-definition-evidence" title="查看核验依据"><QaConditionChecks :checks="t.answer.conditionChecks" /></Disclosure>
     <QaConditionChecks v-else-if="!concise && t.kind==='answer' && 'conditionChecks' in t.answer" :checks="t.answer.conditionChecks" />
     <slot name="after-turn" :turn="t" />
     <div v-if="live && hasEngineeringNeeds(t) && author.canBuildOntology && !readonly" class="qa-b">
@@ -328,12 +328,10 @@ watch(chartRequests, async (requests) => { const ids = Object.keys(requests); co
 .qa-b-txt { flex: 1; min-width: 160px; overflow-wrap: anywhere; font-size: var(--font-body, 13px); line-height: 1.7; font-weight: 400; }
 .qa-answer-source { margin-top: 7px; color: var(--text-3); font-size: var(--font-caption, 12px); line-height: 18px; font-weight: 400; }
 .qa-definition-evidence { margin: 0 40px 16px 0; }
-.qa-definition-evidence summary { cursor: pointer; margin-bottom: 8px; }
 .qa-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .qa-action { flex-wrap: wrap; }
 .qa-action-issue { flex-basis: 100%; overflow-wrap: anywhere; }
-.qa-action-preview { flex-basis: 100%; overflow-wrap: anywhere; }
-.qa-action-preview summary { cursor: pointer; color: var(--g8); }
+.qa-action-preview { flex-basis: 100%; overflow-wrap: anywhere; border-top: 0; }
 .qa-action-preview dl { display: grid; grid-template-columns: minmax(80px, 160px) minmax(0, 1fr); gap: 4px 12px; margin: 6px 0 0; }
 .qa-action-preview dt { color: var(--g8); }
 .qa-action-preview dd { margin: 0; white-space: pre-wrap; }

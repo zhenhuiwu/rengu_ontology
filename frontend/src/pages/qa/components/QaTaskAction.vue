@@ -4,6 +4,7 @@ import type { ReadTask, TaskConfirmation } from '@/api/qaTasks';
 import { currentApiContext } from '@/api/http';
 import { useConfirmStore } from '@/stores/confirm';
 import ActionReview from '@/pages/ops/ActionReview.vue';
+import Disclosure from '@/components/Disclosure.vue';
 import { declaredEditText, reviewFields } from '@/pages/ops/actionReview';
 import { actionPhaseText, localEffectsText } from '@/pages/ops/localEffects';
 
@@ -65,7 +66,7 @@ async function requestConfirmation() {
       <h3>{{ !task.pendingAction ? '建议，未执行' : task.readOnlyConstraint ? '操作建议 · 当前只读' : '待你确认' }}</h3><p>{{ proposal.action?.name || proposal.input.actionType }} · {{ proposal.input.objKind }} / {{ proposal.input.objId }}</p>
       <p class="c-2">{{ proposal.reason }}</p><dl><dt>动作版本</dt><dd>{{ proposal.input.expectedTypeVersion }}</dd><dt>参数</dt><dd><pre>{{ show(proposal.input.params) }}</pre></dd><dt>依据步骤</dt><dd>{{ proposal.evidenceStepIds.join('、') }}</dd><dt>核验目标</dt><dd>{{ proposal.verification.objectType }} / {{ proposal.verification.objectId }}<p v-for="condition in proposal.verification.conditions" :key="condition.field">{{ condition.field }} = {{ JSON.stringify(condition.equals) }}</p></dd></dl>
       <div v-if="declaredEffects.length"><strong>定义声明的影响</strong><p v-for="(item, index) in declaredEffects" :key="index">{{ declaredEditText(item) }}</p></div>
-      <details v-if="proposal.action?.conds?.length"><summary>查看提交条件，确认后仍按当前状态复核</summary><p v-for="(condition, index) in proposal.action.conds" :key="index">{{ condition.name }}：{{ condition.expr }}</p></details>
+      <Disclosure v-if="proposal.action?.conds?.length" title="查看提交条件，确认后仍按当前状态复核"><p v-for="(condition, index) in proposal.action.conds" :key="index">{{ condition.name }}：{{ condition.expr }}</p></Disclosure>
       <ActionReview v-bind="proposal.action || {}" />
       <a-alert v-if="blocked && (!paused || task.evidenceUnavailable)" type="warning" :message="blocked" show-icon />
       <a-button v-if="task.pendingAction && task.state === 'waiting_confirmation'" type="primary" :disabled="disabled || !!blocked || confirming" @click="requestConfirmation">核对并确认操作</a-button>
@@ -78,7 +79,7 @@ async function requestConfirmation() {
       <p v-if="run && localEffectsText(run)" class="c-2">{{ localEffectsText(run) }}</p>
       <ActionReview v-bind="task.actionRun.receipt || {}" />
     </template>
-    <div v-if="task.actionRun?.runId || task.verificationOutcome" class="task-verification"><strong>{{ verificationText }}</strong><p v-if="task.verificationOutcome?.message">{{ task.verificationOutcome.message }}</p><details v-if="task.verificationOutcome"><summary>查看效果核验证据</summary><pre>{{ show(task.verificationOutcome) }}</pre></details></div>
+    <div v-if="task.actionRun?.runId || task.verificationOutcome" class="task-verification"><strong>{{ verificationText }}</strong><p v-if="task.verificationOutcome?.message">{{ task.verificationOutcome.message }}</p><Disclosure v-if="task.verificationOutcome" title="查看效果核验证据"><pre>{{ show(task.verificationOutcome) }}</pre></Disclosure></div>
   </section>
 </template>
 

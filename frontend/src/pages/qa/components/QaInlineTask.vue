@@ -4,6 +4,7 @@ import type { ReadTask, ReadTaskResult, TaskCandidateChoice, TaskConfirmation } 
 import QaTaskAction from './QaTaskAction.vue';
 import QaGoalAcceptance from './QaGoalAcceptance.vue';
 import QaQuerySources from './QaQuerySources.vue';
+import Disclosure from '@/components/Disclosure.vue';
 import type { QaQuerySource } from '@/api/qa';
 import { formatDateTime } from '@/utils/dateTime';
 const props = defineProps<{ task: ReadTask; disabled: boolean; paused: boolean; submittedMessageIds?: string[] }>();
@@ -84,18 +85,22 @@ const show = (value: unknown) => JSON.stringify(value, null, 2);
       <div v-if="metrics.length" class="task-measures"><span class="task-eyebrow">最近一次关系核查 · 当前读取范围</span><dl><div v-for="metric in metrics" :key="metric.key"><dt>{{ metric.label }}</dt><dd>{{ metric.value.toLocaleString() }}</dd></div></dl></div>
       <h3>结论与说明</h3><p v-for="(paragraph, index) in conclusionParagraphs" :key="index" class="preserve-text">{{ paragraph }}</p>
       <aside v-if="sourceWarnings.length" class="task-boundaries" aria-label="数据边界"><strong>数据边界</strong><p v-for="warning in sourceWarnings" :key="warning">{{ warning }}</p></aside>
-      <details class="task-conclusion-detail"><summary>查看结论依据与未解决项</summary><pre>{{ show(task.conclusion) }}</pre></details>
+      <Disclosure class="task-conclusion-detail" title="查看结论依据与未解决项"><pre>{{ show(task.conclusion) }}</pre></Disclosure>
     </section>
     <p v-if="task.state === 'paused' || task.state === 'cancelled'" class="t-12 c-2">已停止后续步骤派发；已发出的操作仍按原运行查询回执。</p>
-    <details class="task-details"><summary>运行详情与证据</summary>
+    <Disclosure class="task-details" title="运行详情与证据">
       <p class="task-original-goal"><strong>原始目标</strong>{{ task.goal }}</p>
       <p class="t-12 c-2">{{ task.id }} · 目标修订 {{ task.goalRevision ?? 1 }} · 当前已捕获数据，具体时点以来源证据为准。</p>
       <p class="t-12 c-2">对象读取 {{ task.budget.used }}/{{ task.budget.limit }}<template v-if="task.budget.modelLimit != null"> · 模型 {{ task.budget.modelUsed }}/{{ task.budget.modelLimit }} · 工具 {{ task.budget.toolUsed }}/{{ task.budget.toolLimit }}</template><template v-if="task.budget.expiresAt"> · 有效至 {{ formatDateTime(task.budget.expiresAt) }}</template>。恢复和修订继续累计。</p>
       <p v-if="task.error" class="t-12 c-2">{{ task.error.code }}：{{ task.error.message }}</p>
-      <details v-for="(step, index) in task.steps" :key="step.id" class="task-step"><summary><span class="task-step-number">{{ index + 1 }}</span><strong>{{ stepName(step) }}</strong><span class="task-step-state">{{ step.state === 'completed' ? '已完成' : labels[step.state] || step.state }}</span></summary><div class="task-step-body"><p class="t-12 c-3">尝试 {{ step.attempts }}<template v-if="step.goalRevision != null"> · 修订 {{ step.goalRevision }}</template></p><p v-if="step.errorMessage" class="c-error">{{ step.errorMessage }}</p><template v-if="step.result && !task.evidenceUnavailable"><QaQuerySources :sources="sources(step.result)" /><p v-for="finding in step.result.findings" :key="finding.code" :class="finding.severity === 'error' ? 'c-warning' : 'c-2'">{{ finding.message }}<template v-if="finding.count != null">（{{ finding.count }}）</template></p><a-alert v-for="warning in step.result.warnings" :key="warning.code" type="warning" :message="warning.message" show-icon /><details v-if="step.operation !== 'plan' && Object.keys(evidence(step.result)).length"><summary>读取结果与依据</summary><pre>{{ show(evidence(step.result)) }}</pre></details></template></div></details>
-      <details v-if="history.length && !task.evidenceUnavailable"><summary>本任务过程记录</summary><article v-for="item in history" :key="item.id" class="task-record"><span class="t-12 c-3">{{ item.role === 'user' ? '你' : '助手' }} · 修订 {{ item.goalRevision }} · {{ formatDateTime(item.at) }}</span><p class="preserve-text">{{ item.text }}</p></article></details>
-      <details v-if="task.revisions?.length"><summary>目标修订历史</summary><article v-for="item in task.revisions" :key="item.revision" class="task-record"><span class="t-12 c-3">修订 {{ item.revision }} · {{ formatDateTime(item.at) }}</span><p class="preserve-text">{{ item.goal }}</p></article></details>
-    </details>
+      <Disclosure v-for="(step, index) in task.steps" :key="step.id" class="task-step">
+        <template #title><span class="task-step-number">{{ index + 1 }}</span><strong>{{ stepName(step) }}</strong></template>
+        <template #extra><span class="task-step-state">{{ step.state === 'completed' ? '已完成' : labels[step.state] || step.state }}</span></template>
+        <div class="task-step-body"><p class="t-12 c-3">尝试 {{ step.attempts }}<template v-if="step.goalRevision != null"> · 修订 {{ step.goalRevision }}</template></p><p v-if="step.errorMessage" class="c-error">{{ step.errorMessage }}</p><template v-if="step.result && !task.evidenceUnavailable"><QaQuerySources :sources="sources(step.result)" /><p v-for="finding in step.result.findings" :key="finding.code" :class="finding.severity === 'error' ? 'c-warning' : 'c-2'">{{ finding.message }}<template v-if="finding.count != null">（{{ finding.count }}）</template></p><a-alert v-for="warning in step.result.warnings" :key="warning.code" type="warning" :message="warning.message" show-icon /><Disclosure v-if="step.operation !== 'plan' && Object.keys(evidence(step.result)).length" title="读取结果与依据"><pre>{{ show(evidence(step.result)) }}</pre></Disclosure></template></div>
+      </Disclosure>
+      <Disclosure v-if="history.length && !task.evidenceUnavailable" title="本任务过程记录"><article v-for="item in history" :key="item.id" class="task-record"><span class="t-12 c-3">{{ item.role === 'user' ? '你' : '助手' }} · 修订 {{ item.goalRevision }} · {{ formatDateTime(item.at) }}</span><p class="preserve-text">{{ item.text }}</p></article></Disclosure>
+      <Disclosure v-if="task.revisions?.length" title="目标修订历史"><article v-for="item in task.revisions" :key="item.revision" class="task-record"><span class="t-12 c-3">修订 {{ item.revision }} · {{ formatDateTime(item.at) }}</span><p class="preserve-text">{{ item.goal }}</p></article></Disclosure>
+    </Disclosure>
   </section>
 </template>
 <style scoped>
@@ -120,18 +125,13 @@ const show = (value: unknown) => JSON.stringify(value, null, 2);
 .task-original-goal { font-size: 13px; line-height: 1.7; color: var(--text-2); }
 .task-original-goal strong { display: block; margin-bottom: 4px; }
 .task-step { border-bottom: var(--border); }
-.task-step > summary { display: flex; align-items: center; gap: 12px; padding: 14px 0; list-style: none; }
-.task-step > summary::-webkit-details-marker { display: none; }
-.task-step > summary::after { content: '+'; font-size: 18px; width: 16px; text-align: center; }
-.task-step[open] > summary::after { content: '−'; }
-.task-step-number { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--g3); color: var(--text-3); font-size: 12px; }
-.task-step > summary strong { font-size: 13px; font-weight: 500; flex: 1; min-width: 0; }
-.task-step-state { font-size: 12px; flex: none; color: var(--text-3); }
-.task-step-body { display: grid; gap: 12px; padding: 0 0 16px 36px; }
+.task-step :deep(.dc-head) { padding: 8px 0; }
+.task-step-number { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--g3); color: var(--text-3); font-size: 12px; margin-right: 8px; }
+.task-step strong { font-size: 13px; font-weight: 500; }
+.task-step-state { font-size: 12px; color: var(--text-3); }
+.task-step-body { display: grid; gap: 12px; padding: 0 0 12px; }
 .task-record { padding: 12px 0; }
 .task-record .preserve-text { font-size: 13px; }
-details > summary { cursor: pointer; color: var(--text-2); font-size: 13px; line-height: 24px; }
-summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: 2px; }
 pre { margin: 12px 0; padding: 16px; background: var(--g3); border-radius: 6px; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 700px) { .task-report-heading { flex-wrap: wrap; }.task-measures dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }.task-step-body { padding-left: 0; } }
 </style>

@@ -1,19 +1,27 @@
 <script setup lang="ts">
-/** 折叠区，替代原生 <details>。默认收起，标题右侧可放补充信息。 */
+/** 折叠区，替代原生 <details>。默认收起，支持 title/defaultOpen/v-model:open 及 #title/#extra 插槽。 */
+import { computed, ref, watch } from 'vue';
 import { RightOutlined } from '@ant-design/icons-vue';
 
-defineProps<{ title: string }>();
-const open = defineModel<boolean>('open', { default: false });
+const props = defineProps<{ title?: string; defaultOpen?: boolean }>();
+const modelOpen = defineModel<boolean | undefined>('open', { default: undefined });
+const innerOpen = ref(Boolean(props.defaultOpen));
+watch(() => props.defaultOpen, v => { if (v !== undefined) innerOpen.value = v; });
+const isOpen = computed(() => (modelOpen.value !== undefined ? modelOpen.value : innerOpen.value));
+function toggle() {
+  if (modelOpen.value !== undefined) modelOpen.value = !modelOpen.value;
+  else innerOpen.value = !innerOpen.value;
+}
 </script>
 
 <template>
-  <section class="dc" :class="{ open }">
-    <button type="button" class="dc-head" :aria-expanded="open" @click="open = !open">
+  <section class="dc" :class="{ open: isOpen }">
+    <button type="button" class="dc-head" :aria-expanded="isOpen" @click="toggle">
       <RightOutlined class="dc-chevron" aria-hidden="true" />
-      <span class="dc-title">{{ title }}</span>
-      <span class="dc-extra"><slot name="extra" /></span>
+      <span class="dc-title"><slot name="title">{{ title }}</slot></span>
+      <span v-if="$slots.extra" class="dc-extra"><slot name="extra" /></span>
     </button>
-    <div v-if="open" class="dc-body"><slot /></div>
+    <div v-if="isOpen" class="dc-body"><slot /></div>
   </section>
 </template>
 

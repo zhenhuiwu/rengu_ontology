@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import * as goals from '@/api/goals';
 import type { ReadTask } from '@/api/qaTasks';
 import { formatDateTime } from '@/utils/dateTime';
+import Disclosure from '@/components/Disclosure.vue';
 
 const props = defineProps<{ task: ReadTask }>();
 const snapshot = ref<goals.WorldState | null>(null);
@@ -111,8 +112,7 @@ onBeforeUnmount(() => { epoch++; });
       <p class="muted">{{ current.meaning }}</p>
     </template>
     <p v-else class="muted">尚无独立状态观测。未知信息不会被当作目标已满足。</p>
-    <details v-if="steps.length">
-      <summary>检查操作条件与预计变化</summary>
+    <Disclosure v-if="steps.length" class="gw-disclosure" title="检查操作条件与预计变化">
       <a-space wrap>
         <a-button v-for="step in steps" :key="step.id" :disabled="busy" @click="refresh(step.id)">{{ step.name }}</a-button>
       </a-space>
@@ -126,7 +126,7 @@ onBeforeUnmount(() => { epoch++; });
           <li v-for="(item, index) in inspection.unmodelledEffects" :key="`unknown-${index}`">无法推演：{{ item.reason }}</li>
         </ul>
       </template>
-    </details>
+    </Disclosure>
   </section>
 </template>
 
@@ -139,8 +139,7 @@ onBeforeUnmount(() => { epoch++; });
 .facts { list-style: none; padding: 0; display: grid; gap: 12px; }
 .facts li { display: flex; align-items: flex-start; gap: 8px; }
 .facts strong { font-weight: 500; }
-.goal-world details { margin-top: 12px; }
-.goal-world summary { cursor: pointer; margin-bottom: 10px; }
+.gw-disclosure { margin-top: 12px; }
 .goal-world ul { overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   .goal-world header { display: block; }

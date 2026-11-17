@@ -692,14 +692,15 @@ inlineProps.task = blockedTask;
 const taskErrorApp = renderer.createApp({ setup: () => ({ ...inlineExports, task: vue.computed(() => inlineProps.task), disabled: false, paused: false, emit() {}, formatDateTime: String }), render: taskErrorRender.render });
 taskErrorApp.component('a-alert', { props: ['message'], render() { return vue.h('div', this.message); } });
 for (const name of ['a-tag', 'a-space', 'a-button', 'QaTaskAction', 'QaQuerySources', 'QaGoalAcceptance']) taskErrorApp.component(name, { render() { return vue.h('div', this.$slots.default?.()); } });
+taskErrorApp.component('Disclosure', { inheritAttrs: false, props: ['title', 'open', 'defaultOpen'], render() { return vue.h('div', { class: [this.$attrs.class, 'disclosure-stub'].filter(Boolean).join(' '), open: !!(this.open ?? this.defaultOpen) }, this.$slots.default?.()); } });
 const taskErrorHost = { children: [] }; taskErrorApp.mount(taskErrorHost);
-const visibleText = node => node.tag === 'details' ? '' : (node.text ?? '') + (node.children?.map(visibleText).join('') ?? '');
+const visibleText = node => String(node.props?.class ?? '').includes('disclosure-stub') ? '' : (node.text ?? '') + (node.children?.map(visibleText).join('') ?? '');
 for (const code of ['QA_TASK_DECISION_REPEATED', 'QA_TASK_NO_PROGRESS']) {
   inlineProps.task.error = { code, message: code === 'QA_TASK_NO_PROGRESS' ? '需要用户进一步补充条件' : '请依据已有观测选择未完成下一步，禁止重复读取' }; await tick();
   assert.match(visibleText(taskErrorHost), /这次查证没有取得新的证据，已停止重复检查/);
   assert.match(visibleText(taskErrorHost), /原任务预算继续累计/); assert.match(visibleText(taskErrorHost), /受阻/);
   assert.doesNotMatch(visibleText(taskErrorHost), /请依据已有观测|需要用户进一步补充条件|结论已交付/);
-  const details = find(taskErrorHost, node => node.tag === 'details' && node.props.class === 'task-details');
+  const details = find(taskErrorHost, node => String(node.props?.class ?? '').includes('task-details'));
   assert.notEqual(details.props.open, true); assert.ok(textOf(details).includes(code));
   assert.ok(textOf(details).includes(inlineProps.task.error.message)); assert.match(textOf(details), /原步骤诊断仍保留/);
   assert.equal(inlineProps.task.state, 'blocked');
