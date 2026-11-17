@@ -99,13 +99,13 @@ const sideArea = vue.ref({ modules: [
 ] });
 const sideAreaKey = vue.ref('build');
 const sidebarApp = vue.reactive({
-  ontologyId: '23', navigationOpenGroups: { use: [], build: [], admin: [] },
+  ontologyId: '23', navigationClosedGroups: { use: [], build: [], admin: [] },
   canPage: () => true,
-  setNavigationOpenGroups(area, keys) { this.navigationOpenGroups[area] = [...keys]; },
+  setNavigationClosedGroups(area, keys) { this.navigationClosedGroups[area] = [...keys]; },
 });
 const selectedPage = vue.ref({ key: 'functions' });
 const sideNavigations = [];
-const sidebar = () => functions('layouts/SideNav.vue', ['items', 'groupKeys', 'openKeys', 'onOpenChange', 'selectedKeys', 'navigate'], {
+const sidebar = () => functions('layouts/SideNav.vue', ['items', 'groupKeys', 'selectedKeys', 'closedKeys', 'openKeys', 'setClosed', 'toggleGroup', 'selectedGroup', 'navigationRows', 'navigate'], {
   computed: vue.computed, app: sidebarApp,
   pv: { canPage: key => visiblePages.has(key) },
   area: sideArea, areaKey: sideAreaKey, currentPage: selectedPage,
@@ -113,48 +113,34 @@ const sidebar = () => functions('layouts/SideNav.vue', ['items', 'groupKeys', 'o
   router: { push: route => sideNavigations.push(route) },
 });
 const desktopSide = sidebar(), drawerSide = sidebar();
-assert.deepEqual(Array.from(desktopSide.openKeys.value), [], 'a routed child keeps all groups initially collapsed');
+assert.deepEqual(Array.from(desktopSide.openKeys.value), ['data', 'ontology-资源', 'ontology-语义'], 'groups start expanded');
 assert.deepEqual(Array.from(desktopSide.items.value, item => item.key), ['data', 'ontology-资源', 'ontology-语义', 'loose']);
-assert.ok(desktopSide.items.value.filter(item => item.children).every(item => item.type !== 'group'), 'parents use expandable submenus');
-desktopSide.onOpenChange(['data', 'ontology-资源', 'unknown']);
-assert.deepEqual(Array.from(drawerSide.openKeys.value), ['data', 'ontology-资源'], 'desktop and drawer share explicit group state');
-drawerSide.onOpenChange(['data']);
-assert.deepEqual(Array.from(desktopSide.openKeys.value), ['data'], 'closing one parent preserves its sibling');
-desktopSide.onOpenChange([]);
-selectedPage.value = { key: 'metrics' };
-assert.deepEqual(Array.from(desktopSide.openKeys.value), [], 'route changes respect a manually closed parent');
-desktopSide.onOpenChange(['data']);
+assert.ok(desktopSide.selectedGroup('ontology-资源'), 'the current page marks its group');
+assert.ok(!desktopSide.selectedGroup('data'));
+desktopSide.toggleGroup('data');
+assert.deepEqual(Array.from(drawerSide.openKeys.value), ['ontology-资源', 'ontology-语义'], 'desktop and drawer share closed groups');
+drawerSide.toggleGroup('data');
+assert.deepEqual(Array.from(desktopSide.openKeys.value), ['data', 'ontology-资源', 'ontology-语义'], 'a closed group reopens');
+desktopSide.toggleGroup('ontology-语义');
 sideAreaKey.value = 'admin';
-assert.deepEqual(Array.from(desktopSide.openKeys.value), [], 'each area starts collapsed');
+assert.deepEqual(Array.from(desktopSide.openKeys.value), ['data', 'ontology-资源', 'ontology-语义'], 'each area keeps its own closed groups');
 sideAreaKey.value = 'build';
-assert.deepEqual(Array.from(desktopSide.openKeys.value), ['data'], 'returning to an area retains the user choice');
-desktopSide.onOpenChange(['ontology-资源']);
+assert.deepEqual(Array.from(desktopSide.openKeys.value), ['data', 'ontology-资源'], 'returning to an area retains the user choice');
 visiblePages.delete('functions');
-assert.deepEqual(Array.from(desktopSide.openKeys.value), [], 'withdrawn groups stay hidden');
+assert.deepEqual(Array.from(desktopSide.openKeys.value), ['data'], 'withdrawn groups stay hidden');
+assert.deepEqual(Array.from(desktopSide.navigationRows.value, row => row.key), ['data', 'connections', 'ontology-语义', 'loose'],
+  'closed groups keep their heading only');
+assert.equal(desktopSide.navigationRows.value.find(row => row.key === 'connections').parent, '数据接入');
+visiblePages.add('functions');
 desktopSide.navigate({ key: 'hidden-source' });
 desktopSide.navigate({ key: 'connections' });
 assert.deepEqual(sideNavigations.map(route => JSON.parse(JSON.stringify(route))), [{ name: 'connections', query: { ontology: '23' } }]);
-assert.match(read('stores/app.ts'), /navigationOpenGroups:\s*\{ use: \[\], build: \[\], admin: \[\] \}/);
+assert.match(read('stores/app.ts'), /navigationClosedGroups:\s*\{ use: \[\], build: \[\], admin: \[\] \}/);
 assert.match(parsed.get('layouts/SideNav.vue').template.content, /:aria-expanded="item.group \? openKeys.includes\(item.key\) : undefined"/);
 assert.match(parsed.get('layouts/SideNav.vue').template.content, /toggleGroup\(item.key\)/);
-assert.match(parsed.get('layouts/SideNav.vue').template.content, /<AppPagination/);
-visiblePages.add('functions');
-desktopSide.onOpenChange(['data', 'ontology-资源']);
-const navPage = vue.ref(1), navPageSize = vue.ref(2);
-const fittedSidebar = functions('layouts/SideNav.vue', ['navigationRows', 'visibleRows', 'toggleGroup'], {
-  computed: vue.computed, items: desktopSide.items, openKeys: desktopSide.openKeys,
-  page: navPage, pageSize: navPageSize, onOpenChange: desktopSide.onOpenChange,
-});
-assert.deepEqual(Array.from(fittedSidebar.visibleRows.value, item => item.key), ['data', 'connections']);
-navPage.value = 2;
-assert.deepEqual(Array.from(fittedSidebar.visibleRows.value, item => item.key), ['ontology-资源', 'functions']);
-assert.equal(fittedSidebar.navigationRows.value.find(item => item.key === 'functions').parent, '资源');
-fittedSidebar.toggleGroup('data');
-assert.deepEqual(Array.from(desktopSide.openKeys.value), ['ontology-资源']);
-assert.ok(fittedSidebar.navigationRows.value.some(item => item.key === 'loose'));
-assert.doesNotMatch(read('layouts/SideNav.vue'), /overflow-y:\s*auto|scrollbar-width/);
+assert.doesNotMatch(parsed.get('layouts/SideNav.vue').template.content, /<AppPagination/, 'navigation is never paginated');
 assert.doesNotMatch(read('layouts/TopBar.vue'), /overflow-x:\s*auto/);
 const layout = parsed.get('layouts/AppLayout.vue').template.content;
 assert.match(layout, /route\.name !== 'workspaces' && compactWorkbench && navigationDrawer/);
 assert.match(layout, /!compactWorkbench && \(!workbench \|\| !navigationCollapsed\)/);
-console.log('Platform shell passed: compact SFCs, contextual search, title hierarchy, controlled collapsed groups and shared narrow-screen navigation.');
+console.log('Platform shell passed: compact SFCs, contextual search, title hierarchy, expanded groups with remembered closed state and shared narrow-screen navigation.');

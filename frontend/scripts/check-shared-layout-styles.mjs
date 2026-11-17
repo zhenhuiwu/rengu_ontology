@@ -25,7 +25,7 @@ for (const [alias, target] of Object.entries(aliases)) {
 }
 const fontAliases = { '--fs-12': '--font-caption', '--fs-14': '--font-body', '--fs-16': '--font-section', '--fs-20': '--font-page' };
 for (const [alias, target] of Object.entries(fontAliases)) assert.equal(light[alias], `var(${target})`);
-for (const [token, value] of Object.entries({ '--font-caption': '12px', '--font-body': '13px', '--font-section': '14px', '--font-page': '18px', '--fs-kpi': '24px', '--control-height': '32px' })) {
+for (const [token, value] of Object.entries({ '--font-caption': '12px', '--font-body': '14px', '--font-section': '16px', '--font-page': '20px', '--fs-kpi': '24px', '--control-height': '28px' })) {
   assert.equal(light[token], value, `${token} keeps the shared type and control scale`);
 }
 assert.equal(declarations(tokens, '.t-14')['font-size'], 'var(--font-body)');

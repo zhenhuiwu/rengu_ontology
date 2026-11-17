@@ -61,7 +61,8 @@ export const useAppStore = defineStore('app', {
       /** 构建助手跨页面保留，切换工作空间时关闭。 */
       assistantOpen: false,
       assistantConversationRequest: null as { id: string; ontologyId: string } | null,
-      navigationOpenGroups: { use: [], build: [], admin: [] } as Record<AreaKey, string[]>,
+      /** 导航分组默认展开；这里只记录用户主动收起的分组。 */
+      navigationClosedGroups: { use: [], build: [], admin: [] } as Record<AreaKey, string[]>,
     };
   },
   getters: {
@@ -83,7 +84,7 @@ export const useAppStore = defineStore('app', {
       this.notificationUnread = 0;
       this.assistantOpen = false;
       this.assistantConversationRequest = null;
-      this.navigationOpenGroups = { use: [], build: [], admin: [] };
+      this.navigationClosedGroups = { use: [], build: [], admin: [] };
       if (workspace) { this.workspaceSelectionSaved = true; try { sessionStorage.setItem(WORKSPACE_KEY, id); } catch { /* private mode */ } }
     },
     clearWorkspace() {
@@ -114,8 +115,8 @@ export const useAppStore = defineStore('app', {
     toggleAssistant() {
       this.assistantOpen = !this.assistantOpen;
     },
-    setNavigationOpenGroups(area: AreaKey, keys: string[]) {
-      this.navigationOpenGroups[area] = [...keys];
+    setNavigationClosedGroups(area: AreaKey, keys: string[]) {
+      this.navigationClosedGroups[area] = [...keys];
     },
   },
 });

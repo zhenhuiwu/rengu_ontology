@@ -1,15 +1,15 @@
 import { computed, ref, watch, type WatchSource } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
-import { useAdaptivePageSize, type AdaptivePageSizeOptions, type PageSizeMode } from './useAdaptivePageSize';
+import { DEFAULT_PAGE_SIZE, useAdaptivePageSize, type AdaptivePageSizeOptions, type PageSizeMode } from './useAdaptivePageSize';
 
 /**
  * 分页状态同步到 URL：?page=&size=（第 1 页、默认条数时不写进 URL）。
- * - 列表默认 10 条/页；defaultSize 保留为该容器无需滚动可容纳的条数。
+ * - 默认每页 20 条，可切换 20 / 50 / 100；defaultSize 保留给旧调用方判断是否需要内部滚动。
  * - filters：筛选条件变化时自动回到第 1 页。
- * - adaptive：按独立分配的容器高度自动计算条数；mode 接公共分页的自动/固定选择。
+ * - adaptive：旧的自适应参数，现在只负责让列表区域内部滚动，条数固定。
  * - prefix：同一页面有多个分页列表时区分参数，例如 prefix: 'u' → ?upage=&usize=。
- * - overflow：用户选了比默认更大的条数时为 true，此时把表格容器加上 .paged-scroll，
- *   让表格主体成为页面唯一的滚动区（表头吸顶），页面本身仍不出现滚动条。
+ * - overflow：当前条数多于 defaultSize 时为 true，此时把表格容器加上 .paged-scroll，
+ *   让表格主体在容器内滚动（表头吸顶）。
  *
  *   const pq = usePagedQuery({ defaultSize: 15, filters: [status, kw] });
  *   const res = computed(() => paginate(rows.value, { page: pq.page.value, size: pq.size.value }));
@@ -56,16 +56,20 @@ export function usePagedQuery(opts: { defaultSize: number; filters?: WatchSource
     set: (v) => setQuery({ [pk]: v > 1 ? v : null }),
   });
   let adaptive: ReturnType<typeof useAdaptivePageSize> | undefined;
-  const replaceSize = (v: number) => setQuery({ [sk]: v === 10 ? null : v, [pk]: null });
+  const replaceSize = (v: number) => setQuery({ [sk]: v === DEFAULT_PAGE_SIZE ? null : v, [pk]: null });
   const size = computed<number>({
-    get: () => num(route.query[sk], 10),
+    get: () => num(route.query[sk], DEFAULT_PAGE_SIZE),
     // 改条数时一并回到第 1 页（同一次 replace，避免两次导航互相覆盖）
     set: (v) => {
       if (adaptive) adaptive.mode.value = v;
       else replaceSize(v);
     },
   });
-  if (opts.adaptive) adaptive = useAdaptivePageSize({ ...opts.adaptive, currentSize: () => size.value, onSizeChange: replaceSize });
+  if (opts.adaptive) {
+    adaptive = useAdaptivePageSize({ ...opts.adaptive, currentSize: () => size.value, onSizeChange: replaceSize });
+    // 地址里已有的条数（例如返回列表时的 50 条/页）作为初始选择。
+    adaptive.mode.value = size.value;
+  }
   const mode = adaptive?.mode ?? ref<PageSizeMode | undefined>();
   if (adaptive) {
     watch(size, (value) => {

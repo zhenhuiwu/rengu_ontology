@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import vm from 'node:vm';
-import { ref, watch, effectScope } from 'vue';
+import { ref, watch, effectScope, nextTick } from 'vue';
 
 const source = await readFile(new URL('../src/composables/useAdaptivePageSize.ts', import.meta.url), 'utf8');
 const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText
@@ -18,30 +18,30 @@ assert.equal(pageSizeForHeight(100, 30, 220), 5);
 assert.equal(pageSizeForHeight(5000, 30), 50);
 assert.equal(pageSizeForHeight(0, 30), 10);
 assert.equal(pageSizeForHeight(900, 0), 10);
-const mounted = [], cleanup = [], pending = [];
-const sandbox = { exports: {}, ResizeObserver: class { observe() {} disconnect() {} },
-  setTimeout: fn => (pending.push(fn), pending.length), clearTimeout() {},
-  require: name => { assert.equal(name, 'vue'); return { ref, watch, onMounted: fn => mounted.push(fn), onUpdated() {}, onBeforeUnmount: fn => cleanup.push(fn) }; } };
+// 固定每页条数（重构计划 1.6）：默认 20，可选 20 / 50 / 100，区域内部滚动。
+const sandbox = { exports: {},
+  require: name => { assert.equal(name, 'vue'); return { ref, watch }; } };
 vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText, sandbox);
+assert.equal(sandbox.exports.DEFAULT_PAGE_SIZE, 20);
+assert.deepEqual([...sandbox.exports.PAGE_SIZE_OPTIONS], [20, 50, 100]);
+const classes = new Set();
 const container = ref(null), scope = effectScope();
-const adaptive = scope.run(() => sandbox.exports.useAdaptivePageSize({ container, rowHeight: 80, rowSelector: '.row', reserve: 48 }));
-assert.equal(adaptive.ready.value, false);
-mounted.forEach(fn => fn()); adaptive.measure();
-assert.equal(adaptive.ready.value, false, 'a hidden/unmounted container is not a measured page');
-container.value = { clientHeight: 800, querySelectorAll: () => [], querySelector: () => null }; adaptive.measure();
-assert.equal(adaptive.ready.value, true); assert.equal(adaptive.size.value, 9);
-adaptive.mode.value = 20; assert.equal(adaptive.size.value, 9, 'fixed rows must fit the allocated viewport');
-container.value.clientHeight = 1200; adaptive.measure();
-assert.equal(adaptive.size.value, 14, 'fixed selection also remeasures when the viewport grows');
-container.value.clientHeight = 200; adaptive.measure();
-assert.equal(adaptive.size.value, 1, 'a short viewport can display fewer than the preferred minimum');
-container.value = {
-  clientHeight: 800,
-  querySelectorAll: () => [0, 1, 2].map(index => ({ getBoundingClientRect: () => ({ top: index * 40, height: 40 }) })),
-  querySelector: () => null,
-};
+const changes = [];
+const adaptive = scope.run(() => sandbox.exports.useAdaptivePageSize({ container, rowHeight: 80, onSizeChange: size => changes.push(size) }));
+assert.equal(adaptive.ready.value, true, 'fixed sizes never wait for measurement');
+assert.equal(adaptive.size.value, 20);
+assert.equal(adaptive.mode.value, 20);
+adaptive.mode.value = 50;
+assert.equal(adaptive.size.value, 50, 'a chosen page size is applied as is');
+assert.deepEqual(changes, [50]);
 adaptive.measure();
-assert.equal(adaptive.size.value, 18, 'real rows replace an oversized pre-render estimate so available rows are filled');
-cleanup.forEach(fn => fn()); container.value.clientHeight = 1200; adaptive.measure();
-assert.equal(adaptive.size.value, 18, 'disposed measurements do not change the selected size'); scope.stop();
-console.log('Adaptive page capacity: OK');
+assert.equal(adaptive.size.value, 50, 'measure keeps the chosen size regardless of height');
+container.value = { classList: { add: name => classes.add(name), remove: name => classes.delete(name) } };
+await nextTick();
+assert.ok(classes.has('page-viewport'), 'the list region scrolls internally');
+scope.stop();
+const capped = effectScope().run(() => sandbox.exports.useAdaptivePageSize({ container: ref(null), rowHeight: 80, max: 10 }));
+assert.equal(capped.size.value, 10, 'max still caps tall card lists');
+capped.mode.value = 100;
+assert.equal(capped.size.value, 10);
+console.log('Fixed page size: OK');

@@ -33,14 +33,14 @@ for (const [key,value] of Object.entries(original.navy)) {
   assert.equal(exports.colors[key], value, `the original navy ${key} is fixed`);
   assert.equal(navy[`--${key === 'brandBg' ? 'brand-bg' : key}`], value);
 }
-assert.equal(root['--font-body'], '13px');
+assert.equal(root['--font-body'], '14px');
 assert.equal(root['--font-caption'], '12px');
 assert.equal(root['--surface-panel'], 'var(--g1)');
 assert.equal(root['--surface-canvas'], 'var(--g3)');
-assert.equal(exports.lightTheme.token.fontSize, 13);
-assert.equal(exports.navyTheme.token.fontSize, 13);
-assert.equal(exports.lightTheme.components.Table.cellFontSizeSM, 13);
-assert.equal(exports.navyTheme.components.Table.cellFontSizeSM, 13);
+assert.equal(exports.lightTheme.token.fontSize, 14);
+assert.equal(exports.navyTheme.token.fontSize, 14);
+assert.equal(exports.lightTheme.components.Table.cellFontSizeSM, 14);
+assert.equal(exports.navyTheme.components.Table.cellFontSizeSM, 14);
 
 for (const file of ['ontology/BusinessConditions', 'qa/components/QaGoalReply', 'qa/components/QaReplyText', 'office/OfficeMaintenance', 'qa/BusinessGoals', 'qa/components/GoalDetail']) {
   const filename = `${file}.vue`;
@@ -56,4 +56,4 @@ for (const tab of ['核验对象','观察记录','条件定义']) assert.ok(cond
 assert.match(conditions, /condition-options scroll-area/);
 for (const control of ["control(selected, 'publish')", "control(selected, 'delete')", 'copyReference', 'nextObjects', 'next']) assert.ok(conditions.includes(control));
 assert.match(read('components/GroupedTabs.vue'), /font-size: var\(--font-body\)/);
-console.log('Platform design passed: exact original palettes, compact typography, shared surfaces, styles and working definition tabs.');
+console.log('Platform design passed: exact original palettes, 14px body typography, shared surfaces, styles and working definition tabs.');

@@ -2,7 +2,7 @@
  * 全站唯一的主题来源。组件里不准手写 font-size / font-weight / 颜色 / 圆角 / 阴影，
  * 一律用这里的 token（antd 组件）或 styles/tokens.css 里的 CSS 变量与工具类（自写元素）。
  *
- * 工作台字号：12 辅助信息 · 13 正文/表格/表单/导航 · 14 区块标题 · 18 页面标题。
+ * 工作台字号：12 时间与角标 · 13 次要信息与按钮 · 14 正文/表格/表单/导航 · 16 区块标题 · 20 页面标题。
  * 常规内容使用400字重，交互标题使用500，必要强调使用600。
  * 颜色：一种品牌蓝 + 灰阶；绿/橙/红只用于状态。海军蓝是整页换肤，不是只换顶栏。
  */
@@ -13,7 +13,7 @@ import type { ThemeConfig } from 'ant-design-vue/es/config-provider/context';
 export const FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif';
 
-export const FONT_SIZES = { aux: 12, body: 13, section: 14, page: 18, kpi: 24 } as const;
+export const FONT_SIZES = { aux: 12, secondary: 13, body: 14, section: 16, page: 20, kpi: 24 } as const;
 export const FONT_WEIGHTS = { regular: 400, strong: 600 } as const;
 
 export type Chrome = 'light' | 'navy';
@@ -88,21 +88,24 @@ const OVERLAY_SHADOW = '0 2px 8px rgba(0, 0, 0, 0.12)';
 
 const typeTokens = {
   fontFamily: FONT_FAMILY,
-  fontSize: 13,
+  fontSize: 14,
   fontSizeSM: 12,
-  fontSizeLG: 14,
-  fontSizeXL: 18,
-  fontSizeHeading1: 18,
-  fontSizeHeading2: 18,
-  fontSizeHeading3: 14,
-  fontSizeHeading4: 14,
-  fontSizeHeading5: 13,
+  fontSizeLG: 16,
+  fontSizeXL: 20,
+  fontSizeHeading1: 20,
+  fontSizeHeading2: 20,
+  fontSizeHeading3: 16,
+  fontSizeHeading4: 16,
+  fontSizeHeading5: 14,
   fontWeightStrong: 600,
-  borderRadius: 6,
-  borderRadiusLG: 8,
+  controlHeight: 28,
+  controlHeightSM: 24,
+  controlHeightLG: 32,
+  borderRadius: 4,
+  borderRadiusLG: 6,
   borderRadiusSM: 4,
   borderRadiusXS: 2,
-  borderRadiusOuter: 8,
+  borderRadiusOuter: 6,
   wireframe: false,
   boxShadow: OVERLAY_SHADOW,
   boxShadowSecondary: OVERLAY_SHADOW,
@@ -112,16 +115,16 @@ const typeTokens = {
 };
 
 const sharedComponents = {
-  Button: { controlHeight: 32, controlHeightSM: 28, defaultShadow: 'none', primaryShadow: 'none', dangerShadow: 'none' } as Record<string, unknown>,
-  Table: { borderRadius: 0, borderRadiusLG: 0, cellFontSize: 13, cellFontSizeSM: 13, cellPaddingBlock: 10, cellPaddingBlockSM: 8, headerBorderRadius: 0 } as Record<string, unknown>,
+  Button: { controlHeight: 28, controlHeightSM: 24, fontSize: 13, paddingContentHorizontal: 10, defaultShadow: 'none', primaryShadow: 'none', dangerShadow: 'none' } as Record<string, unknown>,
+  Table: { borderRadius: 0, borderRadiusLG: 0, cellFontSize: 14, cellFontSizeSM: 14, cellPaddingBlock: 10, cellPaddingBlockSM: 8, headerBorderRadius: 0 } as Record<string, unknown>,
   Card: { boxShadowTertiary: 'none' } as Record<string, unknown>,
   Tag: { fontSizeSM: 12 } as Record<string, unknown>,
   Avatar: { textFontSize: 14, textFontSizeSM: 14, textFontSizeLG: 16 } as Record<string, unknown>,
-  Form: { labelFontSize: 12, itemMarginBottom: 16, verticalLabelPadding: '0 0 6px' } as Record<string, unknown>,
-  Input: { controlHeight: 32, paddingBlock: 5 } as Record<string, unknown>,
-  Select: { controlHeight: 32, optionFontSize: 13, optionHeight: 32 } as Record<string, unknown>,
-  Tabs: { titleFontSize: 13, titleFontSizeSM: 13, horizontalItemPadding: '10px 0', horizontalItemGutter: 24 } as Record<string, unknown>,
-  Pagination: { itemSize: 28, itemSizeSM: 24, fontSize: 12 } as Record<string, unknown>,
+  Form: { labelFontSize: 13, itemMarginBottom: 16, verticalLabelPadding: '0 0 6px' } as Record<string, unknown>,
+  Input: { controlHeight: 28 } as Record<string, unknown>,
+  Select: { controlHeight: 28, optionFontSize: 14, optionHeight: 32 } as Record<string, unknown>,
+  Tabs: { titleFontSize: 14, titleFontSizeSM: 14, horizontalItemPadding: '10px 0', horizontalItemGutter: 24 } as Record<string, unknown>,
+  Pagination: { itemSize: 28, itemSizeSM: 24, fontSize: 13 } as Record<string, unknown>,
 };
 
 export const lightTheme: ThemeConfig = {

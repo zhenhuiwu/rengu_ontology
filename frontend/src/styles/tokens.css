@@ -33,14 +33,15 @@
   --fw-regular: 400;
   --fw-strong: 600;
 
-  --font-body: 13px;
+  --font-body: 14px;
   --font-caption: 12px;
-  --font-section: 14px;
-  --font-page: 18px;
+  --font-secondary: 13px;
+  --font-section: 16px;
+  --font-page: 20px;
   --line-caption: 18px;
-  --line-body: 20px;
-  --line-section: 22px;
-  --line-page: 26px;
+  --line-body: 22px;
+  --line-section: 24px;
+  --line-page: 28px;
   --surface-canvas: var(--g3);
   --surface-panel: var(--g1);
   --surface-subtle: var(--g2);
@@ -56,7 +57,7 @@
   --detail-body-padding: var(--space-4) var(--detail-inline-padding);
   --list-width: 264px;
   --list-row-padding: 8px 10px 8px 12px;
-  --control-height: 32px;
+  --control-height: 28px;
 
   --radius: 6px;
   --border: 1px solid var(--g5);
@@ -142,10 +143,18 @@ h1, h2, h3, h4, h5, h6 { margin: 0; font-weight: var(--fw-strong); }
 /* 分页表格容器固定加 .paged-scroll：放得下时不滚动；条数多于一屏或顶部出现横幅时，它是页面唯一滚动区，表头吸顶 */
 .paged-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .paged-scroll .ant-table-thead > tr > th { position: sticky; top: 0; z-index: 2; }
+/* 固定每页条数的列表区域（useAdaptivePageSize 自动加上）：在分配到的高度内滚动，表头吸顶。 */
+.page-viewport { min-height: 0; min-width: 0; overflow: auto; }
+.page-viewport .ant-table-thead > tr > th { position: sticky; top: 0; z-index: 2; }
 
 /* 表格容器跟随页面宽度，列宽、布局与横向滚动由各表格配置控制。 */
 .ant-table-wrapper { max-width: 100%; min-width: 0; }
 .ant-table-cell { overflow: hidden; }
+
+/* 单行输入与按钮同为 28px（antd 按字号计算的内边距最小为 3px，会多出 2px）。多行文本框不受影响。 */
+input.ant-input:not(.ant-input-sm):not(.ant-input-lg),
+.ant-input-affix-wrapper:not(.ant-input-affix-wrapper-sm):not(.ant-input-affix-wrapper-lg),
+.ant-picker:not(.ant-picker-small):not(.ant-picker-large) { padding-top: 2px; padding-bottom: 2px; }
 
 /* 嵌套单选输入的焦点显示在按钮外框，兼容 Chrome 102。 */
 .ant-radio-button-wrapper:not(.ant-radio-button-wrapper-disabled):focus-within {
