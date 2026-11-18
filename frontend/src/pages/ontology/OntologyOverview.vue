@@ -369,7 +369,7 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
 .oo-pill { height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-2); font: inherit; font-size: var(--font-caption); cursor: pointer; }
 .oo-pill.sm { height: 24px; padding: 0 8px; }
 .oo-pill:hover { color: var(--text-1); background: var(--surface-subtle); }
-.oo-pill.on { color: var(--brand); background: var(--brand-bg); border-color: color-mix(in srgb, var(--brand) 30%, transparent); font-weight: 500; }
+.oo-pill.on { color: var(--brand-chip-text, var(--brand)); background: var(--brand-bg); border-color: color-mix(in srgb, var(--brand) 30%, transparent); font-weight: 500; }
 .oo-side-toolbar { flex: none; min-height: 44px; padding: 8px 12px; display: flex; align-items: center; justify-content: flex-end; border-bottom: var(--border); }
 .oo-list { flex: 1; min-height: 0; overflow: hidden; }
 .oo-row, .oo-rrow { width: 100%; border: 0; border-bottom: 1px solid var(--g4); background: transparent; color: inherit; font: inherit; text-align: left; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 4px; height: 64px; box-sizing: border-box; padding: 8px 12px; cursor: pointer; min-width: 0; }

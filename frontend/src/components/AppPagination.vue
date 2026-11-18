@@ -34,8 +34,10 @@ const sizeChoices = (current: number) => [...new Set([...PAGE_SIZE_OPTIONS, curr
 const sizeOptions = computed(() => sizeChoices(size.value).map(String));
 const optionText = ({ value }: { value: string | number }) =>
   `${value} 条/页`;
-const modeOptions = computed(() =>
-  sizeChoices(typeof mode.value === 'number' ? mode.value : size.value).map(value => ({ value, label: `${value} 条/页` })));
+const modeOptions = computed(() => [
+  { value: 'auto' as PageSizeMode, label: `自动（${size.value} 条/页）` },
+  ...sizeChoices(typeof mode.value === 'number' ? mode.value : size.value).map(value => ({ value, label: `${value} 条/页` })),
+]);
 const totalText = computed(() => `共 ${fmtInt(props.total)} ${props.unit}`);
 const isEmpty = computed(() => props.variant !== 'cursor' && props.total === 0);
 // 筛选后总数变少时，页码自动收回到最后一页
@@ -91,6 +93,6 @@ function onFull(p: number, s: number) {
 .pg-simple { display: inline-flex; align-items: center; gap: 4px; }
 .pg-empty { margin: 32px 0; }
 .pg-adaptive { flex-wrap: wrap; }
-.pg-size { width: 110px; flex: none; }
+.pg-size { width: 148px; flex: none; }
 .pg.pg-simple > .pg-size { width: 100%; }
 </style>

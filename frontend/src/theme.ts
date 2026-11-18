@@ -161,6 +161,9 @@ export const navyTheme: ThemeConfig = {
   algorithm: antdTheme.darkAlgorithm,
   token: {
     colorPrimary: NAVY.brand,
+    colorPrimaryText: '#93C5FD',
+    colorPrimaryTextHover: '#BFDBFE',
+    colorPrimaryTextActive: '#60A5FA',
     colorInfo: NAVY.brand,
     colorLink: '#93C5FD',
     colorLinkHover: '#BFDBFE',
@@ -205,6 +208,7 @@ export const navyTheme: ThemeConfig = {
       controlHeightLG: 36,
     } as Record<string, unknown>,
     Table: { ...sharedComponents.Table, headerBg: NAVY.g2, colorBgContainer: NAVY.g1 } as Record<string, unknown>,
+    Tabs: { ...sharedComponents.Tabs, itemColor: NAVY.g8, itemHoverColor: NAVY.g10, itemSelectedColor: NAVY.g10, inkBarColor: '#60A5FA' } as Record<string, unknown>,
   },
 };
 

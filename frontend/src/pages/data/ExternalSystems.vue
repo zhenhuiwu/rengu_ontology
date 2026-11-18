@@ -227,15 +227,15 @@ const cols = fitColumns([
   { title: '操作', key: 'op', width: 100 },
 ]);
 const systemColumns = fitColumns([
-  { title: '系统编号', dataIndex: 'id', key: 'id', width: 112, ellipsis: true },
-  { title: '系统名称', key: 'name', width: 168, ellipsis: true },
-  { title: '接入方式', key: 'mode', width: 108 },
-  { title: '类别', key: 'category', dataIndex: 'category', width: 80, ellipsis: true },
-  { title: '系统地址', key: 'endpoint', width: 190, ellipsis: true },
+  { title: '系统编号', dataIndex: 'id', key: 'id', width: 105, ellipsis: true },
+  { title: '系统名称', key: 'name', width: 152, ellipsis: true },
+  { title: '接入方式', key: 'mode', width: 132 },
+  { title: '类别', key: 'category', dataIndex: 'category', width: 74, ellipsis: true },
+  { title: '系统地址', key: 'endpoint', width: 185, ellipsis: true },
   { title: '环境', key: 'env', width: 68 },
-  { title: '状态', key: 'status', width: 76 },
-  { title: '关联动作', key: 'actionCount', width: 84 },
-  { title: '负责人', key: 'owner', dataIndex: 'owner', width: 92, ellipsis: true },
+  { title: '状态', key: 'status', width: 94 },
+  { title: '关联动作', key: 'actionCount', width: 80 },
+  { title: '负责人', key: 'owner', dataIndex: 'owner', width: 84, ellipsis: true },
   { title: '操作', key: 'op', width: 64 },
 ]);
 const endpointColumns = fitColumns([

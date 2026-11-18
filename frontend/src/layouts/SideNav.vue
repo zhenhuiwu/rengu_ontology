@@ -87,11 +87,12 @@ function navigate({ key }: { key: string | number }) {
 .sn-entry { position: relative; display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 32px; margin: 0; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; }
 .sn-entry > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sn-entry:hover { background: var(--surface-panel); color: var(--text-1); }
-.sn-entry.selected { color: var(--brand); background: var(--brand-bg); font-weight: 500; }
+.sn-entry.selected { color: var(--brand-chip-text, var(--brand)); background: var(--brand-bg); font-weight: 500; }
+:global(html[data-chrome="navy"]) .sn-entry.selected { color: var(--g10); }
 .sn-group { height: 28px; margin-top: 6px; color: var(--text-3); font-size: var(--font-caption); }
 .sn-group:first-child { margin-top: 0; }
 .sn-group.contains-current { color: var(--text-2); }
-.sn-entry.selected::before { content: ''; position: absolute; inset: 8px auto 8px 0; width: 2px; border-radius: 1px; background: var(--brand); }
+.sn-entry.selected::before { content: ''; position: absolute; inset: 8px auto 8px 0; width: 2px; border-radius: 1px; background: var(--brand-chip-text, var(--brand)); }
 .sn-entry:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .sn-child { padding-left: 18px; }
 .sn-chevron { flex: none; font-size: 10px; transition: transform 0.15s ease; }

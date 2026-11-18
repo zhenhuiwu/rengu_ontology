@@ -585,14 +585,14 @@ const terminalText = computed(() => {
       </div>
       <div class="ac-body scroll-area">
         <ActionReviewPanel v-if="live" v-bind="current" />
-        <ActionEffects v-if="live" :run-id="current.id" />
+        <ActionEffects v-if="live && !['待确认', '审批中', '已撤回'].includes(current.status)" :run-id="current.id" />
         <div v-if="!inList" class="t-12 c-3 ac-out">此动作已移出当前筛选（现为{{ phaseText(current) }}）</div>
         <a-descriptions :column="2" size="small" bordered :label-style="{ width: '96px' }">
           <a-descriptions-item label="编号" :span="2"><span class="num">{{ current.id }}</span><span class="c-3 num"> · {{ current.submittedAt }}</span></a-descriptions-item>
           <a-descriptions-item label="动作" :span="2">{{ current.action }}</a-descriptions-item>
           <a-descriptions-item label="参数" :span="2">{{ current.paramsUnavailable || current.params || '—' }}</a-descriptions-item>
           <a-descriptions-item label="对象" :span="2">
-            <span class="c-3">{{ kindLabel(current.objKind) }} </span><ObjRef v-if="current.objKind && current.objId && (live || hasObjectRef(current.objKind))" :kind="current.objKind" :id="current.objId">{{ current.objLabel }}</ObjRef><span v-else class="c-1">{{ current.objLabel }}</span>
+            <span class="c-3">{{ kindLabel(current.objKind) }} · </span><ObjRef v-if="current.objKind && current.objId && (live || hasObjectRef(current.objKind))" :kind="current.objKind" :id="current.objId">{{ current.objLabel }}</ObjRef><span v-else class="c-1">{{ current.objLabel }}</span>
           </a-descriptions-item>
           <a-descriptions-item label="来源" :span="2">
             <template v-if="current.source.type === '告警'"><span class="num">告警 {{ current.source.alertId }}</span><span class="c-3"> · 规则 {{ current.source.ruleId }}</span></template>
@@ -780,7 +780,7 @@ const terminalText = computed(() => {
 .ac-table :deep(.ant-table-row) { cursor: pointer; }
 .ac-table :deep(.ac-row-active > td) { background: var(--brand-bg) !important; }
 .ac-pager { padding: 4px 16px 8px; }
-.ac-detail { width: 480px; flex: none; }
+.ac-detail { width: clamp(360px, 31vw, 440px); flex: none; }
 .ac-body { flex: 1; padding: 12px 16px 0; overflow-wrap: anywhere; }
 .ac-detail :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
 .ac-detail :deep(.ant-descriptions-item-label) { width: 96px; white-space: nowrap; }
@@ -808,8 +808,8 @@ const terminalText = computed(() => {
 .ac-sub-pills { display: inline-flex; align-items: center; gap: 4px; }
 .ac-sub-pill { height: 26px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-2); font: inherit; font-size: var(--font-caption); cursor: pointer; }
 .ac-sub-pill:hover { color: var(--text-1); background: var(--surface-subtle); }
-.ac-sub-pill.on { color: var(--brand); background: var(--brand-bg); border-color: color-mix(in srgb, var(--brand) 30%, transparent); font-weight: 500; }
-@media (max-width: 1380px) {
+.ac-sub-pill.on { color: var(--brand-chip-text, var(--brand)); background: var(--brand-bg); border-color: color-mix(in srgb, var(--brand) 30%, transparent); font-weight: 500; }
+@media (max-width: 1100px) {
   .ac { flex-direction: column; overflow: auto; }
   .ac-list, .ac-detail { flex: none; width: 100%; }
   .ac-table { flex: none; overflow: visible; }

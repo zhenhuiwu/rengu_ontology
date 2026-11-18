@@ -116,7 +116,7 @@ const crumbs = computed(() => {
   .app-assistant-dock.dock-active { display: flex; flex: none; height: 100%; min-height: 0; }
   .app-assistant-dock.dock-active :deep(.assistant:not(.maximized)) {
     position: static;
-    width: 420px;
+    width: clamp(360px, 28vw, 420px);
     height: 100%;
     flex: none;
     z-index: auto;

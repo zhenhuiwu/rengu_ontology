@@ -518,19 +518,24 @@ defineExpose({ close });
   flex: none;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 7px 10px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 1px;
+  padding: 6px 6px;
   border-bottom: 1px solid var(--divider-subtle);
 }
+.es-pills::-webkit-scrollbar { display: none; }
 .es-pill {
+  flex: none;
   height: 23px;
-  padding: 0 8px;
+  padding: 0 5px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--text-3);
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease;
 }

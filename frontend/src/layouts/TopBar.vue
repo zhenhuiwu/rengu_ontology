@@ -86,11 +86,13 @@ async function loadAccount() {
     if (seq === accountSeq) accountLoading.value = false;
   }
 }
+const userMenuOpen = ref(false);
 function openAccount() {
   accountOpen.value = true;
   void loadAccount();
 }
 async function onUserMenu({ key }: { key: string | number }) {
+  userMenuOpen.value = false;
   if (key === 'chrome:light') { applyChrome('light'); return; }
   if (key === 'chrome:navy') { applyChrome('navy'); return; }
   if (key === 'account') { openAccount(); return; }
@@ -278,7 +280,7 @@ function onSelect(v: string) {
         </template>
       </a-dropdown>
       <span class="tb-tools-divider" aria-hidden="true" />
-      <a-dropdown placement="bottomRight" :trigger="['click']">
+      <a-dropdown v-model:open="userMenuOpen" placement="bottomRight" :trigger="['click']">
         <button type="button" class="tb-user" :disabled="signingOut" :aria-label="`账户菜单，${userLabel}`">
           <span class="tb-avatar" aria-hidden="true">{{ userInitial || '—' }}</span>
           <span class="tb-user-name" :title="profileError || userLabel">{{ userLabel }}</span>
@@ -347,7 +349,7 @@ function onSelect(v: string) {
 .tb-word { display:flex;flex-direction:column;min-width:0; }
 .tb-cn { color:var(--text-1);font-size:var(--font-section,14px);font-weight:600;line-height:18px;white-space:nowrap; }
 .tb-en { color:var(--text-3);font-size:10px;line-height:13px;letter-spacing:.01em;white-space:nowrap; }
-.tb-workspace { display:flex;align-items:center;gap:10px;min-width:140px;width:clamp(180px,19vw,290px);padding-left:18px;border-left:1px solid var(--line-subtle,var(--g5)); }
+.tb-workspace { display:flex;align-items:center;gap:10px;min-width:160px;width:clamp(220px,22vw,320px);padding-left:18px;border-left:1px solid var(--line-subtle,var(--g5)); }
 .tb-workspace-select { flex:1;min-width:0;font-size:var(--font-body,13px);font-weight:500; }
 .tb-workspace-select :deep(.ant-select-selector) { padding-left:0 !important;height:28px !important; }
 .tb-workspace-select :deep(.ant-select-selection-item),.tb-workspace-select :deep(.ant-select-selection-placeholder) { line-height:28px !important; }
@@ -361,7 +363,8 @@ function onSelect(v: string) {
 .tb-nav-sep { width:1px;height:16px;margin:0 8px;background:var(--line-subtle,var(--g5)); }
 .tb-nav-btn { position:relative;align-self:center;height:32px;min-width:54px;padding:0 13px;border:0;border-radius:6px;background:transparent;color:var(--text-3);font:inherit;font-weight:400;cursor:pointer;white-space:nowrap; }
 .tb-nav-btn:hover { background:var(--surface-subtle,var(--g2));color:var(--text-1); }
-.tb-nav-btn.on { background:var(--brand-bg);color:var(--brand);font-weight:500; }
+.tb-nav-btn.on { background:var(--brand-bg);color:var(--brand-chip-text,var(--brand));font-weight:500; }
+:global(html[data-chrome="navy"]) .tb-nav-btn.on { color:var(--g10); }
 .tb-nav-btn:focus-visible { outline:2px solid var(--brand);outline-offset:2px; }
 .tb-workspaces-btn { min-width:auto;padding-inline:10px; }
 .tb-search-layer { position:fixed;inset:0;z-index:1000; }
@@ -391,7 +394,7 @@ function onSelect(v: string) {
 @media (max-width:1440px) {
   .tb { gap:14px;padding:0 16px; }
   .tb-brand { width:154px; }
-  .tb-workspace { width:220px;padding-left:14px; }
+  .tb-workspace { width:260px;padding-left:14px; }
   .tb-tool-label { display:none; }
   .tb-search-trigger { width:30px;padding:0; }
   .tb-assistant-btn { width:30px;padding-inline:0;justify-content:center; }

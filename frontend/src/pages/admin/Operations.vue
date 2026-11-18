@@ -181,11 +181,11 @@ function fitColumns<T extends { width?: number | string }>(cols: readonly T[]): 
   });
 }
 const taskColumns = fitColumns([
-  { title: '编号', key: 'id', width: 92 }, { title: '任务', key: 'task', width: 196 },
-  { title: '队列', key: 'queue', width: 132 }, { title: '状态', key: 'state', width: 84 },
-  { title: '计划时间', key: 'scheduledAt', width: 156 }, { title: '开始时间', key: 'startedAt', width: 156 },
-  { title: '完成时间', key: 'finishedAt', width: 156 }, { title: '尝试次数', key: 'attempts', width: 84 },
-  { title: '工作进程', key: 'workerId', width: 120 },
+  { title: '编号', key: 'id', width: 86 }, { title: '任务', key: 'task', width: 168 },
+  { title: '队列', key: 'queue', width: 112 }, { title: '状态', key: 'state', width: 76 },
+  { title: '计划时间', key: 'scheduledAt', width: 132 }, { title: '开始时间', key: 'startedAt', width: 178 },
+  { title: '完成时间', key: 'finishedAt', width: 178 }, { title: '尝试次数', key: 'attempts', width: 92 },
+  { title: '工作进程', key: 'workerId', width: 96 },
 ]);
 const queueColumns = fitColumns([
   { title: '队列', key: 'queue', width: 184 }, { title: '健康状态', key: 'health', width: 140 },
@@ -196,10 +196,10 @@ const queueColumns = fitColumns([
   { title: '操作', key: 'op', width: 92 },
 ]);
 const processColumns = fitColumns([
-  { title: '类型', dataIndex: 'kind', key: 'kind', width: 92 }, { title: '进程编号', key: 'process', width: 176 },
-  { title: '监听队列', key: 'queues', width: 184 }, { title: '并发', key: 'concurrency', width: 68 },
-  { title: '在线观测', key: 'live', width: 96 }, { title: '最近心跳', key: 'heartbeatAt', width: 156 },
-  { title: '启动时间', key: 'startedAt', width: 156 }, { title: '停止时间', key: 'stoppedAt', width: 156 },
+  { title: '类型', dataIndex: 'kind', key: 'kind', width: 68 }, { title: '进程编号', key: 'process', width: 148 },
+  { title: '监听队列', key: 'queues', width: 136 }, { title: '并发', key: 'concurrency', width: 60 },
+  { title: '在线观测', key: 'live', width: 96 }, { title: '最近心跳', key: 'heartbeatAt', width: 178 },
+  { title: '启动时间', key: 'startedAt', width: 178 }, { title: '停止时间', key: 'stoppedAt', width: 136 },
   { title: '详情', key: 'detail', width: 72 },
 ]);
 const historyColumns = fitColumns([
@@ -303,7 +303,7 @@ const queueSnapshotColumns = fitColumns([
     </div>
     <div class="operations-list">
       <div class="operations-list-head">
-        <a-tabs :active-key="tab" class="operations-tabs" @change="changeTab">
+        <a-tabs :active-key="tab" :animated="false" class="operations-tabs" @change="changeTab">
           <a-tab-pane key="tasks" tab="队列任务" />
           <a-tab-pane key="queues" tab="队列健康" />
           <a-tab-pane key="processes" tab="进程与连接池" />
@@ -362,7 +362,7 @@ const queueSnapshotColumns = fitColumns([
             <span v-else-if="column.key === 'heartbeatAt'" class="t-12 num">{{ time(record.heartbeatAt) }}</span>
             <span v-else-if="column.key === 'startedAt'" class="t-12 num">{{ time(record.startedAt) }}</span>
             <span v-else-if="column.key === 'stoppedAt'" class="t-12 c-3 num">{{ record.stoppedAt ? time(record.stoppedAt) : '未报告停止' }}</span>
-            <a-button v-else-if="column.key === 'detail'" type="link" size="small" @click="showDetail(record)">指标</a-button>
+            <button v-else-if="column.key === 'detail'" type="button" class="ui-text-btn" @click="showDetail(record)">指标</button>
           </template>
         </a-table>
         <a-table v-else :columns="historyColumns" :data-source="history" :loading="loading" :pagination="false"
@@ -370,7 +370,7 @@ const queueSnapshotColumns = fitColumns([
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'observedAt'" class="t-12 num">{{ time(record.observedAt) }}</span>
             <div v-else-if="column.key === 'processId'" class="operations-ellipsis" :title="record.processId">{{ record.processId }}</div>
-            <a-button v-else-if="column.key === 'detail'" type="link" size="small" @click="showDetail(record)">查看采样</a-button>
+            <button v-else-if="column.key === 'detail'" type="button" class="ui-text-btn" @click="showDetail(record)">查看采样</button>
           </template>
         </a-table>
       </div>

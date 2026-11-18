@@ -83,12 +83,12 @@ async function loadActions() {
 watch(() => JSON.stringify([props.objectId, currentApiContext()]), loadActions, { immediate: true, flush: 'sync' });
 
 const typeCols = [
-  { title: '动作类型', key: 'name', width: 170, ellipsis: true },
-  { title: '外部系统', key: 'system', width: 100, ellipsis: true },
-  { title: '超时 · 幂等', key: 'timeout', width: 100 },
-  { title: '驱动的状态迁移', key: 'drives', ellipsis: true },
-  { title: '被规则暂存', key: 'usedBy', width: 110, ellipsis: true },
-  { title: '近 30 天执行', key: 'runs', width: 380 },
+  { title: '动作类型', key: 'name', width: '16%', ellipsis: true },
+  { title: '外部系统', key: 'system', width: '10%', ellipsis: true },
+  { title: '超时 · 幂等', key: 'timeout', width: '10%' },
+  { title: '驱动的状态迁移', key: 'drives', width: '19%', ellipsis: true },
+  { title: '被规则暂存', key: 'usedBy', width: '11%', ellipsis: true },
+  { title: '近 30 天执行', key: 'runs', width: '34%' },
 ];
 
 /* 抽屉：动作类型详情（?actype=） */

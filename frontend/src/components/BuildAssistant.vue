@@ -849,10 +849,10 @@ onBeforeUnmount(() => { disposed = true; generation++; stopPolling(); window.rem
 .assistant-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface-subtle, var(--g2)); }
 .assistant-tab { height: 24px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .assistant-tab:hover:not(:disabled) { color: var(--text-1); }
-.assistant-tab.active { background: var(--surface-panel, var(--g1)); color: var(--brand); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+.assistant-tab.active { background: var(--surface-panel, var(--g1)); color: var(--brand-chip-text, var(--brand)); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
 .assistant-header-actions { display: flex; align-items: center; gap: 2px; flex: none; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 5px; background: transparent; color: var(--g8); cursor: pointer; }
-.icon-button:hover:not(:disabled), .text-button:hover:not(:disabled) { color: var(--brand); background: var(--g2); }
+.icon-button:hover:not(:disabled), .text-button:hover:not(:disabled) { color: var(--brand-chip-text, var(--brand)); background: var(--g2); }
 button:disabled { cursor: default; opacity: .5; }
 button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .assistant-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 18px; }
@@ -869,7 +869,7 @@ button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .summary-heading strong { min-width: 0; font-size: 13px; color: var(--g10); font-weight: var(--fw-strong); overflow-wrap: anywhere; }
 .summary-heading > span, .definition-heading > span { flex-shrink: 0; font-size: 12px; color: var(--g8); }
 .build-summary > p { color: var(--g8); font-size: 12px; line-height: 1.7; margin: 6px 0 10px; }
-.text-button { border: 0; background: transparent; padding: 4px 0; font-size: 12px; color: var(--brand); cursor: pointer; }
+.text-button { border: 0; background: transparent; padding: 4px 0; font-size: 12px; color: var(--brand-chip-text, var(--brand)); cursor: pointer; }
 .saved-state { color: var(--success) !important; }
 .assistant-composer { flex-shrink: 0; padding: 12px 16px 14px; width: 100%; }
 .assistant-input-box { border: var(--border); border-radius: 10px; padding: 5px 7px 7px; }

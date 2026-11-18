@@ -278,13 +278,13 @@ const switcherItems = computed<EntitySwitcherItem[]>(() => list.value.map((row) 
 }));
 
 const CATALOG_COLS = [
-  { title: '对象名称', key: 'name', width: 170, ellipsis: true },
-  { title: '业务分组', dataIndex: 'group', width: 108, ellipsis: true },
-  { title: '属性数', dataIndex: 'props', width: 82 },
-  { title: '创建人', key: 'owner', width: 112, ellipsis: true },
-  { title: '更新时间', key: 'time', width: 162, ellipsis: true },
-  { title: '备注', key: 'desc', ellipsis: true },
-  { title: '状态', key: 'status', width: 118 },
+  { title: '对象名称', key: 'name', width: 155, ellipsis: true },
+  { title: '业务分组', dataIndex: 'group', width: 96, ellipsis: true },
+  { title: '属性数', dataIndex: 'props', width: 76 },
+  { title: '创建人', key: 'owner', width: 96, ellipsis: true },
+  { title: '更新时间', key: 'time', width: 186, ellipsis: true },
+  { title: '备注', key: 'desc', width: 260, ellipsis: true },
+  { title: '状态', key: 'status', width: 108 },
 ];
 
 const catalogExtras = ref<Record<string, { owner?: string; time?: string; desc?: string }>>({});

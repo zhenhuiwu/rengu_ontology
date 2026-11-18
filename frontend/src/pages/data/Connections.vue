@@ -171,14 +171,14 @@ const detailTabs = computed(() => {
   return items;
 });
 const catalogCols = fitColumns([
-  { title: '连接编号', dataIndex: 'id', key: 'id', width: 120, ellipsis: true },
-  { title: '数据源名称', key: 'name', width: 196, ellipsis: true },
-  { title: '类型', key: 'type', width: 140, ellipsis: true },
-  { title: '主机与数据库', key: 'addr', width: 230, ellipsis: true },
-  { title: '映射对象', key: 'objects', width: 180, ellipsis: true },
-  { title: '负责人', dataIndex: 'owner', key: 'owner', width: 92, ellipsis: true },
-  { title: '最近测试', key: 'lastTest', width: 170, ellipsis: true },
-  { title: '状态', key: 'status', width: 96 },
+  { title: '连接编号', dataIndex: 'id', key: 'id', width: 96, ellipsis: true },
+  { title: '数据源名称', key: 'name', width: 172, ellipsis: true },
+  { title: '类型', key: 'type', width: 158, ellipsis: true },
+  { title: '主机与数据库', key: 'addr', width: 204, ellipsis: true },
+  { title: '映射对象', key: 'objects', width: 156, ellipsis: true },
+  { title: '负责人', dataIndex: 'owner', key: 'owner', width: 84, ellipsis: true },
+  { title: '最近测试', key: 'lastTest', width: 186, ellipsis: true },
+  { title: '状态', key: 'status', width: 112 },
 ]);
 const catalogRowProps = (d: Datasource) => ({
   onClick: () => { void openFromCatalog(d.id); },
@@ -696,10 +696,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
       <template #bodyCell="{ column, record }">
         <span v-if="column.key === 'id'" class="num c-3 cn-ellip" :title="record.id">{{ record.id }}</span>
         <strong v-else-if="column.key === 'name'" class="cn-ellip cn-cat-name" :title="record.name">{{ record.name }}</strong>
-        <span v-else-if="column.key === 'type'" class="cn-cat-type">
-          <TypeBadge :text="shortTypeLabel(record.type)" />
-          <span class="cn-ellip">{{ record.type }}</span>
-        </span>
+        <TypeBadge v-else-if="column.key === 'type'" :text="record.type" />
         <span v-else-if="column.key === 'addr'" class="num cn-ellip" :title="`${record.host}:${record.port} / ${record.database}`">{{ record.host }}:{{ record.port }} / {{ record.database }}</span>
         <span v-else-if="column.key === 'objects'" class="cn-ellip" :title="record.objectTypes.join('、')">{{ record.objectTypes.length ? `${record.objectTypes.length} 个（${record.objectTypes.slice(0, 2).join('、')}${record.objectTypes.length > 2 ? '…' : ''}）` : '暂未映射' }}</span>
         <span v-else-if="column.key === 'lastTest'" class="num cn-ellip" :class="record.lastTest && !record.lastTest.ok ? 'tl-failed' : ''">

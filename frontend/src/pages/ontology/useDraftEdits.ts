@@ -91,7 +91,7 @@ export function useDraftEdits(o: DraftEditsOptions) {
 
   function section<T>(name: string, base: () => T[], keyOf: (t: T) => string) {
     const key = () => prefix() + name;
-    const baseRows = (): Row[] => base().map((d) => ({ key: keyOf(d), data: d }));
+    const baseRows = (): Row[] => (base() ?? []).map((d) => ({ key: keyOf(d), data: d }));
     const current = (): Row[] => working[key()] ?? saved[key()] ?? baseRows();
     const diff = (src: Row[]): DiffRow<T>[] => {
       const b = new Map(baseRows().map((r) => [r.key, r.data as T]));
@@ -100,7 +100,7 @@ export function useDraftEdits(o: DraftEditsOptions) {
         mark: r.deleted ? '删除' : !b.has(r.key) ? '新增' : same(b.get(r.key), r.data) ? '' : '修改',
       }));
     };
-    const rows = computed<DiffRow<T>[]>(() => (o.isDraft.value ? diff(current()) : base().map((d) => ({ key: keyOf(d), data: d, mark: '' as const }))));
+    const rows = computed<DiffRow<T>[]>(() => (o.isDraft.value ? diff(current()) : (base() ?? []).map((d) => ({ key: keyOf(d), data: d, mark: '' as const }))));
     const edit = (fn: (rs: Row[]) => void) => {
       if (!canEdit.value) return;
       const rs = current().map((r) => ({ ...r }));
@@ -178,7 +178,7 @@ export function useDraftEdits(o: DraftEditsOptions) {
     if (loaded.has(p)) return;
     loaded.add(p);
     try {
-      const items = await o.writer.load(crId, tid);
+      const items = (await o.writer.load(crId, tid)) ?? [];
       if (prefix() !== p) { loaded.delete(p); return; } // 读回来时已切到别的对象：下次选中再读
       for (const x of sections) x.hydrate(items.filter((it) => it.section === x.name));
     } catch (e) { loaded.delete(p); message.error(`读取草稿改动失败：${errText(e)}`); }

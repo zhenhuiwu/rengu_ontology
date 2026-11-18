@@ -711,13 +711,13 @@ const deletion = useDefinitionDelete('rule', {
 });
 
 const catalogColumns = [
-  { title: '规则名称', key: 'name', width: 220, ellipsis: true },
-  { title: '适用对象', key: 'objKind', width: 140, ellipsis: true },
-  { title: '触发方式', key: 'trigger', width: 170, ellipsis: true },
-  { title: '命中处理', key: 'output', width: 130 },
-  { title: '负责人', key: 'owner', width: 110, ellipsis: true },
-  { title: '备注', key: 'desc', ellipsis: true },
-  { title: '状态', key: 'status', width: 120 },
+  { title: '规则名称', key: 'name', width: '20%', ellipsis: true },
+  { title: '适用对象', key: 'objKind', width: '11%', ellipsis: true },
+  { title: '触发方式', key: 'trigger', width: '18%', ellipsis: true },
+  { title: '命中处理', key: 'output', width: '11%' },
+  { title: '负责人', key: 'owner', width: '9%', ellipsis: true },
+  { title: '备注', key: 'desc', width: '20%', ellipsis: true },
+  { title: '状态', key: 'status', width: '11%' },
 ];
 const customCatalogRow = (record: RuleDef) => ({ onClick: () => void pick(record.id), class: 'ru-click-row' });
 

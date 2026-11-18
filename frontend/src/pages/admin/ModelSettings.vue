@@ -226,7 +226,7 @@ async function discard(row: ModelDraft) {
 .model-sub-pills { display: inline-flex; align-items: center; gap: 4px; }
 .model-sub-pill { height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-2); font: inherit; font-size: var(--font-caption); cursor: pointer; }
 .model-sub-pill:hover { color: var(--text-1); background: var(--surface-subtle); }
-.model-sub-pill.on { color: var(--brand); background: var(--brand-bg); border-color: color-mix(in srgb, var(--brand) 30%, transparent); font-weight: 500; }
+.model-sub-pill.on { color: var(--brand-chip-text, var(--brand)); background: var(--brand-bg); border-color: color-mix(in srgb, var(--brand) 30%, transparent); font-weight: 500; }
 .models-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--detail-body-padding); }
 .model-form { width: 100%; max-width: 920px; }
 .model-section { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--space-6); padding-block: var(--space-2) var(--space-5); }

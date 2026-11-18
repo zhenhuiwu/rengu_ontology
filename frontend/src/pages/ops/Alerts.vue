@@ -269,14 +269,14 @@ const statusBadge = (s: AlertStatus) =>
 const levelClass = (l: Alert['level']) => (l === '高' ? 'c-1 fw-600' : 'c-2');
 
 const columns = fitColumns([
-  { title: '级别', key: 'level', width: 64 },
-  { title: '告警编号', dataIndex: 'id', key: 'id', width: 160, ellipsis: true },
-  { title: '规则', key: 'rule', width: 148, ellipsis: true },
-  { title: '对象', key: 'obj', width: 152, ellipsis: true },
-  { title: '触发值 / 阈值', key: 'value', width: 160, ellipsis: true },
-  { title: '触发时间', dataIndex: 'triggeredAt', key: 'triggeredAt', width: 164 },
-  { title: '状态', key: 'status', width: 84 },
-  { title: '处理人', key: 'assignee', width: 76, ellipsis: true },
+  { title: '级别', key: 'level', width: 72 },
+  { title: '告警编号', dataIndex: 'id', key: 'id', width: 136, ellipsis: true },
+  { title: '规则', key: 'rule', width: 134, ellipsis: true },
+  { title: '对象', key: 'obj', width: 140, ellipsis: true },
+  { title: '触发值 / 阈值', key: 'value', width: 144, ellipsis: true },
+  { title: '触发时间', dataIndex: 'triggeredAt', key: 'triggeredAt', width: 156 },
+  { title: '状态', key: 'status', width: 116 },
+  { title: '处理人', key: 'assignee', width: 80, ellipsis: true },
 ]);
 
 function claimRow(a: Row, who = ME.value) {
@@ -550,7 +550,7 @@ const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
         <a-descriptions :column="1" size="small" bordered :label-style="{ width: '96px' }">
           <a-descriptions-item label="告警编号"><span class="num">{{ current.id }}</span></a-descriptions-item>
           <a-descriptions-item label="对象">
-            <span class="c-3">{{ kindLabel(current) }} </span><ObjRef :kind="current.objKind" :id="current.objId">{{ current.objLabel }}</ObjRef>
+            <span class="c-3">{{ kindLabel(current) }} · </span><ObjRef :kind="current.objKind" :id="current.objId">{{ current.objLabel }}</ObjRef>
           </a-descriptions-item>
           <a-descriptions-item v-for="d in current.dims" :key="`${d.objKind}:${d.id}`" :label="dimKind(d)">
             <ObjRef :kind="d.objKind" :id="d.id">{{ d.label }}</ObjRef>
@@ -646,17 +646,19 @@ const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
 .al-list { flex: 1; min-width: 0; overflow: hidden; }
 .al-list > .panel-head { height: auto; min-height: 44px; padding-top: 8px; padding-bottom: 8px; flex-wrap: wrap; gap: 8px; }
 .al-list > .panel-head > :deep(.ant-radio-group) { flex: none; white-space: nowrap; }
-.al-filters { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
+.al-filters { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-width: 100%; }
 .al-filters > * { flex-shrink: 0; }
-.al-sel-level { width: 112px; }
-.al-sel-rule { width: 180px; }
-.al-sel-kind { width: 140px; }
-.al-sel-dim, .al-kw { width: 200px; }
-.al-table { flex: 1; min-height: 0; padding: 0 16px; }
+.al-sel-level { width: 92px; }
+.al-sel-rule { width: 128px; }
+.al-sel-kind { width: 112px; }
+.al-sel-dim { width: 132px; }
+.al-kw { width: 152px; }
+.al-table { flex: 1; min-height: 0; padding: 0 12px; }
+.al-table :deep(.ant-table-cell:not(.ant-table-selection-column)) { padding-inline: 10px !important; }
 .al-pager { flex: none; padding: 8px 16px 12px; }
 .al-table :deep(.ant-table-row) { cursor: pointer; }
 .al-table :deep(.al-row-active > td) { background: var(--brand-bg) !important; }
-.al-detail { width: 480px; flex: none; }
+.al-detail { width: clamp(360px, 31vw, 440px); flex: none; }
 .al-body { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; padding: 12px 16px; }
 .al-sub { margin: 16px 0 12px; }
 .al-tl :deep(.ant-timeline-item) { padding-bottom: 12px; }
@@ -672,7 +674,7 @@ const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
 .al-ai { margin-top: 8px; padding: 8px 12px; border: var(--border); border-radius: 6px; display: flex; flex-direction: column; gap: 2px; }
 .al-ai-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .al-ai-list { margin: 2px 0; padding-left: 16px; }
-@media (max-width: 1380px) {
+@media (max-width: 1100px) {
   .al { flex-direction: column; overflow: auto; }
   .al-list, .al-detail { flex: none; width: 100%; }
   .al-table { flex: none; overflow: visible; }

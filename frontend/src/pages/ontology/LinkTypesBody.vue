@@ -544,13 +544,13 @@ const deletion = useDefinitionDelete('link', {
   },
 });
 const catalogColumns = [
-  { title: '关系名称', key: 'name', width: 200, ellipsis: true },
-  { title: '源对象', key: 'from', width: 150, ellipsis: true },
-  { title: '目标对象', key: 'to', width: 150, ellipsis: true },
-  { title: '对应方式', key: 'card', width: 110 },
-  { title: '负责人', key: 'owner', width: 110, ellipsis: true },
-  { title: '说明', key: 'desc', ellipsis: true },
-  { title: '状态', key: 'status', width: 130 },
+  { title: '关系名称', key: 'name', width: '18%', ellipsis: true },
+  { title: '源对象', key: 'from', width: '12%', ellipsis: true },
+  { title: '目标对象', key: 'to', width: '12%', ellipsis: true },
+  { title: '对应方式', key: 'card', width: '10%' },
+  { title: '负责人', key: 'owner', width: '10%', ellipsis: true },
+  { title: '说明', key: 'desc', width: '27%', ellipsis: true },
+  { title: '状态', key: 'status', width: '11%' },
 ];
 const statusTone = (s?: string) =>
   !s || s === '已发布' ? 'normal' : s.startsWith('草稿') ? 'draft' : s === '已驳回' ? 'error' : 'warning';

@@ -66,11 +66,13 @@ async function loadList() {
   finally { if (seq === listSeq && key === listKey()) state.loading = false; }
 }
 const cols = fitColumns([
-  { title: '编号', dataIndex: 'id', key: 'id', width: 160 }, { title: '对象类型', key: 'type', width: 110 },
-  { title: '检查', dataIndex: 'kind', key: 'kind', width: 90 }, { title: '规则', dataIndex: 'rule', key: 'rule', width: 180, ellipsis: true },
-  { title: '阈值', dataIndex: 'threshold', key: 'threshold', width: 110 }, { title: '最近结果', key: 'actual', width: 260, ellipsis: true },
-  { title: '结果', key: 'result', width: 80 },
-  ...(real ? [{ title: '调度', key: 'schedule', width: 148 }, { title: '下次运行', key: 'nextRun', width: 150 }, { title: '定义状态', key: 'definition', width: 140 }, { title: '操作', key: 'edit', width: 130 }] : []), { title: '最近运行', key: 'lastRun', width: 140 },
+  { title: '编号', dataIndex: 'id', key: 'id', width: 116 }, { title: '对象类型', key: 'type', width: 118 },
+  { title: '检查', dataIndex: 'kind', key: 'kind', width: 86 }, { title: '规则', dataIndex: 'rule', key: 'rule', width: 156, ellipsis: true },
+  { title: '阈值', dataIndex: 'threshold', key: 'threshold', width: 96 }, { title: '最近结果', key: 'actual', width: 196, ellipsis: true },
+  { title: '结果', key: 'result', width: 82 },
+  ...(real ? [{ title: '调度', key: 'schedule', width: 118 }, { title: '下次运行', key: 'nextRun', width: 132 }, { title: '定义状态', key: 'definition', width: 110 }] : []),
+  { title: '最近运行', key: 'lastRun', width: 112 },
+  ...(real ? [{ title: '操作', key: 'edit', width: 108 }] : []),
 ]).map(column => ({ ...column, ellipsis: true }));
 const selected = computed(() => q('check') ? checks.value.find((c) => c.id === q('check')) : rows.value[0]);
 const hpage = ref(1);

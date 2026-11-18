@@ -307,7 +307,7 @@ function addDowngrade() {
 .gov-sub-pills { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
 .gov-sub-pill { height:28px; padding:0 10px; border:1px solid transparent; border-radius:var(--radius); background:transparent; color:var(--text-2); font:inherit; font-size:var(--font-caption); cursor:pointer; }
 .gov-sub-pill:hover { color:var(--text-1); background:var(--surface-subtle); }
-.gov-sub-pill.on { color:var(--brand); background:var(--brand-bg); border-color:color-mix(in srgb, var(--brand) 30%, transparent); font-weight:500; }
+.gov-sub-pill.on { color:var(--brand-chip-text, var(--brand)); background:var(--brand-bg); border-color:color-mix(in srgb, var(--brand) 30%, transparent); font-weight:500; }
 .gov-table-viewport { flex:1; min-width:0; min-height:0; }
 .gov-tools,.gov-section { display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .gov-section { margin-bottom:16px; }.gov-section h3 { margin:0; font-size:var(--font-section); font-weight:var(--fw-strong); }

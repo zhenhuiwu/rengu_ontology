@@ -33,11 +33,17 @@ function act(action: 'rename' | 'delete', item: WorkbenchHistoryItem) {
         </div>
       </div>
     </div>
-    <a-pagination v-if="total > 10" size="small" :current="page" :page-size="10" :total="total" :show-size-changer="false" :disabled="disabled" @change="emit('page', $event)" />
+    <a-pagination v-if="total > 10" size="small" :current="page" :page-size="10" :total="total" :show-less-items="true" :show-size-changer="false" :disabled="disabled" @change="emit('page', $event)" />
   </div>
 </template>
 <style scoped>
-.unified-history { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; gap: 20px; }
+.unified-history { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; gap: 14px; }
+.unified-history :deep(.ant-pagination) { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 2px; white-space: nowrap; }
+.unified-history :deep(.ant-pagination-item),
+.unified-history :deep(.ant-pagination-prev),
+.unified-history :deep(.ant-pagination-next),
+.unified-history :deep(.ant-pagination-jump-prev),
+.unified-history :deep(.ant-pagination-jump-next) { min-width: 22px; height: 22px; line-height: 20px; margin-inline-end: 0; }
 .history-tools { display: flex; align-items: center; gap: 6px; flex: none; }
 .unified-history .history-create { flex: 1; height: 32px; text-align: left; border-radius: 6px; border-color: var(--line-subtle, var(--g5)); background: var(--surface-panel, var(--g1)); color: var(--text-1); box-shadow: none; font-size: var(--font-body, 13px); font-weight: 400; }
 .unified-history .history-create:disabled { color: var(--text-3); background: var(--surface-subtle, var(--g2)); opacity: .55; }

@@ -5,12 +5,15 @@
  */
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
+import { PAGES } from '@/nav';
 
 const props = defineProps<{ title?: string }>();
 const route = useRoute();
 const showHeading = computed(() => {
   if (!props.title) return false;
-  const routeTitle = typeof route?.meta?.title === 'string' ? route.meta.title : '';
+  const routeTitle = (typeof route?.meta?.title === 'string' ? route.meta.title : '')
+    || PAGES.find((p) => p.key === route?.meta?.navKey)?.title
+    || '';
   return !routeTitle || routeTitle !== props.title;
 });
 </script>
