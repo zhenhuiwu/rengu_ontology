@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import DefinitionValueEditor from '@/components/DefinitionValueEditor.vue';
 import DeliveryError from '@/components/DeliveryError.vue';
 import { validationDetails } from '@/api/deliveryErrors';
@@ -66,6 +67,9 @@ const branchKey = ref('');
 const draft = ref<Record<string, unknown>>();
 const compare = ref<Comparison>();
 const choices = ref<Record<string, Record<string, string>>>({});
+function setChoice(key: string, field: string, value: unknown) {
+  choices.value[key] = { ...choices.value[key], [field]: String(value) };
+}
 let epoch = 0;
 
 const kindNames: Record<string, string> = {
@@ -245,7 +249,7 @@ async function mergeBranch() {
 </script>
 
 <template>
-  <div class="rb-panel">
+  <div v-if="!branch" class="rb-panel">
     <div class="rb-toolbar">
       <div class="rb-title-wrap">
         <span class="t-16 fw-600 c-1">定义分支</span>
@@ -323,17 +327,16 @@ async function mergeBranch() {
     </a-form>
   </a-modal>
 
-  <a-drawer
-    :open="!!branch"
+  <SubPage
+    v-if="branch"
+    :readonly="true"
     :title="branch ? `定义分支 · ${branch.name}` : '定义分支'"
-    :width="'min(1280px, 100vw)'"
-    :closable="!busy"
-    :mask-closable="!busy"
-    :keyboard="!busy"
-    @close="!busy && (branch = undefined)"
+    back-label="定义分支"
+    @back="!busy && (branch = undefined)"
   >
-    <DeliveryError v-if="error" :message="error" :details="errorDetails" class="rb-mb" @close="clearError" />
-    <div v-if="branch" class="rb-layout">
+    <div class="rb-sub-wrap">
+      <DeliveryError v-if="error" :message="error" :details="errorDetails" class="rb-mb" @close="clearError" />
+      <div v-if="branch" class="rb-layout">
       <a-select
         v-model:value="branchKey"
         :options="Object.keys(branch.base).map((key) => ({ value: key, label: key }))"
@@ -392,17 +395,14 @@ async function mergeBranch() {
               { value: 'ours', label: '保留分支修改' },
               { value: 'theirs', label: '保留当前主线' },
             ]"
-            @change="
-              (value: string) => {
-                choices[conflict.key] = { ...choices[conflict.key], [conflict.field]: String(value) };
-              }
-            "
+            @change="setChoice(conflict.key, conflict.field, $event)"
           />
         </div>
         <a-button v-if="compare.conflicts.length" @click="compareBranch">应用冲突选择并重新比较</a-button>
       </template>
     </div>
-  </a-drawer>
+    </div>
+  </SubPage>
 </template>
 
 <style scoped>
@@ -419,6 +419,7 @@ async function mergeBranch() {
 .rb-conflict-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .rb-diff-label { margin-bottom: 6px; }
 .rb-diff-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr); gap: 12px; border-top: var(--border); padding-top: 12px; }
+.rb-sub-wrap { padding: var(--detail-body-padding); }
 @media (max-width: 900px) {
   .rb-conflict-values, .rb-diff-row { grid-template-columns: minmax(0, 1fr); }
 }

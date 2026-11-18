@@ -24,6 +24,7 @@ import { colors, GRAY, STATUS, chrome } from '@/theme';
 import { useDraftView } from '../useDraftView';
 import { useReadonly } from '@/composables/useReadonly';
 import LifecycleEditor from './LifecycleEditor.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import { useConfirmStore } from '@/stores/confirm';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
 import {
@@ -402,7 +403,18 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
 </script>
 
 <template>
-  <div class="ot-body lc">
+  <SubPage
+    v-if="REAL_API && editorOpen"
+    :readonly="true"
+    :title="remote.lc ? '编辑生命周期' : '新建生命周期'"
+    back-label="生命周期"
+    @back="editorOpen = false"
+  >
+    <div class="lc-sub-wrap">
+      <LifecycleEditor v-model:open="editorOpen" inline :object-id="objectId" :lifecycle="remote.lc" :readonly="!editable" @saved="lifecycleSaved" />
+    </div>
+  </SubPage>
+  <div v-else class="ot-body lc">
     <a-alert v-if="loadError" type="error" show-icon :message="loadError"><template #action><a-button size="small" @click="loadLc">重试</a-button></template></a-alert>
     <a-spin v-if="lcLoading" tip="正在读取生命周期…" />
     <template v-if="base">
@@ -504,7 +516,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
               <li v-for="t in trsOf(selState.key, 'out')" :key="t.id"><button type="button" class="ui-text-btn" @click="setSel(`t:${t.id}`)">{{ t.id }} {{ trName(t) }}</button><span class="t-12 c-3">{{ t.trigger }} · {{ short(t.by) }}</span></li>
               <li v-if="!trsOf(selState.key, 'out').length" class="t-14 c-3">{{ selState.kind === '终态' ? '终态，不再变化' : '无' }}</li>
             </ul>
-            <div v-for="w in warnings.filter((x) => x.includes(`“${selState!.name}”`))" :key="w" class="t-12 tl-attention">校验：{{ w }}</div>
+            <div v-for="w in warnings.filter((x) => x.includes(`“${selState ? selState.name : ''}”`))" :key="w" class="t-12 tl-attention">校验：{{ w }}</div>
             <div v-if="editable" class="lc-acts">
               <a-button v-if="REAL_API" @click="openEditor">编辑状态</a-button>
               <template v-else><a-button @click="openTr()">从这里新增迁移</a-button>
@@ -522,7 +534,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
             <a-descriptions :column="1" size="small" bordered class="lc-desc">
               <a-descriptions-item label="触发方式">{{ selTr.trigger }}</a-descriptions-item>
               <a-descriptions-item label="来源">
-                <RouterLink v-if="byLink(selTr)" :to="byLink(selTr)!">{{ selTr.by }}</RouterLink><span v-else>{{ selTr.by }}</span>
+                <RouterLink v-if="byLink(selTr)" :to="byLink(selTr) || ''">{{ selTr.by }}</RouterLink><span v-else>{{ selTr.by }}</span>
               </a-descriptions-item>
               <a-descriptions-item label="执行条件">{{ lifecycleText(selTr.guard, 'guard') }}</a-descriptions-item>
               <a-descriptions-item label="执行结果">{{ lifecycleText(selTr.effect, 'effect') }}</a-descriptions-item>
@@ -591,7 +603,6 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
       </a-empty>
     </div>
 
-    <LifecycleEditor v-if="REAL_API" v-model:open="editorOpen" :object-id="objectId" :lifecycle="remote.lc" :readonly="!editable" @saved="lifecycleSaved" />
 
     <a-modal :open="stOpen" title="新增状态" :width="'min(480px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" @cancel="closeSt" :ok-button-props="{ disabled: !!stErr }" ok-text="加入草稿" @ok="saveState">
       <a-form layout="vertical">
@@ -619,6 +630,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
 
 <style scoped>
 .lc { gap: 12px; }
+.lc-sub-wrap { padding: var(--detail-body-padding); }
 .lc-bar { display: flex; align-items: center; gap: 12px; flex: none; min-width: 0; }
 .lc-sp { flex: 1; }
 .lc-main { flex: 1; min-height: 0; display: flex; gap: 12px; }

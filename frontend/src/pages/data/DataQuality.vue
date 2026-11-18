@@ -70,7 +70,7 @@ const cols = fitColumns([
   { title: '检查', dataIndex: 'kind', key: 'kind', width: 90 }, { title: '规则', dataIndex: 'rule', key: 'rule', width: 180, ellipsis: true },
   { title: '阈值', dataIndex: 'threshold', key: 'threshold', width: 110 }, { title: '最近结果', key: 'actual', width: 260, ellipsis: true },
   { title: '结果', key: 'result', width: 80 },
-  ...(real ? [{ title: '调度', key: 'schedule', width: 170 }, { title: '定义状态', key: 'definition', width: 150 }, { title: '操作', key: 'edit', width: 150 }] : []), { title: '最近运行', key: 'lastRun', width: 140 },
+  ...(real ? [{ title: '调度', key: 'schedule', width: 148 }, { title: '下次运行', key: 'nextRun', width: 150 }, { title: '定义状态', key: 'definition', width: 140 }, { title: '操作', key: 'edit', width: 130 }] : []), { title: '最近运行', key: 'lastRun', width: 140 },
 ]).map(column => ({ ...column, ellipsis: true }));
 const selected = computed(() => q('check') ? checks.value.find((c) => c.id === q('check')) : rows.value[0]);
 const hpage = ref(1);
@@ -217,10 +217,10 @@ async function saveDefinition() {
       <div ref="tableEl" class="dq-table" :class="{ 'paged-scroll': pq.overflow.value }">
         <a-table size="small" row-key="id" :loading="state.loading" :columns="cols" :data-source="paged.items" :pagination="false" :custom-row="rowProps" table-layout="fixed">
           <template #bodyCell="{ column, record }">
-            <template v-if="real && column.key === 'schedule'">
-              <div class="dq-ellip" :title="`${record.schedule} · ${record.scheduleStatus}`">{{ record.schedule }} · {{ record.scheduleStatus }}</div>
-              <div v-if="record.scheduleError" class="t-12 tl-attention dq-ellip" :title="record.scheduleError">{{ record.scheduleError }}</div>
-              <div v-else-if="record.nextRun" class="t-12 c-3 num dq-ellip" :title="record.nextRun">下次 {{ record.nextRun }}</div>
+            <span v-if="real && column.key === 'schedule'" class="dq-ellip" :title="`${record.schedule} · ${record.scheduleStatus}`">{{ record.schedule }} · {{ record.scheduleStatus }}</span>
+            <template v-else-if="real && column.key === 'nextRun'">
+              <span v-if="record.scheduleError" class="t-12 tl-attention dq-ellip" :title="record.scheduleError">{{ record.scheduleError }}</span>
+              <span v-else class="t-12 c-3 num dq-ellip" :title="record.nextRun || undefined">{{ record.nextRun || '—' }}</span>
             </template>
             <template v-else-if="real && column.key === 'definition'">
               <span v-if="record.retired" class="c-3">已退休</span>

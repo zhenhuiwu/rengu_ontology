@@ -125,11 +125,13 @@ defineExpose({ refresh });
   <section class="source-sync" aria-label="对象同步">
     <div class="sync-toolbar"><div class="sync-heading"><strong>对象同步</strong></div><div class="sync-tools"><a-input-search v-model:value="keyword" placeholder="搜索对象或表名" allow-clear class="sync-search" /><a-tooltip title="每个任务的单批行数"><a-input-number v-model:value="batchSize" aria-label="每批同步行数" :min="1" :max="1000" /></a-tooltip><a-button :loading="refreshing || loading" @click="load()">刷新</a-button></div></div>
     <a-alert v-if="error" type="error" :message="error" show-icon><template #action><a-button size="small" @click="load()">重试</a-button></template></a-alert>
-    <div ref="viewport" class="sync-viewport"><a-table size="small" :loading="loading" :pagination="false" :data-source="rows" row-key="objectId" table-layout="fixed" :columns="fitColumns([{ title: '对象与来源', key: 'object', width: 260 }, { title: '读取状态', key: 'read', width: 150 }, { title: '增量状态', key: 'cdc', width: 160 }, { title: '最近核验 / 镜像写入', key: 'time', width: 210 }, { title: '操作', key: 'action', width: 250 }]).map(column => ({ ...column, ellipsis: true }))"><template #bodyCell="{ column, record }">
-      <template v-if="column.key === 'object'"><button type="button" class="sync-name" :title="record.name" @click="diagnose(record)">{{ record.name }}</button><div class="sync-muted sync-ellipsis" :title="record.source.objectTable || record.objectId">{{ record.source.objectTable || record.objectId }}</div></template>
-      <template v-else-if="column.key === 'read'"><a-badge :status="readStatusColor(record)" :text="readStatusLabel(record)" /><div v-if="record.issues.length" class="sync-muted sync-ellipsis" :title="record.issues[0].message">{{ record.issues[0].message }}</div></template>
-      <template v-else-if="column.key === 'cdc'"><div>{{ record.binding.declaredUniqueKey ? '视图镜像' : phases[record.cdc.phase] || record.cdc.phase }}</div><div class="sync-muted">{{ observationText(record) }}</div></template>
-      <template v-else-if="column.key === 'time'"><div>{{ time(record.mirror.dataCheckedAt) }}</div><div class="sync-muted">{{ time(record.mirror.dataUpdatedAt) }}</div></template>
+    <div ref="viewport" class="sync-viewport"><a-table size="small" :loading="loading" :pagination="false" :data-source="rows" row-key="objectId" table-layout="fixed" :columns="fitColumns([{ title: '对象', key: 'object', width: 145 }, { title: '来源表', key: 'sourceTable', width: 165 }, { title: '读取状态', key: 'read', width: 170 }, { title: '增量捕获', key: 'cdc', width: 175 }, { title: '最近核验', key: 'checkedAt', width: 152 }, { title: '镜像写入', key: 'updatedAt', width: 152 }, { title: '操作', key: 'action', width: 220 }]).map(column => ({ ...column, ellipsis: true }))"><template #bodyCell="{ column, record }">
+      <button v-if="column.key === 'object'" type="button" class="sync-name" :title="record.name" @click="diagnose(record)">{{ record.name }}</button>
+      <span v-else-if="column.key === 'sourceTable'" class="sync-muted sync-ellipsis num" :title="record.source.objectTable || record.objectId">{{ record.source.objectTable || record.objectId }}</span>
+      <span v-else-if="column.key === 'read'" class="sync-inline" :title="record.issues[0]?.message"><a-badge :status="readStatusColor(record)" :text="readStatusLabel(record)" /><span v-if="record.issues.length" class="sync-muted sync-ellipsis">· {{ record.issues[0].message }}</span></span>
+      <span v-else-if="column.key === 'cdc'" class="sync-inline" :title="observationText(record)"><span>{{ record.binding.declaredUniqueKey ? '视图镜像' : phases[record.cdc.phase] || record.cdc.phase }}</span><span class="sync-muted sync-ellipsis">· {{ observationText(record) }}</span></span>
+      <span v-else-if="column.key === 'checkedAt'" class="num">{{ time(record.mirror.dataCheckedAt) }}</span>
+      <span v-else-if="column.key === 'updatedAt'" class="sync-muted num">{{ time(record.mirror.dataUpdatedAt) }}</span>
       <template v-else-if="column.key === 'action'"><div class="sync-row-actions"><a-button type="link" @click="diagnose(record)">诊断</a-button><a-button v-if="record.actions.includes('configure_cdc')" type="link" :disabled="readonly" @click="act('configure_cdc', record)">CDC</a-button><a-button v-if="record.actions.includes('resume_mirror')" type="link" :loading="busyId === record.objectId" :disabled="readonly || !!busyId || workersPaused" @click="act('resume_mirror', record)">继续同步</a-button><a-button v-else-if="record.actions.includes('restart_mirror')" type="link" :loading="busyId === record.objectId" :disabled="readonly || !!busyId || workersPaused" @click="act('restart_mirror', record)">{{ record.mirror.complete ? '更新镜像' : '建立镜像' }}</a-button><a-button v-else-if="record.actions.includes('cancel_mirror')" type="link" :disabled="readonly || !!busyId" @click="act('cancel_mirror', record)">停止同步</a-button></div></template>
     </template></a-table></div>
     <AppPagination v-model:page="page" :size="size" :mode="mode" @update:size="changeMode" @update:mode="changeMode" :total="total" :empty="false" unit="个对象" class="sync-pagination" />
@@ -149,8 +151,10 @@ defineExpose({ refresh });
 .sync-name { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border: 0; background: transparent; padding: 0; color: var(--blue); cursor: pointer; font: inherit; text-align: left; }
 .sync-name:hover { text-decoration: underline; }
 .sync-name:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+.sync-inline { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; overflow: hidden; }
+.sync-inline > :first-child { flex: none; }
 .sync-ellipsis { display:block; max-width:100%; min-width:0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sync-row-actions { display: flex; flex-wrap: wrap; gap: 0 4px; }
+.sync-row-actions { display: flex; flex-wrap: nowrap; white-space: nowrap; gap: 0 4px; }
 .sync-row-actions :deep(.ant-btn) { padding: 0 4px; }
 .sync-pagination { flex: none; padding: 12px 0 0; }
 </style>

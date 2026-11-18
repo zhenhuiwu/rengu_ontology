@@ -35,10 +35,12 @@ const departmentOptions = computed(() => [...new Set(['全部',...options.value.
 const statusOptions = ['全部','启用','停用','待激活'].map(value => ({value,label:value==='全部'?'全部状态':value}));
 const filtered = computed(() => !!keyword.value || department.value !== '全部' || status.value !== '全部');
 const columns = computed(() => fitColumns([
-  {title:'用户',key:'identity',width:260},
-  {title:'部门',dataIndex:'dept',width:180}, {title:'角色',dataIndex:'role',width:180},
-  {title:'登录状态',key:'access',width:140},
-  ...(canManage.value ? [{title:'操作',key:'actions',width:100,fixed:'right' as const}] : []),
+  {title:'姓名',key:'identity',width:160},
+  {title:'登录账号',dataIndex:'account',key:'account',width:220},
+  {title:'部门',dataIndex:'dept',width:170}, {title:'角色',dataIndex:'role',width:150},
+  {title:'账号状态',key:'status',width:108},
+  {title:'登录凭据',key:'access',width:148},
+  ...(canManage.value ? [{title:'操作',key:'actions',width:104,fixed:'right' as const}] : []),
 ].filter(column => screens.value.xl || !('dataIndex' in column) || column.dataIndex !== 'dept')).map(column => ({ ...column, ellipsis: true })));
 const credentialLabel = (row: UserRow) => row.loginEnabled === undefined ? '凭据状态未知' : row.loginEnabled ? row.mustChangePassword ? '首次登录需改密' : '登录已开通' : '登录尚未开通';
 let sequence = 0, epoch = 0, alive = true;
@@ -151,8 +153,9 @@ onBeforeUnmount(() => { if(statusConfirming.value) confirm.settle(false); alive 
     <div ref="tableEl" class="user-table scroll-area">
       <a-table :data-source="rows" row-key="id" size="small" :loading="loading" :pagination="false" table-layout="fixed" :columns="columns" :locale="{emptyText: filtered ? '没有符合筛选条件的账号' : '暂无账号'}">
         <template #bodyCell="{column,record}">
-          <div v-if="column.key === 'identity'" class="user-identity"><button type="button" class="ui-text-btn user-name" :title="record.name" @click="details = record">{{ record.name }}</button><span :title="record.account">{{ record.account }}</span></div>
-          <div v-else-if="column.key === 'access'" class="user-access"><a-badge :status="record.status === '启用' ? 'success' : 'default'" :text="record.status" /><span class="user-credential">{{ credentialLabel(record) }}</span></div>
+          <span v-if="column.key === 'identity'" class="user-identity"><button type="button" class="ui-text-btn user-name" :title="record.name" @click="details = record">{{ record.name }}</button></span>
+          <a-badge v-else-if="column.key === 'status'" :status="record.status === '启用' ? 'success' : 'default'" :text="record.status" />
+          <span v-else-if="column.key === 'access'" class="user-credential" :title="credentialLabel(record)">{{ credentialLabel(record) }}</span>
           <a-space v-else-if="column.key === 'actions' && canManage" :size="2">
             <a-tooltip :trigger="['hover', 'focus']" title="编辑账号"><a-button type="text" size="small" :disabled="busy" :aria-label="`编辑${record.name}`" @click="edit(record)"><EditOutlined /></a-button></a-tooltip>
             <a-tooltip :trigger="['hover', 'focus']" :title="record.loginEnabled ? '重置密码' : '开通登录'"><a-button type="text" size="small" :disabled="busy || !options.canAssignRole || record.id === auth.user?.code || record.status === '停用'" :aria-label="`${record.name}的登录凭据`" @click="passwords(record)"><KeyOutlined /></a-button></a-tooltip>
@@ -198,10 +201,9 @@ onBeforeUnmount(() => { if(statusConfirming.value) confirm.settle(false); alive 
 .user-table { flex:1; min-height:0; min-width:0; }
 .user-table :deep(.ant-table-thead > tr > th) { position:sticky;top:0;z-index:2; }
 .user-table :deep(.ant-table-cell) { font-size:var(--font-body,13px); }
-.user-identity, .user-access { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-1); min-width:0; }
-.user-identity > span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-3); font-size:var(--font-caption); }
+.user-identity { display:block; min-width:0; }
 .user-name { display:block; font-weight:500; max-width:100%; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.user-credential { color:var(--text-2); font-size:var(--font-caption,12px); }
+.user-credential { display:block; color:var(--text-2); font-size:var(--font-caption,12px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .user-footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:10px 16px; border-top:1px solid var(--line-subtle,var(--g5)); flex:none; }
 .user-help { font-size:var(--font-caption,12px);color:var(--text-3);cursor:help; }
 .user-help:focus-visible { outline:2px solid var(--brand);outline-offset:3px; }

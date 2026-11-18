@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AccountDetails } from '@/api/admin';
+import Disclosure from '@/components/Disclosure.vue';
 
 defineProps<{ account: AccountDetails; role?: string; mustChangePassword?: boolean }>();
 defineEmits<{ password: [] }>();
@@ -25,7 +26,7 @@ defineEmits<{ password: [] }>();
       <div><h3>登录密码</h3><p>{{ mustChangePassword ? '当前使用初始密码，请设置自己的密码。' : '使用原密码验证身份后设置新密码。' }}</p></div>
       <a-button @click="$emit('password')">修改密码</a-button>
     </section>
-    <details class="profile-reference"><summary>账号标识</summary><dl class="profile-fields"><div><dt>用户编号</dt><dd class="num">{{ account.id }}</dd></div></dl></details>
+    <Disclosure class="profile-reference" title="账号标识"><dl class="profile-fields"><div><dt>用户编号</dt><dd class="num">{{ account.id }}</dd></div></dl></Disclosure>
   </div>
 </template>
 
@@ -45,8 +46,6 @@ defineEmits<{ password: [] }>();
 .profile-security { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
 .profile-security h3 { margin-bottom: var(--space-1); }
 .profile-security p { margin: 0; color: var(--text-3); font-size: var(--font-caption); }
-.profile-reference { padding-top: var(--space-3); border-top: var(--border); color: var(--text-3); }
-.profile-reference summary { cursor: pointer; font-size: var(--font-caption); }
-.profile-reference summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
-.profile-reference dl { margin-top: var(--space-3); }
+.profile-reference { padding-top: var(--space-3); color: var(--text-3); }
+.profile-reference dl { margin-top: var(--space-2); }
 </style>

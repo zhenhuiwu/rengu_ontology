@@ -34,7 +34,7 @@ async function load() {
   } catch (e) { if (alive && request === sequence && key === context()) { error.value = e instanceof Error ? e.message : '调用记录读取失败'; total.value = 0; } }
   finally { if (alive && request === sequence) loading.value = false; }
 }
-const columns = fitColumns([{ title: '调用', key: 'id', width: 230 }, { title: '来源', key: 'origin', width: 190 }, { title: '开始时间', dataIndex: 'startedAt', width: 180 }, { title: '状态', key: 'status', width: 110 }, { title: '次数 / 耗时', key: 'count', width: 130 }, { title: '结果', key: 'result', width: 190 }]).map(column => ({ ...column, ellipsis: true }));
+const columns = fitColumns([{ title: '调用编号', key: 'id', width: 185 }, { title: '运行模式', key: 'mode', width: 112 }, { title: '来源', key: 'origin', width: 100 }, { title: '关联标识', key: 'originRef', width: 150 }, { title: '开始时间', dataIndex: 'startedAt', width: 168 }, { title: '状态', key: 'status', width: 100 }, { title: '次数', key: 'count', width: 88 }, { title: '耗时', key: 'elapsed', width: 92 }, { title: '结果', key: 'result', width: 170 }]).map(column => ({ ...column, ellipsis: true }));
 </script>
 <template>
   <div v-if="runtimeRecord" class="invocation-lineage-wrap">
@@ -55,13 +55,13 @@ const columns = fitColumns([{ title: '调用', key: 'id', width: 230 }, { title:
     <a-alert v-if="error" type="error" show-icon :message="error" />
     <div ref="tableEl" class="invocation-table paged-scroll"><a-table size="middle" row-key="id" :loading="loading" :columns="columns" :data-source="rows" :pagination="false" table-layout="fixed">
       <template #bodyCell="{column,record}">
-        <div v-if="column.key === 'id'" class="record-cell">
-          <a-button type="link" class="record-link num" :title="record.id" @click="selected = record">{{ record.id }}</a-button>
-          <small class="t-12">{{ record.runtimeMode === 'remote_job' ? '远程异步任务' : record.runtimeMode === 'remote_http' ? '受控远程' : '本地计算' }}</small>
-        </div>
-        <div v-else-if="column.key === 'origin'" class="record-cell">{{ labels[record.kind] ?? record.kind }}<small class="t-12 num record-ellipsis" :title="record.origin.runId || record.origin.ruleId || record.origin.actionId">{{ record.origin.runId || record.origin.ruleId || record.origin.actionId || '独立调用' }}</small></div>
+        <a-button v-if="column.key === 'id'" type="link" class="record-link num" :title="record.id" @click="selected = record">{{ record.id }}</a-button>
+        <span v-else-if="column.key === 'mode'" class="t-12 c-2">{{ record.runtimeMode === 'remote_job' ? '远程异步任务' : record.runtimeMode === 'remote_http' ? '受控远程' : '本地计算' }}</span>
+        <span v-else-if="column.key === 'origin'">{{ labels[record.kind] ?? record.kind }}</span>
+        <span v-else-if="column.key === 'originRef'" class="t-12 num c-3 record-ellipsis" :title="record.origin.runId || record.origin.ruleId || record.origin.actionId">{{ record.origin.runId || record.origin.ruleId || record.origin.actionId || '独立调用' }}</span>
         <StatusDot v-else-if="column.key === 'status'" :tone="tones[record.status] ?? 'normal'" :text="labels[record.status]" />
-        <span v-else-if="column.key === 'count'" class="num">{{ record.countFinal ? '' : '至少 ' }}{{ record.callCount }} 次<small class="t-12">{{ record.elapsedMs === null ? '—' : `${record.elapsedMs} ms` }}</small></span>
+        <span v-else-if="column.key === 'count'" class="num">{{ record.countFinal ? '' : '至少 ' }}{{ record.callCount }} 次</span>
+        <span v-else-if="column.key === 'elapsed'" class="t-12 num c-2">{{ record.elapsedMs === null ? '—' : `${record.elapsedMs} ms` }}</span>
         <span v-else-if="column.key === 'result'" class="record-ellipsis" :title="record.errorCode || undefined" :class="{'c-error':record.errorCode}">{{ record.errorCode || (record.status === 'succeeded' ? `${record.successCount} 次成功` : '尚无完成证据') }}</span>
       </template>
     </a-table></div>
@@ -117,7 +117,7 @@ const columns = fitColumns([{ title: '调用', key: 'id', width: 230 }, { title:
 .detail-value { overflow-wrap:anywhere; }
 .record-note-p { margin:0; color:var(--text-3); font-size:var(--font-secondary); line-height:1.6; }
 .invocation-lineage { flex:1; min-height:420px; display:flex; }
-small { display:block; color:var(--g8); }
+.detail-section small { display:block; color:var(--g8); }
 pre { margin:0; max-height:320px; overflow:auto; background:var(--g2); border:var(--border); border-radius:var(--radius); padding:16px; overflow-wrap:anywhere; white-space:pre-wrap; }
 @media (max-width:520px) { .invocation-filters { flex:1; gap:8px; } .invocation-kind,.invocation-status { width:auto; min-width:0; flex:1; } .invocation-toolbar { gap:8px; } }
 </style>

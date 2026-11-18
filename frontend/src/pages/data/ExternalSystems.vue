@@ -227,21 +227,24 @@ const cols = fitColumns([
   { title: '操作', key: 'op', width: 100 },
 ]);
 const systemColumns = fitColumns([
-  { title: '系统名称 / 编号', key: 'name', width: 196, ellipsis: true },
+  { title: '系统编号', dataIndex: 'id', key: 'id', width: 112, ellipsis: true },
+  { title: '系统名称', key: 'name', width: 168, ellipsis: true },
+  { title: '接入方式', key: 'mode', width: 108 },
   { title: '类别', key: 'category', dataIndex: 'category', width: 80, ellipsis: true },
-  { title: '系统地址', key: 'endpoint', width: 200, ellipsis: true },
+  { title: '系统地址', key: 'endpoint', width: 190, ellipsis: true },
   { title: '环境', key: 'env', width: 68 },
   { title: '状态', key: 'status', width: 76 },
   { title: '关联动作', key: 'actionCount', width: 84 },
-  { title: '负责人', key: 'owner', dataIndex: 'owner', width: 96, ellipsis: true },
-  { title: '操作', key: 'op', width: 68 },
+  { title: '负责人', key: 'owner', dataIndex: 'owner', width: 92, ellipsis: true },
+  { title: '操作', key: 'op', width: 64 },
 ]);
 const endpointColumns = fitColumns([
-  { title: '接口名称 / 标识', key: 'name', width: 190, ellipsis: true },
-  { title: '用途', key: 'purpose', width: 110 },
-  { title: '请求地址', key: 'request', width: 250, ellipsis: true },
-  { title: '说明', key: 'description', dataIndex: 'description', width: 180, ellipsis: true },
-  { title: '关联动作', key: 'linked', width: 180, ellipsis: true },
+  { title: '接口标识', dataIndex: 'id', key: 'id', width: 136, ellipsis: true },
+  { title: '接口名称', key: 'name', width: 164, ellipsis: true },
+  { title: '用途', key: 'purpose', width: 104 },
+  { title: '请求地址', key: 'request', width: 230, ellipsis: true },
+  { title: '说明', key: 'description', dataIndex: 'description', width: 170, ellipsis: true },
+  { title: '关联动作', key: 'linked', width: 170, ellipsis: true },
   { title: '操作', key: 'op', width: 68 },
 ]);
 const endpointActions = (item: HttpEndpoint) => realLinked.value?.items.filter(a => a.httpEndpointId ? a.httpEndpointId === item.id : a.endpoint === `${item.method} ${item.path}`).map(a => a.name).join('、') || '暂无关联动作';
@@ -553,7 +556,9 @@ const deletion = useDefinitionDelete('external', {
       <div ref="systemViewport" class="ex-table">
         <a-table size="small" table-layout="fixed" row-key="id" :columns="systemColumns" :data-source="systemRows" :loading="systemsLoading" :pagination="false" class="ex-systems-table" :locale="{ emptyText: systemsError ? '加载失败，请重试' : systemKeyword ? '没有符合搜索条件的系统' : '暂无外部系统' }">
           <template #bodyCell="{ column, record }">
-            <div v-if="column.key === 'name'"><a-button type="link" class="ex-name" @click="openSystem(record.id)">{{ record.name }}</a-button><div class="ex-cell-sub"><span class="num c-3 ex-cell-id">{{ record.id }}</span><TypeBadge :text="isDbEndpoint(record.endpoint) ? '数据库直写' : 'HTTP(S) 接口'" /></div></div>
+            <span v-if="column.key === 'id'" class="num c-3 ex-ell" :title="record.id">{{ record.id }}</span>
+            <a-button v-else-if="column.key === 'name'" type="link" class="ex-name" @click="openSystem(record.id)">{{ record.name }}</a-button>
+            <TypeBadge v-else-if="column.key === 'mode'" :text="isDbEndpoint(record.endpoint) ? '数据库直写' : 'HTTP(S) 接口'" />
             <span v-else-if="column.key === 'endpoint'" class="num ex-ell" :title="record.endpoint">{{ record.endpoint }}</span>
             <TypeBadge v-else-if="column.key === 'env'" :text="record.env" />
             <StatusDot v-else-if="column.key === 'status'" :tone="sysTone(record.status)" :text="record.status" />
@@ -678,7 +683,7 @@ const deletion = useDefinitionDelete('external', {
           <div class="ex-toolbar"><a-input-search v-model:value="endpointSearch" class="ex-search" placeholder="搜索接口名称、标识或路径" allow-clear @search="searchEndpoints" @change="!endpointSearch && searchEndpoints()" /><a-select v-model:value="endpointPurpose" aria-label="接口用途" class="ex-purpose" :options="[{value:'',label:'全部用途'},{value:'probe',label:'只读探测'},{value:'action',label:'业务执行'}]" /><span class="ex-spacer" /><a-button type="primary" :disabled="readonly || endpointBusy" :loading="endpointBusy && !endpointEdit" @click="editEndpoint()">新建接口</a-button></div>
           <a-alert v-if="endpointError" type="error" :message="endpointError" show-icon class="ex-alert"><template #action><a-button size="small" @click="loadEndpoints">重试</a-button></template></a-alert>
           <div ref="endpointViewport" class="ex-table paged-scroll"><a-table size="small" table-layout="fixed" row-key="id" :columns="endpointColumns" :data-source="endpointRows" :loading="endpointLoading" :pagination="false" class="ex-endpoints-table" :locale="{ emptyText: endpointError ? '加载失败，请重试' : endpointKeyword || endpointPurpose ? '没有符合筛选条件的接口' : '暂无接口，可新建只读探测或业务执行接口' }">
-            <template #bodyCell="{ column, record }"><template v-if="column.key === 'name'"><strong class="ex-ell" :title="record.name">{{ record.name }}</strong><div class="num c-3 ex-cell-sub">{{ record.id }}</div></template><a-tag v-else-if="column.key === 'purpose'">{{ record.purpose === 'probe' ? '只读探测' : '业务执行' }}</a-tag><span v-else-if="column.key === 'request'" class="num ex-ell" :title="`${record.method} ${record.path}`">{{ record.method }} {{ record.path }}</span><span v-else-if="column.key === 'linked'" class="ex-ell" :title="endpointActions(record)">{{ endpointActions(record) }}</span><a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" :disabled="readonly || endpointBusy" @click="editEndpoint(record)">配置</a-button></template>
+            <template #bodyCell="{ column, record }"><span v-if="column.key === 'id'" class="num c-3 ex-ell" :title="record.id">{{ record.id }}</span><strong v-else-if="column.key === 'name'" class="ex-ell" :title="record.name">{{ record.name }}</strong><a-tag v-else-if="column.key === 'purpose'">{{ record.purpose === 'probe' ? '只读探测' : '业务执行' }}</a-tag><span v-else-if="column.key === 'request'" class="num ex-ell" :title="`${record.method} ${record.path}`">{{ record.method }} {{ record.path }}</span><span v-else-if="column.key === 'linked'" class="ex-ell" :title="endpointActions(record)">{{ endpointActions(record) }}</span><a-button v-else-if="column.key === 'op'" type="link" class="ex-row-link" :disabled="readonly || endpointBusy" @click="editEndpoint(record)">配置</a-button></template>
           </a-table></div>
           <AppPagination v-model:page="endpointPage" v-model:size="endpointSize" v-model:mode="endpointSizeMode" :total="endpointTotal" :empty="false" unit="个接口" class="ex-pager" />
         </div>

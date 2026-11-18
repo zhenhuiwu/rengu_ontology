@@ -24,6 +24,7 @@ import InfoTip from '../../qa/InfoTip.vue';
 import EvalExpectationEditor from './EvalExpectationEditor.vue';
 import EvalQualityGate from './EvalQualityGate.vue';
 import EvalRunTurns from './EvalRunTurns.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 
 /** mock paginate 和真接口分页都有 items / total */
 type Rows<T> = { items: T[]; total: number };
@@ -65,6 +66,8 @@ const resultText = (x: EvalQ | QaEvalQ) => 'evaluation' in x && x.evaluation
 const resultReason = (x: EvalQ | QaEvalQ) => 'evaluation' in x ? x.evaluation?.reasons?.map(r => `${r.code}：${r.message}`).join('；') : '';
 const editingId = ref('');
 function savedExpectation() { tuningTick.value++; }
+const failSummaryTitle = (r: Run) => { const s = summaryOf(r); return s ? `失败 ${s.failed}；不可判定 ${s.unknown}；未运行 ${s.unrun}` : '旧评分记录'; };
+const failSummaryText = (r: Run) => { const s = summaryOf(r); return r.status === '已完成' ? (s ? `${s.failed} / 未定 ${s.unknown}` : failN(r)) : '--'; };
 
 /* 题目 */
 const gF = computed({ get: () => q('eg') || undefined, set: (v?: string) => setQuery({ eg: v || undefined }) });
@@ -178,6 +181,18 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
 </script>
 
 <template>
+  <SubPage
+    v-if="real && editingId"
+    :readonly="true"
+    :title="editingId === '__new__' ? '新增人工评测用例' : `${editingId} · 配置评测期望`"
+    back-label="评测题库"
+    @back="editingId = ''"
+  >
+    <div class="qt-sub-wrap">
+      <EvalExpectationEditor :open="true" inline :id="editingId" :readonly="readonly" @close="editingId = ''" @saved="savedExpectation" />
+    </div>
+  </SubPage>
+  <template v-else>
   <EvalQualityGate v-if="real" :readonly="readonly" @started="id => setQuery({ ev: undefined, run: id })" />
   <div class="qt-filters">
     <a-radio-group v-model:value="view" button-style="solid">
@@ -203,13 +218,13 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
           <span v-if="column.key === 'id'" class="num c-3">{{ record.id }}</span>
           <span v-else-if="column.key === 'time'" class="num c-2">{{ record.time }}</span>
           <span v-else-if="column.key === 'trigger'" class="ev-trig">
-            <span class="c-1">{{ trigText(record as Run) }}</span>
-            <CrTag v-for="id in crsOf(record as Run)" :key="id" :id="id" :text="id" />
+            <span class="c-1">{{ trigText(record) }}</span>
+            <CrTag v-for="id in crsOf(record)" :key="id" :id="id" :text="id" />
           </span>
           <span v-else-if="column.key === 'version'" class="num c-2">{{ record.version }}</span>
           <span v-else-if="column.key === 'passed'" class="num">{{ record.status === '已完成' || record.status === '失败' ? `${record.passed} / ${record.total}` : `-- / ${record.total}` }}</span>
           <span v-else-if="column.key === 'rate'" class="num c-1">{{ record.status === '已完成' ? pct(rate(record)) : '--' }}</span>
-          <span v-else-if="column.key === 'fails'" class="num" :class="failN(record as Run) ? 'tl-failed' : 'c-3'" :title="summaryOf(record as Run) ? `失败 ${summaryOf(record as Run)!.failed}；不可判定 ${summaryOf(record as Run)!.unknown}；未运行 ${summaryOf(record as Run)!.unrun}` : '旧评分记录'">{{ record.status === '已完成' ? (summaryOf(record as Run) ? `${summaryOf(record as Run)!.failed} / 未定 ${summaryOf(record as Run)!.unknown}` : failN(record as Run)) : '--' }}</span>
+          <span v-else-if="column.key === 'fails'" class="num" :class="failN(record) ? 'tl-failed' : 'c-3'" :title="failSummaryTitle(record)">{{ failSummaryText(record) }}</span>
           <span v-else-if="column.key === 'status'" :class="record.status === '失败' ? 'tl-failed' : record.status === '已完成' ? 'c-2' : 'c-1'">{{ record.status }}</span>
           <span v-else-if="column.key === 'note'" class="c-3" :title="record.note">{{ record.note ?? '' }}</span>
         </template>
@@ -224,9 +239,9 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
           <span v-if="column.key === 'id'" class="num c-3">{{ record.id }}</span>
           <span v-else-if="column.key === 'question'" class="c-1">{{ record.question }}</span>
           <span v-else-if="column.key === 'group'" class="c-2">{{ record.group }}</span>
-          <span v-else-if="column.key === 'expect'" class="c-2" :title="expText(record as EvalQ)">{{ expText(record as EvalQ) }}</span>
+          <span v-else-if="column.key === 'expect'" class="c-2" :title="expText(record)">{{ expText(record) }}</span>
           <span v-else-if="column.key === 'cr'"><CrTag v-if="record.cr" :id="record.cr" /><span v-else class="c-3">--</span></span>
-          <span v-else-if="column.key === 'last'" :title="resultReason(record as QaEvalQ)" :class="resultText(record as QaEvalQ) === '失败' ? 'tl-failed' : 'c-2'">{{ resultText(record as QaEvalQ) }}</span>
+          <span v-else-if="column.key === 'last'" :title="resultReason(record)" :class="resultText(record) === '失败' ? 'tl-failed' : 'c-2'">{{ resultText(record) }}</span>
           <a-button v-else-if="column.key === 'configure' && real" size="small" :disabled="readonly" @click="editingId = record.id">配置期望</a-button>
         </template>
       </a-table>
@@ -282,10 +297,11 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
       </div>
     </div>
   </a-drawer>
-  <EvalExpectationEditor v-if="real" :open="!!editingId" :id="editingId" :readonly="readonly" @close="editingId = ''" @saved="savedExpectation" />
+  </template>
 </template>
 
 <style scoped src="./qt.css"></style>
 <style scoped>
-.ev-trig { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.ev-trig { display: inline-flex; flex-wrap: nowrap; gap: 6px; align-items: center; max-width: 100%; overflow: hidden; white-space: nowrap; }
+.qt-sub-wrap { padding: var(--detail-body-padding); }
 </style>

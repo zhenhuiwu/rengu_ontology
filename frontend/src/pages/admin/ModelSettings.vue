@@ -16,6 +16,10 @@ const section = ref('connection');
 const active = computed(() => items.value.find(row => row.usage === selected.value) ?? items.value[0]);
 const loading = ref(false), saving = ref(''), testing = ref(''), error = ref(''), canManage = ref(false);
 const connections = ref<Partial<Record<ModelSettingsData['usage'], ModelConnectionResult>>>({});
+const activeConnection = computed(() => (active.value ? connections.value[active.value.usage] : undefined));
+function onProviderChange(value: unknown) {
+  if (active.value) changeProvider(active.value, value);
+}
 const confirm = useConfirmStore();
 let sequence = 0, connectionSequence = 0;
 const editable = computed(() => canManage.value && !props.readonly && !loading.value && !saving.value);
@@ -152,7 +156,18 @@ async function discard(row: ModelDraft) {
           <template #tab><span class="model-usage-title">{{ row.usage === 'qa' ? '智能问答' : '本体构建' }}<span v-if="dirtyRow(row)" class="model-dirty" aria-label="有未保存修改" /></span></template>
         </a-tab-pane>
       </a-tabs>
-      <a-segmented v-model:value="section" :options="[{ value: 'connection', label: '连接与认证' }, { value: 'runtime', label: '模型与运行' }]" aria-label="模型配置区域" />
+      <div class="model-sub-pills" role="tablist" aria-label="模型配置区域">
+        <button
+          v-for="item in [{ value: 'connection', label: '连接与认证' }, { value: 'runtime', label: '模型与运行' }]"
+          :key="item.value"
+          type="button"
+          role="tab"
+          :aria-selected="section === item.value"
+          class="model-sub-pill"
+          :class="{ on: section === item.value }"
+          @click="section = item.value"
+        >{{ item.label }}</button>
+      </div>
       <a-button type="text" size="small" :disabled="loading || !!saving" @click="reload">刷新</a-button>
     </div>
     <div class="models-scroll admin-scroll">
@@ -162,7 +177,7 @@ async function discard(row: ModelDraft) {
           <section v-show="section === 'connection'" class="model-section">
             <h3>服务连接</h3>
             <div class="model-fields">
-              <a-form-item label="服务类型"><a-select :value="active.provider" :options="providerOptions" @change="(value: unknown) => changeProvider(active!, value)" /></a-form-item>
+              <a-form-item label="服务类型"><a-select :value="active.provider" :options="providerOptions" @change="onProviderChange" /></a-form-item>
               <a-form-item label="服务地址" required><a-input v-model:value="active.baseUrl" :maxlength="1000" class="num" autocomplete="off" :placeholder="active.provider === 'ollama' ? 'http://localhost:11434' : 'https://api.openai.com/v1'" /></a-form-item>
               <a-form-item label="认证方式"><a-select v-model:value="active.authMode" :options="[{ value: 'key', label: 'API 密钥' }, { value: 'none', label: '无鉴权' }]" @change="resetKey(active)" /></a-form-item>
               <a-form-item v-if="active.authMode === 'key'" label="API 密钥" :required="!reusableKey(active)">
@@ -173,9 +188,9 @@ async function discard(row: ModelDraft) {
                 </template>
               </a-form-item>
               <div class="model-test-actions"><a-button :loading="testing === active.usage" :disabled="!editable || !!testing" @click="testConnection(active)">检测连接</a-button></div>
-              <div v-if="connections[active.usage]" class="model-connection" :class="{ failed: !connections[active.usage]!.ok }" :role="connections[active.usage]!.ok ? 'status' : 'alert'">
-                <template v-if="connections[active.usage]!.ok">连接成功，发现 {{ connections[active.usage]!.modelOptions.length }} 个模型<span v-if="active.model && !connections[active.usage]!.modelOptions.some(option => option.value === active!.model)" class="model-connection-note">请核对当前模型名称是否受该服务支持。</span></template>
-                <template v-else>{{ connections[active.usage]!.error || '连接失败，请检查服务地址与认证配置' }}</template>
+              <div v-if="activeConnection" class="model-connection" :class="{ failed: !activeConnection.ok }" :role="activeConnection.ok ? 'status' : 'alert'">
+                <template v-if="activeConnection.ok">连接成功，发现 {{ activeConnection.modelOptions.length }} 个模型<span v-if="active.model && !activeConnection.modelOptions.some(option => option.value === active.model)" class="model-connection-note">请核对当前模型名称是否受该服务支持。</span></template>
+                <template v-else>{{ activeConnection.error || '连接失败，请检查服务地址与认证配置' }}</template>
               </div>
             </div>
           </section>
@@ -208,6 +223,10 @@ async function discard(row: ModelDraft) {
 .model-purpose-tabs :deep(.ant-tabs-nav) { margin: 0; }
 .model-purpose-tabs :deep(.ant-tabs-nav::before) { border-bottom: 0; }
 .model-purpose-tabs :deep(.ant-tabs-content-holder) { display: none; }
+.model-sub-pills { display: inline-flex; align-items: center; gap: 4px; }
+.model-sub-pill { height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-2); font: inherit; font-size: var(--font-caption); cursor: pointer; }
+.model-sub-pill:hover { color: var(--text-1); background: var(--surface-subtle); }
+.model-sub-pill.on { color: var(--brand); background: var(--brand-bg); border-color: color-mix(in srgb, var(--brand) 30%, transparent); font-weight: 500; }
 .models-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--detail-body-padding); }
 .model-form { width: 100%; max-width: 920px; }
 .model-section { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--space-6); padding-block: var(--space-2) var(--space-5); }

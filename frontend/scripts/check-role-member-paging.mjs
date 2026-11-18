@@ -10,7 +10,7 @@ const router = { replace: ({ query }) => { route.query = query; } };
 const transpile = (source) => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const composable = {};
 runInNewContext(transpile(readFileSync(new URL('../src/composables/usePagedQuery.ts', import.meta.url), 'utf8')),
-  { exports: composable, require: (name) => name === 'vue' ? vue : name === './useAdaptivePageSize' ? { useAdaptivePageSize: () => ({ size: vue.ref(10) }) } : { useRoute: () => route, useRouter: () => router } });
+  { exports: composable, require: (name) => name === 'vue' ? vue : name === './useAdaptivePageSize' ? { DEFAULT_PAGE_SIZE: 20, useAdaptivePageSize: () => ({ size: vue.ref(10), mode: vue.ref(10) }) } : { useRoute: () => route, useRouter: () => router } });
 const { descriptor } = parse(readFileSync(new URL('../src/pages/admin/Roles.vue', import.meta.url), 'utf8'));
 const parsed = ts.createSourceFile('Roles.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true);
 const selected = parsed.statements.filter((s) =>

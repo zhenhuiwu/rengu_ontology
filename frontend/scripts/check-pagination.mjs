@@ -8,7 +8,7 @@ import * as vue from 'vue';
 
 function load(source, imports) {
   const exports = {};
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   runInNewContext(outputText, { exports, require: (name) => imports[name] ?? (() => { throw Error(name); })() });
   return exports;
 }

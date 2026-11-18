@@ -11,6 +11,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useReadonly } from '@/composables/useReadonly';
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { useAppStore } from '@/stores/app';
+import Disclosure from '@/components/Disclosure.vue';
 
 const route = useRoute(), router = useRouter(), auth = useAuthStore(), app = useAppStore();
 const { readonly } = useReadonly();
@@ -231,6 +232,13 @@ watch([assetPage, ticketPage, runPage], () => { void refresh(); });
 watch(archived,()=>{if(assetPage.value!==1)assetPage.value=1;else void refresh();});
 watch(activeTab,value=>{if(value==='runs' && !selected.value && runs.value.length)selectRun(runs.value[0]);});
 onBeforeUnmount(() => { alive = false; epoch++; if (timer) clearTimeout(timer); });
+const assetRowSelection = computed(() => ({
+  selectedRowKeys: goal.assetIds,
+  preserveSelectedRowKeys: true,
+  hideSelectAll: true,
+  onChange: (ids: (string | number)[]) => { goal.assetIds = ids.map(String); },
+  getCheckboxProps: (asset: office.Asset) => ({ disabled: blocked.value || asset.archived }),
+}));
 </script>
 
 <template>
@@ -322,9 +330,10 @@ onBeforeUnmount(() => { alive = false; epoch++; if (timer) clearTimeout(timer); 
               :loading="loading"
               :scroll="{ x: 780 }"
               :columns="[
-                { title: '工单与设备', key: 'title', width: 340 },
-                { title: '状态', key: 'status', width: 130 },
-                { title: '维修人', key: 'assignee', width: 130 },
+                { title: '工单标题', key: 'title', width: 220, ellipsis: true },
+                { title: '关联设备', dataIndex: 'assetName', key: 'assetName', width: 160, ellipsis: true },
+                { title: '状态', key: 'status', width: 120 },
+                { title: '维修人', key: 'assignee', width: 120 },
                 { title: '优先级', key: 'priority', width: 100 },
                 { title: '', key: 'open', width: 80 },
               ]"
@@ -335,12 +344,13 @@ onBeforeUnmount(() => { alive = false; epoch++; if (timer) clearTimeout(timer); 
                   ><button
                     type="button"
                     class="office-record-link"
+                    :title="record.title"
                     @click="openTicket(record)"
                   >
-                    <span>{{ record.title }}</span
-                    ><small>{{ record.assetName }}</small>
+                    <span>{{ record.title }}</span>
                   </button></template
                 >
+                <span v-else-if="column.key === 'assetName'" class="c-2">{{ record.assetName || '—' }}</span>
                 <span
                   v-else-if="column.key === 'status'"
                   class="office-state"
@@ -412,16 +422,7 @@ onBeforeUnmount(() => { alive = false; epoch++; if (timer) clearTimeout(timer); 
               :pagination="false"
               :loading="loading"
               :scroll="{ x: 780 }"
-              :row-selection="{
-                selectedRowKeys: goal.assetIds,
-                preserveSelectedRowKeys: true,
-                hideSelectAll: true,
-                onChange: (ids: (string | number)[]) =>
-                  (goal.assetIds = ids.map(String)),
-                getCheckboxProps: (asset: office.Asset) => ({
-                  disabled: blocked || asset.archived,
-                }),
-              }"
+              :row-selection="assetRowSelection"
               :columns="[
                 { title: '设备名称', key: 'name', width: 260 },
                 { title: '类别', key: 'kind', width: 120 },
@@ -663,8 +664,7 @@ onBeforeUnmount(() => { alive = false; epoch++; if (timer) clearTimeout(timer); 
                   >取消任务</a-button
                 ></a-space
               >
-              <details>
-                <summary>执行记录与回执</summary>
+              <Disclosure title="执行记录与回执">
                 <p class="c-3">任务编号：{{ selected.id }}</p>
                 <div v-for="step in selected.steps" :key="step.id">
                   <p>
@@ -677,7 +677,7 @@ onBeforeUnmount(() => { alive = false; epoch++; if (timer) clearTimeout(timer); 
                     {{ step.errorMessage }}
                   </p>
                 </div>
-              </details>
+              </Disclosure>
             </div>
             <div v-if="!selected" class="office-empty">
               <a-empty description="选择事项查看进度与处理结果" />
@@ -1070,8 +1070,7 @@ onBeforeUnmount(() => { alive = false; epoch++; if (timer) clearTimeout(timer); 
   flex: none;
 }
 .office-record-link {
-  display: grid;
-  gap: 3px;
+  display: block;
   width: 100%;
   border: 0;
   padding: 0;
@@ -1080,14 +1079,12 @@ onBeforeUnmount(() => { alive = false; epoch++; if (timer) clearTimeout(timer); 
   color: var(--text-1);
   font: inherit;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .office-record-link > span {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.office-record-link small {
-  color: var(--text-3);
-  font-size: var(--font-caption, 12px);
+  white-space: nowrap;
 }
 .office-record-link:hover > span {
   color: var(--brand);
@@ -1283,11 +1280,6 @@ onBeforeUnmount(() => { alive = false; epoch++; if (timer) clearTimeout(timer); 
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.75;
-}
-.office-run summary {
-  cursor: pointer;
-  font-size: var(--font-caption, 12px);
-  color: var(--text-3);
 }
 .office-ticket-detail {
   display: grid;

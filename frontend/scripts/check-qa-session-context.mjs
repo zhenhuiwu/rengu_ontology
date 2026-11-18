@@ -350,7 +350,7 @@ const clarification = { id: 'CLARIFY-DRAFT', question: '原问题', kind: 'answe
 session.detail.value = { ...detail('UX'), turns: [clarification] }; await tick();
 const conversationSource = readFileSync(new URL('../src/pages/qa/components/QaConversation.vue', import.meta.url), 'utf8');
 const clarifyEntry = {};
-runInNewContext(`${conversationSource.match(/const canClarify = .*;/)[0]}\n${conversationSource.match(/function onClarify\(.*\) \{.*\}/)[0]}\nexports.onClarify = onClarify;`.replace(/\(t: QaRealTurn\)/g, '(t)').replace(/t: QaRealTurn, label: string/g, 't, label'),
+runInNewContext(ts.transpileModule(`${conversationSource.match(/const canClarify = .*;/)[0]}\n${conversationSource.match(/function onClarify\(.*\) \{.*\}/)[0]}\nexports.onClarify = onClarify;`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText,
   { exports: clarifyEntry, readonly: vue.ref(false), sending: session.sending, loading: session.loading, creating: session.creating, updatingScope: session.updatingScope, needsSync: session.needsSync, TURNS: vue.computed(() => session.detail.value.turns), send: session.send });
 inputModel()['onUpdate:value']('另一个尚未发送的新问题');
 clarifyEntry.onClarify(clarification, '本月');

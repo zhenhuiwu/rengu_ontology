@@ -477,6 +477,13 @@ watch(transferOpen, open => {
   if (open) void loadPeople();
   else { ++peopleSeq; peopleRequest?.abort(); peopleLoading.value = false; transferTo.value = undefined; }
 });
+const alertRowSelection = computed(() => ({
+  selectedRowKeys: selectedKeys.value,
+  onChange: (keys: (string | number)[]) => { selectedKeys.value = keys.map(String); },
+  getCheckboxProps: (r: Row) => ({ disabled: readonly.value || isClosed(r.status) }),
+}));
+const alertRowClass = (r: Row) => (r.id === selectedId.value ? 'al-row-active' : '');
+const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
 </script>
 
 <template>
@@ -512,9 +519,9 @@ watch(transferOpen, open => {
       </div>
       <div class="al-table paged-scroll">
         <a-table :columns="columns" :data-source="pageRows" :loading="listLoading" row-key="id" size="middle" :pagination="false"
-          :row-selection="{ selectedRowKeys: selectedKeys, onChange: (k: (string | number)[]) => (selectedKeys = k as string[]), getCheckboxProps: (r: Row) => ({ disabled: readonly || isClosed(r.status) }) }"
-          :row-class-name="(r: Row) => (r.id === selectedId ? 'al-row-active' : '')"
-          :custom-row="(r: Row) => ({ onClick: () => pick(r) })">
+          :row-selection="alertRowSelection"
+          :row-class-name="alertRowClass"
+          :custom-row="alertCustomRow">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'level'"><span :class="levelClass(record.level)" >{{ record.level }}</span></template>
             <template v-else-if="column.key === 'id'"><span class="num">{{ record.id }}</span></template>
@@ -600,7 +607,7 @@ watch(transferOpen, open => {
             <template #content>
               <div class="al-pop">
                 <a-alert v-if="peopleError" type="error" :message="peopleError" show-icon><template #action><a-button size="small" @click="loadPeople">重试</a-button></template></a-alert>
-                <a-select v-model:value="transferTo" placeholder="转派给" :loading="peopleLoading" :disabled="peopleLoading || !!peopleError" :options="people.filter((p) => live ? p.id !== current!.assigneeId : p.name !== current!.assignee).map((p) => ({ value: p.id, label: live ? `${p.name}（${p.id}）` : p.name }))" />
+                <a-select v-model:value="transferTo" placeholder="转派给" :loading="peopleLoading" :disabled="peopleLoading || !!peopleError" :options="people.filter((p) => live ? p.id !== current?.assigneeId : p.name !== current?.assignee).map((p) => ({ value: p.id, label: live ? `${p.name}（${p.id}）` : p.name }))" />
                 <div class="al-pop-foot"><a-button size="small" type="primary" :disabled="!transferTo || peopleLoading || !!peopleError" @click="doTransfer">转派</a-button></div>
               </div>
             </template>

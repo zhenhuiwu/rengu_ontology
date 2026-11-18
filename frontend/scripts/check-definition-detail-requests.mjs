@@ -48,7 +48,7 @@ for (const [page, keyName, sequence] of pages) {
   const requests = [], cleanup = [], context = ref('workspace-8'), selected = ref('T-1');
   const scope = effectScope();
   const state = {
-    Error, ref, watch, selected, selectedId: selected, staticContextKey: () => context.value,
+    Error, ref, watch, selected, selectedId: selected, activeId: selected, staticContextKey: () => context.value,
     publishedCurrent: computed(() => ({ id: selected.value })), cur: computed(() => ({ id: selected.value })),
     app: reactive({ ontologyVersion: 'v1' }), route: reactive({ query: {} }),
     workflow: { loading: ref(true) }, draft: ref(undefined), newTarget: ref(false), draftOnly: ref(false),
@@ -134,9 +134,9 @@ for (const [page, keyName, sequence] of pages) {
 
 // Published catalog is global; only a draft adds selected link/version to the actual request.
 const { tree, variable, call } = source('LinkTypes');
-const requests = [], context = ref('workspace-8'), scope = effectScope();
+const requests = [], context = ref('workspace-8'), scope = effectScope(), selLink = ref('');
 const state = {
-  watch, staticContextKey: () => context.value, selectedId: ref(''), isDraft: ref(false),
+  watch, staticContextKey: () => context.value, selectedId: selLink, activeId: selLink, isDraft: ref(false),
   cr: { head: ref(undefined) }, catalogSeq: 0, catalogLoading: ref(false), catalogError: ref(''), catalog: ref({}),
   isStaticReal: () => true,
   fetchStaticDetail: (path, query) => new Promise(resolve => requests.push({ path, query, resolve })),

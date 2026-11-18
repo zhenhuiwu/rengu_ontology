@@ -2,6 +2,8 @@
 import { computed, ref, watch } from "vue";
 import { message } from "ant-design-vue";
 import AppPagination from "@/components/AppPagination.vue";
+import Disclosure from "@/components/Disclosure.vue";
+import SubPage from "@/components/layout/SubPage.vue";
 import { apiClient, currentApiContext, isApiError } from "@/api/http";
 import { useReadonly } from "@/composables/useReadonly";
 import { usePreviewStore } from "@/stores/preview";
@@ -56,6 +58,37 @@ const revision = ref<InstallRevision>();
 const reviewedCompleted = ref(false);
 const mapping = ref<Record<string, Mapping>>({});
 const preflight = ref<Preflight>();
+
+function setMappingMode(key: unknown, value: unknown) {
+  mapping.value[String(key)] = { mode: typeof value === "string" ? value : undefined };
+  preflight.value = undefined;
+}
+function setMappingTarget(key: unknown, value: unknown) {
+  mapping.value[String(key)] = {
+    ...mapping.value[String(key)],
+    targetId: typeof value === "string" ? value : "",
+    effectTargets: undefined,
+  };
+  preflight.value = undefined;
+}
+function setMappingNewName(key: unknown, value: unknown) {
+  mapping.value[String(key)] = {
+    ...mapping.value[String(key)],
+    newName: typeof value === "string" ? value : "",
+  };
+  preflight.value = undefined;
+}
+function setMappingEffectTargets(key: unknown, value: Record<string, string>) {
+  mapping.value[String(key)] = { ...mapping.value[String(key)], effectTargets: value };
+  preflight.value = undefined;
+}
+function setMappingBinding(key: unknown, value: Mapping["binding"]) {
+  mapping.value[String(key)] = { ...mapping.value[String(key)], binding: value };
+  preflight.value = undefined;
+}
+const hasNonDataBindingReq = (items: { kind: string }[]) => items.some((item) => item.kind !== "dataBinding");
+const reqLabel = (kind: string) =>
+  kind === "dataBinding" ? "目标需配置数据绑定" : kind === "externalSystem" ? "需绑定目标外部系统" : "需绑定远程函数";
 
 let epoch = 0;
 
@@ -291,7 +324,7 @@ async function advance(item: Install) {
 </script>
 
 <template>
-  <section class="panel delivery-page">
+  <section v-if="dialog !== 'package'" class="panel delivery-page">
     <div class="panel-head delivery-head">
       <div class="delivery-title-wrap">
         <span class="t-16 fw-600 c-1">依赖包迁移</span>
@@ -359,7 +392,7 @@ async function advance(item: Install) {
               查看详情
             </button>
           </span>
-          <a-space v-else-if="column.key === 'advance'" wrap>
+          <a-space v-else-if="column.key === 'advance'" :size="8">
             <a-button
               v-if="record.state !== 'complete'"
               size="small"
@@ -419,16 +452,15 @@ async function advance(item: Install) {
     </a-form>
   </a-modal>
 
-  <a-drawer
-    :open="dialog === 'package'"
+  <SubPage
+    v-if="dialog === 'package'"
+    :readonly="true"
     :title="revision ? '修订原迁移映射' : '依赖包预检'"
-    :width="'min(1200px, 100vw)'"
-    :closable="!busy"
-    :mask-closable="!busy"
-    :keyboard="!busy"
-    @close="!busy && (dialog = '')"
+    back-label="依赖包迁移"
+    @back="!busy && (dialog = '')"
   >
-    <DeliveryError v-if="error" :message="error" :details="errorDetails" class="delivery-mb" @close="clearError" />
+    <div class="dc-sub-wrap">
+      <DeliveryError v-if="error" :message="error" :details="errorDetails" class="delivery-mb" @close="clearError" />
     <template v-if="manifest">
       <div class="t-16 fw-600 c-1 delivery-mb">{{ manifest.name }}</div>
       <a-alert
@@ -460,12 +492,7 @@ async function advance(item: Install) {
                 { value: 'reuse', label: '复用已有定义' },
                 { value: 'update', label: '更新已有定义' },
               ]"
-              @change="
-                (value: string) => {
-                  mapping[String(key)] = { mode: value };
-                  preflight = undefined;
-                }
-              "
+              @change="setMappingMode(key, $event)"
             />
           </label>
           <label class="t-12 c-3">
@@ -474,16 +501,7 @@ async function advance(item: Install) {
               v-if="!mapping[String(key)]?.mode || mapping[String(key)]?.mode === 'new'"
               :value="mapping[String(key)]?.targetId || node.id"
               placeholder="新编号"
-              @update:value="
-                (value: string) => {
-                  mapping[String(key)] = {
-                    ...mapping[String(key)],
-                    targetId: value,
-                    effectTargets: undefined,
-                  };
-                  preflight = undefined;
-                }
-              "
+              @update:value="setMappingTarget(key, $event)"
             />
             <a-select
               v-else
@@ -496,16 +514,7 @@ async function advance(item: Install) {
               "
               :value="mapping[String(key)]?.targetId"
               placeholder="目标定义"
-              @change="
-                (value: string) => {
-                  mapping[String(key)] = {
-                    ...mapping[String(key)],
-                    targetId: value,
-                    effectTargets: undefined,
-                  };
-                  preflight = undefined;
-                }
-              "
+              @change="setMappingTarget(key, $event)"
             />
           </label>
           <label
@@ -516,46 +525,22 @@ async function advance(item: Install) {
             <a-input
               :value="mapping[String(key)]?.newName || node.draft.name"
               placeholder="函数名"
-              @update:value="
-                (value: string) => {
-                  mapping[String(key)] = {
-                    ...mapping[String(key)],
-                    newName: value,
-                  };
-                  preflight = undefined;
-                }
-              "
+              @update:value="setMappingNewName(key, $event)"
             />
           </label>
           <template v-if="node.requirements?.length && mapping[String(key)]?.mode !== 'reuse'">
             <a-tag v-for="requirement in node.requirements" :key="requirement.kind">
-              {{
-                requirement.kind === 'dataBinding'
-                  ? '目标需配置数据绑定'
-                  : requirement.kind === 'externalSystem'
-                    ? '需绑定目标外部系统'
-                    : '需绑定远程函数'
-              }}
+              {{ reqLabel(requirement.kind) }}
             </a-tag>
             <DeliveryBindingEditor
-              v-if="node.requirements.some((item: { kind: string }) => item.kind !== 'dataBinding')"
+              v-if="hasNonDataBindingReq(node.requirements)"
               :requirements="node.requirements"
               :target-id="mapping[String(key)]?.targetId || node.id"
               :effect-targets="mapping[String(key)]?.effectTargets"
-              @update:effect-targets="
-                (value) => {
-                  mapping[String(key)] = { ...mapping[String(key)], effectTargets: value };
-                  preflight = undefined;
-                }
-              "
+              @update:effect-targets="setMappingEffectTargets(key, $event)"
               :runtime-mode="typeof node.draft.runtimeMode === 'string' ? node.draft.runtimeMode : undefined"
               :model-value="mapping[String(key)]?.binding"
-              @update:model-value="
-                (value) => {
-                  mapping[String(key)] = { ...mapping[String(key)], binding: value };
-                  preflight = undefined;
-                }
-              "
+              @update:model-value="setMappingBinding(key, $event)"
             />
           </template>
         </template>
@@ -587,20 +572,20 @@ async function advance(item: Install) {
           show-icon
           message="旧回执缺少可恢复的历史基线，请核对已保存成果的当前定义并确认后续依赖基线。"
         />
-        <details v-for="item in preflight.unverifiedReceipts" :key="item.key">
-          <summary class="t-14 c-1">{{ item.key }} · {{ item.targetId }}</summary>
+        <Disclosure v-for="item in preflight.unverifiedReceipts" :key="item.key" :title="`${item.key} · ${item.targetId}`">
           <p class="t-12 c-3">原保存回执</p>
           <DefinitionValueEditor :model-value="item.receipt" disabled />
           <p class="t-12 c-3">当前目标定义 · {{ item.currentVersion || '定义摘要' }}</p>
           <DefinitionValueEditor :model-value="item.current" disabled />
           <div class="t-12 c-3 baseline-digest">当前摘要 {{ item.currentDigest }}</div>
-        </details>
+        </Disclosure>
         <a-checkbox v-model:checked="reviewedCompleted" :disabled="readonly || busy">
           已核对上述已保存成果，确认以所示当前定义作为后续依赖基线
         </a-checkbox>
       </section>
     </template>
-  </a-drawer>
+    </div>
+  </SubPage>
 </template>
 
 <style scoped>
@@ -643,7 +628,7 @@ async function advance(item: Install) {
 .completed-mapping { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .baseline-review { display: grid; gap: 12px; margin-top: 20px; }
 .baseline-digest { overflow-wrap: anywhere; }
-.baseline-review summary { cursor: pointer; }
+.dc-sub-wrap { padding: var(--detail-body-padding); }
 .preflight-results { display: grid; gap: 12px; margin-top: 20px; }
 .preflight-row { display: flex; justify-content: space-between; gap: 16px; }
 @media (max-width: 1000px) {

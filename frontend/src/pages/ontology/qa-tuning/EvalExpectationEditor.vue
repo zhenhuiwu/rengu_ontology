@@ -6,8 +6,9 @@ import { qaRequestOptions } from '@/api/qa';
 import { createEvalQuestion, getEvalExpectation, getEvalExpectationMeta, saveEvalExpectation, type EvalMeta, type EvalPredicate, type ExpectedPlan, type EvalExpectation, type EvalScenarioTurn } from '@/api/qaEvaluation';
 import { confirmDiscard, useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import AutomationValueEditor from '../parts/AutomationValueEditor.vue';
+import OverlayShell from '@/components/layout/OverlayShell.vue';
 
-const props = defineProps<{ open: boolean; id: string; readonly: boolean }>();
+const props = defineProps<{ open: boolean; id: string; readonly: boolean; inline?: boolean }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const context = () => JSON.stringify(currentApiContext());
 const boundContext = ref(''), original = ref(''), base = ref(''), question = ref('');
@@ -109,7 +110,7 @@ async function save() {
 </script>
 
 <template>
-  <a-drawer :open="open" :width="'min(960px, 100vw)'" :title="creating ? '新增人工评测用例' : `${id} · 配置评测期望`" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" @close="close">
+  <OverlayShell kind="drawer" :inline="inline" :open="open" width="min(840px, 100vw)" :title="creating ? '新增人工评测用例' : `${id} · 配置评测期望`" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" @close="close">
     <a-spin :spinning="loading">
       <div class="eval-editor">
         <template v-if="creating"><label>题目<a-textarea v-model:value="question" :maxlength="2000" :disabled="blocked" :auto-size="{minRows:2,maxRows:4}" /></label><label>分类（可留空）<a-select v-model:value="group" allow-clear :disabled="blocked" :options="meta.groups.map(value => ({value}))" /></label></template>
@@ -151,7 +152,7 @@ async function save() {
       </div>
     </a-spin>
     <template #footer><div class="eval-footer"><a-button :disabled="saving" @click="close">取消</a-button><a-button type="primary" :loading="saving" :disabled="blocked || !!issues.length || !original" @click="save">保存期望</a-button></div></template>
-  </a-drawer>
+  </OverlayShell>
 </template>
 
 <style scoped>

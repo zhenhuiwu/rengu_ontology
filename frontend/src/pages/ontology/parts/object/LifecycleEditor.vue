@@ -9,9 +9,10 @@ import { useReadonly } from '@/composables/useReadonly';
 import { confirmDiscard, useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import type { DefinitionProperty } from '@/api/definitionForms';
 import type { LcState, LcTransition } from '@/mock/lifecycle';
+import OverlayShell from '@/components/layout/OverlayShell.vue';
 import LifecycleContractEditor from './LifecycleContractEditor.vue';
 
-const props = defineProps<{ open: boolean; objectId: string; lifecycle: LifecycleDto | null; readonly: boolean }>();
+const props = defineProps<{ open: boolean; objectId: string; lifecycle: LifecycleDto | null; readonly: boolean; inline?: boolean }>();
 const emit = defineEmits<{ 'update:open': [value: boolean]; saved: [ver: string] }>();
 const api = apiClient('dynamic');
 const route = useRoute(), router = useRouter();
@@ -158,11 +159,11 @@ async function save() {
 </script>
 
 <template>
-  <a-modal :open="open" :title="lifecycle ? '编辑生命周期' : '新建生命周期'" :width="'min(1120px, 94vw)'" :confirm-loading="saving" :cancel-button-props="{ disabled: saving }"
-    ok-text="保存" :ok-button-props="{ disabled: !editable || loading || !!loadError || !!problem || !dirty }"
+  <OverlayShell :inline="inline" :open="open" :title="lifecycle ? '编辑生命周期' : '新建生命周期'" width="min(840px, 94vw)" :confirm-loading="saving" :cancel-disabled="saving"
+    ok-text="保存" :ok-disabled="!editable || loading || !!loadError || !!problem || !dirty"
     :mask-closable="!saving" :keyboard="!saving" :closable="!saving" @ok="save" @cancel="close">
     <a-spin :spinning="loading">
-      <div class="lce-content">
+      <div class="lce-content" :class="{ inline }">
         <a-alert v-if="loadError" type="error" show-icon :message="loadError"><template #action><a-button size="small" @click="load">重试</a-button></template></a-alert>
         <a-alert v-if="saveError" type="error" show-icon :message="saveError" />
         <a-form v-if="!loading && !loadError" layout="vertical" :disabled="saving || !editable">
@@ -191,8 +192,8 @@ async function save() {
               <a-form-item label="新状态" required><a-select v-model:value="transition.to" :aria-label="`新状态 ${index + 1}`" :options="stateOptions" /></a-form-item>
               <a-form-item label="触发方式"><a-select v-model:value="transition.trigger" :aria-label="`触发方式 ${index + 1}`" :options="triggers.map(value => ({value, label:value}))" @change="triggerChanged(transition)" /></a-form-item>
               <a-form-item label="触发来源" required>
-                <a-select v-if="transition.trigger === '事件'" v-model:value="transition.eventId" :aria-label="`事件来源 ${index + 1}`" :loading="catalogLoading" :options="catalog.events.map(c => ({value:c.id,label:c.name}))" show-search option-filter-prop="label" @change="selectReference(transition, transition.eventId!)" />
-                <a-select v-else-if="transition.trigger === '动作'" v-model:value="transition.actionId" :aria-label="`动作来源 ${index + 1}`" :loading="catalogLoading" :options="catalog.actions.map(c => ({value:c.id,label:c.name}))" show-search option-filter-prop="label" @change="selectReference(transition, transition.actionId!)" />
+                <a-select v-if="transition.trigger === '事件'" v-model:value="transition.eventId" :aria-label="`事件来源 ${index + 1}`" :loading="catalogLoading" :options="catalog.events.map(c => ({value:c.id,label:c.name}))" show-search option-filter-prop="label" @change="selectReference(transition, transition.eventId || '')" />
+                <a-select v-else-if="transition.trigger === '动作'" v-model:value="transition.actionId" :aria-label="`动作来源 ${index + 1}`" :loading="catalogLoading" :options="catalog.actions.map(c => ({value:c.id,label:c.name}))" show-search option-filter-prop="label" @change="selectReference(transition, transition.actionId || '')" />
                 <a-input v-else v-model:value="transition.by" :aria-label="`触发来源 ${index + 1}`" :maxlength="200" placeholder="操作或任务名称" />
               </a-form-item>
             </div>
@@ -207,11 +208,12 @@ async function save() {
         </a-form>
       </div>
     </a-spin>
-  </a-modal>
+  </OverlayShell>
 </template>
 
 <style scoped>
 .lce-content { min-height: 200px; max-height: calc(100vh - 260px); overflow-y: auto; padding: 4px 8px 4px 0; }
+.lce-content.inline { max-height: none; overflow: visible; padding: 0; }
 .lce-content > :deep(.ant-alert) { margin-bottom: 16px; }
 .lce-basics { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .lce-heading { display: flex; align-items: center; justify-content: space-between; padding: 16px 0 12px; }

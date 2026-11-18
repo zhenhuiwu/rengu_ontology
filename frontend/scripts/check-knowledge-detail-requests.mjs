@@ -13,7 +13,7 @@ const requestWatch = tree.statements.find(node => ts.isExpressionStatement(node)
 assert.ok(key && requestWatch);
 const pending = [], context = ref('workspace-8');
 const state = {
-  ref, watch, selectedId: ref('K-1'), staticContextKey: () => context.value,
+  ref, watch, selectedId: ref('K-1'), activeId: ref('K-1'), staticContextKey: () => context.value,
   route: reactive({ query: {} }), workflow: { loading: ref(true) }, draft: ref(undefined),
   draftOnly: ref(false), cr: { loading: ref(false), head: ref(undefined), error: ref('') },
   definitionSeq: 0, definitionError: ref(''), baseline: ref([]), isStaticReal: () => true,

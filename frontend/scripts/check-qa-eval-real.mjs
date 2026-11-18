@@ -230,6 +230,7 @@ for (const [name, fn] of [['CertTab', 'listCerts'], ['FeedbackTab', 'listFeedbac
   const pgProps = vue.reactive({ variant: 'full', get total() { return list.remote.value.total; } });
   load('components/AppPagination.vue', {
     vue, 'ant-design-vue': {}, '@ant-design/icons-vue': {}, '@/mock/format': {},
+    '@/composables/useAdaptivePageSize': { DEFAULT_PAGE_SIZE: 20, PAGE_SIZE_OPTIONS: [20, 50, 100] },
   }, '', { defineProps: () => pgProps, withDefaults: p => p, defineModel: name => name === 'page' ? pq.page : pq.size, defineEmits: () => () => {} });
   await tick(); assert.equal(list.remote.value.items.length, 1); assert.equal(summaryCalls, 0, `${name} must render without any global summary wait`);
   held = deferred(); pq.page.value = 2; await tick();

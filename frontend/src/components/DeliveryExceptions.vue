@@ -32,9 +32,13 @@ watch([() => props.typeId, actionContextKey, state, keyword, errorCode, page], l
 const states = [{ value: '', label: '全部异常' }, ...['unknown', 'failed', 'pending', 'quarantined'].map(value => ({ value, label: deliveryLabels[value] }))];
 const reasons = [{ value: '', label: '全部原因' }, { value: 'EVENT_RELEASE_CHANGED_REQUIRES_REVIEW', label: '事件入站发布版本不一致' }, { value: 'ACTION_RELEASE_CHANGED_REQUIRES_REVIEW', label: '本体发布版本不一致' }];
 const columns = [
-  { title: '事件', key: 'event', width: 220 }, { title: '订阅方', dataIndex: 'name', key: 'name' },
-  { title: '状态', key: 'state', width: 160 }, { title: '尝试', dataIndex: 'attempts', key: 'attempts', width: 64 },
-  { title: '核查', key: 'review', width: 110 },
+  { title: '事件', key: 'event', width: 160, ellipsis: true },
+  { title: '关联对象', key: 'object', width: 140, ellipsis: true },
+  { title: '订阅方', dataIndex: 'name', key: 'name', width: 160, ellipsis: true },
+  { title: '异常原因', key: 'reason', ellipsis: true },
+  { title: '状态', key: 'state', width: 130 },
+  { title: '尝试', dataIndex: 'attempts', key: 'attempts', width: 64 },
+  { title: '核查', key: 'review', width: 108 },
 ];
 </script>
 
@@ -50,8 +54,10 @@ const columns = [
     <div class="paged-scroll">
       <a-table :columns="columns" :data-source="rows" :pagination="false" :loading="loading" row-key="id" size="middle" :locale="{ emptyText: '暂无投递异常' }">
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'event'"><ObjRef kind="event" :id="record.eventId" /><div class="t-12 c-3">{{ record.isTest ? '本人测试' : record.objectId }}</div></template>
-          <template v-else-if="column.key === 'name'"><div>{{ record.name }}</div><div v-if="record.error" class="t-12 c-3 exception-error" :title="record.errorMessage ?? deliveryErrorLabels[record.error] ?? record.error">{{ record.errorMessage ?? deliveryErrorLabels[record.error] ?? (record.error === 'ORDERING_PREDECESSOR_UNRESOLVED' ? '待前序完成' : record.error) }}</div></template>
+          <template v-if="column.key === 'event'"><ObjRef kind="event" :id="record.eventId" /></template>
+          <span v-else-if="column.key === 'object'" class="t-12 c-2">{{ record.isTest ? '本人测试' : record.objectId }}</span>
+          <span v-else-if="column.key === 'name'">{{ record.name }}</span>
+          <span v-else-if="column.key === 'reason'" class="t-12 c-3 exception-error" :title="record.error ? (record.errorMessage ?? deliveryErrorLabels[record.error] ?? record.error) : undefined">{{ record.error ? (record.errorMessage ?? deliveryErrorLabels[record.error] ?? (record.error === 'ORDERING_PREDECESSOR_UNRESOLVED' ? '待前序完成' : record.error)) : '—' }}</span>
           <template v-else-if="column.key === 'state'"><a-tag :color="record.state === 'failed' || record.state === 'quarantined' ? 'error' : 'warning'">{{ deliveryLabels[record.state] ?? record.state }}</a-tag></template>
           <template v-else-if="column.key === 'review'"><a-button size="small" @click="selected = record.id">核查与处置</a-button></template>
         </template>

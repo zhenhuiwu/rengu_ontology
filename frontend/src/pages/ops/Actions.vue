@@ -132,6 +132,10 @@ const selectedId = computed(() => (route.query.act as string) || pinned.value ||
 const current = computed<ActionRecord | undefined>(() => live.value ? (remote.detail && remote.detail.id === selectedId.value ? remote.detail : undefined) : LIST.find((a) => a.id === selectedId.value) ?? paged.value.items[0]);
 const inList = computed(() => !!current.value && rows.value.some((a) => a.id === current.value!.id));
 const pick = (a: Pick<ActionRecord, 'id'>) => { pinned.value = a.id; router.replace({ query: { ...route.query, act: a.id } }); };
+const actionRowClass = (r: ActionRecord) => (r.id === current.value?.id ? 'ac-row-active' : '');
+const actionCustomRow = (r: ActionRecord) => ({ onClick: () => pick(r) });
+function setWithdrawOpen(v: boolean) { if (!withdrawing.value) withdrawOpen.value = v; }
+function pickRetried() { if (current.value?.retriedAs) pick({ id: current.value.retriedAs }); }
 const deleting = ref('');
 const deleteReason = computed(() => readonly.value ? roReason.value || '当前为只读，不能删除'
   : !current.value?.can?.delete ? current.value?.can?.reasons.delete || '当前动作记录不能删除'
@@ -425,6 +429,34 @@ function launchFailure(error: unknown) {
 const launchOptions = ref<LaunchAction[]>([]);
 const launchType = ref<string>(), launchObject = ref<string>();
 const launchParams = ref('{}');
+const launchInputMode = ref<'form' | 'json'>('form');
+const launchFormValues = reactive<Record<string, unknown>>({});
+const numericParamTypes = new Set(['整数', '小数', '金额', '百分比', '数值', 'integer', 'number']);
+const booleanParamTypes = new Set(['布尔', '是/否', 'boolean']);
+const isNumericParam = (type: string) => numericParamTypes.has(type);
+const isBooleanParam = (type: string) => booleanParamTypes.has(type);
+const paramValue = (apiKey: string) => launchFormValues[apiKey];
+const paramTextValue = (apiKey: string) => (launchFormValues[apiKey] == null ? '' : String(launchFormValues[apiKey]));
+const paramNumberValue = (apiKey: string) => (typeof launchFormValues[apiKey] === 'number' ? (launchFormValues[apiKey] as number) : undefined);
+const paramBoolValue = (apiKey: string) => Boolean(launchFormValues[apiKey]);
+function syncFormFromJson(text: string) {
+  for (const key of Object.keys(launchFormValues)) delete launchFormValues[key];
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      Object.assign(launchFormValues, parsed as Record<string, unknown>);
+    }
+  } catch { /* Preserve raw JSON input until valid JSON object is entered. */ }
+}
+function updateLaunchParam(apiKey: string, value: unknown) {
+  if (value === undefined || value === null || value === '') delete launchFormValues[apiKey];
+  else launchFormValues[apiKey] = value;
+  launchParams.value = JSON.stringify({ ...launchFormValues }, null, 2);
+}
+function setLaunchInputMode(mode: 'form' | 'json') {
+  if (mode === 'form') syncFormFromJson(launchParams.value);
+  launchInputMode.value = mode;
+}
 const launchKey = ref('');
 const targetKw = ref(''), targetPage = ref(1), targetTotal = ref(0);
 const targetOptions = ref<{ id: string; label: string }[]>([]);
@@ -432,7 +464,7 @@ const targetLoading = ref(false);
 const launchAction = computed(() => launchOptions.value.find((a) => a.id === launchType.value));
 async function openLaunch() {
   const ctx = dynamicContextKey();
-  launchOpen.value = true; launchLoading.value = true; launchErrors.value = []; launchOptions.value = []; launchType.value = undefined; launchObject.value = undefined; launchParams.value = '{}'; launchKey.value = crypto.randomUUID();
+  launchOpen.value = true; launchLoading.value = true; launchErrors.value = []; launchOptions.value = []; launchType.value = undefined; launchObject.value = undefined; launchParams.value = '{}'; launchInputMode.value = 'form'; syncFormFromJson('{}'); launchKey.value = crypto.randomUUID();
   targetKw.value = ''; targetPage.value = 1;
   try { const rows = await listLaunchActions(); if (ctx === dynamicContextKey() && launchOpen.value) launchOptions.value = rows; }
   catch (e) { if (ctx === dynamicContextKey()) fail(e); }
@@ -450,6 +482,7 @@ async function launchFromQuery() {
   await nextTick(); // 等 launchType 的重置 watcher 跑完再填对象和参数
   launchObject.value = obj;
   try { launchParams.value = JSON.stringify(JSON.parse(params), null, 2); } catch { launchParams.value = '{}'; }
+  syncFormFromJson(launchParams.value);
 }
 watch(() => route.query.launch, () => { launchFromQuery(); }, { immediate: true });
 let targetSeq = 0;
@@ -463,7 +496,7 @@ watch([launchType, targetKw, targetPage], async () => {
   finally { if (seq === targetSeq) targetLoading.value = false; }
 });
 watch([launchType, targetKw], () => { targetPage.value = 1; launchObject.value = undefined; });
-watch(launchType, () => { launchParams.value = '{}'; launchKey.value = crypto.randomUUID(); });
+watch(launchType, () => { launchParams.value = '{}'; launchInputMode.value = 'form'; syncFormFromJson('{}'); launchKey.value = crypto.randomUUID(); });
 watch([launchType, launchObject, launchParams, dynamicContextKey], () => { launchErrors.value = []; launchReview.value = undefined; });
 watch(dynamicContextKey, () => { ++targetSeq; launchOpen.value = false; launchOptions.value = []; targetOptions.value = []; launchType.value = undefined; launchObject.value = undefined; }, { flush: 'sync' });
 async function launch() {
@@ -527,8 +560,8 @@ const terminalText = computed(() => {
       </div>
       <div class="ac-table paged-scroll">
         <a-table :columns="columns" :data-source="paged.items" :loading="listLoading" row-key="id" size="middle" :pagination="false"
-          :row-class-name="(r: ActionRecord) => (r.id === current?.id ? 'ac-row-active' : '')"
-          :custom-row="(r: ActionRecord) => ({ onClick: () => pick(r) })">
+          :row-class-name="actionRowClass"
+          :custom-row="actionCustomRow">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'id'"><span class="num">{{ record.id }}</span></template>
             <template v-else-if="column.key === 'obj'">
@@ -595,7 +628,7 @@ const terminalText = computed(() => {
         </template>
 
         <template v-else-if="current.status === '待确认'">
-          <a-popover :open="withdrawOpen" trigger="click" placement="topRight" @update:open="(v: boolean) => { if (!withdrawing) withdrawOpen = v; }">
+          <a-popover :open="withdrawOpen" trigger="click" placement="topRight" @update:open="setWithdrawOpen">
             <template #content>
               <div class="ac-pop">
                 <div class="t-14 c-2">撤回后该动作不再执行，也不会写外部系统。</div>
@@ -614,7 +647,7 @@ const terminalText = computed(() => {
         <span v-else-if="current.status === '执行中'" class="t-14 c-3">{{ live ? '执行结果尚未返回' : `等待 ${current.system} 返回，${waitingText(current.sysId)}` }}</span>
 
         <template v-else-if="current.status === '失败'">
-          <span v-if="current.retriedAs" class="t-14 c-3">已重新提交为 <button type="button" class="ui-text-btn num" @click="pick({ id: current!.retriedAs! })">{{ current.retriedAs }}</button></span>
+          <span v-if="current.retriedAs" class="t-14 c-3">已重新提交为 <button type="button" class="ui-text-btn num" @click="pickRetried">{{ current.retriedAs }}</button></span>
           <template v-else>
             <a-popover trigger="click" placement="topRight">
               <template #content>
@@ -680,10 +713,51 @@ const terminalText = computed(() => {
           <a-select v-model:value="launchObject" :loading="targetLoading" placeholder="选择有权操作的对象" class="ui-full ui-mt-8" :options="targetOptions.map((o) => ({ value: o.id, label: o.label }))" />
           <a-pagination v-if="targetTotal > 10" v-model:current="targetPage" size="small" :page-size="10" :total="targetTotal" :show-size-changer="false" class="ui-mt-8" />
         </a-form-item>
-        <a-descriptions v-if="launchAction" size="small" :column="1">
-          <a-descriptions-item v-for="p in launchAction.params" :key="p.api" :label="`${p.name} (${p.api})`">{{ p.type }}{{ p.required ? ' · 必填' : '' }}<span v-if="p.rule"> · {{ p.rule }}</span></a-descriptions-item>
-        </a-descriptions>
-        <a-form-item v-if="launchAction" label="参数 JSON"><a-textarea v-model:value="launchParams" :rows="8" spellcheck="false" /></a-form-item>
+        <template v-if="launchAction && launchAction.params.length">
+          <div class="ac-param-head">
+            <span class="t-12 c-3">参数填写方式</span>
+            <div class="ac-sub-pills" role="tablist" aria-label="参数填写方式">
+              <button type="button" role="tab" :aria-selected="launchInputMode === 'form'" class="ac-sub-pill" :class="{ on: launchInputMode === 'form' }" @click="setLaunchInputMode('form')">表单填写</button>
+              <button type="button" role="tab" :aria-selected="launchInputMode === 'json'" class="ac-sub-pill" :class="{ on: launchInputMode === 'json' }" @click="setLaunchInputMode('json')">JSON 原文</button>
+            </div>
+          </div>
+          <template v-if="launchInputMode === 'form'">
+            <a-form-item
+              v-for="p in launchAction.params"
+              :key="p.api"
+              :label="`${p.name} (${p.api})`"
+              :required="p.required"
+              :extra="p.rule || (p.def ? `默认：${p.def}` : undefined)"
+            >
+              <a-input-number
+                v-if="isNumericParam(p.type)"
+                :value="paramNumberValue(p.api)"
+                :step="p.type === '整数' || p.type === 'integer' ? 1 : 0.01"
+                class="ui-full"
+                :placeholder="`输入${p.type}`"
+                @update:value="updateLaunchParam(p.api, $event)"
+              />
+              <a-switch
+                v-else-if="isBooleanParam(p.type)"
+                :checked="paramBoolValue(p.api)"
+                @update:checked="updateLaunchParam(p.api, $event)"
+              />
+              <a-input
+                v-else
+                :value="paramTextValue(p.api)"
+                :placeholder="`输入${p.name}`"
+                @update:value="updateLaunchParam(p.api, $event)"
+              />
+            </a-form-item>
+          </template>
+          <template v-else>
+            <a-descriptions size="small" :column="1">
+              <a-descriptions-item v-for="p in launchAction.params" :key="p.api" :label="`${p.name} (${p.api})`">{{ p.type }}{{ p.required ? ' · 必填' : '' }}<span v-if="p.rule"> · {{ p.rule }}</span></a-descriptions-item>
+            </a-descriptions>
+            <a-form-item label="参数 JSON"><a-textarea v-model:value="launchParams" :rows="8" spellcheck="false" /></a-form-item>
+          </template>
+        </template>
+        <a-form-item v-else-if="launchAction" label="参数 JSON"><a-textarea v-model:value="launchParams" :rows="8" spellcheck="false" /></a-form-item>
         <a-alert v-if="launchErrors.length" type="error" show-icon class="ui-mb-12"><template #message><div v-for="(error, index) in launchErrors" :key="index">{{ error }}</div></template></a-alert>
         <ActionReviewPanel v-if="launchReview" v-bind="launchReview" />
         <a-button v-if="launchAction" :loading="launchChecking" :disabled="readonly || !launchObject || launchSaving" @click="checkLaunch">校验参数与条件</a-button>
@@ -730,6 +804,11 @@ const terminalText = computed(() => {
 .ac-foot { flex: none; flex-wrap: wrap; min-height: 57px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: var(--border); }
 .ac-foot-note { margin-right: auto; }
 .ac-pop-gap { margin-left: 16px; }
+.ac-param-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
+.ac-sub-pills { display: inline-flex; align-items: center; gap: 4px; }
+.ac-sub-pill { height: 26px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-2); font: inherit; font-size: var(--font-caption); cursor: pointer; }
+.ac-sub-pill:hover { color: var(--text-1); background: var(--surface-subtle); }
+.ac-sub-pill.on { color: var(--brand); background: var(--brand-bg); border-color: color-mix(in srgb, var(--brand) 30%, transparent); font-weight: 500; }
 @media (max-width: 1380px) {
   .ac { flex-direction: column; overflow: auto; }
   .ac-list, .ac-detail { flex: none; width: 100%; }

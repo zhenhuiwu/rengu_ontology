@@ -51,6 +51,8 @@ const goTodo = (t: OverviewTodo) => () => router.push(t.kind === '数据质量' 
 const mockTodos = computed<Todo[]>(() => demoTodos().map((t) => ({ ...t, go: goTodo(t) })));
 const filterKind = ref<'全部' | '变更' | '数据质量'>('全部');
 const sideView = ref<'todos' | 'releases'>('todos');
+const filterKinds = ['全部', '变更', '数据质量'] as const;
+const sideViews = [{ label: '待处理', value: 'todos' }, { label: '发布记录', value: 'releases' }] as const;
 const overviewDetailsOpen = ref(false);
 const shown = computed(() => mockTodos.value.filter((t) => filterKind.value === '全部' || t.kind === filterKind.value));
 const page = ref(1);
@@ -289,11 +291,15 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
   <a-drawer :open="overviewDetailsOpen" title="本体维护记录" :width="'min(760px, 94vw)'" :body-style="{display:'flex',flexDirection:'column',minHeight:0,padding:0}" @close="overviewDetailsOpen = false">
       <div class="oo-side secondary-overview">
         <div class="panel-head oo-side-head">
-          <a-segmented v-model:value="sideView" aria-label="总览事项" :options="[{label:'待处理',value:'todos'},{label:'发布记录',value:'releases'}]" />
+          <div class="oo-pills" role="tablist" aria-label="总览事项">
+            <button v-for="item in sideViews" :key="item.value" type="button" role="tab" :aria-selected="sideView === item.value" class="oo-pill" :class="{ on: sideView === item.value }" @click="sideView = item.value">{{ item.label }}</button>
+          </div>
         </div>
         <div v-show="sideView === 'todos'" class="oo-side-content oo-todo">
           <div v-if="!histVer" class="oo-side-toolbar">
-            <a-segmented v-model:value="filterKind" size="small" :options="['全部', '变更', '数据质量']" />
+            <div class="oo-pills" role="group" aria-label="筛选类型">
+              <button v-for="kind in filterKinds" :key="kind" type="button" class="oo-pill sm" :class="{ on: filterKind === kind }" @click="filterKind = kind">{{ kind }}</button>
+            </div>
           </div>
           <div v-if="histVer" class="oo-hist"><a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" description="查看历史版本时不显示待处理" /></div>
           <div v-show="!histVer" ref="listEl" class="oo-list">
@@ -359,6 +365,11 @@ async function start(opts: { join?: string; title?: string; desc?: string }) {
 .oo-side.secondary-overview { flex: 1; min-width: 0; width: 100%; }
 .oo-side-content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .oo-side .panel-head { min-width: 0; gap: 8px; height: auto; min-height: 44px; }
+.oo-pills { display: inline-flex; align-items: center; gap: 4px; }
+.oo-pill { height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-2); font: inherit; font-size: var(--font-caption); cursor: pointer; }
+.oo-pill.sm { height: 24px; padding: 0 8px; }
+.oo-pill:hover { color: var(--text-1); background: var(--surface-subtle); }
+.oo-pill.on { color: var(--brand); background: var(--brand-bg); border-color: color-mix(in srgb, var(--brand) 30%, transparent); font-weight: 500; }
 .oo-side-toolbar { flex: none; min-height: 44px; padding: 8px 12px; display: flex; align-items: center; justify-content: flex-end; border-bottom: var(--border); }
 .oo-list { flex: 1; min-height: 0; overflow: hidden; }
 .oo-row, .oo-rrow { width: 100%; border: 0; border-bottom: 1px solid var(--g4); background: transparent; color: inherit; font: inherit; text-align: left; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 4px; height: 64px; box-sizing: border-box; padding: 8px 12px; cursor: pointer; min-width: 0; }

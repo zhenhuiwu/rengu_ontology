@@ -21,8 +21,8 @@ for (const file of files) {
 const ast = ts.createSourceFile('RealFunctions.ts', script, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const names = new Set(['sourceForm', 'applyMetadataDraft', 'save']);
 const statements = ast.statements.filter(node => ts.isFunctionDeclaration(node) && names.has(node.name?.text)
-  || ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration => ['blankForm', 'form'].includes(declaration.name.getText(ast))));
-assert.equal(statements.length, 5);
+  || ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration => ['blankLlmSpec', 'blankForm', 'form'].includes(declaration.name.getText(ast))));
+assert.equal(statements.length, 6);
 const output = ts.transpileModule(`${statements.map(node => node.getText(ast)).join('\n')}\nexports.api = { form, sourceForm, applyMetadataDraft, save };`, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;

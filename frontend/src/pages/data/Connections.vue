@@ -171,13 +171,14 @@ const detailTabs = computed(() => {
   return items;
 });
 const catalogCols = fitColumns([
-  { title: '数据源名称', key: 'name', width: 210, ellipsis: true },
+  { title: '连接编号', dataIndex: 'id', key: 'id', width: 120, ellipsis: true },
+  { title: '数据源名称', key: 'name', width: 196, ellipsis: true },
   { title: '类型', key: 'type', width: 140, ellipsis: true },
-  { title: '主机与数据库', key: 'addr', width: 240, ellipsis: true },
-  { title: '映射对象', key: 'objects', width: 190, ellipsis: true },
-  { title: '负责人', dataIndex: 'owner', key: 'owner', width: 96, ellipsis: true },
-  { title: '最近测试', key: 'lastTest', width: 180, ellipsis: true },
-  { title: '状态', key: 'status', width: 100 },
+  { title: '主机与数据库', key: 'addr', width: 230, ellipsis: true },
+  { title: '映射对象', key: 'objects', width: 180, ellipsis: true },
+  { title: '负责人', dataIndex: 'owner', key: 'owner', width: 92, ellipsis: true },
+  { title: '最近测试', key: 'lastTest', width: 170, ellipsis: true },
+  { title: '状态', key: 'status', width: 96 },
 ]);
 const catalogRowProps = (d: Datasource) => ({
   onClick: () => { void openFromCatalog(d.id); },
@@ -693,10 +694,8 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
       class="cn-catalog-table"
     >
       <template #bodyCell="{ column, record }">
-        <div v-if="column.key === 'name'" class="cn-cat-name">
-          <strong class="cn-ellip" :title="record.name">{{ record.name }}</strong>
-          <small class="num cn-cat-id">{{ record.id }}</small>
-        </div>
+        <span v-if="column.key === 'id'" class="num c-3 cn-ellip" :title="record.id">{{ record.id }}</span>
+        <strong v-else-if="column.key === 'name'" class="cn-ellip cn-cat-name" :title="record.name">{{ record.name }}</strong>
         <span v-else-if="column.key === 'type'" class="cn-cat-type">
           <TypeBadge :text="shortTypeLabel(record.type)" />
           <span class="cn-ellip">{{ record.type }}</span>
@@ -1028,8 +1027,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-w160 { width: 160px; }
 .cn-w240 { width: 240px; }
 .cn-w200 { width: 200px; }
-.cn-cat-name { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
-.cn-cat-id { color: var(--g7); font-size: 11px; }
+.cn-cat-name { display: block; min-width: 0; }
 .cn-cat-type { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .cn-catalog-table :deep(.ant-table-row) { cursor: pointer; }
 .cn-sub-wrap { max-width: 1080px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }

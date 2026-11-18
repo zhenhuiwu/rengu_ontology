@@ -9,14 +9,15 @@ import { usePreviewStore } from '@/stores/preview';
 import { loadMyProfile } from '@/api/profile';
 import { workspaceCatalog, type OntologyWorkspace } from '@/api/workspaces';
 import { anyReal } from '@/api/config';
-import { currentApiContext, setDataPurpose } from '@/api/http';
+import { currentApiContext, isApiError, setDataPurpose } from '@/api/http';
 import { myGovernanceAccess, type Vocabulary } from '@/api/governance';
-import { adminApiOn } from '@/api/admin';
+import { adminApiOn, fetchCurrentAccount, type AccountDetails } from '@/api/admin';
 import { PAGES } from '@/nav';
 import { useAreaSwitch } from '@/composables/useAreaSwitch';
 import VersionPicker from '@/components/VersionPicker.vue';
 import NoticeList from '@/components/NoticeList.vue';
 import ChangePasswordModal from '@/components/ChangePasswordModal.vue';
+import AccountProfile from '@/pages/admin/AccountProfile.vue';
 import { isNotificationsReal, notificationContextKey, unreadNotifications } from '@/api/notifications';
 import { applyChrome, chrome } from '@/theme';
 
@@ -50,9 +51,49 @@ function selectPurpose(value?: string) {
   window.location.reload();
 }
 const passwordOpen = ref(false);
+const accountOpen = ref(false), accountLoading = ref(false), accountError = ref('');
+const accountDetails = ref<AccountDetails | null>(null);
+let accountSeq = 0;
+function fallbackAccount(): AccountDetails {
+  return {
+    id: auth.user?.code || 'current-user',
+    name: app.user.name || auth.user?.name || '当前用户',
+    account: auth.user?.account || '',
+    dept: '',
+    status: '启用',
+    lastLogin: null,
+    createdAt: '',
+  };
+}
+async function loadAccount() {
+  const seq = ++accountSeq, key = JSON.stringify([currentApiContext(), auth.user?.code]);
+  accountError.value = '';
+  if (!adminApiOn() || typeof fetchCurrentAccount !== 'function') {
+    accountDetails.value = fallbackAccount();
+    return;
+  }
+  accountLoading.value = true;
+  try {
+    const result = await fetchCurrentAccount();
+    if (seq !== accountSeq || key !== JSON.stringify([currentApiContext(), auth.user?.code])) return;
+    accountDetails.value = result ?? fallbackAccount();
+  } catch (cause) {
+    if (seq === accountSeq && key === JSON.stringify([currentApiContext(), auth.user?.code])) {
+      accountError.value = isApiError(cause) ? cause.message : '账号信息加载失败';
+      accountDetails.value = null;
+    }
+  } finally {
+    if (seq === accountSeq) accountLoading.value = false;
+  }
+}
+function openAccount() {
+  accountOpen.value = true;
+  void loadAccount();
+}
 async function onUserMenu({ key }: { key: string | number }) {
   if (key === 'chrome:light') { applyChrome('light'); return; }
   if (key === 'chrome:navy') { applyChrome('navy'); return; }
+  if (key === 'account') { openAccount(); return; }
   if (key === 'password') { passwordOpen.value = true; return; }
   if (key !== 'logout' || signingOut.value) return;
   signingOut.value = true;
@@ -202,6 +243,21 @@ function onSelect(v: string) {
         <span class="tb-tool-label">构建助手</span>
       </a-button>
       <a-select v-if="purposeConfigured || purposeError" :value="currentApiContext().dataPurpose || undefined" :options="purposeOptions.map(p => ({ value: p.code, label: p.name }))" :placeholder="purposeError || '选择数据用途'" :disabled="!!purposeError" allow-clear class="tb-purpose" aria-label="数据使用用途" @change="selectPurpose" />
+      <a-button
+        type="text"
+        class="tb-icon tb-theme-toggle"
+        :aria-label="chrome === 'navy' ? '切换到白色主题' : '切换到海军蓝主题'"
+        :title="chrome === 'navy' ? '切换到白色主题' : '切换到海军蓝主题'"
+        @click="applyChrome(chrome === 'navy' ? 'light' : 'navy')"
+      >
+        <svg v-if="chrome === 'navy'" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <circle cx="8" cy="8" r="3.2" />
+          <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+        </svg>
+        <svg v-else viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7z" />
+        </svg>
+      </a-button>
       <a-popover v-model:open="noticeOpen" trigger="click" placement="bottomRight">
         <template #content><NoticeList :active="noticeOpen" @updated="invalidateUnread" @picked="noticeOpen = false" /></template>
         <a-badge :count="app.unread" size="small" :number-style="{ backgroundColor: 'var(--g8)', color: '#fff', boxShadow: 'none' }">
@@ -239,6 +295,7 @@ function onSelect(v: string) {
               </a-menu-item>
             </a-menu-item-group>
             <a-menu-divider />
+            <a-menu-item key="account">我的账号</a-menu-item>
             <a-menu-item key="password" :disabled="signingOut">修改密码</a-menu-item>
             <a-menu-item key="logout" :disabled="signingOut">{{ signingOut ? '正在退出…' : '退出登录' }}</a-menu-item>
           </a-menu>
@@ -260,6 +317,27 @@ function onSelect(v: string) {
     </div>
   </Teleport>
   <ChangePasswordModal v-model:open="passwordOpen" />
+  <a-drawer :open="accountOpen" title="我的账号" :width="'min(520px, 100vw)'" @close="accountOpen = false">
+    <a-alert v-if="accountError" type="error" show-icon :message="accountError" class="tb-account-alert">
+      <template #action><a-button size="small" @click="loadAccount">重试</a-button></template>
+    </a-alert>
+    <a-spin :spinning="accountLoading">
+      <AccountProfile
+        v-if="accountDetails"
+        :account="accountDetails"
+        :role="app.user.role || auth.user?.role"
+        :must-change-password="auth.user?.mustChangePassword"
+        @password="accountOpen = false; passwordOpen = true"
+      />
+      <a-empty v-else-if="!accountLoading && !accountError" description="暂无账号信息" />
+    </a-spin>
+    <template #footer>
+      <div class="tb-account-footer">
+        <a-button :loading="accountLoading" @click="loadAccount">刷新资料</a-button>
+        <a-button @click="accountOpen = false">关闭</a-button>
+      </div>
+    </template>
+  </a-drawer>
 </template>
 
 <style scoped>
@@ -333,6 +411,8 @@ function onSelect(v: string) {
   .tb-center { grid-area:2 / 1 / 3 / -1;flex-wrap:wrap;border-top:1px solid var(--line-subtle,var(--g5));gap:4px; }
   .tb-nav-btn { flex:none; }
 }
+.tb-account-alert { margin-bottom: 12px; }
+.tb-account-footer { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width:700px) {
   .tb { padding-inline:12px;column-gap:10px;grid-template-rows:minmax(52px,auto) minmax(52px,auto);height:auto;min-height:var(--topbar-h); }
   .tb-word { display:none; }

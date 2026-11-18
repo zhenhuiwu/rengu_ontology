@@ -17,6 +17,7 @@ import { useAppStore } from '@/stores/app';
 import EChart from '@/components/EChart.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
+import SubPage from '@/components/layout/SubPage.vue';
 import { useConfirmStore } from '@/stores/confirm';
 import { useReadonly } from '@/composables/useReadonly';
 import { usePagedQuery } from '@/composables/usePagedQuery';
@@ -322,6 +323,10 @@ const impRowKey = (r: Record<string, unknown>) => tpl.value.impact.rowKey.map((k
 const cell = <T = never>(r: object, k?: string) => (k ? (r as Record<string, unknown>)[k] : undefined) as T;
 const colOf = (c: unknown) => (c as { def: ScImpCol }).def;
 const money = (v: number) => `${(v / 1e4).toFixed(2)} 万`;
+const rowKeyImp = (r: Record<string, unknown>) => impRowKey(r);
+const cellNum = (r: object, k?: string) => Number(cell<number>(r, k));
+const scopeAsCfg = (s: Scenario) => s.scope as unknown as ScCfg;
+const onPlanSelect = (keys: unknown[]) => { planKeys.value = keys.map(String); };
 
 /* ───── 对比 ───── */
 const pickId = computed(() => (cmpIds.value.includes(q1('pick')) ? q1('pick') : cmpIds.value[0] ?? ''));
@@ -447,7 +452,33 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
 </script>
 
 <template>
-  <div class="sc">
+  <SubPage
+    v-if="!noTemplates && planOpen"
+    :readonly="readonly"
+    title="转为暂存动作"
+    :back-label="target ? target.name : '情景推演'"
+    @back="planOpen = false"
+  >
+    <template #actions>
+      <a-button @click="planOpen = false">取消</a-button>
+      <a-button type="primary" :disabled="!planKeys.length" @click="doStage">下一步</a-button>
+    </template>
+    <div class="sc-sub-wrap">
+      <div class="sc-sub-meta t-14 c-2">
+        方案 <span class="num">{{ target?.id }}</span>「{{ target?.name }}」
+        <InfoTip text="按方案的驱动生成以下动作，勾选要暂存的条目。暂存后在动作中心“待确认”，不会自动提交或执行。" />
+      </div>
+      <a-table :columns="planCols" :data-source="plan" row-key="key" size="small" :pagination="false"
+        :row-selection="{ selectedRowKeys: planKeys, onChange: onPlanSelect }" class="sc-plan">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'obj'">
+            <ObjRef :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef>
+          </template>
+        </template>
+      </a-table>
+    </div>
+  </SubPage>
+  <div v-else class="sc">
     <!-- 当前本体没有推演模板（scenario_template 表按本体配置）：整页空状态，不回落到演示模板 -->
     <div v-if="noTemplates" class="panel sc-main sc-empty">
       <a-empty :description="remote.meta?.unavailableReason || '当前本体尚未配置推演模板'" />
@@ -577,11 +608,11 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
             <div class="sc-chart"><EChart :option="lineOpt" /></div>
             <div class="sc-imp-head"><span class="fw-600">影响明细</span><span class="t-12 c-3">{{ tpl.impact.sortNote }} · 运行于 <span class="num">{{ current.result.ranAt }}</span></span></div>
             <div class="sc-imp">
-              <a-table :columns="impCols" :data-source="impPaged.items" :row-key="(r: any) => impRowKey(r)" size="small" :pagination="false">
+              <a-table :columns="impCols" :data-source="impPaged.items" :row-key="rowKeyImp" size="small" :pagination="false">
                 <template #bodyCell="{ column, record }">
-                  <template v-if="colOf(column).kind === 'obj'"><ObjRef :kind="colOf(column).objKind!" :id="cell(record, colOf(column).idKey)">{{ cell(record, colOf(column).labelKey) }}</ObjRef></template>
+                  <template v-if="colOf(column).kind === 'obj'"><ObjRef :kind="colOf(column).objKind || ''" :id="cell(record, colOf(column).idKey)">{{ cell(record, colOf(column).labelKey) }}</ObjRef></template>
                   <template v-else-if="colOf(column).kind === 'money'"><span class="num">{{ money(cell(record, colOf(column).valueKey)) }}</span></template>
-                  <template v-else-if="colOf(column).kind === 'delta'"><span class="num">{{ fmtPct(cell<number>(record, colOf(column).valueKey) / cell<number>(record, colOf(column).baseKey) - 1) }}</span></template>
+                  <template v-else-if="colOf(column).kind === 'delta'"><span class="num">{{ fmtPct(cellNum(record, colOf(column).valueKey) / cellNum(record, colOf(column).baseKey) - 1) }}</span></template>
                   <template v-else-if="colOf(column).kind === 'range'"><span class="num sc-nowrap">{{ cell(record, colOf(column).baseKey) }}{{ colOf(column).unit }} → {{ cell(record, colOf(column).valueKey) }}{{ colOf(column).unit }}</span></template>
                   <template v-else><span :class="cell(record, colOf(column).valueKey ?? colOf(column).key) === '—' ? 'c-3' : ''">{{ cell(record, colOf(column).valueKey ?? colOf(column).key) }}</span></template>
                 </template>
@@ -623,7 +654,7 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
             </tr>
           </thead>
           <tbody>
-            <tr><td class="c-3">范围</td><td v-for="s in cmpList" :key="s.id" :class="{ 'sc-ct-on': s.id === pickId }" class="t-12">{{ scopeText(cmpTpl, s.scope as unknown as ScCfg) }}</td></tr>
+            <tr><td class="c-3">范围</td><td v-for="s in cmpList" :key="s.id" :class="{ 'sc-ct-on': s.id === pickId }" class="t-12">{{ scopeText(cmpTpl, scopeAsCfg(s)) }}</td></tr>
             <tr v-for="r in cmpTpl.compareRows" :key="r.label"><td class="c-3">{{ r.label }}</td><td v-for="s in cmpList" :key="s.id" :class="{ 'sc-ct-on': s.id === pickId }" class="t-12 num">{{ cmpRowText(r, s) }}</td></tr>
             <tr v-for="key in KPI_KEYS" :key="key">
               <td class="c-3">{{ kpiOf(cmpList[0], key).label }}</td>
@@ -643,18 +674,6 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
     </div>
 
     <!-- 转为暂存动作：预览 -->
-    <a-modal v-model:open="planOpen" :width="'min(920px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="下一步" cancel-text="取消" @ok="doStage">
-      <template #title>转为暂存动作 <span class="t-12 c-2 fw-400">· 方案 <span class="num">{{ target?.id }}</span>「{{ target?.name }}」</span>
-        <InfoTip text="按方案的驱动生成以下动作，勾选要暂存的条目。暂存后在动作中心“待确认”，不会自动提交或执行。" /></template>
-      <a-table :columns="planCols" :data-source="plan" row-key="key" size="small" :pagination="false"
-        :row-selection="{ selectedRowKeys: planKeys, onChange: (k: any[]) => (planKeys = k as string[]) }" class="sc-plan">
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'obj'">
-            <ObjRef :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef>
-          </template>
-        </template>
-      </a-table>
-    </a-modal>
     </template>
   </div>
 </template>
@@ -722,4 +741,6 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
 .sc-ct td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sc-ct-d { margin-left: 8px; }
 .sc-nowrap { white-space: nowrap; }
+.sc-sub-wrap { padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
+.sc-sub-meta { display: flex; align-items: center; gap: 6px; }
 </style>

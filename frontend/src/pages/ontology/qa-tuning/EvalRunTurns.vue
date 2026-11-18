@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
+import Disclosure from '@/components/Disclosure.vue';
 import { message } from 'ant-design-vue';
 import { currentApiContext } from '@/api/http';
 import { qaRequestOptions } from '@/api/qa';
@@ -42,15 +43,15 @@ async function copyCommand() {
         <code>{{ data.control.cliCommand }}</code>
         <p class="c-3 t-12">在后端已配置环境中执行。本体后台须由所有者启用，命令只领取原任务。中断恢复后请复制新的任务号。</p>
       </div>
-      <details><summary>固定执行快照</summary><dl><template v-for="(value, key) in data.snapshot" :key="key"><dt>{{ key }}</dt><dd class="num">{{ value || '未记录' }}</dd></template></dl></details>
+      <Disclosure title="固定执行快照"><dl><template v-for="(value, key) in data.snapshot" :key="key"><dt>{{ key }}</dt><dd class="num">{{ value || '未记录' }}</dd></template></dl></Disclosure>
       <p v-if="!data.cases.length" class="c-3 t-12">尚无已提交轮次</p>
       <div v-for="item in data.cases" :key="item.questionId" class="turn-case">
         <div class="c-2 t-12">{{ item.questionId }} · 隔离会话 {{ item.sessionId }}</div>
-        <details v-for="turn in item.turns" :key="turn.turnId || turn.index">
-          <summary><a-tag :color="turn.status === 'pass' ? 'success' : turn.status === 'fail' ? 'error' : 'warning'">第 {{ turn.index + 1 }} 轮 · {{ statusText(turn.status) }}</a-tag>{{ turn.message }}</summary>
+        <Disclosure v-for="turn in item.turns" :key="turn.turnId || turn.index">
+          <template #title><a-tag :color="turn.status === 'pass' ? 'success' : turn.status === 'fail' ? 'error' : 'warning'">第 {{ turn.index + 1 }} 轮 · {{ statusText(turn.status) }}</a-tag>{{ turn.message }}</template>
           <div class="num c-3 t-12">{{ turn.turnId }} · {{ turn.code }}</div>
           <pre>{{ JSON.stringify(turn.answer, null, 2) }}</pre>
-        </details>
+        </Disclosure>
       </div>
     </template>
   </section>
@@ -60,7 +61,6 @@ async function copyCommand() {
 .eval-turns { display: grid; gap: 12px; margin-top: 20px; }
 .turns-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .turn-case { display: grid; gap: 8px; padding: 12px; border: var(--border); border-radius: var(--radius); }
-summary { cursor: pointer; font-size: var(--fs-12); line-height: 24px; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-12); padding: 12px; background: var(--g3); max-height: 420px; overflow: auto; }
 dl { font-size: var(--fs-12); } dd { margin-left: 0; overflow-wrap: anywhere; color: var(--g8); } dt { margin-top: 8px; font-weight: var(--fw-strong); }
 .turns-error { color: var(--error); }

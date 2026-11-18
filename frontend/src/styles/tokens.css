@@ -170,7 +170,7 @@ h1, h2, h3, h4, h5, h6 { margin: 0; font-weight: var(--fw-strong); }
 .ant-table-thead > tr > th { font-size: 12px !important; font-weight: 500 !important; color: var(--text-3) !important; background: var(--table-head-bg) !important; border-bottom: 1px solid var(--divider-subtle) !important; }
 .ant-table-tbody > tr > td { border-bottom: 1px solid var(--divider-subtle) !important; transition: background-color 0.14s ease; }
 .ant-table-tbody > tr.ant-table-row:hover > td { background: var(--table-hover-bg) !important; }
-.ant-table-cell { overflow: hidden; }
+.ant-table-cell { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* 单行输入与按钮同为 28px（antd 按字号计算的内边距最小为 3px，会多出 2px）。多行文本框不受影响。 */
 input.ant-input:not(.ant-input-sm):not(.ant-input-lg),

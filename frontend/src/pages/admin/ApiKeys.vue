@@ -6,6 +6,7 @@
  * 详情抽屉（?key=AK-xxxx）：配置和最近调用（simple 分页）。吊销走统一确认卡，不可恢复。
  */
 import { computed, nextTick, reactive, ref, watch } from 'vue';
+import Disclosure from '@/components/Disclosure.vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Grid, message } from 'ant-design-vue';
 import { CopyOutlined, StopOutlined, ExclamationCircleOutlined } from '@ant-design/icons-vue';
@@ -59,6 +60,7 @@ const scopeOptions = computed<{ value: string; label: string }[]>(() => real
   : KEY_SCOPES.map((v) => ({ value: v, label: v })));
 const scopeLabel = (s: string) => meta.value?.scopeOptions.find((o) => o.value === s)?.label ?? s;
 const scopesText = (list: readonly string[]) => list.map(scopeLabel).join('、');
+const hasScope = (s: string) => form.scopes.includes(s as KeyScope);
 const rk = (k: ApiKey) => k as unknown as RemoteKey;
 /** 服务账号密钥（后台）显示服务账号名 + 服务角色；其余沿用 mock 的文案 */
 const bindText = (b: KeyBinding) => {
@@ -120,7 +122,8 @@ watch([statusF, scopeF, kw, pq.page, pq.size, () => JSON.stringify(currentApiCon
 const badge = (_s: KeyStatus) => 'default';
 const screens = Grid.useBreakpoint();
 const columns = computed(() => fitColumns([
-  { title: '名称 / 密钥', key: 'name', width: 240, ellipsis: true },
+  { title: '密钥名称', key: 'name', width: 196, ellipsis: true },
+  { title: '密钥掩码', key: 'mask', width: 140, ellipsis: true },
   { title: '权限范围', key: 'scopes', width: 184, ellipsis: true },
   { title: '绑定身份', key: 'binding', width: 160, ellipsis: true },
   { title: '最近使用', key: 'lastUsed', width: 128 },
@@ -490,7 +493,8 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
       <div ref="tableEl" class="ak-table paged-scroll">
         <a-table size="small" row-key="id" :columns="columns" :data-source="paged.items" :pagination="false" :loading="loading" :locale="{ emptyText: loadError || '没有符合条件的密钥' }">
           <template #bodyCell="{ column, record }">
-            <div v-if="column.key === 'name'"><span class="ak-name"><button type="button" class="ui-text-btn ak-name-btn" :title="record.name" @click="setQuery({ key: record.id })">{{ record.name }}</button><a-tag v-if="record.env === '测试'" class="ak-env">测试</a-tag></span><span class="t-12 num c-3">{{ mask(record) }}</span></div>
+            <span v-if="column.key === 'name'" class="ak-name"><button type="button" class="ui-text-btn ak-name-btn" :title="record.name" @click="setQuery({ key: record.id })">{{ record.name }}</button><a-tag v-if="record.env === '测试'" class="ak-env">测试</a-tag></span>
+            <span v-else-if="column.key === 'mask'" class="t-12 num c-3">{{ mask(record) }}</span>
             <a-tooltip v-else-if="column.key === 'scopes'" :title="scopesText(record.scopes)"><span class="ak-scopes"><a-tag v-for="s in record.scopes" :key="s">{{ scopeLabel(s) }}</a-tag></span></a-tooltip>
             <a-tooltip v-else-if="column.key === 'binding'" :title="bindText(record.binding)"><span class="c-2 ak-binding">{{ record.binding.kind === '用户' ? `${record.binding.userName}（${record.binding.userId}）` : record.binding.kind === '角色' ? record.binding.role : record.binding.serviceAccountName ?? record.binding.account }}</span></a-tooltip>
             <span v-else-if="column.key === 'lastUsed'" class="num ak-date" :title="record.lastUsed ?? '从未使用'" :class="record.lastUsed ? 'c-2' : 'c-3'">{{ record.lastUsed ?? '从未使用' }}</span>
@@ -638,23 +642,23 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
           <a-form-item v-else :validate-status="tried && !form.saId ? 'error' : undefined" :help="saOptions.length ? undefined : '还没有启用的服务账号，请先在“服务账号”页签新建'">
             <a-select v-model:value="form.saId" placeholder="选择服务账号" :options="saOptions" />
           </a-form-item>
-          <details class="ak-advanced" :open="form.limitActions || form.limitEvents || form.limitFunctions || !!form.rate || !!form.quota"><summary>指定资源与调用额度<small v-if="form.limitActions || form.limitEvents || form.limitFunctions || form.rate || form.quota">已配置</small></summary><div>
+          <Disclosure class="ak-advanced" :default-open="form.limitActions || form.limitEvents || form.limitFunctions || !!form.rate || !!form.quota"><template #title><span>指定资源与调用额度</span></template><template v-if="form.limitActions || form.limitEvents || form.limitFunctions || form.rate || form.quota" #extra><span>已配置</span></template><div>
           <a-form-item v-if="form.limitActions || form.scopes.some(scope => scope.startsWith('actions:'))" label="动作类型白名单" help="开启后只允许调用列出的动作类型编号；空列表 = 全部拒绝">
             <a-switch v-model:checked="form.limitActions" size="small" />
             <a-select v-if="form.limitActions" v-model:value="form.actionTypes" mode="tags" class="num ak-mt8" placeholder="输入动作类型编号后回车" :token-separators="[',', ' ']" />
           </a-form-item>
-          <a-form-item v-if="form.limitEvents || form.scopes.includes('events:ingest' as KeyScope)" label="事件类型白名单" help="开启后只允许写入列出的事件类型编号；空列表全部拒绝。外部事件接入请选择事件写入权限。">
+          <a-form-item v-if="form.limitEvents || hasScope('events:ingest')" label="事件类型白名单" help="开启后只允许写入列出的事件类型编号；空列表全部拒绝。外部事件接入请选择事件写入权限。">
             <a-switch v-model:checked="form.limitEvents" size="small" />
             <a-select v-if="form.limitEvents" v-model:value="form.eventTypes" mode="tags" class="num ak-mt8" placeholder="输入事件类型编号后回车" :token-separators="[',', ' ']" />
           </a-form-item>
-          <a-form-item v-if="form.limitFunctions || form.scopes.includes('functions:invoke' as KeyScope)" label="函数白名单" help="在密钥绑定本体范围内按函数编号授权；空列表全部拒绝">
+          <a-form-item v-if="form.limitFunctions || hasScope('functions:invoke')" label="函数白名单" help="在密钥绑定本体范围内按函数编号授权；空列表全部拒绝">
             <a-switch v-model:checked="form.limitFunctions" size="small" />
             <a-select v-if="form.limitFunctions" v-model:value="form.functionTypes" mode="tags" class="num ak-mt8" placeholder="输入函数编号后回车" :token-separators="[',', ' ']" />
           </a-form-item>
           <a-form-item label="限流与配额" help="留空表示不限制；超出返回 429">
             <a-space class="ak-quota-fields"><a-space direction="vertical"><label for="ak-create-rate">每分钟请求数</label><a-input-number id="ak-create-rate" v-model:value="form.rate" :min="1" :max="100000" aria-label="每分钟请求数" class="num" /></a-space><a-space direction="vertical"><label for="ak-create-quota">每日请求数</label><a-input-number id="ak-create-quota" v-model:value="form.quota" :min="1" :max="100000000" aria-label="每日请求数" class="num" /></a-space></a-space>
           </a-form-item>
-          </div></details>
+          </div></Disclosure>
         </template>
         <template v-else>
           <a-form-item label="绑定身份" required class="ak-mb8">
@@ -675,10 +679,10 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
         </template>
         <h3 class="ak-form-section">有效期与访问限制</h3>
         <a-form-item label="有效期"><a-select v-model:value="form.life" :options="LIFE" /></a-form-item>
-        <details class="ak-advanced" :open="!!form.ip || !!form.note"><summary>IP 限制与备注<small v-if="form.ip">已设置 IP 白名单</small></summary><div>
+        <Disclosure class="ak-advanced" :default-open="!!form.ip || !!form.note"><template #title><span>IP 限制与备注</span></template><template v-if="form.ip" #extra><span>已设置 IP 白名单</span></template><div>
           <a-form-item label="IP 白名单" help="每行一个 IP 或网段；留空表示不限制"><a-textarea v-model:value="form.ip" :rows="3" class="num" placeholder="10.12.0.0/16" /></a-form-item>
           <a-form-item label="备注"><a-input v-model:value="form.note" :maxlength="real ? 512 : undefined" /></a-form-item>
-        </div></details>
+        </div></Disclosure>
       </a-form>
     </template>
     <template v-else>
@@ -775,7 +779,7 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
 .ak-date { display: block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ak-scopes { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ak-w140 { width: 168px; }
-.ak-name { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-bottom: 6px; }
+.ak-name { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .ak-name-btn, .ak-binding { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ak-name-btn { min-width: 0; max-width: 100%; }
 .ak-tip-wrap { display: inline-flex; }
@@ -800,9 +804,9 @@ watch(() => JSON.stringify(currentApiContext()), async () => {
 .ak-create-form :deep(.ant-checkbox-wrapper) { margin: 0; align-items: flex-start; }
 .ak-quota-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px !important; width: 100%; align-items: start; }
 .ak-quota-fields :deep(.ant-space-vertical), .ak-quota-fields :deep(.ant-input-number) { width: 100%; }
-.ak-advanced { margin-top: var(--space-2); border: var(--border); border-radius: var(--radius); }
-.ak-advanced summary { display: flex; justify-content: space-between; gap: var(--space-2); padding: var(--space-3); color: var(--text-2); cursor: pointer; }.ak-advanced summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.ak-advanced summary small { color: var(--text-3); }.ak-advanced > div { padding: 0 var(--space-3); }
+.ak-advanced { margin-top: var(--space-2); padding: 0 var(--space-3); border: var(--border); border-radius: var(--radius); }
+.ak-advanced > :deep(.dc-head) { color: var(--text-2); }
+.ak-advanced > :deep(.dc-body) { padding: 4px 0 0; }
 @media (max-width: 1000px) {
   .ak-sa-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -88,7 +88,7 @@ watch(() => JSON.stringify([context(), props.functionId, props.jobId]), () => {
   if (props.jobId) void loadDetail(); else schedule();
 }, { immediate: true, flush: 'sync' });
 onBeforeUnmount(() => { alive = false; listSeq++; detailSeq++; operationSeq++; stopPoll(); });
-const columns = fitColumns([{ title: '任务编号', key: 'id', width: 230 }, { title: '部署目标', key: 'target', width: 260 }, { title: '状态 / 进度', key: 'status', width: 150 }, { title: '开始时间', dataIndex: 'startedAt', width: 180 }, { title: '任务期限', dataIndex: 'deadlineAt', width: 180 }]).map(column => ({ ...column, ellipsis: true }));
+const columns = fitColumns([{ title: '任务编号', key: 'id', width: 200 }, { title: '部署目标', key: 'target', width: 185 }, { title: '版本与资源', key: 'revision', width: 195 }, { title: '状态 / 进度', key: 'status', width: 140 }, { title: '开始时间', dataIndex: 'startedAt', width: 168 }, { title: '任务期限', dataIndex: 'deadlineAt', width: 168 }]).map(column => ({ ...column, ellipsis: true }));
 </script>
 
 <template>
@@ -104,8 +104,9 @@ const columns = fitColumns([{ title: '任务编号', key: 'id', width: 230 }, { 
     <a-alert v-if="error" type="error" :message="error" show-icon />
     <div ref="tableEl" class="job-table paged-scroll"><a-table size="middle" row-key="id" :loading="loading" :data-source="rows" :columns="columns" :pagination="false" table-layout="fixed"><template #bodyCell="{column,record}">
       <a-button v-if="column.key==='id'" type="link" class="job-link num" :title="record.id" @click="emit('select',record.id)">{{record.id}}</a-button>
-      <div v-else-if="column.key==='target'" class="job-cell"><span class="job-ellipsis" :title="record.targetKey">{{record.targetKey}}</span><small class="t-12 job-ellipsis" :title="[record.revision,...record.resourceLabels].join(' · ')">{{[record.revision,...record.resourceLabels].join(' · ')}}</small></div>
-      <div v-else-if="column.key==='status'" class="job-cell"><a-tag :color="color(record.status)">{{labels[record.status]}}</a-tag><small v-if="record.progress!=null" class="t-12 num">{{record.progress}}%</small></div>
+      <span v-else-if="column.key==='target'" class="job-ellipsis" :title="record.targetKey">{{record.targetKey}}</span>
+      <span v-else-if="column.key==='revision'" class="t-12 c-3 job-ellipsis" :title="[record.revision,...record.resourceLabels].join(' · ')">{{[record.revision,...record.resourceLabels].join(' · ') || '—'}}</span>
+      <span v-else-if="column.key==='status'" class="job-status-inline"><a-tag :color="color(record.status)">{{labels[record.status]}}</a-tag><span v-if="record.progress!=null" class="t-12 num c-2">{{record.progress}}%</span></span>
     </template></a-table></div>
     <AppPagination v-model:page="page" v-model:size="pageSize" :total="total" :empty="false" unit="个任务" />
   </div>
@@ -168,7 +169,9 @@ const columns = fitColumns([{ title: '任务编号', key: 'id', width: 230 }, { 
 .job-labels { display:flex;flex-wrap:wrap;gap:6px; }
 .job-labels :deep(.ant-tag) { margin:0;max-width:100%;white-space:normal;overflow-wrap:anywhere; }
 .job-actions { padding-top:16px;border-top:var(--border); }
-small { display:block;color:var(--g8); }
+.job-status-inline { display:inline-flex;align-items:center;gap:6px;white-space:nowrap; }
+.job-status-inline :deep(.ant-tag) { margin:0; }
+.job-section small { display:block;color:var(--g8); }
 pre { margin:0;max-height:360px;overflow:auto;background:var(--g2);border:var(--border);border-radius:var(--radius);padding:16px;white-space:pre-wrap;overflow-wrap:anywhere; }
 .job-lineage { flex:1;min-height:420px;display:flex; }
 </style>
