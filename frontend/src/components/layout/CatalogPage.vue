@@ -69,9 +69,11 @@ const showHeading = computed(() => {
 .cp-tools :deep(.ant-btn) { height: 32px; padding-inline: 14px; border-radius: 7px; font-size: 13px; }
 .cp-tools :deep(.ant-input-affix-wrapper),
 .cp-tools :deep(.ant-select-selector) { height: 32px !important; border-radius: 7px !important; }
+.cp-tools :deep(.ant-input-search .ant-input-affix-wrapper) { border-start-end-radius: 0 !important; border-end-end-radius: 0 !important; }
+.cp-tools :deep(.ant-input-search .ant-input-search-button) { height: 32px; padding-inline: 10px; border-start-start-radius: 0 !important; border-end-start-radius: 0 !important; }
 .cp-tools :deep(.ant-select-selection-item),
 .cp-tools :deep(.ant-select-selection-placeholder) { line-height: 30px !important; }
-.cp-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.cp-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
 .cp-body :deep(.ant-table-wrapper) { padding: 0 8px; }
 .cp-body :deep(.ant-table-thead > tr > th) { position: sticky; top: 0; z-index: 2; padding: 10px 16px; }
 .cp-body :deep(.ant-table-tbody > tr > td) { padding: 12px 16px; }

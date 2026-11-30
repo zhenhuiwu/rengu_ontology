@@ -13,7 +13,7 @@ import StatusDot from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
 import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { DEFAULT_PAGE_SIZE, useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
@@ -661,25 +661,13 @@ const moreMenuItems = computed<ActionMenuItem[]>(() => [
   { key: 'qa', label: isStaticReal() && !cur.value?.object ? '编辑匹配设置' : '编辑问数设置', disabled: !(directEdit.value || canEdit.value), tip: editTip.value },
   { key: 'try', label: '问数匹配试测' },
   { key: 'checks', label: `发布校验（${checksSummary.value.text}）` },
-  { key: 'copy', label: '复制调用标识', disabled: !cur.value?.api },
   ...(isStaticReal() && !newTarget.value ? [{ key: 'delete', label: `删除${cur.value?.kind || '定义'}`, danger: true, disabled: readonly.value || deleting.value, tip: reason.value }] : []),
 ]);
-
-async function copyIdentifier() {
-  if (!cur.value?.api) return;
-  try {
-    await navigator.clipboard?.writeText(cur.value.api);
-    message.success('已复制调用标识');
-  } catch {
-    message.info(`调用标识：${cur.value.api}`);
-  }
-}
 
 function onMoreSelect(key: string) {
   if (key === 'qa') { void beginEdit(); return; }
   if (key === 'try') { tryOpen.value = true; return; }
   if (key === 'checks') { checksOpen.value = true; return; }
-  if (key === 'copy') { void copyIdentifier(); return; }
   if (key === 'delete') { void deleteCurrent(); }
 }
 
@@ -693,18 +681,32 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
     :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'dimension' && t.id === cur?.id)?.isNew"
     :back-label="newDefinition || !activeId ? '返回维度与字典' : '返回详情'" @saved="definitionSaved" />
 
-  <template v-if="!definitionOpen">
-    <Teleport v-if="extraMounted && !editing" to="#page-extra">
-      <a-tooltip :title="readonly ? reason : ''">
-        <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '码表')">新建枚举字典</a-button>
-      </a-tooltip>
-      <a-tooltip :title="readonly ? reason : ''">
-        <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '维度')">新建分析维度</a-button>
-      </a-tooltip>
-    </Teleport>
+  <!-- 标准档居中弹窗：编辑问数/匹配设置 -->
+  <FormModal :open="Boolean(editing && cur)" size="standard" :title="cur ? `编辑${isStaticReal() && !cur.object ? '匹配设置' : '问数设置'} · ${cur.name}` : '编辑设置'"
+    :dirty="dirty" :can-save="dirty" :save-text="directEdit ? '保存并生效' : '保存到草稿'" @back="cancelEdit" @cancel="cancelEdit" @save="save">
+    <a-form v-if="cur" layout="vertical" class="dm-qa-form">
+      <div class="dm-grid">
+        <a-form-item v-if="cur.kind !== '码表'" label="默认层级"><a-select v-model:value="form.defaultLevel" :options="LEVEL_OPTIONS" allow-clear placeholder="选择默认统计层级" /></a-form-item>
+        <a-form-item v-if="cur.kind !== '码表'" label="未指明层级时的说明"><a-input v-model:value="form.unspecified" /></a-form-item>
+        <a-form-item label="空值显示为"><a-input v-model:value="form.nullAs" placeholder="例如：未填写" /></a-form-item>
+        <a-form-item label="默认排序"><a-input v-model:value="form.sort" /></a-form-item>
+      </div>
+      <a-form-item label="问数补充说明"><a-textarea v-model:value="form.note" :auto-size="{ minRows: 2, maxRows: 4 }" /></a-form-item>
+      <a-form-item label="业务说明"><a-textarea v-model:value="form.desc" :auto-size="{ minRows: 2, maxRows: 4 }" /></a-form-item>
+    </a-form>
+  </FormModal>
 
-    <!-- 第 1 级：维度与字典目录（仅 ?mode=list 或空库时展示） -->
-    <CatalogPage v-if="listMode || !activeId" title="维度与字典">
+  <Teleport v-if="extraMounted" to="#page-extra">
+    <a-tooltip :title="readonly ? reason : ''">
+      <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '码表')">新建枚举字典</a-button>
+    </a-tooltip>
+    <a-tooltip :title="readonly ? reason : ''">
+      <a-button :disabled="readonly || !isStaticReal()" @click="openDefinition(true, '维度')">新建分析维度</a-button>
+    </a-tooltip>
+  </Teleport>
+
+  <!-- 第 1 级：维度与字典目录（仅 ?mode=list 或空库时展示） -->
+  <CatalogPage v-if="listMode || !activeId" title="维度与字典">
       <template #filters>
         <a-select v-model:value="kind" :options="KIND_OPTIONS" class="dm-kind-sel" />
         <a-select v-if="GROUP_OPTIONS.length > 1" v-model:value="grp" :options="GROUP_OPTIONS" class="dm-group-sel" />
@@ -736,23 +738,6 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
         <AppPagination v-model:page="lpage" v-model:size="LPAGE" :total="listTotal" unit="项" :empty="false" />
       </template>
     </CatalogPage>
-
-    <!-- 第 3 级：编辑问数/匹配设置子界面 -->
-    <SubPage v-else-if="editing && cur" :title="`编辑${isStaticReal() && !cur.object ? '匹配设置' : '问数设置'} · ${cur.name}`" back-label="返回详情"
-      :dirty="dirty" :can-save="dirty" :save-text="directEdit ? '保存并生效' : '保存到草稿'" @back="cancelEdit" @cancel="cancelEdit" @save="save">
-      <div class="dm-sub-wrap">
-        <a-form layout="vertical" class="dm-qa-form">
-          <div class="dm-grid">
-            <a-form-item v-if="cur.kind !== '码表'" label="默认层级"><a-select v-model:value="form.defaultLevel" :options="LEVEL_OPTIONS" allow-clear placeholder="选择默认统计层级" /></a-form-item>
-            <a-form-item v-if="cur.kind !== '码表'" label="未指明层级时的说明"><a-input v-model:value="form.unspecified" /></a-form-item>
-            <a-form-item label="空值显示为"><a-input v-model:value="form.nullAs" placeholder="例如：未填写" /></a-form-item>
-            <a-form-item label="默认排序"><a-input v-model:value="form.sort" /></a-form-item>
-          </div>
-          <a-form-item label="问数补充说明"><a-textarea v-model:value="form.note" :auto-size="{ minRows: 2, maxRows: 4 }" /></a-form-item>
-          <a-form-item label="业务说明"><a-textarea v-model:value="form.desc" :auto-size="{ minRows: 2, maxRows: 4 }" /></a-form-item>
-        </a-form>
-      </div>
-    </SubPage>
 
     <!-- 第 2 级：维度 / 字典详情（直达双层层次卡片 + 弹出切换） -->
     <DetailPage v-else v-model:tab="tab" :title="cur?.name || activeId" :tabs="detailTabs" :seed="cur?.kind || activeId">
@@ -793,7 +778,6 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
       </template>
 
       <template #status>
-        <span v-if="cur" class="dm-kind-chip">{{ cur.kind === '码表' ? '枚举字典' : '分析维度' }}</span>
         <StatusDot v-if="cur" :tone="statusTone(shownDimStatus(cur))" :text="shownDimStatus(cur)" />
       </template>
 
@@ -861,13 +845,6 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
             <div class="dm-kv-row"><dt>空值显示为</dt><dd>{{ qa.nullAs || '—' }}</dd></div>
             <div class="dm-kv-row"><dt>默认排序</dt><dd>{{ qa.sort || '—' }}</dd></div>
             <div class="dm-kv-row dm-kv-wide"><dt>补充说明</dt><dd>{{ qa.note || '—' }}</dd></div>
-            <div class="dm-kv-row">
-              <dt>调用标识</dt>
-              <dd class="dm-code-cell">
-                <code class="num">{{ cur.api || '—' }}</code>
-                <button v-if="cur.api" type="button" class="ui-text-btn" @click="copyIdentifier">复制</button>
-              </dd>
-            </div>
           </dl>
         </section>
 
@@ -966,12 +943,11 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
         <AppPagination v-else v-model:page="up" v-model:size="usageSize" :total="isStaticReal() ? usagePage.total.value : usageRows.length" unit="条" :empty="false" />
       </template>
     </DetailPage>
-  </template>
 
   <StartChangeModal v-model:open="changeOpen" :target-name="cur ? cur.name : ''" @ok="start" />
 
-  <!-- 单层轻量浮层（宽度 <= 560px） -->
-  <a-modal v-model:open="vOpen" :title="vEdit ? `编辑取值 · ${vEdit.name}` : `新增取值 · ${cur?.name}`" :width="'min(560px, 94vw)'"
+  <!-- 标准档居中弹窗 -->
+  <a-modal v-model:open="vOpen" centered :title="vEdit ? `编辑取值 · ${vEdit.name}` : `新增取值 · ${cur?.name}`" :width="'min(640px, 94vw)'"
     :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="保存" :confirm-loading="vSaving" :closable="!vSaving" :mask-closable="false"
     :keyboard="!vSaving" :cancel-button-props="{ disabled: vSaving }" :ok-button-props="{ disabled: !!vErr }" @ok="saveValue">
     <a-form layout="vertical" :disabled="vSaving" class="dm-form">
@@ -988,7 +964,7 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
     <div v-for="c in synConflicts" :key="c" class="t-13 c-warning">{{ c }}，问数时可能产生歧义</div>
   </a-modal>
 
-  <a-modal v-model:open="mOpen" :title="`新增说法 · ${cur?.name}`" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }"
+  <a-modal v-model:open="mOpen" centered :title="`新增说法 · ${cur?.name}`" :width="'min(640px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }"
     ok-text="保存" :confirm-loading="mSaving" :closable="!mSaving" :mask-closable="false" :keyboard="!mSaving"
     :cancel-button-props="{ disabled: mSaving }" :ok-button-props="{ disabled: !mForm.phrase.trim() || !mForm.targets.length }" @ok="saveMap">
     <a-alert v-if="inputMatchError" type="warning" :message="inputMatchError" show-icon />
@@ -1011,7 +987,7 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
     </div>
   </a-drawer>
 
-  <a-drawer v-model:open="tryOpen" :title="cur ? `匹配试测 · ${cur.name}` : '匹配试测'" :width="'min(560px, 100vw)'" @close="tryAll && setQ({ try: undefined, all: undefined })">
+  <a-modal v-model:open="tryOpen" centered :title="cur ? `匹配试测 · ${cur.name}` : '匹配试测'" :width="'min(640px, 94vw)'" :footer="null" @cancel="tryAll && setQ({ try: undefined, all: undefined })">
     <div class="dm-try-box">
       <a-input-search v-model:value="tryText" placeholder="输入问句中的词，例如：华东、已发货" @search="runTry">
         <template #enterButton><a-button>匹配</a-button></template>
@@ -1033,10 +1009,10 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
             <div v-if="tryResult.exact.length + tryResult.contains.length > 1" class="c-warning">存在多值命中{{ tryResult.rule?.resolve ? `：${tryResult.rule.resolve}` : '，精确命中优先' }}</div>
           </div>
         </template>
-        <div v-else class="c-3">输入说法后查看命中的维度取值。</div>
+        <div v-else class="c-3">暂无匹配结果</div>
       </div>
     </div>
-  </a-drawer>
+  </a-modal>
 </template>
 
 <style scoped>
@@ -1046,10 +1022,6 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 .dm-bar-sel { width: 124px; }
 .dm-bar-search { width: 210px; }
 .dm-row-title { color: var(--text-1); font-weight: 500; }
-.dm-kind-chip {
-  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
-  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
-}
 .dm-hero-desc { margin: 0 0 0 48px; color: var(--text-2); font-size: var(--font-body); line-height: 1.6; }
 :deep(.dm-click-row) { cursor: pointer; }
 .dm-inline-alert { margin: 12px 24px 0; }
@@ -1059,7 +1031,7 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 .dm-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
 .dm-fact-label { color: var(--text-3); }
 .dm-fact-val { color: var(--text-2); }
-.dm-def-pane { max-width: 1040px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.dm-def-pane { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
 .dm-section { padding: 10px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
 .dm-section:last-child { border-bottom: 0; }
 .dm-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -1070,8 +1042,7 @@ useAssistantCurrentDefinition(() => cur.value?.kind === '码表' ? 'dictionary' 
 .dm-kv-row dt { margin: 0; color: var(--text-3); }
 .dm-kv-row dd { margin: 0; min-width: 0; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-code-cell { display: inline-flex; align-items: center; gap: 10px; }
-.dm-default-flag { margin-left: 8px; font-size: var(--font-caption); color: var(--brand); }
-html[data-chrome="navy"] .dm-default-flag { color: #93C5FD; }
+.dm-default-flag { margin-left: 8px; font-size: var(--font-caption); color: var(--brand-text); }
 .dm-tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dm-tab-pane :deep(.ant-table-wrapper) { padding: 0 12px; }
 .dm-table :deep(.ant-table-cell) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

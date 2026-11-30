@@ -31,4 +31,5 @@ class AssistantProgress(IdMixin, Base):
     message_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("assistant_message_queue.id", ondelete="CASCADE"), nullable=False)
     kind: Mapped[str] = mapped_column(String(40), nullable=False)
     label: Mapped[str] = mapped_column(String(300), nullable=False)
+    detail: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

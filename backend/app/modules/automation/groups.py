@@ -9,7 +9,7 @@ from app.modules.automation import service
 
 KINDS = {"parallel", "foreach", "repeat"}
 SETTLED = {"succeeded", "failed", "cancelled", "expired", "compensated", "compensation_incomplete"}
-WAITING = {"waiting_confirmation", "waiting_action", "waiting_function", "waiting_children",
+WAITING = {"waiting_confirmation", "waiting_approval", "waiting_action", "waiting_function", "waiting_children",
            "blocked_unknown", "blocked_effects", "blocked_access", "cancel_requested"}
 
 

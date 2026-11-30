@@ -263,8 +263,24 @@ async def test_action_object_condition_uses_real_scope_and_sensitive_flags(check
             fail_msg="门店不可执行",
         )
     )
+    from app.modules.admin.models import SysRoleMember, SysUser, UserStatus
+    from app.modules.ontology.models import OntologyMember
+
     await session.flush()
-    checker = DatabaseSubmissionChecker(session, await resolve_user(session, "U010001"))
+    member_user = SysUser(code="U-checker-editor", name="受限成员", status=UserStatus.active)
+    session.add(member_user)
+    await session.flush()
+    session.add_all(
+        [
+            OntologyMember(ontology_id=1, user_id=member_user.id, role="editor"),
+            SysRoleMember(role_id=role.id, user_id=member_user.id, seq=0),
+        ]
+    )
+    await session.flush()
+    # Owner bypasses optional SysRoleScope; scoped non-owner member obeys S-checker.
+    owner_checker = DatabaseSubmissionChecker(session, await resolve_user(session, "U010001"))
+    assert await owner_checker.check(action.code, {"params": {"qty": 3}, "objKind": "store", "objId": "S-west"}) == []
+    checker = DatabaseSubmissionChecker(session, await resolve_user(session, member_user.code))
     assert (
         await checker.check(action.code, {"params": {"qty": 3}, "objKind": "store", "objId": "S-east"}) == []
     )

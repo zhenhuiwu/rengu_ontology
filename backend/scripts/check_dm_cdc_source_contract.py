@@ -218,22 +218,27 @@ async def main():
 
     from app.modules.data import cdc_events, cdc_router, external_cdc
     from app.modules.dynamic import lifecycle_runtime
+    from app.modules.semantics import service as semantics
 
     fact_session = SimpleNamespace(execute=AsyncMock())
-    sub = SimpleNamespace(ontology_id=8, object_code='Device', capture=capture2)
+    sub = SimpleNamespace(ontology_id=8, object_code='Device', capture=capture2, binding_signature='fixture',
+                          last_applied_at=at, applied_count=3, cursor_value={'lastObservedEventId': reverted['eventId']})
     obj = SimpleNamespace(code='Device', properties=[SimpleNamespace(api_name=name, source_column=name)
                                                    for name in capture2['readColumns']])
-    with patch.object(lifecycle_runtime, 'retain_observed_change', AsyncMock()) as lifecycle, \
+    with patch.object(semantics, 'invalidate', AsyncMock()), \
+            patch.object(lifecycle_runtime, 'retain_observed_change', AsyncMock()) as lifecycle, \
             patch.object(cdc_events, 'emit', AsyncMock()) as emit:
         for event in (first, second, reverted):
             await external_cdc._retain_row_fact(fact_session, sub, obj, event, None, by='DM CDC')
+        await external_cdc._archive_applied_rows(fact_session, sub, [first, second, reverted])
         assert [(call.args[3]['state'], call.args[4]['state']) for call in lifecycle.await_args_list] == [('A', 'B'), ('B', 'C'), ('C', 'A')]
         assert [call.kwargs['event_id'] for call in lifecycle.await_args_list] == [e['eventKey'] for e in (first, second, reverted)]
         assert all(call.kwargs['at'] == at for call in lifecycle.await_args_list)
-        assert emit.await_count == fact_session.execute.await_count == 3
-        stored = [call.args[0].compile().params for call in fact_session.execute.await_args_list]
+        assert emit.await_count == 3
+        stored = fact_session.execute.await_args.args[1]
         assert [row['after_image']['state'] for row in stored] == ['B', 'C', 'A']
         assert all(row['source_position']['schemaVersion'] == 2 for row in stored)
+        assert all(not row['source_position']['application']['visibleAtCheckpoint'] for row in stored)
 
     decimal_event = source._row_event(capture2, {**record(30), 'before_2': Decimal('40.5'), 'after_2': Decimal('0.1')})
     plan = {'field': 'state', 'states': [], 'transitions': [
@@ -241,17 +246,19 @@ async def main():
          'guard': json.dumps({'v': 1, 'all': [{'field': 'amount', 'op': 'gte', 'value': 40.5}]}),
          'effect': json.dumps({'v': 1, 'set': {'amount': {'value': 0.1}}})}]}
     decimal_session = SimpleNamespace(execute=AsyncMock())
-    with patch.object(lifecycle_runtime, 'lifecycle_plan', AsyncMock(return_value=plan)), \
+    with patch.object(semantics, 'invalidate', AsyncMock()), \
+            patch.object(lifecycle_runtime, 'lifecycle_plan', AsyncMock(return_value=plan)), \
             patch.object(lifecycle_runtime, 'append_change', AsyncMock()) as append, \
             patch.object(cdc_events, 'emit', AsyncMock()):
         await external_cdc._retain_row_fact(decimal_session, sub, obj, decimal_event, None, by='DM CDC')
+        await external_cdc._archive_applied_rows(decimal_session, sub, [decimal_event])
         assert append.await_count == 1
         assert append.await_args.args[3]['amount'] == Decimal('40.5')
         assert append.await_args.args[4]['amount'] == Decimal('0.1')
         assert append.await_args.args[5]['id'] == 'decimal-transition'
         assert append.await_args.kwargs['by'] == 'DM CDC'
         assert decimal_event['before']['amount'] == '40.5' and decimal_event['after']['amount'] == '0.1'
-        retained = decimal_session.execute.await_args.args[0].compile().params
+        retained = decimal_session.execute.await_args.args[1][0]
         assert retained['after_image']['amount'] == '0.1'
 
     untouched = {**decimal_event, 'position': {}}

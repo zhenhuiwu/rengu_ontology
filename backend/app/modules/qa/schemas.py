@@ -6,10 +6,11 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BeforeValidator, Field, field_validator
+from pydantic import BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 from app.common.pagination import Page
 from app.core.schema import ApiModel
+from app.modules.ontology_algebra.ast import ObjectSetExpr, ObjectSetEvaluateIn
 
 # ---------------------------------------------------------------- 工作台
 
@@ -88,9 +89,11 @@ class PermRequestOut(ApiModel):
 
 
 class VoteIn(ApiModel):
-    """W12：跟 QaAnswer.vote 一致，'' = 取消。"""
+    """W12：跟 QaAnswer.vote 一致，'' = 取消；踩时可附带原因与纠错类型直通问数调优反馈。"""
 
     vote: Literal["up", "down", ""]
+    reason: str | None = Field(default=None, max_length=300)
+    fix_kind: Literal["synonym", "cert"] | None = None
 
 
 class VoteOut(ApiModel):
@@ -147,6 +150,50 @@ class SessionOptionsOut(ApiModel):
 
 # ---------------------------------------------------------------- 页面与模板
 
+WorkshopId = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[^\x00]+$")]
+Widget = Literal["object_table", "linked_detail", "action_bar", "report_cards"]
+WorkshopWidgets = Annotated[list[Widget], Field(min_length=1, max_length=4)]
+
+
+def check_workshop_widgets(widgets: list[Widget]):
+    if len(widgets) != len(set(widgets)):
+        raise ValueError("组件不能重复")
+    if "object_table" not in widgets and any(w in widgets for w in ("linked_detail", "action_bar")):
+        raise ValueError("关联明细和动作栏需要同页对象表格提供选中对象")
+
+
+class WorkshopConfig(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+
+    object_type: WorkshopId
+    collection_id: WorkshopId | None = None
+    filters: dict[str, Any] = Field(default_factory=dict, max_length=64)
+    object_ids: list[Annotated[str, Field(min_length=1, max_length=512)]] = Field(default_factory=list, max_length=10000)
+    kw: str = Field(default="", max_length=100)
+    expression: ObjectSetExpr | None = None
+    widgets: WorkshopWidgets = Field(default_factory=lambda: ["object_table", "linked_detail", "action_bar", "report_cards"])
+    relation_ids: list[WorkshopId] = Field(default_factory=list, max_length=100)
+    action_ids: list[WorkshopId] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def valid_workshop(self):
+        from app.modules.automation.plan import bounded_json
+        from app.modules.qa.task_service import contains_credentials
+
+        check_workshop_widgets(self.widgets)
+        for items in (self.relation_ids, self.action_ids, self.object_ids):
+            if len(items) != len(set(items)):
+                raise ValueError("关系、动作或对象编号不能重复")
+        if self.expression is not None:
+            if self.collection_id:
+                raise ValueError("请选择对象集合或对象集表达式作为来源")
+            ObjectSetEvaluateIn(expression=self.expression)
+        data = self.model_dump(mode="json", by_alias=True)
+        bounded_json(data)
+        if contains_credentials(data):
+            raise ValueError("页面配置不能包含访问凭据")
+        return self
+
 
 class PageBriefOut(ApiModel):
     """QaPage（左栏 / 固定到页面用的简版）。"""
@@ -156,6 +203,7 @@ class PageBriefOut(ApiModel):
     cards: int
     updated_at: str  # MM-DD
     shared: bool
+    page_type: Literal["workshop"] | None = None
 
 
 class ShareMemberOut(ApiModel):
@@ -193,6 +241,12 @@ class PageFullOut(ApiModel):
     owner: str
     owner_id: str
     owner_dept: str | None = None
+    page_type: Literal["report", "workshop"] = "report"
+    workshop: WorkshopConfig | None = None
+    workshop_widgets: list[Widget] | None = None
+    workshop_scope_hidden: bool | None = None
+    workshop_component_count: int | None = None
+    workshop_reads_on_open: bool | None = None
     scope: str | None = None
     source: str | None = None
     source_kind: str
@@ -230,6 +284,7 @@ class TemplateOut(ApiModel):
     id: str
     name: str
     scene: str
+    page_type: Literal["report", "workshop"] = "report"
     cards: list[dict[str, Any]]
     provider: str
     uses: int
@@ -429,6 +484,32 @@ class AskIn(ApiModel):
     refs: list[dict[str, Any]] = Field(default_factory=list)
     client_id: str | None = None
     expected_head: str | None = Field(default=None, min_length=1, max_length=100)
+    correction_context: dict[str, Any] | None = Field(default=None)
+
+    @field_validator("correction_context")
+    @classmethod
+    def _validate_correction_context(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise ValueError("纠偏上下文必须为对象")
+        import json
+
+        try:
+            raw = json.dumps(value, ensure_ascii=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("纠偏上下文包含不支持的数据类型") from exc
+        if len(raw) > 4096 or "\x00" in raw:
+            raise ValueError("纠偏上下文超长或包含非法字符")
+        try:
+            raw.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("纠偏上下文包含无效Unicode字符") from exc
+        from app.modules.qa.task_service import contains_credentials
+
+        if contains_credentials(value):
+            raise ValueError("纠偏上下文不能包含敏感凭据")
+        return value
 
 
 class AskOut(ApiModel):

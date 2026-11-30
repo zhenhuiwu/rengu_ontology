@@ -37,6 +37,7 @@ DS_DEFAULT_PORT: dict[str, int] = {
     DsType.kingbase.value: 54321,
     DsType.mysql.value: 3306,
     DsType.elasticsearch.value: 9200,
+    DsType.iotdb.value: 18080,
     DsType.erp.value: 443,
 }
 DM_COMPAT = ["Oracle", "MySQL", "PostgreSQL", "SQL Server", "不兼容"]
@@ -79,6 +80,10 @@ def _require_real(kind: DsType, config: dict[str, Any]) -> None:
 
 
 def to_out(d: Datasource, runs=None) -> DatasourceOut:
+    from app.modules.data.managed_storage import is_external_datasource
+
+    ext = is_external_datasource(d)
+    mirrorable = d.type in (DsType.dm8, DsType.mysql) or (d.type == DsType.postgresql and ext)
     return DatasourceOut(
         id=d.code,
         name=d.name,
@@ -102,8 +107,8 @@ def to_out(d: Datasource, runs=None) -> DatasourceOut:
             cron_text=d.sync_cron_text,
             window=d.sync_window,
             cursor_field=d.sync_cursor_field,
-            next_run=d.sync_next_run if d.type in (DsType.dm8, DsType.mysql) and d.mirror_schedule_actor else None,
-            mirror_schedule_enabled=bool(d.type in (DsType.dm8, DsType.mysql) and d.mirror_schedule_actor and d.sync_next_run),
+            next_run=d.sync_next_run if mirrorable and d.mirror_schedule_actor else None,
+            mirror_schedule_enabled=bool(mirrorable and d.mirror_schedule_actor and d.sync_next_run),
         ),
         runs=[
             DsRun(time=r.run_at, result=r.result, rows=r.rows, secs=r.secs, msg=r.msg,
@@ -112,8 +117,10 @@ def to_out(d: Datasource, runs=None) -> DatasourceOut:
         ],
         table_count=d.table_count,
         created_at=d.created_on,
+        is_external=ext,
         note=d.note,
         ref_only=d.ref_only,
+        tsdb_config=getattr(d, "tsdb_config_json", None),
     )
 
 
@@ -162,18 +169,24 @@ def _legacy_metadata_values(ds: Datasource, body: DatasourceUpdate) -> dict[str,
 
 
 def _sync_values(ds: Datasource, body: DatasourceUpdate) -> tuple[DsSyncMode, str]:
+    from app.modules.data.managed_storage import is_local_platform_pg
+
     retyped = body.type != ds.type
     mode = body.mode if "mode" in body.model_fields_set else ds.sync_mode
     if retyped and "mode" not in body.model_fields_set:
         mode = DsSyncMode.manual
     cron = body.cron if retyped or "cron" in body.model_fields_set else ds.sync_cron
-    if body.type in (DsType.postgresql, DsType.elasticsearch):
+    port_val = body.port or (ds.port if not retyped else DS_DEFAULT_PORT[body.type.value])
+    local_pg = body.type == DsType.postgresql and is_local_platform_pg(body.host, port_val, body.database)
+    if body.type in (DsType.elasticsearch, DsType.iotdb) or local_pg:
         if mode == DsSyncMode.manual:
             if retyped or {"mode", "cron"} & body.model_fields_set:
                 return mode, "-"
             return mode, cron
         if retyped or (mode, cron) != (ds.sync_mode, ds.sync_cron):
             raise AppError("该数据源不支持同步计划或 CDC", code="MIRROR_SCHEDULE_INVALID", status_code=422)
+    elif body.type == DsType.postgresql and mode == DsSyncMode.cdc:
+        raise AppError("PostgreSQL 外部数据源支持手动与定时全量镜像，暂不支持 CDC", code="MIRROR_SCHEDULE_INVALID", status_code=422)
     return mode, cron
 
 
@@ -218,7 +231,7 @@ class DatasourceService:
             type=body.type,
             host=body.host,
             port=body.port or DS_DEFAULT_PORT[body.type.value],
-            database=body.database,
+            database=body.database or ("root.**" if body.type == DsType.iotdb else ""),
             username=body.user,
             password_enc=encrypt_password(body.password),
             ssl=body.ssl,
@@ -226,16 +239,21 @@ class DatasourceService:
             status=DsStatus.untested,
             last_test=None,
             object_types=[],
-            sync_mode=body.mode,
-            sync_cron=body.cron,
-            sync_cron_text=body.cron,  # 前端新建时 cronText = cron
+            sync_mode=DsSyncMode.manual if body.type == DsType.iotdb else body.mode,
+            sync_cron="-" if body.type == DsType.iotdb else body.cron,
+            sync_cron_text="-" if body.type == DsType.iotdb else body.cron,  # 前端新建时 cronText = cron
             sync_window="全天",
-            sync_cursor_field="-" if body.type == DsType.elasticsearch else "updated_at",
+            sync_cursor_field="-" if body.type in (DsType.elasticsearch, DsType.iotdb) else "updated_at",
             sync_next_run=next_run,
             mirror_schedule_actor=actor if next_run else None,
             table_count=0,
             created_on=clock.today(),
             runs=[],
+            tsdb_config_json=(
+                body.tsdb_config
+                if body.tsdb_config is not None
+                else ({"iotdbModel": "tree"} if body.type == DsType.iotdb else None)
+            ),
             **_type_fields(body),
         )
         await self.repo.create(ds, actor=actor)
@@ -289,7 +307,7 @@ class DatasourceService:
             "type": body.type,
             "host": body.host,
             "port": body.port or DS_DEFAULT_PORT[body.type.value],
-            "database": body.database,
+            "database": body.database or ("root.**" if body.type == DsType.iotdb else ""),
             "username": body.user,
             "ssl": body.ssl if "ssl" in body.model_fields_set else ds.ssl,
             "owner": body.owner,
@@ -297,6 +315,10 @@ class DatasourceService:
             "sync_cron": cron,
             **_type_fields(body),
         }
+        if "tsdb_config" in body.model_fields_set:
+            values["tsdb_config_json"] = body.tsdb_config
+        elif body.type == DsType.iotdb and getattr(ds, "tsdb_config_json", None) is None:
+            values["tsdb_config_json"] = {"iotdbModel": "tree"}
         from app.modules.data.managed_storage import is_local_platform_pg
         mirrorable = body.type in (DsType.dm8, DsType.mysql) or (
             body.type == DsType.postgresql and not is_local_platform_pg(values["host"], values["port"], values["database"])
@@ -349,6 +371,7 @@ class DatasourceService:
             "user": ds.username,
             "ssl": ds.ssl,
             "password": decrypt_password(ds.password_enc),
+            "tsdb_config": getattr(ds, "tsdb_config_json", None),
         }
         _require_real(ds.type, config)
         if not config["password"]:
@@ -397,6 +420,7 @@ class DatasourceService:
                 "user": ds.username,
                 "ssl": ds.ssl,
                 "password": decrypt_password(ds.password_enc),
+                "tsdb_config": getattr(ds, "tsdb_config_json", None),
             }
         _require_real(ds.type, config)
         try:
@@ -457,10 +481,11 @@ class DatasourceService:
         require_supported(ds.type)
         if ds.type == DsType.mysql and ds.database.strip():
             return [ds.database.strip()]
-        if ds.type not in (DsType.dm8, DsType.elasticsearch, DsType.postgresql):
-            raise AppError("当前仅 PostgreSQL、达梦、MySQL 或 Elasticsearch 数据源支持选择 schema", code="VALIDATION_FAILED", status_code=422)
+        if ds.type not in (DsType.dm8, DsType.elasticsearch, DsType.postgresql, DsType.iotdb):
+            raise AppError("当前仅 PostgreSQL、达梦、MySQL、Elasticsearch 或 Apache IoTDB 数据源支持选择 schema", code="VALIDATION_FAILED", status_code=422)
         config = {"host": ds.host, "port": ds.port, "database": ds.database, "user": ds.username,
-                  "ssl": ds.ssl, "password": decrypt_password(ds.password_enc)}
+                  "ssl": ds.ssl, "password": decrypt_password(ds.password_enc),
+                  "tsdb_config": getattr(ds, "tsdb_config_json", None)}
         _require_real(ds.type, config)
         if not config["password"]:
             raise AppError("请先保存有效的数据源密码", code="DS_PASSWORD_REQUIRED", status_code=422)
@@ -478,6 +503,7 @@ class DatasourceService:
             "user": body.user,
             "password": body.password or "",
             "ssl": body.ssl,
+            "tsdb_config": body.tsdb_config,
             **_type_fields(body),
         }
         res = await run_test(body.type, config)

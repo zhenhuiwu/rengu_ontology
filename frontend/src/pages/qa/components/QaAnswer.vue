@@ -223,10 +223,9 @@ const barOption = computed(() => ({
 <style scoped>
 .qa-ans { background: var(--g1); border: var(--border); border-radius: var(--radius); padding: 12px 16px; margin-right: 40px; }
 .qa-ans-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.qa-ans-av { background: var(--g1); border: 1px solid var(--g6); color: var(--brand); }
+.qa-ans-av { background: var(--g1); border: 1px solid var(--g6); color: var(--brand-text); }
 .qa-ans-basis-link { color: var(--g8); }
-.qa-ans-basis-link:hover { color: var(--brand); }
-:global(html[data-chrome="navy"]) .qa-ans-basis-link:hover { color: #93C5FD; }
+.qa-ans-basis-link:hover { color: var(--brand-text); }
 .qa-ans-basis { margin-bottom: 10px; }
 .qa-ans-clarify { padding: 4px 12px; margin-bottom: 10px; }
 .qa-ans-ask { padding: 8px 12px; margin-bottom: 0; }
@@ -246,7 +245,7 @@ const barOption = computed(() => ({
 .qa-ans-tbl :deep(.ant-table-small .ant-table-tbody > tr > td),
 .qa-ans-tbl :deep(.ant-table-small .ant-table-summary td) { padding-top: 6px; padding-bottom: 6px; }
 .qa-ans-sum :deep(td) { background: var(--g2); }
-.qa-ans-voted { color: var(--brand); }
+.qa-ans-voted { color: var(--brand-text); }
 .qa-reason { display: flex; flex-direction: column; gap: 4px; min-width: 280px; }
 .qa-reason-row { display: flex; justify-content: space-between; gap: 16px; white-space: nowrap; }
 .qa-ans-actions { display: flex; justify-content: space-between; align-items: center; border-top: var(--border); padding-top: 10px; }

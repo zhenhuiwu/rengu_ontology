@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 import logging
 from uuid import uuid4
 
-from sqlalchemy import delete, select, text
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import cast, delete, select, text
+from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.schema import display_time_fields
@@ -32,6 +32,43 @@ def local_status():
 
 def is_live(row, observed_at):
     return row.stopped_at is None and timedelta(0) <= observed_at - row.heartbeat_at <= timedelta(seconds=LIVE_SECONDS)
+
+
+def scheduler_observations(queues):
+    observations = {}
+    if "mirror" in queues:
+        from app.modules.data import mirror_scheduler
+        observations["mirror"] = (mirror_scheduler._last_tick, mirror_scheduler._last_error)
+    if "cdc" in queues:
+        from app.modules.data import external_cdc
+        observations["cdc"] = (external_cdc._last_heartbeat, external_cdc._last_error)
+    return {role: {"tick": tick.isoformat() if tick else None, "error": error}
+            for role, (tick, error) in observations.items()}
+
+
+async def scheduler_observation(session, role):
+    stamp = now()
+    # A stopped replica must not hide a still-serving worker.
+    matching = select(OpsProcess).where(cast(OpsProcess.queues, JSONB).contains([role]))
+    rows = list(await session.scalars(matching.where(
+        OpsProcess.stopped_at.is_(None),
+        OpsProcess.heartbeat_at.between(stamp - timedelta(seconds=LIVE_SECONDS), stamp),
+    ).order_by(OpsProcess.heartbeat_at.desc())))
+    if not rows:
+        latest = await session.scalar(matching.order_by(OpsProcess.heartbeat_at.desc()).limit(1))
+        return {"active": False, "lastHeartbeat": latest.heartbeat_at if latest else None, "error": None,
+                "basis": "process_lease"}
+    statuses = []
+    for row in rows:
+        observed = (row.metrics.get("schedulers") or {}).get(role)
+        if observed is None:
+            statuses.append({"active": True, "lastHeartbeat": row.heartbeat_at, "error": None, "basis": "process_lease"})
+            continue
+        tick = datetime.fromisoformat(observed["tick"]) if observed.get("tick") else None
+        statuses.append({"active": bool(tick and stamp - timedelta(seconds=180) <= tick <= stamp and not observed.get("error")),
+                         "lastHeartbeat": tick, "error": observed.get("error"), "basis": "scheduler_tick"})
+    return max(statuses, key=lambda item: (item["active"], item["basis"] == "scheduler_tick",
+                                            item["lastHeartbeat"] or datetime.min.replace(tzinfo=UTC)))
 
 
 def display_metrics(metrics):
@@ -118,6 +155,8 @@ async def _persist(identity, kind, queues, concurrency, started_at, connector, *
 
     observed_at = now()
     metrics, pools = snapshot(), pool_status()
+    if observed := scheduler_observations(queues):
+        metrics["schedulers"] = observed
     if connector is not None:
         pool = getattr(connector, "pool", None)
         pools = {**pools, "queue": {"maxSize": getattr(pool, "max_size", None)}}

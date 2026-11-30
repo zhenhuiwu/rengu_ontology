@@ -212,6 +212,18 @@ async def receive(session, body: IngressIn, request=None) -> dict:
         )
     )
     await session.flush()
+    if not duplicate:
+        from sqlalchemy import event as sa_event
+        from app.modules.qa.wakeup import notify_task
+
+        sync_sess = getattr(session, "sync_session", None)
+        if sync_sess is not None:
+            def _after_commit(_s, _oid=ontology_id):
+                notify_task(_oid)
+
+            sa_event.listen(sync_sess, "after_commit", _after_commit, once=True)
+        else:
+            notify_task(ontology_id)
     return {"eventId": body.event_id, "deduped": duplicate}
 
 

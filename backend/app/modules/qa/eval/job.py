@@ -15,6 +15,7 @@ import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
@@ -264,6 +265,7 @@ async def execute(
         if q is None:
             raise AppError("固定题集已缺失", code="QA_EVAL_SNAPSHOT_CHANGED", status_code=409)
         expected = frozen_q["expectedPlan"] or {}
+        elapsed_ms = None
         try:
             exp = expected
             if exp.get("schemaVersion") != 2 and not (
@@ -275,11 +277,16 @@ async def execute(
                 result = evaluate(SimpleNamespace(expect=exp), kind, snap, metrics, sql=sql)
             else:
                 result = await execute_scenario(session, conn, llm, user, run, frozen_q, metrics, checkpoint=checkpoint)
+                turns = ((run.execution_context or {}).get("scenarioProgress", {}).get(q.code) or {}).get("turns", [])
+                if turns and all(type(t.get("elapsedMs")) is int for t in turns):
+                    elapsed_ms = sum(t["elapsedMs"] for t in turns)
             current = await environment_snapshot(session, user)
             if any(current[key] != context.get(key) for key in ENVIRONMENT_KEYS):
                 raise AppError("固定评测快照发生变化", code="QA_EVAL_SNAPSHOT_CHANGED", status_code=409)
         except (AppError, DBAPIError) as e:  # SQL 被拒 / 超时 / 大模型失败：记失败，不中断整轮
             code = getattr(e, "code", None) or type(e).__name__
+            if code == "QA_EVAL_SNAPSHOT_CHANGED":
+                raise
             result = Evaluation("fail", "EXECUTION_FAILED", f"执行失败：{code}", "metric")
         await session.refresh(run, with_for_update=True)
         if run.status != RunStatus.running:
@@ -307,7 +314,7 @@ async def execute(
         run.execution_context = {**(run.execution_context or {}), "evaluationSummary": dict(summary),
             "evaluationResults": {**((run.execution_context or {}).get("evaluationResults") or {}),
                 q.code: {"expectedDigest": digest(expected), "expectedPlan": expected,
-                         "expectText": describe(expected, metrics), "status": result.status,
+                         "expectText": describe(expected, metrics), "status": result.status, "elapsedMs": elapsed_ms,
                          "reasons": [{"code": result.code, "message": result.message,
                                       "dimension": result.dimension}], "checks": result.checks}}}
         await session.flush()
@@ -376,10 +383,13 @@ async def execute_scenario(session, conn, llm, user, run, frozen, metrics, *, ch
             raise AppError("隔离评测会话已变化", code="QA_EVAL_CONTEXT_CHANGED", status_code=409)
         head = progress["turns"][-1]["turnId"] if progress["turns"] else None
         turn_code = None
+        turn_started = perf_counter()
+        turn_ms = None
         try:
             async with session.begin_nested():
                 turn = await _ask_once(session, conn, llm, user, ctx, pk, sid,
                                        AskIn(question=turn_def["question"], expected_head=head))
+                turn_ms = round((perf_counter() - turn_started) * 1000)
                 result = evaluate(SimpleNamespace(expect=turn_def["expectedPlan"]), turn.kind.value,
                                   {**turn.snapshot, "_evaluationResultLimit": chain.ROW_LIMIT}, metrics, sql=turn.sql_text)
                 turn_code = turn.code
@@ -392,7 +402,7 @@ async def execute_scenario(session, conn, llm, user, run, frozen, metrics, *, ch
         if run.status != RunStatus.running:
             await session.rollback()
             return Evaluation("unknown", "EVALUATION_CANCELLED", "评测已取消")
-        progress = {**progress, "turns": [*progress["turns"], {"turnId": turn_code, "index": index,
+        progress = {**progress, "turns": [*progress["turns"], {"turnId": turn_code, "index": index, "elapsedMs": turn_ms,
                     "status": result.status, "code": result.code, "message": result.message,
                     "checks": result.checks, "expectedDigest": digest(turn_def["expectedPlan"])}]}
         context = run.execution_context or {}
@@ -476,7 +486,8 @@ async def _mark_failed(session: AsyncSession, run_code: str, owner: str | None, 
     )
     if run is not None and run.status == RunStatus.running and run.worker_id == owner:
         run.status = RunStatus.failed
-        run.note = f"运行中断：{reason}；已保留完成轮次，可在快照一致时恢复"
+        run.note = (f"分支试跑中断：{reason}，可重新试跑" if (run.execution_context or {}).get("releaseCandidate")
+                    else f"运行中断：{reason}；已保留完成轮次，可在快照一致时恢复")
         await session.commit()
 
 
@@ -492,6 +503,7 @@ async def _execute_background(
     ).with_for_update().execution_options(populate_existing=True))
     if run is None or run.status not in (RunStatus.queued, RunStatus.running):
         return  # 重复交付/迟到任务不能覆盖恢复后的终态。
+    s.info["eval_reuse_definitions"] = True
     owner = current_worker_id()
     run.worker_id, run.status = owner, RunStatus.running
     await s.commit()
@@ -508,14 +520,17 @@ async def _execute_background(
             from app.modules.admin.model_settings import load_model_runtime
 
             llm = get_llm(await load_model_runtime(s, "qa"))  # 仅在worker内解密，不持久化客户端或凭据。
-        async with get_qa_readonly_engine().connect() as conn:
-            tr = await conn.begin()
-            await scope_readonly_conn(conn, require_ontology_id(s))
-            await conn.execute(text("set local statement_timeout = 15000"))
-            try:
-                await execute(s, conn, llm, user, run, group, checkpoint=s.commit)
-            finally:
-                await tr.rollback()
+        if context.get("releaseCandidate"):
+            await execute_branch(s, llm, user, run, group)
+        else:
+            async with get_qa_readonly_engine().connect() as conn:
+                tr = await conn.begin()
+                await scope_readonly_conn(conn, require_ontology_id(s))
+                await conn.execute(text("set local statement_timeout = 15000"))
+                try:
+                    await execute(s, conn, llm, user, run, group, checkpoint=s.commit)
+                finally:
+                    await tr.rollback()
         await s.commit()
     except asyncio.CancelledError:
         await _mark_failed(s, run_code, owner, "worker关闭或任务取消")
@@ -524,6 +539,82 @@ async def _execute_background(
         log.exception("eval run %s failed", run_code)
         await _mark_failed(s, run_code, owner, str(getattr(exc, "code", None) or type(exc).__name__))
         raise  # Procrastinate job也记失败，不把执行失败当队列成功。
+
+
+async def execute_branch(session, llm, user, run, group):
+    """Each multi-turn case sees one candidate. Give queued publishers the lock between cases."""
+    from app.common.auth import check_func, resolve_user
+    from app.modules.delivery.models import DefinitionBranch
+    from app.modules.delivery.service import checked_branch, get_row, staged_branch, version
+    from app.modules.qa.eval.quality import environment_snapshot
+    from app.modules.versioning.impact import scan_release_impact
+    from app.modules.versioning.precheck import enforce_impact
+
+    frozen = dict(run.execution_context or {})
+    candidate = frozen["releaseCandidate"]
+    questions = frozen["questions"]
+    if not questions:
+        raise AppError("分支试跑缺少固定题集", code="QA_EVAL_SNAPSHOT_CHANGED", status_code=409)
+    results = dict(frozen.get("evaluationResults") or {})
+    summary = dict(frozen.get("evaluationSummary") or {
+        "passed": 0, "failed": 0, "unknown": 0, "unknownKinds": {}, "unrun": len(questions),
+    })
+    candidate_digest = frozen.get("candidateDefinitionDigest")
+    summary["unknownKinds"] = dict(summary["unknownKinds"])
+    for question in questions:
+        if question["id"] in results:
+            continue
+        user = await resolve_user(session, frozen["userId"], frozen.get("tenantId"))
+        check_func(user, "qa-tuning", "manage")
+        session.info["governance_user"] = user
+        row = await get_row(session, user, DefinitionBranch, candidate["branchId"], True)
+        version(row, candidate["lockVersion"])
+        preview, current = await checked_branch(session, user, row, candidate["choices"], candidate["reviewDigest"])
+        await session.refresh(run, with_for_update=True)
+        if run.status != RunStatus.running:
+            return
+        environment = await environment_snapshot(session, user)
+        if current != candidate or any(frozen.get(key) != environment[key] for key in ENVIRONMENT_KEYS):
+            raise AppError("分支、主线或评测环境已变化，请重新试跑", code="QA_EVAL_SNAPSHOT_CHANGED", status_code=409)
+        async with staged_branch(session, user, preview, at=run.run_at):
+            branch_env = await environment_snapshot(session, user)
+            if candidate_digest and candidate_digest != branch_env["definitionDigest"]:
+                raise AppError("候选定义已变化，请重新试跑", code="QA_EVAL_SNAPSHOT_CHANGED", status_code=409)
+            candidate_digest = branch_env["definitionDigest"]
+            enforce_impact(await scan_release_impact(session, environment["definitionSnapshot"], branch_env["definitionSnapshot"]))
+            session.info["qa_definition_trial"] = True
+            try:
+                conn = await session.connection()
+                await conn.execute(text("set local statement_timeout = 15000"))
+                run.execution_context = {**frozen, **branch_env, "questions": [question],
+                                         "evaluationResults": {}, "scenarioProgress": {}}
+                await session.flush()
+                result = await execute(session, conn, llm, user, run, group)
+                if result.status != RunStatus.done:
+                    return
+                case = result.execution_context["evaluationResults"][question["id"]]
+                unknowns = result.execution_context["evaluationSummary"]["unknownKinds"]
+                failures = (await session.execute(select(QaEvalFail.question_id, QaEvalFail.kind, QaEvalFail.actual)
+                            .join(QaEvalQuestion, QaEvalQuestion.id == QaEvalFail.question_id)
+                            .where(QaEvalFail.run_id == run.id, QaEvalQuestion.code == question["id"]))).all()
+            finally:
+                session.info.pop("qa_definition_trial", None)
+                session.info.pop("local_mirror_snapshot", None)
+        await session.refresh(run, with_for_update=True)
+        results[question["id"]] = case
+        summary[{"pass": "passed", "fail": "failed", "unknown": "unknown"}[case["status"]]] += 1
+        summary["unrun"] = len(questions) - len(results)
+        for kind, count in unknowns.items():
+            summary["unknownKinds"][kind] = summary["unknownKinds"].get(kind, 0) + count
+        run.total, run.passed = len(questions), summary["passed"]
+        run.execution_context = {**frozen, "evaluationSummary": dict(summary), "evaluationResults": dict(results),
+                                 "candidateDefinitionDigest": candidate_digest}
+        session.add_all(QaEvalFail(run_id=run.id, question_id=qid, kind=kind, actual=actual)
+                        for qid, kind, actual in failures)
+        if not summary["unrun"]:
+            run.status, run.note = RunStatus.done, None
+            run.execution_context = {**run.execution_context, "finishedAt": clock.now().isoformat()}
+        await session.commit()
 
 
 async def recover_interrupted_runs() -> int:

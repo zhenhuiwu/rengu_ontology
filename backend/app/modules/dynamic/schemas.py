@@ -81,6 +81,12 @@ class AlertCan(ApiModel):
     reasons: dict[str, str] = Field(default_factory=dict)
 
 
+class AlertAutomationRun(ApiModel):
+    id: str
+    name: str
+    state: str
+
+
 class AlertDetail(AlertOut):
     rule: dict[str, Any] | None = None
     # 发起动作时的审批人：取规则绑定的动作类型的审批人配置（无动作或未配置为 null）
@@ -90,6 +96,7 @@ class AlertDetail(AlertOut):
     log: list[AlertLogOut]
     can: AlertCan
     action_params: list[dict[str, Any]] = Field(default_factory=list)
+    automation_runs: list[AlertAutomationRun] = Field(default_factory=list)
 
 
 class AlertActionIn(ApiModel):
@@ -98,7 +105,7 @@ class AlertActionIn(ApiModel):
 
 class LaunchValidateIn(ApiModel):
     obj_kind: str = Field(min_length=1, max_length=64)
-    obj_id: str = Field(min_length=1, max_length=64)
+    obj_id: str = Field(default="", max_length=64)
     params: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -191,12 +198,19 @@ class ActionCan(ApiModel):
     approve: bool
     resubmit: bool
     reconcile: bool
+    claim_reconciliation: bool = False
+    transfer_reconciliation: bool = False
+    query_reconciliation: bool = False
     restore_local_effects: bool = False
     delete: bool = False
     reasons: dict[str, str] = Field(default_factory=dict)
 
 
 class ActionRunDetail(ActionRunOut):
+    reconciliation_owner: str | None = None
+    reconciliation_owner_name: str | None = None
+    reconciliation_assigned_at: DateTimeSec | None = None
+    reconciled_by: str | None = None
     http_lifecycle: dict[str, Any] | None = None
     log: list[ActionLogOut]
     can: ActionCan
@@ -280,6 +294,11 @@ class WithdrawIn(ApiModel):
 class ReconcileIn(ApiModel):
     result: Literal["外部已成功", "外部未执行", "仍无法确认"]
     note: NonBlank
+
+
+class ReconcileAssignmentIn(ApiModel):
+    expected_owner: str | None = Field(default=None, max_length=64)
+    to: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class ResubmitOut(ApiModel):

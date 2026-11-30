@@ -131,12 +131,15 @@ async def run(code: Code, session: SessionDep, user: CurrentUserDep):
 
 @router.post("/quality-checks:run-all", dependencies=MANAGE)
 async def run_all(session: SessionDep, user: CurrentUserDep):
+    from app.modules.qa.readonly import shared_local_reads
+
     checks = (await session.scalars(service.checks_query(user.id).order_by("id").limit(101))).all()
     if not checks:
         raise EmptyInput("请先新建质量检查")
     if len(checks) > 100:
         raise AppError("单次最多运行100个检查，请逐项运行", code="QUALITY_BATCH_LIMIT", status_code=422)
     job_id = f"QJ-{uuid4().hex}"
-    for check in checks:
-        await service.execute_check(session, user, check.code, job_id)
+    async with shared_local_reads(session):
+        for check in checks:
+            await service.execute_check(session, user, check.code, job_id)
     return {"jobId": job_id, "completed": True, "count": len(checks), "estimate": "已完成"}

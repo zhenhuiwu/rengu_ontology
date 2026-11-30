@@ -118,7 +118,6 @@ async function certify(f: FreqQ) {
     </a-radio-group>
     <a-input-search v-model:value="kw" allow-clear placeholder="搜索问题" class="qt-kw" />
     <a-select v-model:value="cF" allow-clear placeholder="认证" class="qt-sel" :options="['未认证', '已认证'].map((s) => ({ value: s, label: s }))" />
-    <span class="t-12 c-3 qt-hint">一致率 = 同一问题各次回答语义计划一致的比例</span>
   </div>
   <div class="qt-table paged-scroll">
     <a-table :locale="{ emptyText: '没有符合条件的问题' }" size="small" row-key="id" :columns="cols" :data-source="paged.items" :loading="listLoading" :pagination="false">

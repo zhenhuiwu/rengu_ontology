@@ -64,7 +64,7 @@ function act(action: SourceSyncHealth['actions'][number]) {
       <a-alert v-if="error" type="error" :message="error" show-icon><template #action><a-button size="small" @click="load">重试</a-button></template></a-alert>
       <a-skeleton v-if="loading" active :paragraph="{ rows: 8 }" />
       <template v-else-if="health">
-        <header class="health-title"><div><h2>{{ health.name }}</h2><span class="health-muted">{{ health.api }}</span></div><a-tag :color="colors[health.readState]">{{ labels[health.readState] }}</a-tag></header>
+        <header class="health-title"><div><h2>{{ health.name }}</h2></div><a-tag :color="colors[health.readState]">{{ labels[health.readState] }}</a-tag></header>
         <div class="health-chain" aria-label="数据读取链路"><span>{{ health.source.schema && health.source.table ? `${health.source.schema}.${health.source.table}` : '未绑定源表' }}</span><span aria-hidden="true">→</span><span>读取授权 {{ health.binding.version ? `v${health.binding.version}` : '未配置' }}</span><span aria-hidden="true">→</span><span>{{ health.mirror.complete ? '完整镜像' : '镜像待就绪' }}</span><span aria-hidden="true">→</span><span>{{ labels[health.readState] }}</span></div>
         <section v-if="health.issues.length" aria-label="诊断问题"><h3>需要处理</h3><div v-for="issue in health.issues" :key="issue.code" class="health-issue"><a-tag :color="issue.blocksRead ? 'error' : 'warning'">{{ issue.blocksRead ? '阻止读取' : '同步异常' }}</a-tag><div><div>{{ issue.message }}</div><small class="health-muted">{{ issue.code }}</small></div></div></section>
         <section><h3>数据状态</h3><a-descriptions :column="2" size="small" class="health-description">
@@ -75,17 +75,28 @@ function act(action: SourceSyncHealth['actions'][number]) {
           <a-descriptions-item label="基线发布">{{ time(health.mirror.dataPublishedAt) }}</a-descriptions-item>
           <a-descriptions-item label="基线扫描">{{ health.mirror.processed }} 行</a-descriptions-item>
           <a-descriptions-item label="增量状态">{{ health.binding.declaredUniqueKey ? '视图仅支持镜像' : syncLabels[health.cdc.phase] || health.cdc.phase }}</a-descriptions-item>
+          <a-descriptions-item label="冲突策略">{{ health.overlay?.editable ? '用户编辑优先' : '源系统优先' }}</a-descriptions-item>
           <a-descriptions-item label="采集心跳">{{ time(health.cdc.heartbeatAt) }}</a-descriptions-item>
           <a-descriptions-item label="最近应用">{{ time(health.cdc.lastAppliedAt) }}</a-descriptions-item>
           <a-descriptions-item label="待处理变更">{{ health.cdc.pendingCount ?? '未测得' }}</a-descriptions-item>
+          <a-descriptions-item v-if="health.overlay?.editable" label="本地覆盖行数">修改 {{ health.overlay.editedRows }} · 新建 {{ health.overlay.createdRows }} · 删除 {{ health.overlay.deletedRows }}</a-descriptions-item>
         </a-descriptions></section>
+        <section v-if="health.overlay?.recentConflicts?.length" aria-label="同字段冲突记录">
+          <h3>同字段冲突记录</h3>
+          <a-table size="small" :pagination="false" table-layout="fixed" :row-key="(r: { field: string; runId: string | null; editedAt: string | null }) => `${r.field}-${r.runId || ''}-${r.editedAt || ''}`" :data-source="health.overlay.recentConflicts" :columns="fitColumns([{ title: '冲突属性', dataIndex: 'name', key: 'name' }, { title: '来源动作', key: 'runId', width: 150 }, { title: '编辑时间', key: 'editedAt', width: 165 }]).map(column => ({ ...column, ellipsis: true }))">
+            <template #bodyCell="{ column, record }">
+              <span v-if="column.key === 'runId'" class="num">{{ record.runId || '—' }}</span>
+              <span v-else-if="column.key === 'editedAt'" class="num">{{ time(record.editedAt) }}</span>
+            </template>
+          </a-table>
+        </section>
         <section v-if="health.cdc.installed"><h3>{{ health.cdc.captureMode === 'trigger' ? '源队列观测' : '消费水位' }}</h3><a-descriptions :column="1" size="small" class="health-description">
           <a-descriptions-item label="授权／订阅版本">{{ health.binding.version ?? '—' }} ／ {{ health.cdc.subscriptionVersion ?? '—' }}</a-descriptions-item>
           <a-descriptions-item label="水位观测时间">{{ time(observation?.observedAt) }}</a-descriptions-item>
           <a-descriptions-item label="观测结果">{{ observationText }}</a-descriptions-item>
           <template v-if="health.cdc.captureMode === 'binlog'"><a-descriptions-item label="源观测位置">{{ position(health.cdc.observedSourcePosition) }}</a-descriptions-item><a-descriptions-item label="已提交游标">{{ position(health.cdc.sourceCommitPosition) }}</a-descriptions-item></template>
         </a-descriptions></section>
-        <section><h3>字段绑定</h3><a-table size="small" :pagination="{ pageSize: 4, showSizeChanger: false, hideOnSinglePage: true }" table-layout="fixed" row-key="api" :data-source="health.binding.fields" :columns="fitColumns([{ title: '对象属性', key: 'name', dataIndex: 'name' }, { title: 'API 名', dataIndex: 'api' }, { title: '源字段', dataIndex: 'source' }, { title: '类型', dataIndex: 'type', width: 100 }]).map(column => ({ ...column, ellipsis: true }))"><template #bodyCell="{ column, record }"><template v-if="column.key === 'name'">{{ record.name }} <a-tag v-if="record.primary">主键</a-tag></template></template></a-table></section>
+        <section><h3>字段绑定</h3><a-table size="small" :pagination="{ pageSize: 4, showSizeChanger: false, hideOnSinglePage: true }" table-layout="fixed" row-key="api" :data-source="health.binding.fields" :columns="fitColumns([{ title: '对象属性', key: 'name', dataIndex: 'name' }, { title: '源字段', dataIndex: 'source' }, { title: '类型', dataIndex: 'type', width: 100 }]).map(column => ({ ...column, ellipsis: true }))"><template #bodyCell="{ column, record }"><template v-if="column.key === 'name'">{{ record.name }} <a-tag v-if="record.primary">主键</a-tag><a-tag v-else-if="record.writable" color="blue">可编辑</a-tag></template></template></a-table></section>
         <section><div class="health-check"><h3>读取检查</h3><a-button :loading="probing" :disabled="readonly || health.readState === 'blocked' || !health.binding.version" @click="readCheck">检查对象读取</a-button></div><a-alert v-if="probeError" type="error" :message="probeError" show-icon /><a-alert v-else-if="probe" type="success" :message="probe.message" :description="time(probe.checkedAt)" show-icon /></section>
         <footer class="health-actions"><a-button @click="load">刷新诊断</a-button><a-button v-if="health.actions.includes('history')" @click="act('history')">同步记录</a-button><a-button @click="act('open_object')">对象定义</a-button><a-button :disabled="readonly" @click="act('configure_binding')">读取授权</a-button><a-button v-if="health.actions.includes('configure_cdc')" :disabled="readonly" @click="act('configure_cdc')">配置 CDC</a-button><a-button v-if="health.actions.includes('resume_mirror')" type="primary" :disabled="readonly || workersPaused" @click="act('resume_mirror')">继续同步</a-button><a-button v-else-if="health.actions.includes('restart_mirror')" type="primary" :disabled="readonly || workersPaused" @click="act('restart_mirror')">{{ health.mirror.complete ? '更新镜像' : '建立镜像' }}</a-button></footer>
       </template>

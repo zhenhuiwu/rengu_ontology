@@ -105,7 +105,7 @@ async def graph(session, row=None, *, root=None, descendants=True):
             else:
                 invalid("接口继承最多8层")
         for _ in range(8):
-            parents = {code for item in known.values() for code in item.parents or []} - known.keys()
+            parents = {code for item in known.values() for code in getattr(item, "parents", None) or []} - known.keys()
             if not parents:
                 break
             ancestors = list(await session.scalars(statement.where(ObjectInterface.code.in_(parents))))
@@ -128,8 +128,29 @@ async def graph(session, row=None, *, root=None, descendants=True):
 
 
 async def resolved_slots(session, row):
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    if not isinstance(session, AsyncSession) or not (getattr(row, "parents", None) or []):
+        code = getattr(row, "code", "__self__")
+        return slots(
+            code,
+            {
+                code: {
+                    "parents": [],
+                    "properties": list(getattr(row, "properties", None) or []),
+                    "implementations": list(getattr(row, "implementations", None) or []),
+                }
+            },
+        )
     return slots(row.code, await graph(session, row, root=row.code, descendants=False))
 
 
 async def resolved_members(session, row):
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    if not isinstance(session, AsyncSession):
+        return [
+            {"objectType": item["objectType"], "mapping": dict(item["mapping"])}
+            for item in (getattr(row, "implementations", None) or [])
+        ]
     return members(row.code, await graph(session, row, root=row.code))

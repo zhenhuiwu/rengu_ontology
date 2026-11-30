@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 
 /**
@@ -13,12 +12,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
-import Disclosure from '@/components/Disclosure.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
 import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { DEFAULT_PAGE_SIZE, useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
@@ -300,7 +298,7 @@ function validateRelation(value: Form, isNew = false) {
   if (catalogLoading.value) return '对象与属性目录正在加载';
   if (catalogError.value) return '对象与属性目录加载失败，请重试';
   if (!value.name.trim()) return '请填写关系名称';
-  if (isNew && !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value.api)) return 'API名需字母开头，仅含字母、数字和下划线，最多64位';
+  if (isNew && !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value.api)) value.api = createDefinitionCode('link');
   if (!objectRows.value.some(object => object.id === value.from) || !objectRows.value.some(object => object.id === value.to)) return '请选择关系两端的对象类型';
   if (value.card === 'N : M') return value.via && VIA_OPTIONS.value.some(option => option.value === value.via) ? '' : '请选择中间对象';
   const source = catalog.value.properties[value.from]?.find(property => property.api === value.fromProp);
@@ -328,7 +326,6 @@ const CHECKS = computed(() => {
     : l.card === 'N : M' && !l.via
       ? { code: 'V3', name: '两端对象', result: '阻断', note: '多对多需要指定中间对象' }
       : { code: 'V3', name: '两端对象', result: '通过', note: `${objName(l.from)} 与 ${objName(l.to)} 都存在，关联键类型一致${l.via ? `；经中间表 ${l.via}` : ''}` });
-  if (l.status === '已发布') rows.push({ code: 'V7', name: '已发布 API 名', result: '通过', note: `${apiOf(l)} 的 API 名发布后不可改名` });
   rows.push(l.desc.length >= 8 ? { code: 'V11', name: '自然语言描述', result: '通过', note: '问数用它理解这条关系' } : { code: 'V11', name: '自然语言描述', result: '警告', note: '描述过短，问数可能选错路径' });
   const g = groupsOf(l.id)[0];
   rows.push(g ? { code: 'V13', name: '多路径默认', result: '通过', note: g.check } : l.id === 'store_manager'
@@ -528,7 +525,7 @@ watch(linkDetailKey, async () => {
 onBeforeUnmount(() => { ++definitionSeq; ++catalogSeq; });
 
 const deletion = useDefinitionDelete('link', {
-  target: () => cur.value ? { id: cur.value.id, name: `${cur.value.name}（${apiOf(cur.value)}）` } : undefined,
+  target: () => cur.value ? { id: cur.value.id, name: cur.value.name } : undefined,
   enabled: () => isStaticReal() && !readonly.value && !editing.value && !newOpen.value && !saving.value && !draftOnly.value,
   context: staticContextKey,
   afterDelete: async (id, current) => {
@@ -564,24 +561,11 @@ const detailTabs = computed<DetailTab[]>(() => [
 
 const moreMenuItems = computed<ActionMenuItem[]>(() => [
   { key: 'graph', label: '查看关系拓扑图' },
-  { key: 'copy', label: '复制调用标识', disabled: !cur.value },
   ...(isStaticReal() ? [{ key: 'delete', label: '删除关系类型', danger: true, disabled: !deletion.allowed.value || deletion.busy.value, tip: readonly.value ? reason.value : deletion.error.value }] : []),
 ]);
 
-async function copyIdentifier() {
-  if (!cur.value) return;
-  const code = apiOf(cur.value);
-  try {
-    await navigator.clipboard?.writeText(code);
-    message.success('已复制调用标识');
-  } catch {
-    message.info(`调用标识：${code}`);
-  }
-}
-
 function onMoreSelect(key: string) {
   if (key === 'graph') { mode.value = 'graph'; return; }
-  if (key === 'copy') { void copyIdentifier(); return; }
   if (key === 'delete') deletion.run();
 }
 
@@ -593,9 +577,9 @@ useAssistantCurrentDefinition('relation', () => activeId.value, () => readonly.v
 </script>
 
 <template>
-  <!-- 第 3 级：新建或编辑关系子界面 -->
-  <SubPage v-if="newOpen || (editing && cur)" :title="newOpen ? '新建关系类型' : `编辑关系 · ${cur?.name}`"
-    :back-label="newOpen ? '返回关系类型' : '返回关系详情'" :dirty="newOpen ? newDirty : dirty" :saving="saving"
+  <!-- 宽档居中弹窗：新建或编辑关系类型 -->
+  <FormModal :open="Boolean(newOpen || (editing && cur))" size="wide" :title="newOpen ? '新建关系类型' : `编辑关系 · ${cur?.name ?? ''}`"
+    :dirty="newOpen ? newDirty : dirty" :saving="saving"
     :can-save="newOpen ? !saving : (!saving && dirty && !formError)" @back="newOpen ? cancelNew() : cancelEdit()"
     @cancel="newOpen ? cancelNew() : cancelEdit()" @save="newOpen ? saveNew() : save()">
     <div class="lt-sub-wrap">
@@ -612,11 +596,6 @@ useAssistantCurrentDefinition('relation', () => activeId.value, () => readonly.v
             <a-form-item label="空值约束"><a-checkbox v-model:checked="form.nullable">允许源端记录不关联目标对象</a-checkbox></a-form-item>
           </div>
           <a-form-item label="业务说明"><a-textarea v-model:value="form.desc" :auto-size="{ minRows: 2, maxRows: 4 }" placeholder="简要说明该关系在业务与查询中的语义" /></a-form-item>
-          <Disclosure title="调用标识（高级）">
-            <a-form-item label="调用标识" class="lt-code-item">
-              <DefinitionCodeInput v-model:value="form.api" :disabled="saving || readonly || (!newOpen && cur?.status !== '草稿')" />
-            </a-form-item>
-          </Disclosure>
         </section>
 
         <section class="lt-section">
@@ -662,11 +641,10 @@ useAssistantCurrentDefinition('relation', () => activeId.value, () => readonly.v
         </section>
       </a-form>
     </div>
-  </SubPage>
+  </FormModal>
 
   <!-- 第 1 级 / 关系图：仅在 ?mode=graph、?mode=list 或空库时展示 -->
-  <template v-else>
-    <Teleport v-if="extraMounted" to="#page-extra">
+  <Teleport v-if="extraMounted" to="#page-extra">
       <a-button @click="mode = mode === 'graph' ? 'list' : 'graph'">{{ mode === 'graph' ? '返回关系详情' : '关系拓扑图' }}</a-button>
       <a-tooltip :title="readonly ? reason : ''">
         <a-button :disabled="readonly" @click="openChange('新建关系类型', true)">新建关系类型</a-button>
@@ -694,7 +672,7 @@ useAssistantCurrentDefinition('relation', () => activeId.value, () => readonly.v
     <template v-if="mode === 'graph'">
       <div class="lt-graph-wrap">
         <div ref="gbox" class="lt-graph">
-          <svg :width="gw" :height="gh" class="lt-svg">
+          <svg :width="gw" :height="gh" class="lt-svg" aria-label="对象关系拓扑图">
             <defs>
               <marker id="lt-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M0 0 L10 5 L0 10 z" fill="var(--g8)" />
@@ -785,7 +763,6 @@ useAssistantCurrentDefinition('relation', () => activeId.value, () => readonly.v
       </template>
 
       <template #status>
-        <span v-if="cur" class="lt-card-chip">{{ cardText(cur.card) }}</span>
         <StatusDot v-if="cur" :tone="statusTone(cur.status)" :text="cur.status" />
       </template>
 
@@ -832,13 +809,6 @@ useAssistantCurrentDefinition('relation', () => activeId.value, () => readonly.v
           <div class="lt-kv-row lt-kv-wide"><dt>关联条件</dt><dd :title="bindingText(cur)">{{ bindingText(cur) }}</dd></div>
           <div v-for="d in DEF_ITEMS" :key="d.k" class="lt-kv-row"><dt>{{ d.k }}</dt><dd :title="d.v">{{ d.v }}</dd></div>
           <div class="lt-kv-row lt-kv-wide"><dt>业务说明</dt><dd :title="cur.desc">{{ cur.desc || '—' }}</dd></div>
-          <div class="lt-kv-row">
-            <dt>调用标识</dt>
-            <dd class="lt-code-cell">
-              <code class="num">{{ apiOf(cur) || '—' }}</code>
-              <button type="button" class="ui-text-btn" @click="copyIdentifier">复制</button>
-            </dd>
-          </div>
         </dl>
       </section>
 
@@ -932,7 +902,6 @@ useAssistantCurrentDefinition('relation', () => activeId.value, () => readonly.v
         <AppPagination v-model:page="up" v-model:size="usageSize" :total="isStaticReal() ? usagePage.total.value : cur.usage.length" unit="条" :empty="false" />
       </template>
     </DetailPage>
-  </template>
 
   <StartChangeModal v-model:open="changeOpen" :target-name="pendingNewCr && creating ? `${changeTarget}（重试保留草稿 ${pendingNewCr}）` : changeTarget" :title-placeholder="creating ? '例如：会员持有储值卡' : undefined" @ok="start" />
 </template>
@@ -942,10 +911,6 @@ useAssistantCurrentDefinition('relation', () => activeId.value, () => readonly.v
 .lt-st-sel { width: 120px; }
 .lt-search-input { width: 220px; }
 .lt-row-title { color: var(--text-1); font-weight: 500; }
-.lt-card-chip {
-  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
-  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
-}
 .lt-hero-desc { margin: 0 0 0 48px; color: var(--text-2); font-size: var(--font-body); line-height: 1.6; }
 :deep(.lt-click-row) { cursor: pointer; }
 .lt-inline-alert { margin: 12px 24px 0; }
@@ -956,7 +921,8 @@ useAssistantCurrentDefinition('relation', () => activeId.value, () => readonly.v
 .lt-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
 .lt-fact-label { color: var(--text-3); }
 .lt-fact-val { color: var(--text-2); }
-.lt-def-pane, .lt-sub-wrap { max-width: 1040px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.lt-def-pane { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.lt-sub-wrap { padding: 4px 2px 12px; display: flex; flex-direction: column; gap: 16px; }
 .lt-section { padding: 10px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
 .lt-section:last-child { border-bottom: 0; }
 .lt-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

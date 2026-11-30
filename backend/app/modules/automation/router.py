@@ -10,7 +10,7 @@ from app.common.pagination import PageParamsDep
 from app.core.errors import Conflict
 from app.core.schema import ApiModel, _fmt_dt_seconds
 from app.db.session import SessionDep
-from app.modules.automation import service
+from app.modules.automation import approvals, service
 from app.modules.automation.models import Automation, AutomationRun, AutomationStepRun
 from app.modules.automation.plan import Plan
 from app.modules.automation.runner import (
@@ -53,10 +53,19 @@ class StepIn(ApiModel):
     phase: Literal["forward", "compensation"] = "forward"
 
 
+class ApprovalIn(ApiModel):
+    step_id: str = Field(min_length=1, max_length=40)
+    decision: Literal["approve", "reject"]
+    comment: str | None = Field(default=None, max_length=500)
+
+
 @router.get("/automations/meta")
 async def metadata(session: SessionDep, user: CurrentUserDep):
     from app.modules.static.capabilities import capabilities
-    return await capabilities(session, user)
+
+    catalog = await capabilities(session, user)
+    catalog["approvers"] = await approvals.approvers(session) if approvals.has_session(user) and user.func.get("rules") == "manage" else []
+    return catalog
 
 
 @router.get("/automations")
@@ -96,10 +105,12 @@ async def start(code: str, body: StartIn, session: SessionDep, user: CurrentUser
 
 @router.get("/automation-runs")
 async def runs(session: SessionDep, user: CurrentUserDep, page: PageParamsDep,
-               automation_id: Annotated[str | None, Query(alias="automationId")] = None, state: str | None = None):
-    query = select(AutomationRun)
-    if not user.is_ontology_admin:
-        query = query.where(AutomationRun.actor == actor_of(user))
+               automation_id: Annotated[str | None, Query(alias="automationId")] = None, state: str | None = None,
+               assigned_to_me: Annotated[bool, Query(alias="assignedToMe")] = False):
+    query = select(AutomationRun).where(service.visible_run_predicate(user))
+    if assigned_to_me:
+        query = query.where(service.assigned_approval_predicate(user, active=True),
+                            AutomationRun.data_purpose.is_not_distinct_from(session.info.get("data_purpose")))
     if automation_id:
         query = query.where(AutomationRun.definition["code"].as_string() == automation_id)
     if state:
@@ -122,6 +133,17 @@ async def run_detail(code: str, session: SessionDep, user: CurrentUserDep):
     if recovery:
         detail["compensationRecovery"] = recovery
     return detail
+
+
+@router.post("/automation-runs/{code}:decide-approval")
+async def decide_approval(code: str, body: ApprovalIn, session: SessionDep, user: CurrentUserDep, tasks: BackgroundTasks):
+    await service.get_run(session, user, code)
+    run = await locked_run(session, code)
+    if run is None:
+        raise Conflict("流程运行已变化，请刷新", code="STATE_INVALID")
+    if await approvals.decide(session, user, run, body.step_id, body.decision, body.comment):
+        tasks.add_task(drive, run.code, require_ontology_id(session))
+    return await service.detail(session, user, code)
 
 
 async def expired_compensation(session, run, rows, *, lock=False):
@@ -229,8 +251,18 @@ async def retry_step(code: str, session: SessionDep, user: CurrentUserDep, tasks
     run = await control(session, user, code)
     rows = await step_rows(session, run)
     step = rows.get((run.phase, run.cursor))
-    if run.state != "failed" or step is None or step.state != "failed" or step.attempts >= 3:
+    retryable_state = "failed"
+    if run.state == "compensation_incomplete":
+        retryable_state = "compensation_incomplete"
+        for spec in reversed(plan_of(run).steps):
+            candidate = rows.get(("compensation", spec.id))
+            if candidate and candidate.kind == "action" and candidate.state == retryable_state and candidate.attempts < 3:
+                step = candidate
+                break
+    if run.state != retryable_state or step is None or step.state != retryable_state or step.attempts >= 3:
         raise Conflict("仅可显式重试当前明确失败步骤，最多三次；未知结果不能重试", code="STATE_INVALID")
+    if step.kind == "approval":
+        raise Conflict("原人工审批已结束，重新申请需发起新流程", code="STATE_INVALID")
     if step.kind in ("parallel", "foreach", "repeat"):
         raise Conflict("请先继续父流程，再在原子流程中处置失败步骤；不会重建已经执行过的整组目标", code="AUTOMATION_CHILD_REVIEW")
     retry_job = bool(getattr(step, "function_job_id", None))
@@ -254,6 +286,7 @@ async def retry_step(code: str, session: SessionDep, user: CurrentUserDep, tasks
     step.error_code = step.error_message = None
     run.error_code = run.error_message = None
     run.finished_at = None
+    run.phase, run.cursor = step.phase, step.step_key
     run.state = "compensating" if run.phase == "compensation" else "running"
     if retry_job:
         await advance(session, code)

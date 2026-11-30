@@ -11,7 +11,7 @@ from pathlib import Path
 
 import procrastinate
 from dotenv import load_dotenv
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 
 load_dotenv(Path(__file__).resolve().parents[4] / ".env", override=False)
 
@@ -49,7 +49,15 @@ async def run(run_code: str, ontology_id: int | None = None) -> None:
     try:
         await job._background(run_code, ontology_id=ontology_id)
     except WorkspaceInactive:
-        return
+        # A queued replay can be claimed just after its workspace was paused.
+        try:
+            async with scoped_sessions(ontology_id, worker=False)() as session, session.begin():
+                await session.execute(update(QaEvalRun).where(
+                    QaEvalRun.ontology_id == ontology_id, QaEvalRun.code == run_code,
+                    QaEvalRun.status.in_((RunStatus.queued, RunStatus.running)),
+                ).values(status=RunStatus.failed, note="工作空间后台任务已暂停，启用后可重新试跑"))
+        except WorkspaceInactive:
+            return  # The workspace was deleted and its run no longer exists.
 
 
 async def daily_run_pending() -> bool:
@@ -161,7 +169,9 @@ async def main(install_schema: bool = False, *, enable_daily: bool = False) -> N
                         "每日自动评测已禁用，但存在待办/运行中的 qa.eval.daily 或其派生评测；"
                         "已拒绝启动且保留任务，请先核查其他周期 worker"
                     )
-            async with job.worker_lifespan():
+            from app.jobs.observability import process_lifespan
+            async with job.worker_lifespan(), process_lifespan("worker", queues=[QUEUE], concurrency=1,
+                                                                connector=worker.connector):
                 recovery_started = True
                 await job.recover_interrupted_runs()
                 await worker.run_worker_async(queues=[QUEUE], concurrency=1, shutdown_graceful_timeout=5)

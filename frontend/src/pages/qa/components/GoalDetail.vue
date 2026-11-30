@@ -6,6 +6,7 @@ import GoalCriterion from './GoalCriterion.vue';
 import GoalWorld from './GoalWorld.vue';
 import GoalPlanValidation from './GoalPlanValidation.vue';
 import { goalStatus, goalTools, goalModeLabel } from '../goalPresentation';
+import { goalReadWait } from '../goalReply';
 import AutomationDrawer from '@/pages/ontology/parts/AutomationDrawer.vue';
 import FunctionJobs from '@/pages/functions/FunctionJobs.vue';
 import Disclosure from '@/components/Disclosure.vue';
@@ -54,6 +55,7 @@ function openResource(item: { kind: string; id: string }) {
 
 const runtime = computed(() => props.task.goalRuntime);
 const status = computed(() => goalStatus(props.task));
+const automaticWait = computed(() => goalReadWait(props.task));
 const recentEvidence = computed(() => props.task.steps.filter(step => (
   step.state === 'completed'
   && step.operation === 'goal_tool'
@@ -245,6 +247,7 @@ async function older() {
         >立即核验</a-button
       >
     </div>
+    <div v-else-if="automaticWait" class="goal-wait" role="status"><p>{{ automaticWait }}</p></div>
     <Disclosure
       v-if="runtime.plan && !task.evidenceUnavailable"
       class="goal-support goal-plan"
@@ -353,8 +356,8 @@ async function older() {
             :result="runtime.lastAcceptance?.children?.[index + 1]"
           />
         </Disclosure>
-        <p v-if="task.nextWakeAt" class="goal-muted">
-          {{ runtime.phase === "waiting_data" ? "等待截止时间" : "下次检查" }}
+        <p v-if="task.nextWakeAt && !automaticWait" class="goal-muted">
+          {{ runtime.phase === "waiting_data" && !runtime.dataPollIntervalSeconds ? "等待截止时间" : "下次检查" }}
           {{ new Date(task.nextWakeAt).toLocaleString() }}
         </p>
       </section>
@@ -406,9 +409,14 @@ async function older() {
         }}</pre>
       </Disclosure>
       <p class="goal-muted">
-        截止 {{ new Date(runtime.deadline).toLocaleString() }} · 模型
-        {{ task.budget.modelUsed }}/{{ task.budget.modelLimit }} · 读取
-        {{ task.budget.used }}/{{ task.budget.limit }}
+        截止 {{ new Date(runtime.deadline).toLocaleString() }} ·
+        <template v-if="task.budget.windowSeconds">
+          最近 {{ task.budget.windowSeconds }} 秒（读取 {{ task.budget.used }}/{{ task.budget.limit }}<template
+            v-if="task.budget.modelLimit != null">、模型 {{ task.budget.modelUsed }}/{{ task.budget.modelLimit }}</template><template
+            v-if="task.budget.toolLimit != null">、工具 {{ task.budget.toolUsed }}/{{ task.budget.toolLimit }}</template>）
+        </template>
+        <template v-else>模型 {{ task.budget.modelUsed }}/{{ task.budget.modelLimit }} · 读取 {{ task.budget.used }}/{{ task.budget.limit }}</template>
+        <template v-if="task.budget.totalReads != null"> · 累计读取 {{ task.budget.totalReads }} 次</template>
       </p>
     </Disclosure>
   </article>

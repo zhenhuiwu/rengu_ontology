@@ -1,0 +1,2938 @@
+{
+  "format": "rengu.definition-package.v2",
+  "name": "RuoYi 仿真管理系统关系事件规则扩展包",
+  "roots": [
+    "event/SimuBatchControlDispatched",
+    "event/SimuPlanComposed",
+    "event/SimuRoomAssigned",
+    "event/SimuRoomHeartbeatStale",
+    "event/TeachGroupStateChanged",
+    "object/McEquipment",
+    "object/McModelType",
+    "object/SimuExercise",
+    "object/SimuPlan",
+    "object/SimuPlanForce",
+    "object/SimuPlanHistory",
+    "object/SimuReplayInfo",
+    "object/SimuRoomRuntime",
+    "object/TeachGroup",
+    "relation/ExerciseHasHistories",
+    "relation/ForceBindsEquipment",
+    "relation/ModelTypeParentOf",
+    "relation/RoomHasReplays",
+    "rule/rule_abnormal_room_daily_patrol",
+    "rule/rule_batch_control_partial_fail",
+    "rule/rule_force_missing_bt",
+    "rule/rule_plan_composed_launch_remind",
+    "rule/rule_room_assigned_notice",
+    "rule/rule_room_heartbeat_stale"
+  ],
+  "nodes": {
+    "object/SimuExercise": {
+      "target": "object",
+      "id": "SimuExercise",
+      "version": "v1",
+      "draft": {
+        "name": "演习任务",
+        "api": "SimuExercise",
+        "group": "仿真推演",
+        "domain": "仿真推演",
+        "desc": "顶层演习任务容器，关联下属想定方案与参演单位（达梦 SIMU_EXERCISE）。",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "演习编号",
+            "type": "string",
+            "source": "id",
+            "pk": true,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "name",
+            "name": "演习名称",
+            "type": "string",
+            "source": "name",
+            "pk": false,
+            "title": true,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "exercise_describe",
+            "name": "演习描述",
+            "type": "string",
+            "source": "exercise_describe",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "unit_id",
+            "name": "组织单位编号",
+            "type": "string",
+            "source": "unit_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "unit_name",
+            "name": "组织单位",
+            "type": "string",
+            "source": "unit_name",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "start_time",
+            "name": "开始时间",
+            "type": "timestamp",
+            "source": "start_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "end_time",
+            "name": "结束时间",
+            "type": "timestamp",
+            "source": "end_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "model_type",
+            "name": "流程模式",
+            "type": "string",
+            "source": "model_type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "1自主/2大样本/3引导"
+          },
+          {
+            "api": "process_id",
+            "name": "流程编号",
+            "type": "string",
+            "source": "process_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "biz_type",
+            "name": "业务来源",
+            "type": "string",
+            "source": "biz_type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "system/import",
+            "enumName": "dict_simu_biz_type"
+          },
+          {
+            "api": "deleted",
+            "name": "逻辑删除",
+            "type": "integer",
+            "source": "deleted",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "create_time",
+            "name": "创建时间",
+            "type": "timestamp",
+            "source": "create_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          }
+        ]
+      },
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "dataBinding",
+          "object": "SimuExercise",
+          "mode": "external",
+          "primaryKey": "id",
+          "schema": "hyhj_ty_dt_jc",
+          "table": "simu_exercise",
+          "readProperties": [
+            "biz_type",
+            "create_time",
+            "deleted",
+            "end_time",
+            "exercise_describe",
+            "id",
+            "model_type",
+            "name",
+            "process_id",
+            "start_time",
+            "unit_id",
+            "unit_name"
+          ],
+          "writeProperties": []
+        }
+      ]
+    },
+    "object/SimuPlan": {
+      "target": "object",
+      "id": "SimuPlan",
+      "version": "v1",
+      "draft": {
+        "name": "想定方案",
+        "api": "SimuPlan",
+        "group": "仿真推演",
+        "domain": "仿真推演",
+        "desc": "仿真想定方案核心定义，支持原生创建、CSV 轨迹导入与带时间偏移副本复制（达梦 SIMU_PLAN）。",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "想定编号",
+            "type": "string",
+            "source": "id",
+            "pk": true,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "scenario_name",
+            "name": "想定名称",
+            "type": "string",
+            "source": "scenario_name",
+            "pk": false,
+            "title": true,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "plan_id",
+            "name": "演习任务编号",
+            "type": "string",
+            "source": "plan_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "关联 SIMU_EXERCISE.ID"
+          },
+          {
+            "api": "simulation_duration",
+            "name": "仿真时长",
+            "type": "integer",
+            "source": "simulation_duration",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "unit": "秒"
+          },
+          {
+            "api": "env_model_id",
+            "name": "环境模型编号",
+            "type": "integer",
+            "source": "env_model_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "description",
+            "name": "想定描述",
+            "type": "string",
+            "source": "description",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "type",
+            "name": "仿真模式",
+            "type": "integer",
+            "source": "type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "desc": "1实时推演/2大样本"
+          },
+          {
+            "api": "start_time",
+            "name": "开始时间",
+            "type": "timestamp",
+            "source": "start_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "end_time",
+            "name": "结束时间",
+            "type": "timestamp",
+            "source": "end_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "simulation_count",
+            "name": "大样本次数",
+            "type": "integer",
+            "source": "simulation_count",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "record_count",
+            "name": "大样本记录次数",
+            "type": "integer",
+            "source": "record_count",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "biz_type",
+            "name": "业务来源",
+            "type": "string",
+            "source": "biz_type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "system/import",
+            "enumName": "dict_simu_biz_type"
+          },
+          {
+            "api": "copy_source_id",
+            "name": "副本源想定编号",
+            "type": "string",
+            "source": "copy_source_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "replay_start_offset",
+            "name": "回放起点偏移",
+            "type": "integer",
+            "source": "replay_start_offset",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "unit": "秒"
+          },
+          {
+            "api": "class_id",
+            "name": "关联教学班组",
+            "type": "integer",
+            "source": "class_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "group_id",
+            "name": "关联教学分组",
+            "type": "integer",
+            "source": "group_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "design_status",
+            "name": "实验设计状态",
+            "type": "integer",
+            "source": "design_status",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "deleted",
+            "name": "逻辑删除",
+            "type": "integer",
+            "source": "deleted",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "create_time",
+            "name": "创建时间",
+            "type": "timestamp",
+            "source": "create_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          }
+        ]
+      },
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "dataBinding",
+          "object": "SimuPlan",
+          "mode": "external",
+          "primaryKey": "id",
+          "schema": "hyhj_ty_dt_jc",
+          "table": "simu_plan",
+          "readProperties": [
+            "biz_type",
+            "class_id",
+            "copy_source_id",
+            "create_time",
+            "deleted",
+            "description",
+            "design_status",
+            "end_time",
+            "env_model_id",
+            "group_id",
+            "id",
+            "plan_id",
+            "record_count",
+            "replay_start_offset",
+            "scenario_name",
+            "simulation_count",
+            "simulation_duration",
+            "start_time",
+            "type"
+          ],
+          "writeProperties": []
+        }
+      ]
+    },
+    "object/SimuPlanForce": {
+      "target": "object",
+      "id": "SimuPlanForce",
+      "version": "v1",
+      "draft": {
+        "name": "想定兵力",
+        "api": "SimuPlanForce",
+        "group": "仿真推演",
+        "domain": "仿真推演",
+        "desc": "想定方案中的红蓝兵力实例及初始位姿、模型与行为树装配（达梦 SIMU_PLAN_MODEL）。",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "兵力行主键",
+            "type": "string",
+            "source": "id",
+            "pk": true,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "plan_id",
+            "name": "所属想定编号",
+            "type": "string",
+            "source": "plan_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "entity_id",
+            "name": "引擎兵力批号",
+            "type": "string",
+            "source": "entity_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "name",
+            "name": "兵力名称",
+            "type": "string",
+            "source": "name",
+            "pk": false,
+            "title": true,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "camp",
+            "name": "所属阵营",
+            "type": "integer",
+            "source": "camp",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "desc": "1红方/2蓝方",
+            "enumName": "dict_simu_camp"
+          },
+          {
+            "api": "init_x",
+            "name": "初始经度",
+            "type": "decimal",
+            "source": "init_x",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": false,
+            "sortable": true,
+            "listed": true,
+            "unit": "°"
+          },
+          {
+            "api": "init_y",
+            "name": "初始纬度",
+            "type": "decimal",
+            "source": "init_y",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": false,
+            "sortable": true,
+            "listed": true,
+            "unit": "°"
+          },
+          {
+            "api": "init_z",
+            "name": "初始高度深度",
+            "type": "decimal",
+            "source": "init_z",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": false,
+            "sortable": true,
+            "listed": true,
+            "unit": "m"
+          },
+          {
+            "api": "init_angle",
+            "name": "初始航向",
+            "type": "decimal",
+            "source": "init_angle",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": false,
+            "sortable": true,
+            "listed": true,
+            "unit": "°"
+          },
+          {
+            "api": "init_speed",
+            "name": "初始航速",
+            "type": "decimal",
+            "source": "init_speed",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": false,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "monad",
+            "name": "速度单位",
+            "type": "string",
+            "source": "monad",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "platform_id",
+            "name": "平台编号",
+            "type": "integer",
+            "source": "platform_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "type",
+            "name": "兵力细分类型",
+            "type": "integer",
+            "source": "type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "mark",
+            "name": "兵力分组标记",
+            "type": "string",
+            "source": "mark",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "valid",
+            "name": "是否有效",
+            "type": "integer",
+            "source": "valid",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "run_time",
+            "name": "启动时间",
+            "type": "integer",
+            "source": "run_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "unit": "秒"
+          },
+          {
+            "api": "equipment_id",
+            "name": "挂载装备编码",
+            "type": "string",
+            "source": "equipment_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "model_init",
+            "name": "关联模型实例编号",
+            "type": "string",
+            "source": "model_init",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "关联 MC_MODEL_INSTANCE.ID"
+          },
+          {
+            "api": "carry_info",
+            "name": "平台实例参数JSON",
+            "type": "string",
+            "source": "carry_info",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "由模型实例 PROPS 继承的业务参数"
+          },
+          {
+            "api": "terrace",
+            "name": "挂载装备明细JSON",
+            "type": "string",
+            "source": "terrace",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "关联 MC_EQUIPMENT 的装备列表与参数"
+          },
+          {
+            "api": "behavior_status",
+            "name": "行为树绑定状态",
+            "type": "integer",
+            "source": "behavior_status",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "desc": "0未绑定/1已绑定"
+          },
+          {
+            "api": "config_tree_id",
+            "name": "模型编目节点",
+            "type": "string",
+            "source": "config_tree_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "config_tree_name",
+            "name": "模型编目名称",
+            "type": "string",
+            "source": "config_tree_name",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "biz_type",
+            "name": "业务来源",
+            "type": "string",
+            "source": "biz_type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "enumName": "dict_simu_biz_type"
+          },
+          {
+            "api": "is_shadow",
+            "name": "影子轨迹推送开关",
+            "type": "integer",
+            "source": "is_shadow",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "deleted",
+            "name": "逻辑删除",
+            "type": "integer",
+            "source": "deleted",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "create_time",
+            "name": "创建时间",
+            "type": "timestamp",
+            "source": "create_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          }
+        ]
+      },
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "dataBinding",
+          "object": "SimuPlanForce",
+          "mode": "external",
+          "primaryKey": "id",
+          "schema": "hyhj_ty_dt_jc",
+          "table": "simu_plan_model",
+          "readProperties": [
+            "behavior_status",
+            "biz_type",
+            "camp",
+            "carry_info",
+            "config_tree_id",
+            "config_tree_name",
+            "create_time",
+            "deleted",
+            "entity_id",
+            "equipment_id",
+            "id",
+            "init_angle",
+            "init_speed",
+            "init_x",
+            "init_y",
+            "init_z",
+            "is_shadow",
+            "mark",
+            "model_init",
+            "monad",
+            "name",
+            "plan_id",
+            "platform_id",
+            "run_time",
+            "terrace",
+            "type",
+            "valid"
+          ],
+          "writeProperties": []
+        }
+      ]
+    },
+    "object/SimuPlanHistory": {
+      "target": "object",
+      "id": "SimuPlanHistory",
+      "version": "v1",
+      "draft": {
+        "name": "推演实例",
+        "api": "SimuPlanHistory",
+        "group": "仿真推演",
+        "domain": "仿真推演",
+        "desc": "一次想定发起的仿真推演运行实例（下发引擎时作为 reqUUID，达梦 SIMU_PLAN_HISTORY）。",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "推演实例编号",
+            "type": "string",
+            "source": "id",
+            "pk": true,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "history_id",
+            "name": "源想定编号",
+            "type": "string",
+            "source": "history_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "plan_id",
+            "name": "演习任务编号",
+            "type": "string",
+            "source": "plan_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "scenario_name",
+            "name": "想定名称",
+            "type": "string",
+            "source": "scenario_name",
+            "pk": false,
+            "title": true,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "simulation_duration",
+            "name": "仿真时长",
+            "type": "integer",
+            "source": "simulation_duration",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "unit": "秒"
+          },
+          {
+            "api": "type",
+            "name": "仿真模式",
+            "type": "integer",
+            "source": "type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "desc": "1实时推演/2大样本"
+          },
+          {
+            "api": "status",
+            "name": "推演状态",
+            "type": "integer",
+            "source": "status",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "desc": "0推演中/1推演完成/2未开始"
+          },
+          {
+            "api": "room_id",
+            "name": "引擎房间号",
+            "type": "integer",
+            "source": "room_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "biz_type",
+            "name": "业务来源",
+            "type": "string",
+            "source": "biz_type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "enumName": "dict_simu_biz_type"
+          },
+          {
+            "api": "replay_start_offset",
+            "name": "回放起点偏移",
+            "type": "integer",
+            "source": "replay_start_offset",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "unit": "秒"
+          },
+          {
+            "api": "simulation_count",
+            "name": "大样本次数",
+            "type": "integer",
+            "source": "simulation_count",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "record_count",
+            "name": "记录次数",
+            "type": "integer",
+            "source": "record_count",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "run_times",
+            "name": "已运行次数",
+            "type": "integer",
+            "source": "run_times",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "total_run_times",
+            "name": "总运行次数",
+            "type": "integer",
+            "source": "total_run_times",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "assess",
+            "name": "评估报告状态",
+            "type": "integer",
+            "source": "assess",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "start_time",
+            "name": "开始时间",
+            "type": "timestamp",
+            "source": "start_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "end_time",
+            "name": "结束时间",
+            "type": "timestamp",
+            "source": "end_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "deleted",
+            "name": "逻辑删除",
+            "type": "integer",
+            "source": "deleted",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "create_time",
+            "name": "创建时间",
+            "type": "timestamp",
+            "source": "create_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          }
+        ]
+      },
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "dataBinding",
+          "object": "SimuPlanHistory",
+          "mode": "external",
+          "primaryKey": "id",
+          "schema": "hyhj_ty_dt_jc",
+          "table": "simu_plan_history",
+          "readProperties": [
+            "assess",
+            "biz_type",
+            "create_time",
+            "deleted",
+            "end_time",
+            "history_id",
+            "id",
+            "plan_id",
+            "record_count",
+            "replay_start_offset",
+            "room_id",
+            "run_times",
+            "scenario_name",
+            "simulation_count",
+            "simulation_duration",
+            "start_time",
+            "status",
+            "total_run_times",
+            "type"
+          ],
+          "writeProperties": []
+        }
+      ]
+    },
+    "object/SimuRoomRuntime": {
+      "target": "object",
+      "id": "SimuRoomRuntime",
+      "version": "v1",
+      "draft": {
+        "name": "推演运行房间",
+        "api": "SimuRoomRuntime",
+        "group": "仿真推演",
+        "domain": "仿真推演",
+        "desc": "引擎分配房间号后的实时运行态登记表，记录步长与心跳水位（达梦 SIMU_ROOM_RUNTIME）。",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "房间登记主键",
+            "type": "string",
+            "source": "id",
+            "pk": true,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "room_id",
+            "name": "引擎房间号",
+            "type": "integer",
+            "source": "room_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "history_id",
+            "name": "源想定编号",
+            "type": "string",
+            "source": "history_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "plan_history_id",
+            "name": "推演实例编号",
+            "type": "string",
+            "source": "plan_history_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "scenario_name",
+            "name": "想定名称",
+            "type": "string",
+            "source": "scenario_name",
+            "pk": false,
+            "title": true,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "simu_type",
+            "name": "仿真类型",
+            "type": "string",
+            "source": "simu_type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "real/dyb"
+          },
+          {
+            "api": "simu_seq",
+            "name": "大样本序号",
+            "type": "integer",
+            "source": "simu_seq",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "status",
+            "name": "运行状态",
+            "type": "integer",
+            "source": "status",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "desc": "1运行中/2正常结束/3异常结束",
+            "enumName": "dict_room_status"
+          },
+          {
+            "api": "start_time",
+            "name": "开始时间",
+            "type": "timestamp",
+            "source": "start_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "end_time",
+            "name": "结束时间",
+            "type": "timestamp",
+            "source": "end_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "latest_step",
+            "name": "最新作战步长",
+            "type": "integer",
+            "source": "latest_step",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "unit": "ms"
+          },
+          {
+            "api": "latest_report_ms",
+            "name": "最后心跳时间戳",
+            "type": "integer",
+            "source": "latest_report_ms",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "unit": "ms"
+          },
+          {
+            "api": "deleted",
+            "name": "逻辑删除",
+            "type": "integer",
+            "source": "deleted",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "create_time",
+            "name": "创建时间",
+            "type": "timestamp",
+            "source": "create_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "edit_time",
+            "name": "更新时间",
+            "type": "timestamp",
+            "source": "edit_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          }
+        ]
+      },
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "dataBinding",
+          "object": "SimuRoomRuntime",
+          "mode": "external",
+          "primaryKey": "id",
+          "schema": "hyhj_ty_dt_jc",
+          "table": "simu_room_runtime",
+          "readProperties": [
+            "create_time",
+            "deleted",
+            "edit_time",
+            "end_time",
+            "history_id",
+            "id",
+            "latest_report_ms",
+            "latest_step",
+            "plan_history_id",
+            "room_id",
+            "scenario_name",
+            "simu_seq",
+            "simu_type",
+            "start_time",
+            "status"
+          ],
+          "writeProperties": []
+        }
+      ]
+    },
+    "object/SimuReplayInfo": {
+      "target": "object",
+      "id": "SimuReplayInfo",
+      "version": "v1",
+      "draft": {
+        "name": "回放归档记录",
+        "api": "SimuReplayInfo",
+        "group": "复盘回放",
+        "domain": "仿真推演",
+        "desc": "推演或 CSV 导入生成的回放归档元数据，指向 ES 索引 sim-{roomId}（达梦 SIMU_REPLAY_INFO）。",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "回放编号",
+            "type": "string",
+            "source": "id",
+            "pk": true,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "simu_room_id",
+            "name": "推演房间号",
+            "type": "integer",
+            "source": "simu_room_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "room_id",
+            "name": "C端房间号",
+            "type": "integer",
+            "source": "room_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "simu_type",
+            "name": "仿真类型",
+            "type": "string",
+            "source": "simu_type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "scenario_name",
+            "name": "想定名称",
+            "type": "string",
+            "source": "scenario_name",
+            "pk": false,
+            "title": true,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "plan_history_id",
+            "name": "推演实例编号",
+            "type": "string",
+            "source": "plan_history_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "history_id",
+            "name": "源想定编号",
+            "type": "string",
+            "source": "history_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "sim_finish_time",
+            "name": "仿真结束时长",
+            "type": "decimal",
+            "source": "sim_finish_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": false,
+            "sortable": true,
+            "listed": true,
+            "unit": "秒"
+          },
+          {
+            "api": "replay_data_count",
+            "name": "归档帧总数",
+            "type": "integer",
+            "source": "replay_data_count",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "unit": "帧"
+          },
+          {
+            "api": "simu_start_time",
+            "name": "推演开始时间",
+            "type": "timestamp",
+            "source": "simu_start_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "receive_time",
+            "name": "归档登记时间",
+            "type": "timestamp",
+            "source": "receive_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "source_type",
+            "name": "回放来源",
+            "type": "string",
+            "source": "source_type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "engine/csv/csvrun",
+            "enumName": "dict_replay_source"
+          },
+          {
+            "api": "owner_type",
+            "name": "归属类型",
+            "type": "string",
+            "source": "owner_type",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "personal/class"
+          },
+          {
+            "api": "owner_user_id",
+            "name": "归属用户编号",
+            "type": "integer",
+            "source": "owner_user_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "user_id",
+            "name": "生成者用户编号",
+            "type": "integer",
+            "source": "user_id",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "class_id",
+            "name": "关联教学班组",
+            "type": "integer",
+            "source": "class_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "replay_start_offset",
+            "name": "回放起点偏移",
+            "type": "integer",
+            "source": "replay_start_offset",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "unit": "秒"
+          },
+          {
+            "api": "replay_file_name",
+            "name": "回放文件名",
+            "type": "string",
+            "source": "replay_file_name",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "deleted",
+            "name": "逻辑删除",
+            "type": "integer",
+            "source": "deleted",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          }
+        ]
+      },
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "dataBinding",
+          "object": "SimuReplayInfo",
+          "mode": "external",
+          "primaryKey": "id",
+          "schema": "hyhj_ty_dt_jc",
+          "table": "simu_replay_info",
+          "readProperties": [
+            "class_id",
+            "deleted",
+            "history_id",
+            "id",
+            "owner_type",
+            "owner_user_id",
+            "plan_history_id",
+            "receive_time",
+            "replay_data_count",
+            "replay_file_name",
+            "replay_start_offset",
+            "room_id",
+            "scenario_name",
+            "sim_finish_time",
+            "simu_room_id",
+            "simu_start_time",
+            "simu_type",
+            "source_type",
+            "user_id"
+          ],
+          "writeProperties": []
+        }
+      ]
+    },
+    "object/McModelType": {
+      "target": "object",
+      "id": "McModelType",
+      "version": "v1",
+      "draft": {
+        "name": "模型编目类型",
+        "api": "McModelType",
+        "group": "模型中心",
+        "domain": "仿真推演",
+        "desc": "模型中心 v2 唯一分类编目树节点，挂载 Schema 与实例（达梦 MC_MODEL_TYPE）。",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "编目节点编号",
+            "type": "string",
+            "source": "id",
+            "pk": true,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "parent_id",
+            "name": "父节点编号",
+            "type": "string",
+            "source": "parent_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "name",
+            "name": "类型名称",
+            "type": "string",
+            "source": "name",
+            "pk": false,
+            "title": true,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "mark",
+            "name": "类型唯一标识",
+            "type": "string",
+            "source": "mark",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "sort",
+            "name": "排序号",
+            "type": "integer",
+            "source": "sort",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "remark",
+            "name": "备注",
+            "type": "string",
+            "source": "remark",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "deleted",
+            "name": "逻辑删除",
+            "type": "integer",
+            "source": "deleted",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "create_time",
+            "name": "创建时间",
+            "type": "timestamp",
+            "source": "create_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          }
+        ]
+      },
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "dataBinding",
+          "object": "McModelType",
+          "mode": "external",
+          "primaryKey": "id",
+          "schema": "hyhj_ty_dt_jc",
+          "table": "mc_model_type",
+          "readProperties": [
+            "create_time",
+            "deleted",
+            "id",
+            "mark",
+            "name",
+            "parent_id",
+            "remark",
+            "sort"
+          ],
+          "writeProperties": []
+        }
+      ]
+    },
+    "object/McEquipment": {
+      "target": "object",
+      "id": "McEquipment",
+      "version": "v1",
+      "draft": {
+        "name": "装备能力型号",
+        "api": "McEquipment",
+        "group": "模型中心",
+        "domain": "仿真推演",
+        "desc": "模型中心全局装备能力池（雷达/声呐/电子战/指挥/武器，含装备参数 PARAMS，达梦 MC_EQUIPMENT）。",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "装备编号",
+            "type": "string",
+            "source": "id",
+            "pk": true,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "name",
+            "name": "装备名称",
+            "type": "string",
+            "source": "name",
+            "pk": false,
+            "title": true,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "category",
+            "name": "装备分类",
+            "type": "string",
+            "source": "category",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "params",
+            "name": "装备参数JSON",
+            "type": "string",
+            "source": "params",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true,
+            "desc": "装备自身参数键值对 JSON，键含义可对照 McFieldDef"
+          },
+          {
+            "api": "ref_count",
+            "name": "被绑定次数",
+            "type": "integer",
+            "source": "ref_count",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "remark",
+            "name": "备注",
+            "type": "string",
+            "source": "remark",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "deleted",
+            "name": "逻辑删除",
+            "type": "integer",
+            "source": "deleted",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "create_time",
+            "name": "创建时间",
+            "type": "timestamp",
+            "source": "create_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          }
+        ]
+      },
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "dataBinding",
+          "object": "McEquipment",
+          "mode": "external",
+          "primaryKey": "id",
+          "schema": "hyhj_ty_dt_jc",
+          "table": "mc_equipment",
+          "readProperties": [
+            "category",
+            "create_time",
+            "deleted",
+            "id",
+            "name",
+            "params",
+            "ref_count",
+            "remark"
+          ],
+          "writeProperties": []
+        }
+      ]
+    },
+    "object/TeachGroup": {
+      "target": "object",
+      "id": "TeachGroup",
+      "version": "v1",
+      "draft": {
+        "name": "教学分组",
+        "api": "TeachGroup",
+        "group": "教学实训",
+        "domain": "仿真推演",
+        "desc": "班组下属对抗分组，同班同时仅允许一个运行组以驱动红蓝战争迷雾分发（达梦 TEACH_GROUP）。",
+        "pk": "id",
+        "properties": [
+          {
+            "api": "id",
+            "name": "分组编号",
+            "type": "integer",
+            "source": "id",
+            "pk": true,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "class_id",
+            "name": "所属班组编号",
+            "type": "integer",
+            "source": "class_id",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "group_name",
+            "name": "分组名称",
+            "type": "string",
+            "source": "group_name",
+            "pk": false,
+            "title": true,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "description",
+            "name": "分组说明",
+            "type": "string",
+            "source": "description",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": true,
+            "filterable": true,
+            "sortable": false,
+            "listed": true
+          },
+          {
+            "api": "status",
+            "name": "运行状态",
+            "type": "integer",
+            "source": "status",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true,
+            "desc": "0等待/1运行",
+            "enumName": "dict_teach_group_status"
+          },
+          {
+            "api": "deleted",
+            "name": "逻辑删除",
+            "type": "integer",
+            "source": "deleted",
+            "pk": false,
+            "title": false,
+            "dim": true,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          },
+          {
+            "api": "create_time",
+            "name": "创建时间",
+            "type": "timestamp",
+            "source": "create_time",
+            "pk": false,
+            "title": false,
+            "dim": false,
+            "searchable": false,
+            "filterable": true,
+            "sortable": true,
+            "listed": true
+          }
+        ]
+      },
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "dataBinding",
+          "object": "TeachGroup",
+          "mode": "external",
+          "primaryKey": "id",
+          "schema": "hyhj_ty_dt_jc",
+          "table": "teach_group",
+          "readProperties": [
+            "class_id",
+            "create_time",
+            "deleted",
+            "description",
+            "group_name",
+            "id",
+            "status"
+          ],
+          "writeProperties": []
+        }
+      ]
+    },
+    "relation/ExerciseHasHistories": {
+      "target": "relation",
+      "id": "ExerciseHasHistories",
+      "version": "v1",
+      "draft": {
+        "name": "演习包含推演实例",
+        "api": "ExerciseHasHistories",
+        "from": "SimuExercise",
+        "to": "SimuPlanHistory",
+        "card": "1 : N",
+        "fromProp": "id",
+        "toProp": "plan_id",
+        "reverse": "所属演习任务",
+        "nullable": true,
+        "desc": "直接从顶层演习任务穿透查询下属全部推演运行实例（SIMU_PLAN_HISTORY.PLAN_ID）。"
+      },
+      "dependsOn": [
+        "object/SimuExercise",
+        "object/SimuPlanHistory"
+      ],
+      "requirements": []
+    },
+    "relation/RoomHasReplays": {
+      "target": "relation",
+      "id": "RoomHasReplays",
+      "version": "v1",
+      "draft": {
+        "name": "推演房间关联回放归档",
+        "api": "RoomHasReplays",
+        "from": "SimuRoomRuntime",
+        "to": "SimuReplayInfo",
+        "card": "1 : N",
+        "fromProp": "room_id",
+        "toProp": "simu_room_id",
+        "reverse": "对应推演房间",
+        "nullable": true,
+        "desc": "按引擎房间号直接打通实时运行房间记录与 ES 复盘回放归档记录。"
+      },
+      "dependsOn": [
+        "object/SimuReplayInfo",
+        "object/SimuRoomRuntime"
+      ],
+      "requirements": []
+    },
+    "relation/ForceBindsEquipment": {
+      "target": "relation",
+      "id": "ForceBindsEquipment",
+      "version": "v1",
+      "draft": {
+        "name": "想定兵力主挂载装备",
+        "api": "ForceBindsEquipment",
+        "from": "SimuPlanForce",
+        "to": "McEquipment",
+        "card": "N : 1",
+        "fromProp": "equipment_id",
+        "toProp": "id",
+        "reverse": "挂载该装备的兵力",
+        "nullable": true,
+        "desc": "想定兵力通过 equipment_id 关联模型中心全局装备能力池（多装备明细存于 terrace JSON）。"
+      },
+      "dependsOn": [
+        "object/McEquipment",
+        "object/SimuPlanForce"
+      ],
+      "requirements": []
+    },
+    "relation/ModelTypeParentOf": {
+      "target": "relation",
+      "id": "ModelTypeParentOf",
+      "version": "v1",
+      "draft": {
+        "name": "模型编目父子层级",
+        "api": "ModelTypeParentOf",
+        "from": "McModelType",
+        "to": "McModelType",
+        "card": "N : 1",
+        "fromProp": "parent_id",
+        "toProp": "id",
+        "reverse": "下级子编目",
+        "nullable": true,
+        "desc": "模型中心 v2 分类编目树的上下级父子关系（如水面舰艇 → 导弹驱逐舰/导弹护卫舰）。"
+      },
+      "dependsOn": [
+        "object/McModelType"
+      ],
+      "requirements": []
+    },
+    "event/SimuRoomAssigned": {
+      "target": "event",
+      "id": "SimuRoomAssigned",
+      "version": "v1",
+      "draft": {
+        "name": "推演房间已分配",
+        "api": "SimuRoomAssigned",
+        "source": "外部系统",
+        "sourceRef": "ruoyi-simulation",
+        "objKind": "SimuRoomRuntime",
+        "desc": "由 RuoYi 监听 RT_ASSIGN_SCENARIO_RESP 上报，标志引擎已为推演实例分配房间号并开启 sim-{roomId} 态势写入。",
+        "dedupKey": "room_assign_key",
+        "dedupWindow": "1 小时",
+        "delivery": "至少一次",
+        "retention": "90天",
+        "ordering": "同一目标对象有序",
+        "payload": [
+          {
+            "api": "room_assign_key",
+            "name": "分配去重键",
+            "type": "字符串",
+            "required": true,
+            "desc": "房间分配幂等去重键（planHistoryId:roomId）",
+            "sample": "PH-2026-001:88001"
+          },
+          {
+            "api": "room_id",
+            "name": "引擎房间号",
+            "type": "整数",
+            "required": true,
+            "desc": "引擎分配的推演房间号，对应 ES 索引 sim-{room_id}",
+            "sample": "88001"
+          },
+          {
+            "api": "plan_history_id",
+            "name": "推演实例编号",
+            "type": "字符串",
+            "required": true,
+            "desc": "关联 SIMU_PLAN_HISTORY.ID（reqUUID）",
+            "sample": "PH-2026-001"
+          },
+          {
+            "api": "simu_type",
+            "name": "仿真类型",
+            "type": "字符串",
+            "required": true,
+            "desc": "real=实时推演 / dyb=大样本推演",
+            "sample": "real"
+          }
+        ],
+        "subs": []
+      },
+      "dependsOn": [
+        "object/SimuRoomRuntime"
+      ],
+      "requirements": []
+    },
+    "event/SimuRoomHeartbeatStale": {
+      "target": "event",
+      "id": "SimuRoomHeartbeatStale",
+      "version": "v1",
+      "draft": {
+        "name": "推演房间心跳失联",
+        "api": "SimuRoomHeartbeatStale",
+        "source": "外部系统",
+        "sourceRef": "ruoyi-simulation",
+        "objKind": "SimuRoomRuntime",
+        "desc": "运行中推演房间（status=1）超过 30 秒未收到引擎态势帧上报时发出的异常失联事件，驱动自动研判与审批终止。",
+        "dedupKey": "stale_room_key",
+        "dedupWindow": "10 分钟",
+        "delivery": "至少一次",
+        "retention": "90天",
+        "ordering": "同一目标对象有序",
+        "payload": [
+          {
+            "api": "stale_room_key",
+            "name": "失联去重键",
+            "type": "字符串",
+            "required": true,
+            "desc": "失联事件去重键（roomId:window）",
+            "sample": "88002:2026112918"
+          },
+          {
+            "api": "room_id",
+            "name": "引擎房间号",
+            "type": "整数",
+            "required": true,
+            "desc": "失联的推演房间号",
+            "sample": "88002"
+          },
+          {
+            "api": "plan_history_id",
+            "name": "推演实例编号",
+            "type": "字符串",
+            "required": true,
+            "desc": "关联推演实例编号",
+            "sample": "PH-2026-002"
+          },
+          {
+            "api": "last_step_ms",
+            "name": "最后上报步长",
+            "type": "整数",
+            "required": true,
+            "desc": "失联前最后一次收到的仿真步长（ms）",
+            "sample": "620000"
+          },
+          {
+            "api": "stale_seconds",
+            "name": "已失联秒数",
+            "type": "整数",
+            "required": true,
+            "desc": "距离最后心跳已过去的秒数（>=30 判定失联）",
+            "sample": "45"
+          },
+          {
+            "api": "scenario_name",
+            "name": "想定名称",
+            "type": "字符串",
+            "required": false,
+            "desc": "关联想定名称",
+            "sample": "深海声道伏击对抗想定-失联演练"
+          }
+        ],
+        "subs": []
+      },
+      "dependsOn": [
+        "object/SimuRoomRuntime"
+      ],
+      "requirements": []
+    },
+    "event/SimuPlanComposed": {
+      "target": "event",
+      "id": "SimuPlanComposed",
+      "version": "v1",
+      "draft": {
+        "name": "想定组合创建完成",
+        "api": "SimuPlanComposed",
+        "source": "外部系统",
+        "sourceRef": "ruoyi-simulation",
+        "objKind": "SimuPlan",
+        "desc": "通过自然语言文案调用 ruoyi_plan_compose 事务化创建想定并挂载现成平台实例与装备后触发的里程碑事件。",
+        "dedupKey": "plan_compose_key",
+        "dedupWindow": "1 小时",
+        "delivery": "至少一次",
+        "retention": "90天",
+        "ordering": "同一目标对象有序",
+        "payload": [
+          {
+            "api": "plan_compose_key",
+            "name": "想定创建去重键",
+            "type": "字符串",
+            "required": true,
+            "desc": "创建去重键（planId）",
+            "sample": "PL-2026-099"
+          },
+          {
+            "api": "plan_id",
+            "name": "新想定编号",
+            "type": "字符串",
+            "required": true,
+            "desc": "新落库的 SIMU_PLAN.ID",
+            "sample": "PL-2026-099"
+          },
+          {
+            "api": "exercise_id",
+            "name": "归属演习编号",
+            "type": "字符串",
+            "required": false,
+            "desc": "挂载或新建的 SIMU_EXERCISE.ID",
+            "sample": "EX-2026-001"
+          },
+          {
+            "api": "scenario_name",
+            "name": "想定方案名称",
+            "type": "字符串",
+            "required": true,
+            "desc": "新创建的想定名称",
+            "sample": "南海联合反潜演练想定"
+          },
+          {
+            "api": "force_count",
+            "name": "部署兵力数量",
+            "type": "整数",
+            "required": true,
+            "desc": "本次挂载到想定的红蓝兵力总数",
+            "sample": "3"
+          },
+          {
+            "api": "auto_launched",
+            "name": "是否已自动启动",
+            "type": "布尔",
+            "required": true,
+            "desc": "是否在创建后立即实例化并发起推演",
+            "sample": "true"
+          },
+          {
+            "api": "room_id",
+            "name": "启动房间号",
+            "type": "整数",
+            "required": false,
+            "desc": "若 auto_launched=true 则为新分配房间号",
+            "sample": "88007"
+          }
+        ],
+        "subs": []
+      },
+      "dependsOn": [
+        "object/SimuPlan"
+      ],
+      "requirements": []
+    },
+    "event/SimuBatchControlDispatched": {
+      "target": "event",
+      "id": "SimuBatchControlDispatched",
+      "version": "v1",
+      "draft": {
+        "name": "多兵力协同指令回执",
+        "api": "SimuBatchControlDispatched",
+        "source": "外部系统",
+        "sourceRef": "ruoyi-simulation",
+        "objKind": "SimuRoomRuntime",
+        "desc": "调用 ruoyi_batch_control 在同一房间对多个兵力并发下发指令后生成的汇总回执事件，便于部分失败告警与对账。",
+        "dedupKey": "batch_dispatch_key",
+        "dedupWindow": "10 分钟",
+        "delivery": "至少一次",
+        "retention": "90天",
+        "ordering": "同一目标对象有序",
+        "payload": [
+          {
+            "api": "batch_dispatch_key",
+            "name": "批量派发去重键",
+            "type": "字符串",
+            "required": true,
+            "desc": "批量派发幂等键",
+            "sample": "batch-88001-20261129-01"
+          },
+          {
+            "api": "room_id",
+            "name": "引擎房间号",
+            "type": "整数",
+            "required": true,
+            "desc": "所属推演房间号",
+            "sample": "88001"
+          },
+          {
+            "api": "total_count",
+            "name": "总指令数",
+            "type": "整数",
+            "required": true,
+            "desc": "本次协同下发的总兵力指令数",
+            "sample": "3"
+          },
+          {
+            "api": "succeeded_count",
+            "name": "成功指令数",
+            "type": "整数",
+            "required": true,
+            "desc": "成功送达引擎的兵力指令数",
+            "sample": "2"
+          },
+          {
+            "api": "failed_count",
+            "name": "失败指令数",
+            "type": "整数",
+            "required": true,
+            "desc": "校验失败或送达失败的指令数（>0 触发告警）",
+            "sample": "1"
+          },
+          {
+            "api": "reason",
+            "name": "协同战术意图",
+            "type": "字符串",
+            "required": false,
+            "desc": "本次多兵力协同操控的任务描述",
+            "sample": "红方双舰向东合围并释放声呐浮标"
+          }
+        ],
+        "subs": []
+      },
+      "dependsOn": [
+        "object/SimuRoomRuntime"
+      ],
+      "requirements": []
+    },
+    "event/TeachGroupStateChanged": {
+      "target": "event",
+      "id": "TeachGroupStateChanged",
+      "version": "v1",
+      "draft": {
+        "name": "教学分组运行态切换",
+        "api": "TeachGroupStateChanged",
+        "source": "外部系统",
+        "sourceRef": "ruoyi-simulation",
+        "objKind": "TeachGroup",
+        "desc": "教员或助手切换教学分组运行/等待状态并刷新红蓝战争迷雾缓存后触发的状态事件。",
+        "dedupKey": "teach_state_key",
+        "dedupWindow": "10 分钟",
+        "delivery": "至少一次",
+        "retention": "90天",
+        "ordering": "同一目标对象有序",
+        "payload": [
+          {
+            "api": "teach_state_key",
+            "name": "状态切换去重键",
+            "type": "字符串",
+            "required": true,
+            "desc": "切换去重键（groupId:newStatus:ts）",
+            "sample": "201:running:1795943400"
+          },
+          {
+            "api": "group_id",
+            "name": "教学分组编号",
+            "type": "整数",
+            "required": true,
+            "desc": "TEACH_GROUP.ID",
+            "sample": "201"
+          },
+          {
+            "api": "class_id",
+            "name": "教学班组编号",
+            "type": "整数",
+            "required": false,
+            "desc": "所属 TEACH_CLASS.ID",
+            "sample": "101"
+          },
+          {
+            "api": "new_status",
+            "name": "目标运行态",
+            "type": "字符串",
+            "required": true,
+            "desc": "running（运行中）或 waiting（等待中）",
+            "sample": "running"
+          },
+          {
+            "api": "operator",
+            "name": "操作教员",
+            "type": "字符串",
+            "required": false,
+            "desc": "触发状态切换的操作员标识",
+            "sample": "admin"
+          },
+          {
+            "api": "reason",
+            "name": "切换原因",
+            "type": "字符串",
+            "required": false,
+            "desc": "教学分组切换说明",
+            "sample": "开启一班红蓝对抗A组迷雾推演"
+          }
+        ],
+        "subs": []
+      },
+      "dependsOn": [
+        "object/TeachGroup"
+      ],
+      "requirements": []
+    },
+    "rule/rule_room_heartbeat_stale": {
+      "target": "rule",
+      "id": "rule_room_heartbeat_stale",
+      "version": "v1",
+      "draft": {
+        "name": "推演房间心跳失联审批终止告警",
+        "objKind": "SimuRoomRuntime",
+        "level": "高",
+        "desc": "当 SimuRoomHeartbeatStale 上报运行中房间失联秒数 >= 30 秒时触发高优告警，驱动导演台审批终止。",
+        "conds": [
+          {
+            "field": "event.stale_seconds",
+            "op": ">=",
+            "value": "30",
+            "expression": "event.stale_seconds"
+          }
+        ],
+        "logic": "且",
+        "output": "告警",
+        "dedupe": "规则+对象",
+        "cooldown": "10 分钟",
+        "trigger": {
+          "kind": "事件",
+          "enabled": false,
+          "eventId": "SimuRoomHeartbeatStale",
+          "timezone": "Asia/Shanghai"
+        },
+        "autoStage": {
+          "enabled": false,
+          "actionTypeId": "",
+          "mapping": [],
+          "confirmer": null,
+          "executionMode": "confirm"
+        },
+        "condition": "(event.stale_seconds >= 30.0)",
+        "executionMode": "confirm"
+      },
+      "dependsOn": [
+        "event/SimuRoomHeartbeatStale",
+        "object/SimuRoomRuntime"
+      ],
+      "requirements": []
+    },
+    "rule/rule_batch_control_partial_fail": {
+      "target": "rule",
+      "id": "rule_batch_control_partial_fail",
+      "version": "v1",
+      "draft": {
+        "name": "多兵力协同操控部分失败对账告警",
+        "objKind": "SimuRoomRuntime",
+        "level": "高",
+        "desc": "当 SimuBatchControlDispatched 上报 failed_count > 0 时触发高优告警，提醒逐兵力核查回执并定向重派。",
+        "conds": [
+          {
+            "field": "event.failed_count",
+            "op": ">",
+            "value": "0",
+            "expression": "event.failed_count"
+          }
+        ],
+        "logic": "且",
+        "output": "告警",
+        "dedupe": "规则+对象",
+        "cooldown": "5 分钟",
+        "trigger": {
+          "kind": "事件",
+          "enabled": false,
+          "eventId": "SimuBatchControlDispatched",
+          "timezone": "Asia/Shanghai"
+        },
+        "autoStage": {
+          "enabled": false,
+          "actionTypeId": "",
+          "mapping": [],
+          "confirmer": null,
+          "executionMode": "confirm"
+        },
+        "condition": "(event.failed_count > 0.0)",
+        "executionMode": "confirm"
+      },
+      "dependsOn": [
+        "event/SimuBatchControlDispatched",
+        "object/SimuRoomRuntime"
+      ],
+      "requirements": []
+    },
+    "rule/rule_room_assigned_notice": {
+      "target": "rule",
+      "id": "rule_room_assigned_notice",
+      "version": "v1",
+      "draft": {
+        "name": "新推演房间上线态势接入提醒",
+        "objKind": "SimuRoomRuntime",
+        "level": "低",
+        "desc": "当 SimuRoomAssigned 上报引擎分配有效房间号时发出提醒，标志 ES 索引 sim-{room_id} 可开始实时态势探索。",
+        "conds": [
+          {
+            "field": "event.room_id",
+            "op": ">",
+            "value": "0",
+            "expression": "event.room_id"
+          }
+        ],
+        "logic": "且",
+        "output": "告警",
+        "dedupe": "规则+对象",
+        "cooldown": "10 分钟",
+        "trigger": {
+          "kind": "事件",
+          "enabled": false,
+          "eventId": "SimuRoomAssigned",
+          "timezone": "Asia/Shanghai"
+        },
+        "autoStage": {
+          "enabled": false,
+          "actionTypeId": "",
+          "mapping": [],
+          "confirmer": null,
+          "executionMode": "confirm"
+        },
+        "condition": "(event.room_id > 0.0)",
+        "executionMode": "confirm"
+      },
+      "dependsOn": [
+        "event/SimuRoomAssigned",
+        "object/SimuRoomRuntime"
+      ],
+      "requirements": []
+    },
+    "rule/rule_plan_composed_launch_remind": {
+      "target": "rule",
+      "id": "rule_plan_composed_launch_remind",
+      "version": "v1",
+      "draft": {
+        "name": "文案新建想定待启动审批提醒",
+        "objKind": "SimuPlan",
+        "level": "中",
+        "desc": "当 SimuPlanComposed 完成文案想定创建且尚未自动启动时，提醒复核并启动推演。",
+        "conds": [
+          {
+            "field": "event.force_count",
+            "op": ">=",
+            "value": "1",
+            "expression": "event.force_count"
+          },
+          {
+            "field": "event.auto_launched",
+            "op": "=",
+            "value": "false",
+            "expression": "event.auto_launched"
+          }
+        ],
+        "logic": "且",
+        "output": "告警",
+        "dedupe": "规则+对象",
+        "cooldown": "10 分钟",
+        "trigger": {
+          "kind": "事件",
+          "enabled": false,
+          "eventId": "SimuPlanComposed",
+          "timezone": "Asia/Shanghai"
+        },
+        "autoStage": {
+          "enabled": false,
+          "actionTypeId": "",
+          "mapping": [],
+          "confirmer": null,
+          "executionMode": "confirm"
+        },
+        "condition": "(event.force_count >= 1.0) AND (event.auto_launched == False)",
+        "executionMode": "confirm"
+      },
+      "dependsOn": [
+        "event/SimuPlanComposed",
+        "object/SimuPlan"
+      ],
+      "requirements": []
+    },
+    "rule/rule_force_missing_bt": {
+      "target": "rule",
+      "id": "rule_force_missing_bt",
+      "version": "v1",
+      "draft": {
+        "name": "有效想定兵力未绑定行为树巡检",
+        "objKind": "SimuPlanForce",
+        "level": "中",
+        "desc": "每 6 小时巡检未删除且有效的想定兵力是否尚未装配行为树（behavior_status=0）。",
+        "conds": [
+          {
+            "field": "SimuPlanForce.deleted",
+            "op": "=",
+            "value": "0",
+            "expression": "SimuPlanForce.deleted"
+          },
+          {
+            "field": "SimuPlanForce.valid",
+            "op": "=",
+            "value": "1",
+            "expression": "SimuPlanForce.valid"
+          },
+          {
+            "field": "SimuPlanForce.behavior_status",
+            "op": "=",
+            "value": "0",
+            "expression": "SimuPlanForce.behavior_status"
+          }
+        ],
+        "logic": "且",
+        "output": "告警",
+        "dedupe": "规则+对象",
+        "cooldown": "6 小时",
+        "trigger": {
+          "kind": "定时",
+          "enabled": false,
+          "cron": "0 */6 * * *",
+          "timezone": "Asia/Shanghai",
+          "catchupMinutes": 0,
+          "text": "每 6 小时巡检未绑定行为树的有效兵力"
+        },
+        "autoStage": {
+          "enabled": false,
+          "actionTypeId": "",
+          "mapping": [],
+          "confirmer": null,
+          "executionMode": "confirm"
+        },
+        "condition": "(SimuPlanForce.deleted == 0.0) AND (SimuPlanForce.valid == 1.0) AND (SimuPlanForce.behavior_status == 0.0)",
+        "executionMode": "confirm"
+      },
+      "dependsOn": [
+        "object/SimuPlanForce"
+      ],
+      "requirements": []
+    },
+    "rule/rule_abnormal_room_daily_patrol": {
+      "target": "rule",
+      "id": "rule_abnormal_room_daily_patrol",
+      "version": "v1",
+      "draft": {
+        "name": "异常结束推演房间复盘巡检",
+        "objKind": "SimuRoomRuntime",
+        "level": "高",
+        "desc": "每日 09:00 巡检处于异常结束状态（status=3）且未删除的推演房间，督促导演台排查异常。",
+        "conds": [
+          {
+            "field": "SimuRoomRuntime.deleted",
+            "op": "=",
+            "value": "0",
+            "expression": "SimuRoomRuntime.deleted"
+          },
+          {
+            "field": "SimuRoomRuntime.status",
+            "op": "=",
+            "value": "3",
+            "expression": "SimuRoomRuntime.status"
+          }
+        ],
+        "logic": "且",
+        "output": "告警",
+        "dedupe": "规则+对象",
+        "cooldown": "24 小时",
+        "trigger": {
+          "kind": "定时",
+          "enabled": false,
+          "cron": "0 9 * * *",
+          "timezone": "Asia/Shanghai",
+          "catchupMinutes": 0,
+          "text": "每日 09:00 巡检异常结束推演房间"
+        },
+        "autoStage": {
+          "enabled": false,
+          "actionTypeId": "",
+          "mapping": [],
+          "confirmer": null,
+          "executionMode": "confirm"
+        },
+        "condition": "(SimuRoomRuntime.deleted == 0.0) AND (SimuRoomRuntime.status == 3.0)",
+        "executionMode": "confirm"
+      },
+      "dependsOn": [
+        "object/SimuRoomRuntime"
+      ],
+      "requirements": []
+    }
+  },
+  "digest": "48fd6aff2d0fab2b96458ea010b0d6810f9243361150c847e4306ea3b3a411fd"
+}

@@ -10,6 +10,7 @@ import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import { fitColumns } from '@/tableColumns';
 import { createDefinitionCode } from '@/utils/definitionCode';
 import AppPagination from '@/components/AppPagination.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 const props = defineProps<{definition:InterfaceDefinition;readonly:boolean}>();
 const emit=defineEmits<{saved:[]}>();
 const rows=ref<InterfaceRule[]>([]),version=ref(0),loading=ref(false),error=ref(''),open=ref(false),edit=ref(false),busy=ref(false),formError=ref('');
@@ -19,7 +20,7 @@ const compiledPaging = useAdaptivePageSize({ container: compiledViewport, rowHei
 const currentRule = computed(() => rows.value.find(row => row.id === selectedRule.value));
 watch([rows, loading], () => { if (!loading.value && !rows.value.some(row => row.id === selectedRule.value)) selectedRule.value = rows.value[0]?.id ?? ''; }, { immediate: true });
 watch(selectedRule, () => { compiledPage.value = 1; });
-const compiledColumns = fitColumns([{ title: '实现对象', key: 'object' }, { title: '对象规则', dataIndex: 'name', ellipsis: true }, { title: '规则编号', dataIndex: 'ruleId', ellipsis: true }, { title: '操作', key: 'action', width: 160 }]);
+const compiledColumns = fitColumns([{ title: '实现对象', key: 'object' }, { title: '对象规则', dataIndex: 'name', ellipsis: true }, { title: '操作', key: 'action', width: 160 }]);
 const metadata=ref<RuleMetaDto>(),metaError=ref(''),metaLoading=ref(false);
 const confirm=useConfirmStore();
 const fresh=():InterfaceRule=>({id:createDefinitionCode('rule'),name:'',description:'',logic:'且',conditions:[],trigger:{kind:'手动'},output:'告警',level:'中',enabled:false,dedupe:'',cooldown:'不重复'});
@@ -59,14 +60,14 @@ const targetName=(id:string)=>props.definition.implementations.find(i=>i.objectT
     <a-spin :spinning="loading" class="rule-scroll">
       <a-empty v-if="!loading && !rows.length && !error" :description="definition.implementations.length?'尚未创建通用规则':'添加实现对象后可创建通用规则'" />
       <section v-if="currentRule" class="rule-section">
-        <div class="rule-title"><div><strong>{{currentRule.name}}</strong><span class="c-3 t-12">{{currentRule.id}}</span><a-tag>{{currentRule.trigger.kind}}</a-tag><a-tag :color="currentRule.enabled?'success':'default'">{{currentRule.enabled?'已启用':currentRule.trigger.kind==='手动'?'手动试跑':'未启用'}}</a-tag></div><a-space><a-button size="small" :disabled="readonly || busy" @click="editRule(currentRule)">编辑</a-button><a-button size="small" danger :disabled="readonly || busy" @click="remove(currentRule)">删除</a-button></a-space></div>
+        <div class="rule-title"><div><strong>{{currentRule.name}}</strong><a-tag>{{currentRule.trigger.kind}}</a-tag><a-tag :color="currentRule.enabled?'success':'default'">{{currentRule.enabled?'已启用':currentRule.trigger.kind==='手动'?'手动试跑':'未启用'}}</a-tag></div><a-space><a-button size="small" :disabled="readonly || busy" @click="editRule(currentRule)">编辑</a-button><a-button size="small" danger :disabled="readonly || busy" @click="remove(currentRule)">删除</a-button></a-space></div>
         <p v-if="currentRule.description" class="c-2 rule-description" :title="currentRule.description">{{currentRule.description}}</p>
         <div class="c-2 rule-summary" :title="currentRule.conditions.map(conditionText).join(currentRule.logic==='且'?'，且 ':'，或 ')">{{currentRule.conditions.map(conditionText).join(currentRule.logic==='且'?'，且 ':'，或 ')}} · {{currentRule.output==='告警'?`${currentRule.level}级告警`:'通知'}}</div>
-        <div ref="compiledViewport" class="compiled-viewport"><a-table size="small" table-layout="fixed" :pagination="false" :data-source="currentRule.compiledRules?.slice((compiledPage - 1) * compiledPaging.size.value, compiledPage * compiledPaging.size.value) || []" row-key="ruleId" :columns="compiledColumns"><template #bodyCell="{column,record}"><span v-if="column.key==='object'">{{targetName(record.objectType)}}<span class="c-3 t-12"> · {{record.objectType}}</span></span><router-link v-else-if="column.key==='action'" :to="{name:'rules',query:{...$route.query,rule:record.ruleId,tab:'replay',view:undefined}}">查看与试跑</router-link></template></a-table></div>
+        <div ref="compiledViewport" class="compiled-viewport"><a-table size="small" table-layout="fixed" :pagination="false" :data-source="currentRule.compiledRules?.slice((compiledPage - 1) * compiledPaging.size.value, compiledPage * compiledPaging.size.value) || []" row-key="ruleId" :columns="compiledColumns"><template #bodyCell="{column,record}"><span v-if="column.key==='object'">{{targetName(record.objectType)}}</span><router-link v-else-if="column.key==='action'" :to="{name:'rules',query:{...$route.query,rule:record.ruleId,tab:'replay',view:undefined}}">查看与试跑</router-link></template></a-table></div>
         <AppPagination v-model:page="compiledPage" :size="compiledPaging.size.value" :total="currentRule.compiledRules?.length || 0" variant="simple" :empty="false" />
       </section>
     </a-spin>
-    <a-drawer :open="open" :title="edit?'编辑通用规则':'新建通用规则'" :width="'min(800px, 100vw)'" :mask-closable="!busy" :closable="!busy" :keyboard="!busy" @close="close">
+    <FormModal :open="open" size="wide" :title="edit ? '编辑通用规则' : '新建通用规则'" save-text="保存规则" :saving="busy" :can-save="!readonly && valid && !metaLoading" @cancel="close" @back="close" @save="save">
       <a-alert v-if="formError" type="error" show-icon :message="formError" class="form-error" />
       <a-form layout="vertical" :disabled="busy || readonly">
         <div class="form-grid"><a-form-item label="规则名称" required><a-input v-model:value="form.name" :maxlength="120" /></a-form-item></div>
@@ -75,13 +76,12 @@ const targetName=(id:string)=>props.definition.implementations.find(i=>i.objectT
         <a-divider />
         <a-form-item label="触发方式" required><a-radio-group :value="form.trigger.kind" :options="['手动','定时','事件']" @change="trigger($event.target.value)" /></a-form-item>
         <template v-if="form.trigger.kind==='定时'"><div class="form-grid"><a-form-item label="计划表达式" required><a-input v-model:value="form.trigger.cron" placeholder="如 0 8 * * *" /></a-form-item><a-form-item label="时区"><a-select v-model:value="form.trigger.timezone" :options="[{value:'Asia/Shanghai',label:'Asia/Shanghai（UTC+8）'},{value:'UTC',label:'UTC'}]" /></a-form-item></div><a-form-item label="重启后补偿（分钟）"><a-input-number v-model:value="form.trigger.catchupMinutes" :min="0" :max="1440" :precision="0" /></a-form-item></template>
-        <template v-if="form.trigger.kind==='事件'"><a-alert v-if="metaError" type="error" show-icon :message="metaError" class="form-error" /><a-form-item v-for="member in definition.implementations" :key="member.objectType" :label="`${member.name || member.objectType} · 订阅事件`" required><a-select v-if="form.trigger.events" v-model:value="form.trigger.events[member.objectType]" :loading="metaLoading" show-search option-filter-prop="label" :options="(metadata?.events || []).filter(e=>e.objKind===member.objectType).map(e=>({value:e.id,label:`${e.name} · ${e.id}`}))" placeholder="选择该对象的已发布事件" /></a-form-item></template>
+        <template v-if="form.trigger.kind==='事件'"><a-alert v-if="metaError" type="error" show-icon :message="metaError" class="form-error" /><a-form-item v-for="member in definition.implementations" :key="member.objectType" :label="`${member.name || member.objectType} · 订阅事件`" required><a-select v-if="form.trigger.events" v-model:value="form.trigger.events[member.objectType]" :loading="metaLoading" show-search option-filter-prop="label" :options="(metadata?.events || []).filter(e=>e.objKind===member.objectType).map(e=>({value:e.id,label:e.name}))" placeholder="选择该对象的已发布事件" /></a-form-item></template>
         <div class="form-grid"><a-form-item label="命中后"><a-select :value="form.output" :options="[{value:'告警',label:'生成告警'},{value:'通知',label:'通知负责人（站内通知）'}]" @change="output" /></a-form-item><a-form-item v-if="form.output==='告警'" label="告警级别"><a-select v-model:value="form.level" :options="['高','中','低'].map(value=>({value,label:value}))" /></a-form-item><a-form-item label="去重方式"><a-input v-model:value="form.dedupe" placeholder="使用默认去重" :maxlength="200" /></a-form-item><a-form-item label="冷却时间"><a-input v-model:value="form.cooldown" placeholder="如 30分钟，或不重复" :maxlength="64" /></a-form-item></div>
-        <template v-if="form.output==='通知'"><a-alert v-if="metaError" type="error" :message="metaError" show-icon class="form-error"><template #action><a-button type="link" size="small" @click="loadMeta">重试</a-button></template></a-alert><a-form-item label="通知收件人" extra="投递时复核收件人的规则与对象权限。未指定时按生成规则负责人唯一匹配。"><a-select :value="form.trigger.notification?.recipientUserId" :loading="metaLoading" :options="(metadata?.notificationRecipients || []).map(p=>({value:p.id,label:`${p.name} · ${p.id}`}))" show-search option-filter-prop="label" placeholder="选择当前本体的在用成员" @change="(v: string)=>form.trigger.notification={recipientUserId:v}" /></a-form-item></template>
+        <template v-if="form.output==='通知'"><a-alert v-if="metaError" type="error" :message="metaError" show-icon class="form-error"><template #action><a-button type="link" size="small" @click="loadMeta">重试</a-button></template></a-alert><a-form-item label="通知收件人" extra="投递时复核收件人的规则与对象权限。未指定时按生成规则负责人唯一匹配。"><a-select :value="form.trigger.notification?.recipientUserId" :loading="metaLoading" :options="(metadata?.notificationRecipients || []).map(p=>({value:p.id,label:p.name}))" show-search option-filter-prop="label" placeholder="选择当前本体的在用成员" @change="(v: string)=>form.trigger.notification={recipientUserId:v}" /></a-form-item></template>
         <a-form-item v-if="form.trigger.kind!=='手动'" label="启用触发"><a-switch v-model:checked="form.enabled" /></a-form-item>
       </a-form>
-      <template #footer><div class="ui-drawer-foot"><a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" :disabled="readonly || !valid || metaLoading" @click="save">保存规则</a-button></div></template>
-    </a-drawer>
+    </FormModal>
   </div>
 </template>
 <style scoped>

@@ -34,6 +34,12 @@ async def test_retained_event_rule_boundaries():
     event = SimpleNamespace(code="EV-real", object_id="ORDER-1", definition_snapshot=definition, payload={})
     key, window = dedupe_spec(rule, event, [])
     assert window is None and key == dedupe_spec(rule, event, [])[0]
+    rule.dedupe = "规则 + 对象"
+    object_key, _ = dedupe_spec(rule, event, [])
+    event.code = "EV-another"
+    assert object_key == dedupe_spec(rule, event, [])[0]
+    event.object_id = "ORDER-2"
+    assert object_key != dedupe_spec(rule, event, [])[0]
     rule.dedupe = "订单摘要"
     try:
         dedupe_spec(rule, event, [])

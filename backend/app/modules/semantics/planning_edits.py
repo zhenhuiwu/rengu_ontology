@@ -68,25 +68,54 @@ async def extended_edit(session, user, action, call, edit, step_id, index, versi
         raise ValueError("尚无此操作的状态模型")
     obj, governed = await action_edits.object_binding(session, edit["obj"])
     await action_edits.object_operation(session, user, obj, action)
-    if governed.source_sql or governed.write_columns is not None:
+    if governed.source_sql:
         raise ValueError("此来源未开放本地新建操作")
-    template_id = action_edits.mapped_target(edit, spec if "values" in spec else {}, run, action, obj, call.params)
-    if reserve_read:
-        await reserve_read()
-    template = await action_edits.existing_row(session, user, obj, governed, template_id, lock=False)
+    modern = "values" in spec
+    target_spec = spec.get("target") if modern else None
+    has_template = bool(
+        target_spec and target_spec != {"mode": "blank"} and call.object_id not in ("", action_edits.CREATE_PLACEHOLDER_ID)
+    )
+    template_id = None
+    template = None
+    if has_template:
+        template_id = action_edits.mapped_target(edit, spec, run, action, obj, call.params)
+        if reserve_read:
+            await reserve_read()
+        template = await action_edits.existing_row(session, user, obj, governed, template_id, lock=False)
     assignments = spec.get("values", spec)
     if not isinstance(assignments, dict) or not 1 <= len(assignments) <= 20:
         raise ValueError("新建属性映射必须为有界非空映射")
     from hashlib import sha256
     temporary_id = "SIM-" + sha256(f"{step_id}:{index}".encode()).hexdigest()[:24]
-    complete = action_edits.creation_values(obj, governed, template, temporary_id)
-    effects = []
+    explicit_values = {}
+    resolved_items: list[tuple[str, object, object, object]] = []
     for field, source in assignments.items():
         value = await source_value(session, user, source, call.params, versions)
-        effect = await _effect(session, user, obj, governed, temporary_id, field, value, source, origin="create")
-        effects.append(effect)
-        prop = next(p for p in obj.properties if p.api_name == field)
-        complete[property_column(prop, governed).name] = action_edits.column_value(property_column(prop, governed), value)
+        prop = next((p for p in obj.properties if p.api_name == field), None)
+        if prop is None or property_column(prop, governed) is None:
+            raise ValueError("新建属性没有唯一的已发布映射")
+        col = property_column(prop, governed)
+        converted = action_edits.column_value(col, value)
+        explicit_values[col.name] = converted
+        if prop.is_pk or prop.api_name == obj.pk_property:
+            temporary_id = str(converted)
+        resolved_items.append((field, source, value, prop))
+    complete = {**action_edits.creation_values(obj, governed, template, temporary_id, explicit_values=explicit_values), **explicit_values}
+    effects = []
+    for field, source, value, prop in resolved_items:
+        if prop.is_pk or prop.api_name == obj.pk_property:
+            effects.append({
+                "objectType": obj.code,
+                "objectId": str(temporary_id),
+                "field": field,
+                "value": plain(explicit_values[property_column(prop, governed).name]),
+                "source": source,
+                "origin": "create",
+                "dataType": prop.data_type,
+            })
+        else:
+            effect = await _effect(session, user, obj, governed, temporary_id, field, value, source, origin="create")
+            effects.append(effect)
     from app.modules.dynamic import lifecycle_runtime
     await lifecycle_runtime.retain_action_change(session, user, run, obj, governed, temporary_id,
                                                  template, complete, apply=False, create=True)
@@ -100,7 +129,7 @@ async def extended_edit(session, user, action, call, edit, step_id, index, versi
         if column is None:
             continue
         unknown = False
-        if prop.is_pk or column.name in {"id", "code"} or column.unique and column.name not in assigned_columns:
+        if (prop.is_pk or column.name in {"id", "code"} or column.unique) and column.name not in assigned_columns:
             values[prop.api_name], unknown = None, True
         elif column.name in complete:
             declared = next((e for e in effects if e["field"] == prop.api_name), None)
@@ -128,6 +157,7 @@ async def extended_edit(session, user, action, call, edit, step_id, index, versi
         if not unknown and column.name not in assigned_columns and column.name in complete:
             reads.add(prop.api_name)
     return {"effects": effects, "creations": [{"objectType": obj.code, "objectId": temporary_id,
-            "templateId": str(template_id), "values": values, "fieldTypes": kinds, "unknownFields": unknown_fields, "nonNullFields": non_null_fields}],
+            **({"templateId": str(template_id)} if template_id is not None else {}),
+            "values": values, "fieldTypes": kinds, "unknownFields": unknown_fields, "nonNullFields": non_null_fields}],
             "restricted": await action_edits.row_filter(user, obj.code) is not None,
-            "reads": [(obj.code, str(template_id), reads)]}
+            "reads": [(obj.code, str(template_id), reads)] if template_id is not None else []}

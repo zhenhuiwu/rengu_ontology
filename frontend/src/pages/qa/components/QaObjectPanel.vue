@@ -2,7 +2,6 @@
 /** 右栏：当前对象（华东大区）摘要、状态时间线、可执行动作（含执行状态） */
 import { useReadonly } from '@/composables/useReadonly';
 import { ref } from 'vue';
-import InfoTip from '../InfoTip.vue';
 import { QuestionCircleOutlined, ClockCircleOutlined, SyncOutlined } from '@ant-design/icons-vue';
 import { REGION_EC, QA_TIMELINE, QA_UNKNOWN_LABEL, type QaTimelineLevel } from '@/mock';
 
@@ -25,7 +24,6 @@ const dot: Record<QaTimelineLevel, string> = { warn: 'var(--tl-attention)', erro
       <div class="qa-obj-title">
         <span class="t-16 fw-600">{{ REGION_EC.name }}</span>
         <a-tag>{{ REGION_EC.status }}</a-tag>
-        <InfoTip :title="`大区 · ${REGION_EC.id} · 本轮回答引用`" />
         <button type="button" class="ui-text-btn qa-obj-link" @click="emit('detail')">打开对象详情</button>
       </div>
       <a-tabs v-model:activeKey="tab" size="small" class="qa-obj-tabs">
@@ -109,7 +107,7 @@ const dot: Record<QaTimelineLevel, string> = { warn: 'var(--tl-attention)', erro
 .qa-act.hl + .qa-act { border-top-color: transparent; }
 .qa-act :deep(.ant-tag) { margin-inline-end: 0; }
 /* 状态：无边框灰字 + 小图标；只有可点的“发起”是带边框的按钮 */
-.qa-act-status.qa-act-link { color: var(--brand); }
+.qa-act-status.qa-act-link { color: var(--brand-text); }
 .qa-act-status { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--g8); font-size: var(--fs-14); line-height: 24px; }
 .qa-obj-tl :deep(.ant-timeline-item-head-custom) { font-size: var(--fs-14); }
 </style>

@@ -5,7 +5,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import ConfigDict, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import func, select
 
 from app.common.auth import CurrentUserDep, check_func
 from app.core.errors import AppError
@@ -14,10 +14,8 @@ from app.db.session import SessionDep
 from app.modules.admin.api_keys import require_api_scope
 from app.modules.auto_ontology.assistant_contracts import clean_draft
 from app.modules.delivery import service as svc
-from app.modules.delivery.contracts import digest
 from app.modules.delivery.models import DefinitionBranch, ObjectCollection, PackageInstall
-from app.modules.machine.router import ObjectsQueryIn
-from app.modules.qa.explore_api import ExploreIn, _bind, _governance_access, _read_consistency, _read_source_metadata, _safe_item
+from app.modules.qa.explore_api import ExploreIn, _bind, _read_consistency, _read_source_metadata, _safe_item
 from app.modules.qa.object_source import check_object_read
 
 router = APIRouter(tags=["delivery"])
@@ -145,13 +143,20 @@ class SelectionIn(Input):
 
 
 @router.get("/delivery/catalog")
-async def catalog(session: SessionDep, user: CurrentUserDep):
+async def catalog(session: SessionDep, user: CurrentUserDep, application: bool = False):
     svc.access(user)
-    return {"items": await svc.inventory(session, user)}
+    return {"items": await (svc.package_catalog(session, user) if application else svc.inventory(session, user))}
+
+
+@router.get("/delivery/targets/tables/{table_id}")
+async def target_table_columns(table_id: int, session: SessionDep, user: CurrentUserDep):
+    from app.modules.delivery.object_bindings import table_columns
+    svc.access(user, True)
+    return await table_columns(session, user, table_id)
 
 
 @router.get("/delivery/targets")
-async def delivery_targets(session: SessionDep, user: CurrentUserDep):
+async def delivery_targets(session: SessionDep, user: CurrentUserDep, application: bool = False):
     svc.access(user)
     systems, functions = [], []
     if user.func.get("external-systems") in {"view", "manage"}:
@@ -178,7 +183,12 @@ async def delivery_targets(session: SessionDep, user: CurrentUserDep):
         from app.modules.functions.remote import targets
 
         functions = [target.public() for target in targets(user.ontology_id)]
-    return {"systems": systems, "functions": functions}
+    choices = {"systems": systems, "functions": functions}
+    if application:
+        from app.modules.delivery import baseline_assets, logic_assets, object_bindings, workshop_assets
+        for module in (logic_assets, workshop_assets, object_bindings, baseline_assets):
+            choices.update(await module.binding_choices(session, user))
+    return choices
 
 
 @router.get("/delivery/definitions/{target}/{code}")
@@ -196,6 +206,15 @@ async def branches(session: SessionDep, user: CurrentUserDep, page: int = Query(
     # Do not leak definitions after module permission withdrawal.
     items = [svc.branch_public(row) for row in rows if all(user.func.get(svc.PAGES[key.partition('/')[0]]) == "manage" for key in row.base)]
     return {"items": items, "total": total, "page": page, "size": size}
+
+
+@router.get("/delivery/branches/{code}")
+async def branch(code: str, session: SessionDep, user: CurrentUserDep):
+    svc.access(user)
+    row = await svc.get_row(session, user, DefinitionBranch, code)
+    for key in row.base:
+        check_func(user, svc.PAGES[key.partition('/')[0]], "manage")
+    return svc.branch_public(row)
 
 
 @router.post("/delivery/branches", status_code=201)
@@ -219,9 +238,14 @@ async def change_branch(code: str, body: BranchChangeIn, session: SessionDep, us
         raise AppError("分支已合并或定义不在此分支中", code="BRANCH_NOT_EDITABLE", status_code=409)
     node = row.base[body.key]
     check_func(user, svc.PAGES[node["target"]], "manage")
-    clean_draft(node["target"], body.patch)
     value = deepcopy(row.changes)
-    value[body.key] = {**value.get(body.key, node["draft"]), **body.patch}
+    current = value.get(body.key, node["draft"])
+    patch = {key: new for key, new in body.patch.items() if key not in current or current[key] != new}
+    try:
+        patch = clean_draft(node["target"], patch)
+    except (TypeError, ValueError) as error:
+        raise AppError("分支修改的字段值不符合定义合同", code="DEFINITION_EDIT_INVALID", status_code=422) from error
+    value[body.key] = {**current, **patch}
     row.changes = value
     await session.flush()
     return svc.branch_public(row)
@@ -239,6 +263,14 @@ async def compare_branch(code: str, body: MergeIn, session: SessionDep, user: Cu
     return await svc.branch_preview(session, user, row, body.choices)
 
 
+@router.post("/delivery/branches/{code}/precheck")
+@router.post("/delivery/branches/{code}/precheck/run")
+async def branch_precheck(code: str, body: MergeIn, session: SessionDep, user: CurrentUserDep, request: Request):
+    svc.access(user, True)
+    row = await svc.get_row(session, user, DefinitionBranch, code)
+    return await svc.branch_precheck(session, user, row, body, start=request.url.path.endswith("/run"))
+
+
 @router.post("/delivery/branches/{code}/merge")
 async def merge_branch(code: str, body: MergeIn, session: SessionDep, user: CurrentUserDep):
     svc.access(user, True)
@@ -251,9 +283,31 @@ async def merge_branch(code: str, body: MergeIn, session: SessionDep, user: Curr
     return await svc.merge_branch(session, user, row, body.choices, body.review_digest)
 
 
+@router.delete("/delivery/branches/{code}")
+async def delete_branch(code: str, session: SessionDep, user: CurrentUserDep, lockVersion: int = Query(ge=1)):
+    svc.access(user, True)
+    row = await svc.get_row(session, user, DefinitionBranch, code, True)
+    for key in row.base:
+        check_func(user, svc.PAGES[key.partition('/')[0]], "manage")
+    svc.version(row, lockVersion)
+    if row.state != "open":
+        raise AppError("已合并的分支不可删除", code="BRANCH_NOT_DELETABLE", status_code=409)
+    name = row.name
+    await session.delete(row)
+    await session.flush()
+    from app.common.audit import audit
+
+    await audit(session, user, action="删除定义分支", target=f"{name} ({code})")
+    return {"deleted": True}
+
+
 @router.post("/delivery/packages/export")
 async def export_package(body: SelectionIn, session: SessionDep, user: CurrentUserDep):
-    return await svc.export_package(session, user, body.name, body.keys)
+    result = await svc.export_package(session, user, body.name, body.keys)
+    from app.common.audit import audit
+
+    await audit(session, user, action="导出依赖包", target=body.name)
+    return result
 
 
 class PackageIn(Input):
@@ -296,7 +350,7 @@ async def revision_install(code, session, user, *, lock=False):
     if row.created_by != user.id:
         raise AppError("只能修订自己创建的迁移", code="FORBIDDEN", status_code=403)
     for node in row.manifest["nodes"].values():
-        check_func(user, svc.PAGES[node["target"]], "manage")
+        check_func(user, svc.package_page(node["target"]), "manage")
     return row
 
 
@@ -335,3 +389,27 @@ async def typescript_sdk(session: SessionDep, user: CurrentUserDep, request: Req
     metadata = await capabilities(session, user, request)
     return Response(generate(metadata), media_type="text/plain; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="rengu-ontology-sdk.ts"'})
+
+
+@router.get("/delivery/sdk/python", dependencies=[Depends(require_api_scope("meta:read"))])
+async def python_sdk(session: SessionDep, user: CurrentUserDep, request: Request):
+    from app.modules.delivery.python_sdk import generate_python
+    from app.modules.static.capabilities import capabilities
+
+    if user.api_scopes is None or "meta:read" not in user.api_scopes:
+        svc.access(user)
+    metadata = await capabilities(session, user, request)
+    return Response(generate_python(metadata), media_type="text/x-python; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="rengu_ontology_sdk.py"'})
+
+
+@router.get("/delivery/openapi.json", dependencies=[Depends(require_api_scope("meta:read"))])
+async def openapi_spec(session: SessionDep, user: CurrentUserDep, request: Request):
+    from app.common.ontology import require_ontology_id
+    from app.modules.delivery.openapi_export import generate_openapi
+    from app.modules.static.capabilities import capabilities
+
+    if user.api_scopes is None or "meta:read" not in user.api_scopes:
+        svc.access(user)
+    metadata = await capabilities(session, user, request)
+    return generate_openapi(metadata, ontology_id=require_ontology_id(session))

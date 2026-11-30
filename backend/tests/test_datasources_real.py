@@ -59,11 +59,11 @@ def test_encrypt_roundtrip_and_rotation(monkeypatch):
     assert decrypt_password(old) == "x"
 
 
-def test_real_connect_requires_key(monkeypatch):
+def test_real_connect_uses_builtin_key_by_default(monkeypatch):
     monkeypatch.setenv("RENGU_DS_REAL_CONNECT", "1")
-    monkeypatch.delenv("RENGU_DS_SECRET_KEY", raising=False)
-    with pytest.raises(Exception, match="RENGU_DS_SECRET_KEY"):
-        encrypt_password("x")
+    monkeypatch.setenv("RENGU_DS_SECRET_KEY", "")
+    enc = encrypt_password("x")
+    assert enc.startswith("fernet$") and decrypt_password(enc) == "x"
 
 
 async def test_password_stored_encrypted(client, ds):

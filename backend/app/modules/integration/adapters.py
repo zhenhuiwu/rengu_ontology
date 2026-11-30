@@ -248,7 +248,7 @@ class HttpAdapter:
         self.base_url = self.origin + endpoint.path.rstrip("/")
         if self.base_url != system.endpoint.rstrip("/"):
             raise unavailable("外部系统地址须为规范基础地址")
-        self.verify = tls_verify()
+        self.verify = tls_verify() if endpoint.scheme == "https" else False
 
     def url(self, path: str) -> str:
         AdapterConfig.relative_path(path)

@@ -1,0 +1,20 @@
+{
+  "code": "cross-source-capacity",
+  "name": "跨源容量验收 · 一万条收货",
+  "cases": [
+    {
+      "id": "receipts-10000", "name": "一万条收货精确计数与末页", "kind": "crossSource", "maxLatencyMs": 15000,
+      "aggregateQuery": {
+        "expression":{"kind":"traverse","source":{"kind":"base","objectType":"capacity_order"},"relationId":"capacity_receipts","direction":"forward"},
+        "aggregates":[{"op":"count","name":"row_count"}]
+      },
+      "pageQuery": {
+        "expression":{"kind":"traverse","source":{"kind":"base","objectType":"capacity_order"},"relationId":"capacity_receipts","direction":"forward"},
+        "fields":["receipt_id"],"sort":"receipt_id","page":5000,"size":2
+      },
+      "aggregateExpected":{"rows":[{"row_count":10000}]},
+      "pageExpected":{"rows":[{"receipt_id":"RC-09999"},{"receipt_id":"RC-10000"}],"mode":"ordered"},
+      "expectedTotal":10000
+    }
+  ]
+}

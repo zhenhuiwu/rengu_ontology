@@ -5,6 +5,8 @@
  * - 数据截至统一用公共 DATA_CUTOFF。
  */
 import { DATA_CUTOFF } from './quality';
+import type { MetricDrillTarget } from '@/api/metricsQuery';
+import type { QaChainTable } from '@/api/qa';
 import { QA_PAGE_LIST, QA_METRIC } from './qa';
 import { seeded } from './format';
 
@@ -15,6 +17,8 @@ export interface PageCard {
   value?: string; unit?: string; sub?: string;
   series?: number[]; labels?: string[];
   rows?: [string, string][];
+  metricDrill?: (MetricDrillTarget | null)[];
+  metricTable?: Pick<QaChainTable, 'columns' | 'items' | 'metricDrill'>;
   /** 口径有待发布的变更 */
   pending?: string;
 }

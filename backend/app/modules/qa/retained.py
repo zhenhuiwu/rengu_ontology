@@ -130,6 +130,14 @@ async def authorize_card(session, user, turn, operation):
             if not separator or kind not in kinds or not code:
                 raise Forbidden(REASON, code="GOVERNANCE_DYNAMIC_DENIED")
             resources.append(identity(kinds[kind], code))
+    if operation == "read" and answer.get("whatIfPreviews") and all(
+        r.get("tool") == "simulate_action_what_if" for r in answer.get("evidence", [])
+    ):
+        for preview in answer["whatIfPreviews"]:
+            step = preview.get("step") if isinstance(preview, dict) else None
+            if not isinstance(step, dict) or not isinstance(step.get("actionId"), str):
+                raise Forbidden(REASON, code="GOVERNANCE_DYNAMIC_DENIED")
+            resources.append(identity("action", step["actionId"]))
     if not resources:
         raise Forbidden(REASON, code="GOVERNANCE_DYNAMIC_DENIED")
     await enforce(session, user, resources, operation, unmasked=True)
@@ -210,7 +218,9 @@ async def authorize_metrics(session, user, turn, versions, operation):
         if not isinstance(ref, dict) or not isinstance(ref.get("id"), str) or not isinstance(ref.get("version"), str):
             raise Forbidden(REASON, code="GOVERNANCE_DYNAMIC_DENIED")
         metric = await resolve_metric_revision(session, user, ref["id"], metric_version=ref["version"],
-                                               release_ver=turn.answered_ver)
+                                               release_ver=ref.get("releaseVersion", turn.answered_ver))
+        if "releaseVersion" in ref and ref.get("executionContractDigest") != metric.get("contractDigest"):
+            raise Forbidden(REASON, code="GOVERNANCE_DYNAMIC_DENIED")
         await validate_execution_contract(session, user, metric)
         await enforce(session, user, [identity("metric", ref["id"])], operation, unmasked=True)
     await enforce(session, user, [identity("object", code) for code in sources], operation, unmasked=True)

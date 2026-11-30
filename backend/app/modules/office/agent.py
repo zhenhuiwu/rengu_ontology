@@ -159,7 +159,7 @@ def acceptance(config, observed):
 
 
 async def plan(session, user, row, reserve_read, reserve_model):
-    from app.modules.admin.model_settings import load_model_runtime
+    from app.modules.admin.model_settings import chat_provider_options, load_model_runtime
     from app.modules.qa.llm import DashScopeLLM, QaLlmUnavailable
 
     config = row.context["officeGoal"]
@@ -227,6 +227,7 @@ async def plan(session, user, row, reserve_read, reserve_model):
         runtime.value.base_url,
         runtime.value.timeout_sec,
         before_dispatch=reserve_model,
+        **chat_provider_options(runtime),
     )
     for attempt in range(2):
         raw = await llm.generate_json(messages)

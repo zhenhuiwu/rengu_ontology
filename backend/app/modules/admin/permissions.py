@@ -7,6 +7,17 @@ from app.core.errors import AppError
 from app.modules.admin.models import SysRole, SysRoleMember, SysRoleScope, SysUser, UserStatus
 
 
+def row_level_default_deny_enabled(settings=None) -> bool:
+    """Resolve effective row-level default-deny switch (prod defaults to True unless explicitly False)."""
+    if settings is None:
+        from app.core.config import get_settings
+
+        settings = get_settings()
+    if hasattr(settings, "effective_row_level_default_deny"):
+        return bool(settings.effective_row_level_default_deny)
+    return bool(getattr(settings, "row_level_default_deny", False))
+
+
 def function_access_predicate(user_id, page, level, *, ontology_id=None):
     """SQL form of the additive role grants used by function_access/check_func."""
     if level not in ("view", "manage"):
@@ -88,8 +99,7 @@ async def object_row_access(
             .order_by(SysRole.code)
         )
     )
-    from app.core.config import get_settings
-    if not roles and not get_settings().row_level_default_deny and member.role in ("editor", "viewer"):
+    if not roles and not row_level_default_deny_enabled() and member.role in ("editor", "viewer"):
         from app.modules.static.models import ObjectStatus, ObjectType
         codes = await session.scalars(select(ObjectType.code).where(
             ObjectType.ontology_id == ontology_id, ObjectType.status == ObjectStatus.published))
@@ -183,8 +193,7 @@ async def role_row_access(session: AsyncSession, roles: list, *, scopes=None) ->
             elif scope.object_type_code is None:
                 by_name.setdefault(scope.obj_type, []).append((position, scope))
         role_indexes[role.id] = by_api, by_label, unmapped, by_id, by_name
-    from app.core.config import get_settings
-    strict_row_deny = get_settings().row_level_default_deny
+    strict_row_deny = row_level_default_deny_enabled()
     output = {}
     for obj in objects:
         access = []

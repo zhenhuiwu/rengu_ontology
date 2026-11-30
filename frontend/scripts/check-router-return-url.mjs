@@ -32,11 +32,19 @@ const app = {
 const preview = { active: false, exit() {} };
 const { router } = load('router/index.ts', {
   'vue-router': { ...vueRouter, createWebHistory: vueRouter.createMemoryHistory },
-  '@/nav': { PAGES: [{ key: 'qa-workbench', path: '/use/qa/workbench', area: { key: 'use' }, component: async () => ({}) }] },
+  '@/nav': {
+    PAGES: [
+      { key: 'qa-workbench', path: '/use/qa/workbench', area: { key: 'use' }, component: async () => ({}) },
+      { key: 'users', path: '/admin/system/users', area: { key: 'admin' }, component: async () => ({}) },
+    ],
+  },
   './pdePages': { PDE_PAGES: {} },
   '@/stores/preview': { previewGuard() {}, usePreviewStore: () => preview },
   '@/api/http': { invalidateWorkspaceRequests() {}, isApiError: () => false },
-  '@/api/workspaces': { currentWorkspace: async id => ({ id }) },
+  '@/api/workspaces': {
+    currentWorkspace: async id => ({ id }),
+    workspaceCatalog: async () => ({ items: [{ id: 7, isDefault: true }], currentOntologyId: 7 }),
+  },
   '@/api/config': { anyReal: () => true },
   '@/api/releases': { loadReleases: async () => ({ kind: 'empty' }), RELEASES: [] },
   '@/pages/ontology/useDraftEdits': { resetDraftEdits() {} },
@@ -67,7 +75,17 @@ assert.equal(router.currentRoute.value.query.ontology, '10');
 
 await router.push(destination);
 assert.equal(router.currentRoute.value.query.session, 'S0004', 'same-workspace navigation keeps its explicit session');
+// Bare route and empty ?ontology= recover from saved workspace or workspaceCatalog instead of rewriting to ?ontology=.
+app.ontologyId = '';
+app.workspace = null;
+app.workspaceSelectionSaved = false;
+await router.push('/admin/system/users');
+assert.equal(router.currentRoute.value.path, '/admin/system/users');
+assert.equal(router.currentRoute.value.query.ontology, '7', 'bare route resolves default workspace from catalog');
+app.ontologyId = '';
+await router.push('/admin/system/users?ontology=');
+assert.equal(router.currentRoute.value.query.ontology, '7', 'empty ontology query resolves default workspace');
 assert.equal(authApi.safeReturnUrl('//outside.example/path'), '/');
 assert.equal(authApi.safeReturnUrl('/login?returnUrl=/use/qa/workbench'), '/');
 
-console.log('Router return URL checks passed (login deep link, workspace entry, same-workspace selection, cross-workspace cleanup).');
+console.log('Router return URL checks passed (login deep link, workspace entry, same-workspace selection, cross-workspace cleanup, bare-route fallback).');

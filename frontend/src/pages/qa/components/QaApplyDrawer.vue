@@ -24,7 +24,7 @@ function submit() {
 </script>
 
 <template>
-  <a-drawer :open="open" title="申请数据权限" :width="'min(480px, 100vw)'" :closable="!submitting" :mask-closable="!submitting" :keyboard="!submitting" @close="!submitting && emit('close')">
+  <a-modal :open="open" centered title="申请数据权限" :width="'min(520px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :closable="!submitting" :mask-closable="!submitting" :keyboard="!submitting" @cancel="!submitting && emit('close')">
     <a-form layout="vertical" :disabled="submitting" class="qa-ap">
       <a-form-item label="申请范围" required>
         <a-input v-model:value="scope" :readonly="!real || readonly" :maxlength="60" />
@@ -44,7 +44,7 @@ function submit() {
         <a-button type="primary" :disabled="!canSubmit" :loading="submitting" @click="submit">提交申请</a-button>
       </div>
     </template>
-  </a-drawer>
+  </a-modal>
 </template>
 
 <style scoped>

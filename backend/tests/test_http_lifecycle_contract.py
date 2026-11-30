@@ -132,7 +132,7 @@ def preflight_fixture(monkeypatch, *, score=42, etag='"revision-7"'):
                   Column("checked", Boolean), Column("revision", String))
     props = [NS(api_name=api, source_column=api, is_pk=False, is_sensitive=False, visibility="public", transform="")
              for api in table.c.keys()]
-    obj = NS(code="Device", properties=props)
+    obj = NS(code="Device", pk_property=None, properties=props)
     monkeypatch.setattr(object_identity, "property_column", lambda prop, _g: table.c[prop.api_name])
     monkeypatch.setattr(object_identity, "property_binding", lambda prop, _g: prop.api_name)
     monkeypatch.setattr(object_source, "check_object_read", lambda _user: None)
@@ -163,6 +163,20 @@ async def test_preflight_uses_selected_state_property_and_fixed_version(monkeypa
     with pytest.raises(AppError) as exc:
         await lifecycle.prepare(NS(), NS(), run, definition)
     assert exc.value.code == "LIFECYCLE_HTTP_VERSION_MISMATCH"
+
+
+async def test_pending_projection_contains_changed_public_typed_fields(monkeypatch):
+    from app.modules.integration import action_edits
+
+    run, definition, _ = preflight_fixture(monkeypatch)
+    action_edits.existing_row.return_value["checked"] = False
+    pending = {}
+    await lifecycle.prepare(NS(), NS(), run, definition, pending_overlay=pending)
+    assert pending == {("Device", "2"): {
+        "objectType": "Device", "objectId": "2",
+        "fields": {"phase": "approved", "checked": True},
+        "baseFields": {"phase": "draft", "checked": False},
+    }}
 
 
 async def test_preflight_rechecks_guard_and_requires_strong_etag(monkeypatch):

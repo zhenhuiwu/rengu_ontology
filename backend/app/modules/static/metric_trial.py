@@ -346,7 +346,7 @@ class BoundFormula:
                 return left - right
             if isinstance(node, exp.Mul):
                 return left * right
-            return left / func.nullif(right, 0)
+            return cast(left, Numeric) / func.nullif(cast(right, Numeric), 0, type_=Numeric())
         if isinstance(node, exp.Case):
             if not row or node.this is not None or not 1 <= len(node.args.get("ifs") or []) <= 16:
                 raise unavailable("CASE 需使用1至16项显式 WHEN 条件")
@@ -368,7 +368,7 @@ class BoundFormula:
         if isinstance(node, exp.Round):
             from app.modules.static.metric_program import integer
             precision = integer(node.args.get("decimals") or exp.Literal.number(0), 0, 12)
-            return func.round(cast(self.numeric(self.expression(node.this, row=row)), Numeric), precision)
+            return func.round(cast(self.numeric(self.expression(node.this, row=row)), Numeric), precision, type_=Numeric())
         raise unavailable("公式支持受控聚合、去重计数、CASE、COALESCE、ABS、ROUND与四则运算；跨对象请引用固定版本指标")
 
     def predicate(self, node):
@@ -734,9 +734,7 @@ async def program_details(session, user, metric, trail=(), _state=None):
             )
             temporal = temporal and time_col is not None
             dimension_sets.append([])
-    if not temporal and any(metric_program.function_name(n) in {
-        "PREV", "WOW", "DELTA", "PCT_CHANGE", "MOVING_AVG", "MOVING_SUM", "RUNNING_SUM"
-    } for n in tree.walk()):
+    if not temporal and any(metric_program.function_name(n) in metric_program.WINDOWS for n in tree.walk()):
         raise metric_program.invalid("窗口指标的全部引用必须有明确时间字段")
     dimensions = [item for item in dimension_sets[0]
                   if all(item in candidates for candidates in dimension_sets[1:])] if dimension_sets else []
@@ -817,6 +815,7 @@ async def evaluate_metric(
     group_by=None,
     filters=None,
     _definition=None,
+    _drill=None,
 ) -> dict:
     """Public evaluator: exact saved definition + governed live rows, inclusive local calendar days."""
     check_func(user, "metrics", "view")
@@ -841,6 +840,8 @@ async def evaluate_metric(
         raise unavailable("固定口径版本不能叠加当前草稿")
     metric = _definition or (await resolve_metric_revision(session, user, code, metric_version, release_ver=ver)
                             if metric_version is not None else await metric_definition(session, code, user, ver, cr_id))
+    if _drill is not None:
+        _drill["metric"] = metric
     as_of = session.info.get("metric_read_as_of")
     execution_meta = {"definitionVersion": metric.get("version"), "dataMode": "history" if as_of else "current",
                       **({"asOf": as_of.isoformat()} if as_of else {}),
@@ -849,7 +850,7 @@ async def evaluate_metric(
         result = await evaluate_relation_metric(
             session, user, metric, days=days, period=period, at=at, timezone=timezone, snapshot=snapshot,
             object_kind=object_kind, object_identity=object_identity, _history=_history,
-            _visible_start=_visible_start, group_by=group_by, filters=filters,
+            _visible_start=_visible_start, group_by=group_by, filters=filters, _drill=_drill,
         )
         return {**result, "crId": cr_id, **execution_meta}
     program_tree = parse_formula(metric.get("formula"))
@@ -863,6 +864,13 @@ async def evaluate_metric(
         if snapshot and at is not None:
             raise unavailable("当前快照不能计算历史状态")
         window = metric_window(days, at=at, timezone=timezone, max_days=max_days)
+        if _drill is not None:
+            start = window[0]
+            if period == "week":
+                start -= timedelta(days=start.weekday())
+            elif period == "month":
+                start = start.replace(day=1)
+            _drill.update(tree=program_tree, period=period, start=start, children={}, values={})
 
         async def load(reference, version, padding):
             child = await resolve_metric_revision(session, user, reference, version,
@@ -872,30 +880,35 @@ async def evaluate_metric(
                 lower = window[0] - timedelta(days=padding)
                 first = lower - timedelta(days=lower.weekday()) if period == "week" else lower.replace(day=1)
                 history_days += (lower - first).days
+            child_drill = {} if _drill is not None else None
+            if _drill is not None:
+                _drill["children"][(reference, version, padding)] = child_drill
             return await evaluate_metric(
                 session, user, child["id"], days=history_days, period=period, at=at,
                 timezone=timezone, object_kind=object_kind, object_identity=object_identity,
                 snapshot=snapshot, _history=True, _visible_start=_visible_start or window[2],
-                metric_version=version, group_by=group_by, filters=filters, _definition=child,
+                metric_version=version, group_by=group_by, filters=filters, _definition=child, _drill=child_drill,
             )
 
         from app.modules.qa.readonly import shared_local_reads
         async with shared_local_reads(session):
             result = await metric_program.evaluate(
-                program_tree, load, period=period, snapshot=snapshot, start=window[0], end=window[1]
+                program_tree, load, period=period, snapshot=snapshot, start=window[0], end=window[1],
+                trace=_drill["values"] if _drill is not None else None,
             )
         return {"id": code, "version": metric.get("version") or "草稿", "formula": metric["formula"],
                 "scope": ("历史平台快照 · " if as_of else "当前快照 · ") + "固定版本指标组合" if snapshot else f"{window[0]} 至 {window[1]} · {'历史平台快照 · ' if as_of else ''}固定版本指标组合",
                 "crId": cr_id, **result, **execution_meta, "dependencies": details["dependencies"],
                 "dimensions": details.get("dimensions", [])}
-    if session.info.get("metric_input_capture") is not None or session.info.get("metric_input_replay") is not None:
+    if (_drill is not None or session.info.get("metric_input_capture") is not None
+            or session.info.get("metric_input_replay") is not None):
         from app.modules.static.metric_inputs import single_object_relation
 
         relation_metric = await single_object_relation(session, metric, user)
         result = await evaluate_relation_metric(
             session, user, relation_metric, days=days, period=period, at=at, timezone=timezone, snapshot=snapshot,
             object_kind=object_kind, object_identity=object_identity, _history=_history,
-            _visible_start=_visible_start, group_by=group_by, filters=filters,
+            _visible_start=_visible_start, group_by=group_by, filters=filters, _drill=_drill,
         )
         return {**result, "formula": metric["formula"], "crId": cr_id, **execution_meta}
     if group_by or filters:

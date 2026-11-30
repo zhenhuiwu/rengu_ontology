@@ -9,15 +9,17 @@ import { apiClient, type PageResult } from './http';
 const api = apiClient('admin');
 const enc = encodeURIComponent;
 
-export type ScopeCode = 'meta:read' | 'objects:read' | 'functions:invoke' | 'actions:dry-run' | 'actions:execute' | 'events:ingest' | 'dynamic:read';
+export type ScopeCode = 'meta:read' | 'objects:read' | 'functions:invoke' | 'actions:dry-run' | 'actions:execute' | 'events:ingest' | 'dynamic:read' | 'ontology:build';
 export interface ScopeOption { value: ScopeCode; label: string; pages: string[] }
 export interface KeyUsage { minute: number; day: number }
+export interface KeyOntologyBrief { id: number; code: string; name: string; deleted?: boolean }
 /** 后台密钥行：在 mock 结构上多了主体类型、白名单、限流配额和当前用量 */
 export interface RemoteKey extends Omit<ApiKey, 'scopes' | 'binding'> {
   scopes: string[];
   binding: KeyBinding & { serviceAccountId?: string; serviceAccountName?: string; roleId?: string; roleName?: string };
   principalKind?: 'user' | 'service';
   ontologyIds?: number[];
+  ontologies?: KeyOntologyBrief[];
   version: number;
   actionTypes?: string[] | null;
   eventTypes?: string[] | null;
@@ -50,7 +52,7 @@ export interface KeyCreate extends KeyPolicy {
   name: string; env: '生产' | '测试'; scopes: string[]; binding: KeyBindingIn; lifeDays: number; note: string; ipAllow: string[];
 }
 export interface KeyPatch extends KeyPolicy {
-  version?: number; scopes?: string[]; name?: string; note?: string; ipAllow?: string[]; expiresAt?: string | null;
+  version?: number; scopes?: string[]; ontologyIds?: number[]; name?: string; note?: string; ipAllow?: string[]; expiresAt?: string | null;
 }
 export interface ServiceAccount {
   id: string; name: string; description: string; roleId: string; roleName: string; status: '启用' | '已吊销';

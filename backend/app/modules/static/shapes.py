@@ -145,7 +145,12 @@ def prop(p: Property) -> Obj:
     ):
         if v:
             d[flag] = True
-    return opt(d, enumName=p.enum_name)
+    return opt(
+        d,
+        enumName=p.enum_name,
+        derivation=getattr(p, "derivation_json", None),
+        timeseriesSpec=getattr(p, "timeseries_spec_json", None),
+    )
 
 
 def mapping(p: Property) -> Obj:
@@ -209,6 +214,8 @@ def link(lt: LinkType, *, with_runtime: bool = True) -> Obj:
             "owner": lt.owner,
             "desc": lt.description,
             "history": list(lt.history),
+            "linkMode": getattr(lt, "link_mode", None) or "value_join",
+            "pointerSpec": getattr(lt, "pointer_spec_json", None),
         }
     )
     opt(d, since=lt.since_release, via=lt.via, cr=lt.cr_code)

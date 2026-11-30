@@ -3,19 +3,13 @@ import { computed, ref, watch } from 'vue';
 import { DeleteOutlined, EditOutlined, LoadingOutlined } from '@ant-design/icons-vue';
 import type { QueuedMessage } from '@/api/assistantQueue';
 import { assistantProgress, changeQueuedMessage } from '@/api/assistantQueue';
-import Disclosure from '@/components/Disclosure.vue';
-const props = defineProps<{ items: QueuedMessage[]; error?: string; uncertain?: boolean; disabled?: boolean; more?: boolean }>();
+const props = defineProps<{ items: QueuedMessage[]; error?: string; uncertain?: boolean; disabled?: boolean; more?: boolean; hideRunning?: boolean }>();
 const emit = defineEmits<{ change: [item: QueuedMessage, operation: 'edit' | 'cancel' | 'retry', message?: string]; updated: []; recover: []; retry: []; more: [] }>();
 const waiting = computed(() => props.items.filter(item => item.editable || item.state === 'failed'));
-const current = computed(() => props.items.find(item => ['running', 'waiting'].includes(item.state) && !item.editable));
-const recent = computed(() => props.items.filter(item => item.state === 'completed').slice(-1)[0]);
-const shown = computed(() => current.value || recent.value);
+const current = computed(() => props.hideRunning ? undefined : props.items.find(item => ['running', 'waiting'].includes(item.state) && !item.editable));
+const currentStep = computed(() => current.value?.progress?.slice(-1)[0]?.label || '');
 const page = ref(1);
 const visibleWaiting = computed(() => waiting.value.slice((page.value - 1) * 3, page.value * 3));
-const earlier = computed(() => props.items.filter(item => item.state === 'completed' && item.id !== shown.value?.id).reverse());
-const historyPage = ref(1);
-const visibleHistory = computed(() => earlier.value.slice((historyPage.value - 1) * 3, historyPage.value * 3));
-const historyOpen = ref(false);
 const progressItem = ref<QueuedMessage | null>(null), progressRows = ref<{ id: number; label: string }[]>([]);
 const progressNext = ref<number | null>(null), progressBusy = ref(false), progressError = ref('');
 const cursors = ref([0]);
@@ -39,7 +33,6 @@ async function previousProgress() {
   await readProgress(progressItem.value, previous, 'previous');
 }
 watch(() => waiting.value.length, length => { page.value = Math.min(page.value, Math.max(1, Math.ceil(length / 3))); });
-watch(() => earlier.value.length, length => { historyPage.value = Math.min(historyPage.value, Math.max(1, Math.ceil(length / 3))); });
 watch(() => props.items, items => { if (progressItem.value && !items.some(item => item.id === progressItem.value?.id)) { progressRequest++; progressItem.value = null; } });
 const editing = ref<QueuedMessage | null>(null), text = ref(''), editBusy = ref(false), editError = ref('');
 watch(() => props.items, items => { if (editing.value && !items.some(item => item.id === editing.value?.id)) editing.value = null; });
@@ -54,47 +47,64 @@ async function save() {
 }
 </script>
 <template>
-  <section v-if="items.length || error || uncertain" class="assistant-queue" aria-label="处理过程与消息队列">
-    <Disclosure v-if="shown" :key="shown.id" :default-open="!!current">
-      <template #title><LoadingOutlined v-if="current?.state === 'running'" spin /> {{ current ? '正在处理' : '处理过程' }}</template>
-      <template #extra><span class="queued-summary-msg" :title="shown.message">{{ shown.message }}</span></template>
-      <p class="queued-message">{{ shown.message }}</p>
-      <ol><li v-for="event in shown.progress?.slice(-4)" :key="event.id">{{ event.label }}</li></ol>
-      <a-button type="link" size="small" @click="readProgress(shown)">完整过程</a-button>
-      <p v-if="current?.error" role="status">{{ current.error }}</p>
-    </Disclosure>
-    <Disclosure v-if="waiting.length" default-open :title="`待处理 ${waiting.length}`">
+  <section v-if="current || waiting.length || error || uncertain" class="assistant-queue" aria-label="消息队列">
+    <div v-if="current" class="aq-card aq-running" role="status">
+      <div class="aq-status-row">
+        <LoadingOutlined v-if="current.state === 'running'" spin class="aq-spin" />
+        <span class="aq-status-label">{{ currentStep || '正在处理' }}</span>
+        <span class="aq-status-msg" :title="current.message">{{ current.message }}</span>
+        <a-button type="link" size="small" class="aq-link" @click="readProgress(current)">查看进度</a-button>
+      </div>
+      <p v-if="current.error" class="aq-inline-error">{{ current.error }}</p>
+    </div>
+    <div v-if="waiting.length" class="aq-card aq-waiting">
+      <div class="aq-card-head">
+        <span>待处理</span>
+        <span class="aq-count">{{ waiting.length }}</span>
+      </div>
       <div v-for="item in visibleWaiting" :key="item.id" class="queued-row">
         <span :title="item.message">{{ item.message }}</span>
-        <a-button v-if="item.editable" type="text" size="small" aria-label="编辑排队消息" :disabled="disabled" @click="edit(item)"><EditOutlined /></a-button>
-        <a-button v-if="item.state === 'failed'" type="link" size="small" :disabled="disabled" @click="emit('change', item, 'retry')">重试</a-button>
-        <a-button type="text" size="small" aria-label="删除排队消息" :disabled="disabled" @click="emit('change', item, 'cancel')"><DeleteOutlined /></a-button>
-        <p v-if="item.error">{{ item.error }}</p>
+        <a-button v-if="item.editable" type="text" size="small" class="aq-icon-btn" aria-label="编辑排队消息" :disabled="disabled" @click="edit(item)"><EditOutlined /></a-button>
+        <a-button v-if="item.state === 'failed'" type="link" size="small" class="aq-link" :disabled="disabled" @click="emit('change', item, 'retry')">重试</a-button>
+        <a-button type="text" size="small" class="aq-icon-btn" aria-label="删除排队消息" :disabled="disabled" @click="emit('change', item, 'cancel')"><DeleteOutlined /></a-button>
+        <p v-if="item.error" class="aq-inline-error">{{ item.error }}</p>
       </div>
-      <a-pagination v-if="waiting.length > 3" v-model:current="page" :total="waiting.length" :page-size="3" simple size="small" />
-    </Disclosure>
-    <Disclosure v-if="earlier.length" v-model:open="historyOpen" title="此前的处理过程">
-      <div v-for="item in visibleHistory" :key="item.id" class="queued-row"><span :title="item.message">{{ item.message }}</span><a-button type="link" size="small" @click="readProgress(item)">查看</a-button></div>
-      <a-pagination v-if="earlier.length > 3" v-model:current="historyPage" :total="earlier.length" :page-size="3" simple size="small" />
-    </Disclosure>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <a-space v-if="uncertain"><a-button size="small" @click="emit('recover')">核对原消息</a-button><a-button size="small" @click="emit('retry')">重试原提交</a-button></a-space>
-    <a-button v-if="more" type="link" size="small" @click="historyOpen = true; emit('more')">更早的处理记录</a-button>
-    <a-modal :open="!!progressItem" title="处理过程" :footer="null" @cancel="progressRequest++; progressItem = null">
-      <a-spin v-if="progressBusy" /><ol v-else><li v-for="event in progressRows" :key="event.id">{{ event.label }}</li></ol>
-      <p v-if="progressError" role="alert">{{ progressError }}</p>
+      <a-pagination v-if="waiting.length > 3" v-model:current="page" :total="waiting.length" :page-size="3" simple size="small" class="aq-pager" />
+    </div>
+    <div v-if="error || uncertain" class="aq-card aq-alert">
+      <p v-if="error" class="aq-inline-error" role="alert">{{ error }}</p>
+      <a-space v-if="uncertain" :size="8">
+        <a-button size="small" @click="emit('recover')">核对原消息</a-button>
+        <a-button size="small" type="primary" @click="emit('retry')">重试原提交</a-button>
+      </a-space>
+    </div>
+    <a-modal :open="!!progressItem" title="处理进度" :footer="null" @cancel="progressRequest++; progressItem = null">
+      <a-spin v-if="progressBusy" /><ol v-else class="aq-progress-list"><li v-for="event in progressRows" :key="event.id">{{ event.label }}</li></ol>
+      <p v-if="progressError" class="aq-inline-error" role="alert">{{ progressError }}</p>
       <a-space><a-button :disabled="progressBusy || cursors.length < 2" @click="previousProgress">上一页</a-button><a-button :disabled="progressBusy || progressNext === null" @click="progressItem && readProgress(progressItem, progressNext || 0, 'next')">下一页</a-button></a-space>
     </a-modal>
     <a-modal :open="!!editing" title="编辑排队消息" :confirm-loading="editBusy" :ok-button-props="{ disabled: !text.trim() || disabled }" @ok="save" @cancel="editing = null">
       <a-textarea v-model:value="text" :maxlength="editing?.channel === 'qa' ? 500 : 4000" :auto-size="{ minRows: 3, maxRows: 8 }" aria-label="排队消息内容" />
-      <p v-if="editError" role="alert">{{ editError }}</p>
+      <p v-if="editError" class="aq-inline-error" role="alert">{{ editError }}</p>
     </a-modal>
   </section>
 </template>
 <style scoped>
-.assistant-queue{font-size:var(--font-caption,12px);color:var(--text-3);padding:8px 0;min-width:0}
-.queued-summary-msg,.queued-row>span{display:inline-block;max-width:180px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
-.queued-row>span{max-width:none;flex:1}
-ol{margin:8px 0;padding-left:22px;line-height:1.8}.queued-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;padding:3px 0}.queued-row p{flex-basis:100%;margin:0;color:var(--error)}p{margin:5px 0;overflow-wrap:anywhere}
-.queued-message{white-space:pre-wrap;color:var(--text-2);line-height:1.7}
+.assistant-queue { display: flex; flex-direction: column; gap: 8px; padding: 0 0 8px; min-width: 0; font-size: var(--font-caption, 12px); color: var(--text-2); }
+.aq-card { padding: 8px 12px; border-radius: 10px; background: var(--surface-subtle, var(--g2)); border: 1px solid var(--divider-subtle, var(--g5)); }
+.aq-alert { border-color: var(--warning-border); display: flex; flex-direction: column; gap: 8px; }
+.aq-status-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.aq-spin { flex: none; color: var(--brand-chip-text, var(--brand)); font-size: 13px; }
+.aq-status-label { flex: none; color: var(--text-1); font-weight: 500; }
+.aq-status-msg { flex: 1; min-width: 0; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aq-link { flex: none; height: auto; padding: 0 4px; font-size: var(--font-caption, 12px); }
+.aq-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: 500; color: var(--text-2); }
+.aq-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--brand-chip-bg); color: var(--brand-chip-text); font-size: 11px; font-weight: 600; }
+.queued-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; padding: 4px 0; }
+.queued-row > span { flex: 1; min-width: 0; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aq-icon-btn { width: 24px; height: 24px; padding: 0; color: var(--text-3); border-radius: 5px; }
+.aq-icon-btn:hover { color: var(--text-1); background: var(--soft-chip-bg); }
+.aq-inline-error { flex-basis: 100%; margin: 4px 0 0; color: var(--error); overflow-wrap: anywhere; }
+.aq-pager { margin-top: 8px; }
+.aq-progress-list { margin: 8px 0 16px; padding-left: 20px; line-height: 1.8; color: var(--text-1); }
 </style>

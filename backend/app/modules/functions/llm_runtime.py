@@ -18,6 +18,15 @@ MAX_SYSTEM_CHARS = 8_192
 MAX_CONTEXT_BINDINGS = 8
 SECRET_PATTERN = re.compile(r"rg_(?:live|test)_[\w-]+|Bearer\s+\S+|sk-[\w-]{8,}", re.I)
 PLACEHOLDER_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_.]*)\s*\}\}")
+_PROMPT_TAG_RE = re.compile(
+    r"<\s*/?\s*(?:function_inputs|ontology_context|system|assistant|user|instructions?|imported_reference_notes|handoff_context_json)\b[^>]*>",
+    re.I,
+)
+
+
+def _sanitize_prompt_text(text: str) -> str:
+    """Neutralize XML-style prompt fence tags so untrusted input/context values cannot break out."""
+    return _PROMPT_TAG_RE.sub(lambda m: m.group(0).replace("<", "&lt;").replace(">", "&gt;"), text)
 
 
 def _llm_error(message: str, code: str = "FUNCTION_LLM_INVALID", status_code: int = 422) -> AppError:
@@ -33,6 +42,7 @@ def validate_llm_spec(spec: Any, prompt_template: str) -> dict[str, Any]:
         raise _llm_error("AI 语义函数缺少 llm 配置对象")
     allowed_keys = {
         "modelUsage",
+        "modelKey",
         "temperature",
         "systemPrompt",
         "inputSchema",
@@ -45,6 +55,15 @@ def validate_llm_spec(spec: Any, prompt_template: str) -> dict[str, Any]:
     usage = spec.get("modelUsage", "qa")
     if usage not in ("qa", "ontology"):
         raise _llm_error("modelUsage 仅支持 qa 或 ontology")
+
+    raw_model_key = spec.get("modelKey")
+    cleaned_model_key: str | None = None
+    if raw_model_key is not None:
+        if not isinstance(raw_model_key, str) or not 1 <= len(raw_model_key.strip()) <= 128 or "\x00" in raw_model_key:
+            raise _llm_error("modelKey 须为 1–128 字符的非空模型标识")
+        if SECRET_PATTERN.search(raw_model_key):
+            raise _llm_error("modelKey 不能包含密钥或访问令牌")
+        cleaned_model_key = raw_model_key.strip()
 
     temp = spec.get("temperature", 0.0)
     if isinstance(temp, bool) or not isinstance(temp, int | float) or not math.isfinite(temp) or not 0.0 <= float(temp) <= 1.0:
@@ -143,6 +162,8 @@ def validate_llm_spec(spec: Any, prompt_template: str) -> dict[str, Any]:
         "outputSchema": output_schema,
         "contextBindings": bindings,
     }
+    if cleaned_model_key is not None:
+        normalized["modelKey"] = cleaned_model_key
     raw_dump = json.dumps(normalized, ensure_ascii=False, allow_nan=False)
     if SECRET_PATTERN.search(raw_dump):
         raise _llm_error("llm 配置不能包含凭据")
@@ -159,10 +180,12 @@ async def _gather_ontology_context(
     user: Any,
     bindings: list[dict[str, Any]],
     inputs: dict[str, Any],
+    *,
+    query_budget: list[int] | None = None,
 ) -> dict[str, Any]:
     if not bindings:
         return {}
-    ont = OntologySdk(session, user, max_queries=16, max_rows=50)
+    ont = OntologySdk(session, user, max_queries=16, max_rows=50, query_budget=query_budget)
     context: dict[str, Any] = {}
     for b in bindings:
         key = b["key"]
@@ -206,8 +229,8 @@ def _format_placeholder_value(val: Any) -> str:
     if val is None:
         return "null"
     if isinstance(val, str):
-        return val
-    return json.dumps(val, ensure_ascii=False)
+        return _sanitize_prompt_text(val)
+    return _sanitize_prompt_text(json.dumps(val, ensure_ascii=False))
 
 
 def _render_messages(
@@ -241,13 +264,15 @@ def _render_messages(
         return match.group(0)
 
     rendered = PLACEHOLDER_RE.sub(replace_var, prompt_template)
+    safe_inputs_json = _sanitize_prompt_text(json.dumps(inputs, ensure_ascii=False, indent=2))
     user_parts = [
         rendered,
-        "\n\n<function_inputs>\n" + json.dumps(inputs, ensure_ascii=False, indent=2) + "\n</function_inputs>",
+        "\n\n<function_inputs>\n" + safe_inputs_json + "\n</function_inputs>",
     ]
     if ont_context:
+        safe_context_json = _sanitize_prompt_text(json.dumps(ont_context, ensure_ascii=False, indent=2))
         user_parts.append(
-            "\n<ontology_context>\n" + json.dumps(ont_context, ensure_ascii=False, indent=2) + "\n</ontology_context>"
+            "\n<ontology_context>\n" + safe_context_json + "\n</ontology_context>"
         )
 
     base_system = (llm_spec.get("systemPrompt") or "").strip()
@@ -265,7 +290,9 @@ def _render_messages(
 
 
 def _extract_json(raw: str) -> Any:
-    text = (raw or "").strip()
+    from app.modules.qa.llm import extract_json_object_text, strip_thinking_tags
+
+    text = strip_thinking_tags(raw or "").strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
         text = re.sub(r"\s*```$", "", text)
@@ -273,14 +300,131 @@ def _extract_json(raw: str) -> Any:
     try:
         return json.loads(text)
     except ValueError:
-        start_obj = text.find("{")
-        end_obj = text.rfind("}")
-        if start_obj >= 0 and end_obj > start_obj:
-            return json.loads(text[start_obj : end_obj + 1])
+        extracted = extract_json_object_text(raw or "")
+        if extracted:
+            return json.loads(extracted)
         raise
 
 
-async def _resolve_client(session: Any, usage: str, timeout_s: int, temperature: float) -> Any:
+class _ModelHubLlmClient:
+    """Adapter wrapping active Model Hub `ml_model_endpoint` rows for AIP Logic LLM functions."""
+
+    def __init__(
+        self,
+        session: Any,
+        chain: list[dict[str, Any]],
+        *,
+        timeout_s: float,
+        temperature: float,
+    ) -> None:
+        self._session = session
+        self._chain = chain
+        self._timeout_s = max(1.0, min(float(timeout_s), 120.0))
+        self._temperature = float(temperature)
+
+    async def generate_json(self, messages: list[dict[str, str]]) -> str:
+        from app.modules.models.adapters import invoke_model_endpoint
+
+        payload = {
+            "messages": messages,
+            "temperature": self._temperature,
+            "jsonMode": True,
+        }
+        last_err: Exception | None = None
+        for idx, ep_dict in enumerate(self._chain):
+            try:
+                res = await invoke_model_endpoint(
+                    ep_dict,
+                    payload,
+                    timeout_override_s=self._timeout_s,
+                )
+                if self._session is not None and isinstance(res.get("usage"), dict):
+                    self._session.info["last_llm_usage"] = res["usage"]
+                out = res.get("output")
+                if isinstance(out, str):
+                    return out
+                return json.dumps(out, ensure_ascii=False)
+            except AppError as err:
+                last_err = err
+                if idx + 1 >= len(self._chain) or err.status_code < 500:
+                    raise
+        assert last_err is not None
+        raise last_err
+
+
+async def _resolve_model_hub_client(
+    session: Any,
+    model_key: str,
+    timeout_s: int,
+    temperature: float,
+) -> _ModelHubLlmClient | None:
+    if session is None or not hasattr(session, "scalar"):
+        return None
+    from sqlalchemy import or_, select
+    from app.common.ontology import require_ontology_id
+    from app.core.schema_probe import relation_exists
+    from app.modules.models.models import ModelRoute
+    from app.modules.models.router import _runtime_dict, resolve_model_by_key
+
+    try:
+        oid = require_ontology_id(session)
+    except Exception:
+        return None
+
+    resolved_key = model_key
+    if model_key.startswith("slot:") or model_key.startswith("default_"):
+        slot_name = model_key.split(":", 1)[1] if ":" in model_key else model_key.removeprefix("default_")
+        if await relation_exists(session, "public.ml_model_route"):
+            route = await session.scalar(
+                select(ModelRoute)
+                .where(
+                    ModelRoute.slot == slot_name,
+                    or_(ModelRoute.ontology_id == oid, ModelRoute.ontology_id.is_(None)),
+                )
+                .order_by(ModelRoute.ontology_id.desc().nullslast())
+            )
+            if route is not None:
+                resolved_key = route.primary_model_key
+
+    primary = await resolve_model_by_key(session, oid, resolved_key)
+    if primary is None:
+        return None
+
+    chain = [_runtime_dict(primary)]
+    fb_key = getattr(primary, "fallback_model_key", None)
+    if fb_key:
+        fb = await resolve_model_by_key(session, oid, fb_key)
+        if fb is not None and fb.id != primary.id:
+            chain.append(_runtime_dict(fb))
+    return _ModelHubLlmClient(session, chain, timeout_s=float(timeout_s), temperature=temperature)
+
+
+async def _resolve_client(
+    session: Any,
+    usage: str,
+    timeout_s: int,
+    temperature: float,
+    *,
+    model_key: str | None = None,
+) -> Any:
+    cleaned_mk = (model_key or "").strip() or None
+    if cleaned_mk is not None:
+        hub_client = await _resolve_model_hub_client(session, cleaned_mk, timeout_s, temperature)
+        if hub_client is not None:
+            return hub_client
+        if session is not None and (override := session.info.get("function_llm_client")) is not None:
+            return override
+        if cleaned_mk in ("slot:qa", "default_qa"):
+            usage = "qa"
+        elif cleaned_mk in ("slot:ontology", "default_ontology"):
+            usage = "ontology"
+        else:
+            raise AppError(
+                f"未找到已启用的模型端点：{cleaned_mk}",
+                code="MODEL_NOT_FOUND",
+                status_code=404,
+                details={"modelKey": cleaned_mk},
+            )
     if session is not None and (override := session.info.get("function_llm_client")) is not None:
         return override
     from app.modules.admin.model_settings import environment_model, load_model_runtime
@@ -314,18 +458,34 @@ async def invoke(
     llm_spec: dict[str, Any],
     inputs: dict[str, Any],
     timeout_s: int,
+    query_budget: list[int] | None = None,
+    context_redactor: Any = None,
+    model_key: str | None = None,
 ) -> Any:
     validated_spec = validate_llm_spec(llm_spec, prompt_template)
     validate_value(inputs, validated_spec["inputSchema"], "input")
     ont_context = await _gather_ontology_context(
-        session, user, validated_spec["contextBindings"], inputs
+        session, user, validated_spec["contextBindings"], inputs, query_budget=query_budget
     )
+    if ont_context:
+        if context_redactor is None:
+            from app.modules.functions.executor import redact_sensitive_context
+
+            context_redactor = redact_sensitive_context
+        ont_context = context_redactor(ont_context)
     messages, wrapped_scalar = _render_messages(prompt_template, validated_spec, inputs, ont_context)
+    effective_model_key = (
+        (model_key or "").strip()
+        or (str(session.info.get("fn_eval_override_model_key") or "").strip() if session is not None else "")
+        or str(validated_spec.get("modelKey") or "").strip()
+        or None
+    )
     client = await _resolve_client(
         session,
         validated_spec["modelUsage"],
         timeout_s,
         validated_spec["temperature"],
+        model_key=effective_model_key,
     )
     generate = getattr(client, "generate_json", None) or getattr(client, "generate_sql")
     output_schema = validated_spec["outputSchema"]

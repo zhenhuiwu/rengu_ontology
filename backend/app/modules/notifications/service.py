@@ -45,6 +45,9 @@ async def own_scope(session, user):
     rule_hits = select(RuleHit.code).where(False)
     if user.func.get("rules") in ("view", "manage"):
         rule_hits = await visible_notification_hits(session, user)
+    from app.modules.qa.task_models import QaTask
+
+    owned_goals = select(QaTask.code).where(QaTask.owner_code == user.id)
     return (
         Notification.ontology_id == ontology_id,
         Notification.recipient_id == account.id,
@@ -52,6 +55,7 @@ async def own_scope(session, user):
             Notification.source_kind == "cr",
             and_(Notification.source_kind == "page", Notification.target_code.in_(visible), page_allowed),
             and_(Notification.source_kind == "rule", Notification.target_code.in_(rule_hits)),
+            and_(Notification.source_kind == "goal", Notification.target_code.in_(owned_goals)),
         ),
     )
 
@@ -87,7 +91,7 @@ async def inbox(session, user, page: PageParams, unread_only: bool = False):
             {
                 "id": str(row.id),
                 "kind": row.source_kind,
-                "objId": row.target_code if row.source_kind == "page" else rule_code if row.source_kind == "rule" else code,
+                "objId": row.target_code if row.source_kind in ("page", "goal") else rule_code if row.source_kind == "rule" else code,
                 "hitId": row.target_code if row.source_kind == "rule" else None,
                 "title": row.title,
                 "desc": row.description,
@@ -119,6 +123,93 @@ async def mark_read(session, user, notification_id: int | None = None):
             row.read_at = clock.now()
             await session.flush()
     return {"unread": await count_unread(session, scope)}
+
+
+async def goal_triggered(
+    session,
+    owner_code: str,
+    task_code: str,
+    trigger_name: str,
+    goal_text: str,
+    *,
+    event_key: str,
+) -> bool:
+    """Persist an in-app notification for an autonomously triggered Goal owned by `owner_code`.
+
+    Best-effort inside a nested savepoint so a notification schema/constraint error never blocks
+    an autonomous goal creation.
+    """
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.common.outbox import OutboxEvent, emit
+
+    if session is None or not hasattr(session, "begin_nested"):
+        return False
+    try:
+        ontology_id = require_ontology_id(session)
+        async with session.begin_nested():
+            account = await session.scalar(
+                select(SysUser)
+                .join(OntologyMember, OntologyMember.user_id == SysUser.id)
+                .where(
+                    SysUser.code == owner_code,
+                    SysUser.status == UserStatus.active,
+                    OntologyMember.ontology_id == ontology_id,
+                    OntologyMember.role.in_(("owner", "editor", "viewer")),
+                )
+            )
+            if account is None:
+                return False
+            now = clock.now()
+            outbox_key = f"goal.triggered:{task_code}:{event_key[:40]}"
+            outbox = await session.scalar(
+                select(OutboxEvent).where(
+                    OutboxEvent.topic == "goal.triggered",
+                    OutboxEvent.event_id == outbox_key,
+                )
+            )
+            if outbox is None:
+                await emit(
+                    session,
+                    "goal.triggered",
+                    {"ontologyId": ontology_id, "taskId": task_code, "triggerName": trigger_name},
+                    event_id=outbox_key,
+                )
+                outbox = await session.scalar(
+                    select(OutboxEvent).where(
+                        OutboxEvent.topic == "goal.triggered",
+                        OutboxEvent.event_id == outbox_key,
+                    )
+                )
+                if outbox is not None:
+                    outbox.dispatched_at = now
+            if outbox is None:
+                return False
+            exists_row = await session.scalar(
+                select(Notification.id).where(
+                    Notification.ontology_id == ontology_id,
+                    Notification.source_outbox_id == outbox.id,
+                    Notification.recipient_id == account.id,
+                )
+            )
+            if exists_row is not None:
+                return False
+            session.add(
+                Notification(
+                    source_kind="goal",
+                    source_outbox_id=outbox.id,
+                    target_code=task_code,
+                    recipient_id=account.id,
+                    title=f"自动触发目标：{trigger_name}"[:200],
+                    description=(goal_text or "")[:500],
+                    created_at=now,
+                    created_by="system:goal-trigger",
+                )
+            )
+            await session.flush()
+            return True
+    except SQLAlchemyError:
+        return False
 
 
 async def review_submitted(session, cr, event, submitter):

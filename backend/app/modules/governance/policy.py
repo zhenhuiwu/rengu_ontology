@@ -10,6 +10,17 @@ from app.modules.static.lineage import identity
 RAW_OPERATIONS = {"filter", "aggregate", "export", "external"}
 
 
+def governance_enabled(settings=None) -> bool:
+    """Resolve effective governance switch (prod defaults to enabled unless explicitly False)."""
+    if settings is None:
+        from app.core.config import get_settings
+
+        settings = get_settings()
+    if hasattr(settings, "effective_governance_enabled"):
+        return bool(settings.effective_governance_enabled)
+    return bool(getattr(settings, "governance_policy_enabled", False))
+
+
 def effective_policies(definition, graph):
     rules = {r["resource"]: r for r in definition.get("resources", [])}
     if not rules:
@@ -133,8 +144,7 @@ def operation_policy(definition, roles, purpose, operation):
 
 
 async def access_definition(session, user):
-    from app.core.config import get_settings
-    if not get_settings().governance_policy_enabled or owns_current_workspace(session, user):
+    if not governance_enabled() or owns_current_workspace(session, user):
         from app.modules.governance.schemas import PolicyDefinition
         return PolicyDefinition().model_dump(mode="json")
     return await load_definition(session)
@@ -415,12 +425,11 @@ async def policy_graph(session):
 
 async def enforce(session, user, resources, operation="read", *, purpose=None, unmasked=False):
     from app.common.ontology import require_ontology_id
-    from app.core.config import get_settings
 
     if user.ontology_id != require_ontology_id(session):
         raise Forbidden("治理身份与本体不一致", code="ONTOLOGY_SCOPE_CONFLICT")
     session.info["governance_user"] = user
-    if not get_settings().governance_policy_enabled or owns_current_workspace(session, user):
+    if not governance_enabled() or owns_current_workspace(session, user):
         resources = [resources] if isinstance(resources, str) else resources
         return {resource: {"allowed": True, "mask": "none", "legacy": True, "resource": resource,
                            "owner": True} for resource in dict.fromkeys(resources)}
@@ -527,8 +536,7 @@ async def mask_properties(session, user, object_code, values, *, operation="read
 
 
 async def plain_reference(session, user, object_code):
-    from app.core.config import get_settings
-    if not get_settings().governance_policy_enabled or owns_current_workspace(session, user):
+    if not governance_enabled() or owns_current_workspace(session, user):
         return True
     if not (await load_definition(session))["resources"]:
         return True

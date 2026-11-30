@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
-import Disclosure from '@/components/Disclosure.vue';
 import EditableTable, { type EditableColumn } from '@/components/EditableTable.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 
 import { computed, reactive, ref, watch } from 'vue';
@@ -70,10 +68,10 @@ const formatOptionLabels = (options?: { value: any; label: string }[]) =>
   (options ?? []).map((o) => ({ value: o.value, label: INTERNAL_TYPE_LABEL[o.label] ?? o.label }));
 const basicFields = computed(() => fields.value.filter(f => f.k !== 'api'));
 const paramEditColumns: EditableColumn[] = [
-  { key: 'name', title: '参数名称', width: '18%' },
+  { key: 'name', title: '参数名称', width: '22%' },
   { key: 'type', title: '数据类型', width: '20%' },
-  { key: 'required', title: '必填', width: '72px', align: 'center' },
-  { key: 'def', title: '默认值', width: '20%' },
+  { key: 'required', title: '必填', width: '68px', align: 'center' },
+  { key: 'def', title: '默认值', width: '22%' },
   { key: 'rule', title: '校验规则' },
 ];
 const condEditColumns: EditableColumn[] = [
@@ -111,7 +109,7 @@ const label = computed(() => props.kind === 'action' ? '动作类型' : '事件�
 const validContext = computed(() => loadedKey.value === actionContextKey());
 const platformActionEvent = computed(() => props.kind === 'event' && form.api === 'ActionExecuted' && form.source === '动作');
 const fields = computed<Field[]>(() => [
-  { k: 'name', label: '名称', required: true }, { k: 'api', label: '系统编码', required: true },
+  { k: 'name', label: '名称', required: true }, { k: 'api', label: '标识', required: false },
   ...(props.kind === 'action' ? [
     { k: 'group', label: '分组' }, { k: 'targetKind', label: '关联对象', kind: 'select', required: true },
   ] : [
@@ -127,17 +125,17 @@ const fields = computed<Field[]>(() => [
     { k: 'retention', label: '保留时长' }, { k: 'delivery', label: '投递保证' }, { k: 'ordering', label: '顺序保证' },
   ]) as Field[],
 ]);
-const choices = (field: Field) => field.k === 'owner' ? owners.value.map(u => ({ value: u.id, label: `${u.name}（${u.id}）` }))
+const choices = (field: Field) => field.k === 'owner' ? owners.value.map(u => ({ value: u.id, label: u.name }))
   : ['targetKind', 'objKind'].includes(field.k) ? [
-    ...objects.value.map(o => ({ value: o.id, label: `${o.name}（${o.api}）` })),
+    ...objects.value.map(o => ({ value: o.id, label: o.name })),
     ...(field.k === 'objKind' && platformActionEvent.value ? [{ value: 'platform:ActionRun', label: '动作执行记录（平台）' }] : []),
   ]
-    : field.k === 'ruleId' ? rules.value.map(r => ({ value: r.id, label: `${r.id} · ${r.name}` })) : field.options;
+    : field.k === 'ruleId' ? rules.value.map(r => ({ value: r.id, label: r.name })) : field.options;
 const rowKey = (section: string, row: Record<string, any>) => section === 'config' ? 'cfg'
   : section === 'edits' ? `${row.op}:${row.obj}` : String(row.api ?? row.target ?? row.name ?? '');
 const rowChoices = (section: string | number, field: Field) => props.kind === 'action' && section === 'params' && field.k === 'type' ? [
   ...(field.options ?? []).filter(option => !String(option.value).startsWith('对象引用')),
-  ...objects.value.map(o => ({ value: `对象引用 · ${o.api}`, label: `对象引用 · ${o.name}（${o.api}）` })),
+  ...objects.value.map(o => ({ value: `对象引用 · ${o.api}`, label: `对象引用 · ${o.name}` })),
 ] : field.options;
 function validSchema(node: any, depth = 0): boolean {
   if (depth > 4) return false;
@@ -253,8 +251,14 @@ async function remove(section: string, index: number) {
 }
 function addRow(section: string) {
   if (readonly.value || busy.value || loading.value || !validContext.value || (section === 'config' && rows[section].length)) return;
-  rows[section].push(section === 'config' ? { sysId: null, endpoint: '—', idemKey: '' } : props.rowForms[section].blank());
+  rows[section].push(section === 'config' ? { sysId: null, endpoint: '—', idemKey: '{actionRunId}' } : props.rowForms[section].blank());
   selectedRows[section] = rows[section].length - 1;
+}
+function onConfigSystemChange(row: Record<string, any>, value: unknown) {
+  row.sysId = value || null;
+  if (value && !String(row.idemKey ?? '').trim()) {
+    row.idemKey = '{actionRunId}';
+  }
 }
 function mergeRows(base: DraftRow[], local: DraftRow[], remote: DraftRow[]): DraftRow[] {
   const encode = (row?: DraftRow) => JSON.stringify(row, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -278,6 +282,7 @@ async function save() {
     selectedRows[invalidEditor.section] = rows[invalidEditor.section].indexOf(invalidEditor.row);
     message.error('请检查本体编辑或副作用的映射配置'); return;
   }
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(form.api ?? '')) form.api = createDefinitionCode(props.kind);
   const key = actionContextKey(), id = String(form.api);
   if (crId.value) { message.error('历史草稿不能直接保存，请先处理该草稿'); return; }
   saveError.value = '';
@@ -307,7 +312,7 @@ async function close() {
 </script>
 
 <template>
-  <SubPage v-if="open" :title="`新建${label}`" :back-label="`返回${label}`" :dirty="dirty" :saving="busy" :can-save="canSave"
+  <FormModal :open="open" size="wide" :title="`新建${label}`" :dirty="dirty" :saving="busy" :can-save="canSave"
     @back="close" @cancel="close" @save="save">
     <template v-if="crId" #actions>
       <a-button :disabled="busy || loading" @click="async () => { if (await confirm.ask({ title: '重新载入草稿', target: crId, impact: '未保存输入将被数据库中的草稿替换' })) await load(); }">重新载入草稿</a-button>
@@ -331,14 +336,6 @@ async function close() {
                 <a-input v-else v-model:value="form[f.k]" :maxlength="f.k === 'group' ? 32 : 64" />
               </a-form-item>
             </a-form>
-            <Disclosure title="调用标识（高级）">
-              <template #extra><span class="num">{{ form.api }}</span></template>
-              <a-form layout="vertical" :disabled="!!crId || formDisabled">
-                <a-form-item label="调用标识" class="nt-code-item">
-                  <DefinitionCodeInput v-model:value="form.api" :disabled="!!crId || formDisabled" />
-                </a-form-item>
-              </a-form>
-            </Disclosure>
           </section>
 
           <section v-for="(spec, section) in rowForms" :key="section" :data-new-section="section" class="nt-section">
@@ -454,7 +451,16 @@ async function close() {
                 <a-form layout="vertical" class="nt-grid" :disabled="formDisabled">
                   <a-form-item v-for="f in spec.fields()" :key="f.k" :label="f.label" :required="f.required && !!row.sysId">
                     <HttpEndpointSelect v-if="f.k === 'endpoint'" v-model="rows.config[index]" :disabled="formDisabled" />
+                    <a-select v-else-if="f.kind === 'select' && f.k === 'sysId'" :value="row.sysId" :options="rowChoices(section, f)" @update:value="onConfigSystemChange(row, $event)" />
                     <a-select v-else-if="f.kind === 'select'" v-model:value="row[f.k]" :options="rowChoices(section, f)" />
+                    <template v-else-if="f.k === 'idemKey'">
+                      <a-input v-model:value="row.idemKey" :disabled="formDisabled || !row.sysId" placeholder="例如 {actionRunId}" />
+                      <div v-if="row.sysId && !formDisabled" class="nt-idem-presets">
+                        <span class="c-3 t-12">快捷填充：</span>
+                        <button type="button" class="ui-text-btn t-12" @click="row.idemKey = '{actionRunId}'">执行编号（推荐）</button>
+                        <button type="button" class="ui-text-btn t-12" @click="row.idemKey = '{objectId}:{actionRunId}'">对象 + 执行编号</button>
+                      </div>
+                    </template>
                     <a-input v-else v-model:value="row[f.k]" :disabled="formDisabled || !row.sysId" />
                   </a-form-item>
                 </a-form>
@@ -464,11 +470,11 @@ async function close() {
         </div>
       </a-spin>
     </div>
-  </SubPage>
+  </FormModal>
 </template>
 
 <style scoped>
-.nt-wrap { max-width: 1120px; padding: 16px 24px 40px; display: flex; flex-direction: column; gap: 12px; }
+.nt-wrap { padding: 4px 2px 12px; display: flex; flex-direction: column; gap: 12px; }
 .nt-form { display: flex; flex-direction: column; font-size: var(--font-body); }
 .nt-section { padding: 16px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
 .nt-section:first-child { padding-top: 4px; }
@@ -485,6 +491,7 @@ async function close() {
 .nt-remove-btn { color: var(--text-3); }
 .nt-remove-btn:hover:not(:disabled) { color: var(--error); }
 .nt-empty { color: var(--text-3); padding: 8px 0; }
+.nt-idem-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 @media (max-width: 720px) {
   .nt-wrap { padding: 12px 16px 32px; }
   .nt-grid { grid-template-columns: minmax(0, 1fr); }

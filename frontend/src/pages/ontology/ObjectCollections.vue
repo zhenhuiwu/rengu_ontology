@@ -15,7 +15,7 @@ import DeliveryError from '@/components/DeliveryError.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
 import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import AutomationDrawer from './parts/AutomationDrawer.vue';
 import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
 import { validationDetails } from '@/api/deliveryErrors';
@@ -400,11 +400,12 @@ const detailTabs: DetailTab[] = [
 ];
 
 const rowColumns = computed(() => [
-  { title: '对象主标识', dataIndex: 'id', width: 220 },
+  { title: '对象主标识', dataIndex: 'id', width: 200, ellipsis: true },
   ...Object.keys(rows.value?.items?.[0]?.values || {}).map((key) => ({
     title: key,
     key,
     dataIndex: ['values', key],
+    width: Math.max(132, Math.min(240, Math.ceil(key.length * 12 + 56))),
     ellipsis: true,
   })),
 ]);
@@ -442,12 +443,12 @@ const filterEntries = computed(() => Object.entries(selected.value?.definition.q
 </script>
 
 <template>
-  <!-- 第 3 级：自动化流程编排 -->
+  <!-- 宽档居中弹窗：自动化流程编排 -->
   <AutomationDrawer v-if="automationOpen" v-model:open="automationOpen" :collection-target="automationCollection" />
 
-  <!-- 第 3 级：新建或编辑集合子界面 -->
-  <SubPage v-else-if="createOpen || (editing && selected)" :title="createOpen ? '新建对象集合' : `编辑集合 · ${selected?.name}`"
-    :back-label="createOpen ? '返回对象集合' : '返回集合详情'" :dirty="createOpen ? createDirty : editDirty" :saving="busy"
+  <!-- 宽档居中弹窗：新建或编辑集合 -->
+  <FormModal :open="Boolean(createOpen || (editing && selected))" size="wide" :title="createOpen ? '新建对象集合' : `编辑集合 · ${selected?.name ?? ''}`"
+    :dirty="createOpen ? createDirty : editDirty" :saving="busy"
     :can-save="!readonly && !busy && (createOpen ? !createInvalid : (editDirty && !editInvalid))" :readonly="readonly"
     @back="createOpen ? cancelCreate() : cancelEdit()" @cancel="createOpen ? cancelCreate() : cancelEdit()"
     @save="createOpen ? saveCreate() : saveEdit()">
@@ -497,10 +498,9 @@ const filterEntries = computed(() => Object.entries(selected.value?.definition.q
         </a-form-item>
       </a-form>
     </div>
-  </SubPage>
+  </FormModal>
 
-  <template v-else>
-    <Teleport v-if="extraMounted" to="#page-extra">
+  <Teleport v-if="extraMounted" to="#page-extra">
       <a-button :disabled="readonly || !api.isReal()" @click="openCreate">新建集合</a-button>
     </Teleport>
 
@@ -561,11 +561,6 @@ const filterEntries = computed(() => Object.entries(selected.value?.definition.q
         </EntitySwitcher>
       </template>
 
-      <template v-if="selected" #status>
-        <span class="oc-chip">{{ objectName(selected.objectType) }}</span>
-        <span class="oc-chip">{{ selected.definition.mode === 'fixed' ? '固定编号' : '动态筛选' }}</span>
-      </template>
-
       <template #actions>
         <a-button :disabled="readonly || busy || !api.isReal() || !selected"
           @click="selected && (automationCollection = { id: selected.id, name: selected.name, version: selected.lockVersion }, automationOpen = true)">
@@ -624,31 +619,29 @@ const filterEntries = computed(() => Object.entries(selected.value?.definition.q
     </div>
 
     <div v-else class="oc-tab-pane">
-      <a-table row-key="id" size="middle" :data-source="rows?.items || []" :columns="rowColumns" :loading="rowsLoading"
-        :pagination="false" :locale="{ emptyText: '当前筛选条件下暂无符合成员' }" />
+      <div class="paged-scroll">
+        <a-table row-key="id" size="middle" :data-source="rows?.items || []" :columns="rowColumns" :loading="rowsLoading"
+          :pagination="false" :scroll="{ x: 'max-content' }" :locale="{ emptyText: '当前筛选条件下暂无符合成员' }" />
+      </div>
     </div>
 
       <template v-if="selected && detailTab === 'members'" #footer>
         <AppPagination v-model:page="rowsPage" v-model:size="rowsSize" :total="rows?.total || 0" :empty="false" unit="条" />
       </template>
     </DetailPage>
-  </template>
 </template>
 
 <style scoped>
 .oc-search { width: 220px; }
 .oc-row-title { color: var(--text-1); font-weight: 500; }
-.oc-chip {
-  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
-  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
-}
 :deep(.oc-click-row) { cursor: pointer; }
 .oc-inline-alert { margin: 12px 24px 0; }
 .oc-empty-pad { padding: 20px 24px; }
 .oc-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
 .oc-fact-label { color: var(--text-3); }
 .oc-fact-val { color: var(--text-2); }
-.oc-def-pane, .oc-sub-wrap { max-width: 960px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.oc-def-pane { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.oc-sub-wrap { padding: 4px 2px 12px; display: flex; flex-direction: column; gap: 16px; }
 .oc-section { padding: 10px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
 .oc-section:last-child { border-bottom: 0; }
 .oc-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }

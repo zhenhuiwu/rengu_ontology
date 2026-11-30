@@ -147,7 +147,7 @@ async def enqueue_next(session, row, records):
 
 
 async def report(session, user, row, records, reserve_model):
-    from app.modules.admin.model_settings import load_model_runtime
+    from app.modules.admin.model_settings import chat_provider_options, load_model_runtime
     from app.modules.qa.llm import DashScopeLLM, QaLlmUnavailable
     from app.modules.qa.task_agent import authorize_observations
     from app.modules.qa.task_service import contains_credentials
@@ -195,6 +195,7 @@ async def report(session, user, row, records, reserve_model):
             runtime.value.base_url,
             runtime.value.timeout_sec,
             before_dispatch=reserve_model,
+            **chat_provider_options(runtime),
         )
         raw = await llm.generate_json(
             [

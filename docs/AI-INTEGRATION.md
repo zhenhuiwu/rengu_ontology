@@ -23,6 +23,15 @@
 
 ## 1. 系统模型
 
+### 托管本体存储、本体函数 SDK、规模化查询下推与外部 Python 生态（P0–P2）
+
+2026-11-18新增平台迁移 `action_0089_edit_ops`、`data_0090_managed_table_ddl`、`data_0091_mirror_perf_indexes` 及配套运行时：
+
+- **工作空间托管物理表与原生动作 CRUD（P0）**：正向建模对象在尚无外部源表时，可通过 `POST /api/data/v1/governed-bindings/{code}:provision`（或构建计划 `read_binding` 的 `managed: true`、MCP 构建工具 `builder_provision_managed_table`）自动初始化工作空间隔离表 `public.ont_m_<oid>_*`（启用 `FORCE ROW LEVEL SECURITY` 与受控读写绑定）。本体编辑规则支持 `新建 / 修改 / 删除 / 关联 / 解绑 / 函数` 六类原子与批处理操作；对象搜索与机器查询新增嵌套布尔条件树。
+- **Python 本体函数 `ont` 上下文与 AI 语义函数（P1）**：本地 Python 函数（`runtimeMode="local"`）沙箱支持受控标准库（`math`、`statistics`、`datetime`、`decimal` 等）、循环/推导式/辅助函数，并注入当前工作空间与调用者行级权限收窄的 `ont` SDK（`ont.get_object`、`ont.query_objects`、`ont.count_objects`、`ont.get_links` 及 `ont.edit.batch(...)` 函数驱动动作）。新增 `runtimeMode="llm"` AI 语义函数，支持结构化 JSON Schema 输入输出强校验、自动修复重试及本体对象/关系上下文绑定。
+- **万级–十万级规模性能下推（P2）**：共享接口跨对象搜索（`POST /api/qa/v1/interfaces/{id}/search`）在同快照 PostgreSQL 来源下自动启用原生 `UNION ALL` 下推排序、`NULLS LAST` 深分页与 `GROUP BY` 精确聚合，异构跨源使用 DuckDB；外部镜像新增复合查找与 `jsonb_path_ops` GIN 索引并在连续同步批次间复用远端表结构反射；ES 原生读取在同一 PIT 快照内复用标量字段数组安全核验。
+- **Python OSDK、动态 OpenAPI 3.1 与 MCP 扩展（P2）**：新增 `GET /api/ontology/v1/delivery/sdk/python`（零依赖强类型 `rengu_ontology_sdk.py`，内置 `Idempotency-Key`、`expectedTypeVersion` 及 `结果未知` 熔断保护）与 `GET /api/ontology/v1/delivery/openapi.json`（按当前本体可见能力生成 OpenAPI `3.1.0` 合同），均支持 `meta:read` 密钥获取；MCP 新增运行时 `capabilities_get`、`interface_search` 及仅对具备模块管理权限会话开放的构建工具（`builder_datasources_list`、`builder_provision_managed_table`、`builder_function_save`）。
+
 ### 通用本体运行边界
 
 通用目标按当前本体的对象、关系、指标、函数、动作、规则、事件及流程定义运行。执行配置接受任意领域标识，新配置使用通用合同。领域名称作为元数据保存，能力选择依据实际资源定义。工作台使用当前工作空间或明确选择的工作空间，首页进入智能助手。
@@ -50,6 +59,94 @@
 2026-11-16 新增版本化动作 `simulation` 合同及平台迁移 `semantics_0082_simulation`。方案验证扩展固定版本本地纯函数、临时对象存在性、关系变化、完整有限集合、时间包络和外部结果情景。方案内结果依赖使用 `$plan`，实际执行解析为原已完成步骤的真实证据。条件化结果使用 `conditional` 并保留情景及假设。
 
 动作类型页提供“推演合同”，目标详情提供情景与时间安排。15秒后终止推演进程。远程函数只接受已提供且符合输出合同的证据。流程耗时只汇总已发布合同，未声明的内部等待保持无法核验。支持范围、预算及真实使用验收步骤见[复杂方案推演记录](26-11-16-complex-plan-simulation.md)。
+
+### Scenario 虚拟沙盘与联邦读取
+
+沙盘通过 `qa_0096_virtual_scenarios` 保存私有方案、有序步骤、最近推演及真实执行回执。需要在 API 和统一消费者更新前应用迁移，并按 `backend/uv.lock` 部署 DuckDB。原单步 `POST /api/qa/v1/object-sets/what-if` 保留，动作表单增补创建模式、外部情景选项和已发布枚举。
+
+以下接口位于 `/api/qa/v1`，使用当前登录用户与 `X-Ontology-Id`。
+
+| 接口 | 主要合同 |
+| --- | --- |
+| `POST /object-sets/what-if` | 单步只读预演。传 `actionId,objectId?,params,actionVersion?,outcome?`。保留 `passed,preconditionChecks,entityDiffs,declaredExternalEffects,downstreamImpacts`；新增 `scenario` 提供对象、关系、指标和含未知值的规则/条件结果。指定情景须采用表单 `simulationOutcomes` 中的名称。 |
+| `POST /scenarios:preview` | 临时草稿预演。传 `steps`，可附 `rightId` 与另一个已保存方案在同一基线上比较。可附 `source:{turnId,evidenceIndex?}` 或 `source:{taskId}`。返回解析后的 `steps` 以及 `leftResult,rightResult,rightName,importIssues`。计算后释放沙盘，无需保存或提交。 |
+| `GET /scenarios`、`POST /scenarios`、`GET /scenarios/{id}` | 分页列表、创建 `{name,steps}`、详情含 `version,result,lastBatch` |
+| `PATCH /scenarios/{id}`、`POST /scenarios/{id}:clone` | `{expectedVersion,name?,steps?}` 保存，或 `{name,expectedVersion?}` 克隆 |
+| `POST /scenarios:from-goal`、`POST /scenarios:from-turn` | 按原任务或轮次读取对象动作。传 `{taskId}` 或 `{turnId}`；导入问答里的单步推演用 `{turnId,evidenceIndex}` 指定原假设，保留动作版本、参数和外部情景。可传 `{scenarioId,expectedVersion}` 追加。缺少已解析参数的原步骤独立列在 `importIssues` |
+| `POST /scenarios/{id}:recalculate` | `{expectedVersion}` 重算并保存对象、关系、告警、条件和指标变化 |
+| `POST /scenarios:compare` | `{leftId,rightId?}` 对比当前基线、方案 A 及可选 B。返回 `leftResult,rightResult,leftVersion,rightVersion,baselineChanged` 和各方案单独的基线变化标志。双方案结果各带 `comparisonEvidence`，提供变更行在对侧重新读取的对象字段值及关系状态 |
+| `POST /scenarios/{id}:submit` | `{expectedVersion,baselineFingerprint?}` 加 `Idempotency-Key` UUID。可直接提交对比中选定的一案。服务端重新核对该案版本和基线。一个方案版本绑定一个批次，原键可查询原回执 |
+| `GET /scenarios/{id}/batches/{batchId}`、`POST /scenarios/{id}/batches/{batchId}:continue` | 读取或重新核对原运行。每步保留状态和可见的 `runId`，未结清的运行继续阻止依赖步骤 |
+
+单方案可保存最多 40 步。步骤保存 `id,actionId,objectId,actionVersion?,params,enabled,outcome?,dependsOn?`。默认依赖上一个启用步骤，`dependsOn:[]` 表示独立步骤。引用前序生成对象的批次步骤仍须等待该对象创建。`outcome` 是已发布的外部情景名称。提交只包含有成功预期且已通过沙盘校验的步骤，其余步骤保留各自的结果。发布版本变化或相关基线变化时先重算。实际动作继续经过已发布的动作策略和审批，外部结果未知时在动作中心按原运行编号对账。无依赖步骤可继续推进。
+
+本地托管数据与关系型镜像通过同一 PostgreSQL 重复读事务比较。A/B 按两案影响范围的并集核验指标、业务条件和监控规则。规则与条件可计入关联端点及同身份下已有证据指向的依赖对象，超过该次可复验范围时返回覆盖提示。顺序 ChangeSet 区分业务实算 `state_verified` 与合同预测 `contract_predicted`，合计只显示净对象和关系变化。外部源各自使用受控读取，跨独立物理源的时间点按各源观测。需要真实事件载荷的规则保留未知状态。缺少可写入虚拟覆盖层的源按步骤显示原因，已取得的其他结果保留。
+
+异构共享接口以及对象集的跨源 Traverse、SetOp 和聚合使用请求级 DuckDB。PostgreSQL 和镜像使用游标，达梦分批读取，Elasticsearch 在同一 PIT 中用 `search_after` 连续读取。每批最多 1024 行，各来源按当前访问身份执行行过滤和属性授权，同源可继续原生下推。共享接口先用主键和排序属性计算分页，再读取当前页的属性并脱敏。联邦关系连接不向源端发送跨源键名单，深分页采用外部排序。临时上下文使用 192 MB 内存配额和 2 GB 磁盘配额，在请求结束时释放。超出 38 位十进制范围的求和返回精度错误，来源不完整时保留不完整标记。
+
+前端入口为「智能助手 → 更多 → 沙盘」、目标方案或回答卡的「加入沙盘」，也可从「本体概览 → 对象集推演 → 反事实推演」带入已填参数。容量验收从本体概览运行经过至少两个不同来源的 Traverse、SetOp、分组聚合和深分页，并从「对象接口 → 数据」运行共享接口的排序和聚合。分别记录 1 万及 10 万行样本的响应耗时、总数与聚合基准、`NULLS LAST` 页边界和各身份下的可见范围。
+
+2026-11-21 本机真实前端验收。在采购合成空间保存并刷新打开 12 步方案，11 步返回状态核验，最后一步返回外部合同预测。克隆后同屏显示订单行跟进状态「跟进中 / 待核实 / 跟进中」。两步先改后恢复时属性净变化为零，交换顺序后净变化为「待核实」。从对比页选定 B，仅启用两条同值本地更新，通过动作中心先后确认 `ACT-20261121-0004` 和 `ACT-20261121-0005`，刷新后两步仍为成功。验收进程关闭了嵌入式消费者，通过沙盘「继续执行」推进同一批次。办公设备空间另核对两项已发布指标，真实基线与两案均返回实算数值和差值 0。本轮没有执行外部 HTTP 写回，监控规则及业务条件的变更正样本尚未通过前端核验。
+
+2026-11-25 在供应链空间通过真实前端验收。概览和实例图谱对同一承运批次均得到延误 36 → 4 小时、平均延误差值 −32 小时、业务条件由满足转为未满足。事件触发规则显示未知及缺失的事件载荷。未保存的草稿先设为 4 再设为 9 小时得到 9，交换步骤得到 4。退出后重新推演，基线仍为 36 小时。另核对了假设新建供应商后真实对象集命中 0 条，以及已有编号的拒绝原因。问答中的特定假设在独立验收实例经正常消息处理器返回，打开推演依据并带入草稿重算得到了同一指标差值。本轮为只读预演验收。
+
+### 多源对象与在途写回
+
+从「对象类型 → 数据源与同步」进入「配置读取授权」。已就绪的镜像也可在此直接打开「配置补充来源」，使用平台已经保存的镜像，无需现场连接源库。主身份保留原业务主键，最多接入八个已经授权的补充来源。可选择平台托管对象、本地受控对象、已就绪的关系库同步镜像，或兼容原有的本地归一表配置。每个来源独立配置关联键、基数、列映射与冲突策略。一对多来源先聚合再左关联，同一个主对象保持一行。受控对象各自应用行权限、字段治理与关联键筛选授权，无法读取的补充列保留空值或按已配置的主表回退策略取值。受控镜像通过原有同步链路提供来源数据。补充字段继续由其所属来源的写入合同管理。
+
+绑定详情 `GET /api/data/v1/governed-bindings/{objectCode}` 与 `GET /api/data/v1/external-read-bindings/{objectCode}/composition` 新增 `supplementarySources: [{objectType,table,name,kind}]`。根据来源选择 `kind=managed|local|mirror`，读取 `/governed-bindings/{objectCode}/supplementary-columns?table=…&objectType=…` 后沿用原 `version:2` 字段映射和并发版本保存。原 `mirrorSources` 仍用于已有调用。
+
+对象搜索、对象集、对象集合、操作页和机器对象查询接受可选 `includePendingOverlay: true`。对象搜索、集合和机器查询的记录通过 `pendingFields` 给出实际叠加的属性 API 名。对象集与操作页的 `rowPendingFields` 与结果行按序对应。筛选、排序、聚合和分页按选定视图计算，访问者的行权限依据权威记录。默认查询、历史快照、动作校验和业务事实读取继续使用权威值。
+
+外部执行器在迁移 `integration_0098_pending_overlay` 后持久保存领取时通过校验的字段差异，支持结构化本体修改、HTTP 生命周期合同和已授权的源数据库写列。领取后两分钟内，目标字段的权威值仍等于提交前的值时，可在已选择的列表视图显示在途值。源端变化后立即按权威值展示。外部返回失败、进入结果未知或本地写回失败后，相关在途值停止展示。外部成功回执和对象值更新分别核验。
+
+普通列表入口为「对象类型 → 对象数据」，在途开关也可在 Workshop 和对象集推演中使用。列表只在页面可见且开启时每 10 秒重拉数据。查询时可在同一合成工作空间组合数据库主身份、已就绪的关系库镜像属性和平台托管标签。分别核对成功后同步追平、失败与结果未知，另用受限身份核对各来源范围，历史版本用于核对原权威记录。
+
+2026-11-21 本机应用 `integration_0098_pending_overlay` 并通过 Codex 真实前端验收。合成空间 8 的 MySQL 镜像保留原两路聚合，加入平台托管标签后总行数仍为 3。托管动作 `ACT-20261121-0001` 成功创建键为 2 的合成标签，该设备行显示 `2 / 50 / 托管验收标签`，其余两行标签为空。筛选标签只返回设备 2，升序排序时该设备位于空值前。保存并刷新后仍能读到组合。
+
+合成空间 10 使用隔离的回环 HTTPS 接收端。等待期间，同一设备开启开关显示 `standby` 和「在途」，关闭显示 `ready`。明确拒绝 `ACT-20261121-0001` 和缺回执导致结果未知 `ACT-20261121-0002` 均撤下覆盖，接收端分别只收到一次写回。历史回放隐藏在途开关。原外部系统已停用、超时恢复 1 秒，工作空间恢复暂停，测试接收端已停止。平台本机演示地址锁定，原测试系统记录保留本次 HTTPS 地址。结果未知的合成回执保留在动作中心。此批验收未涵盖写回成功后的 CDC 追平、达梦源及独立受限账号。
+
+七项前端回归中修正了历史对象页的元数据加载。合成空间 33 的 `v2026.11.47` 读取到 12 个历史属性和 `history:39` 的 5 条订单行，页面隐藏在途开关。切回当前版本仍读取到 5 条，并恢复显示该开关。
+
+### 可视化 Saga 流程
+
+在「规则与自动化 → 自动化编排」编辑流程画布，连接后续步骤、分支的两条路径和结束节点。画布同时展示审批 SLA、外部动作和声明的逆序补偿。规则的「触发方式 → 查看已绑定流程」打开该规则发布的关联流程。事件按原订阅合同进入规则，规则命中后将已声明的对象和载荷字段映射到固定流程版本。定时规则与人工发起共用该流程定义和运行快照。
+
+流程中选择已发布且版本固定的本体函数或 AI 语义函数，用已声明的输入和结构化输出计算局部判断，例如风险等级。分支节点对结果按明确条件求值，动作节点始终使用画布已选择的动作、参数映射、发布版本和原执行策略。人工审批是单独的阻塞节点，等待期间保留原游标。可设置首位审批人和超时秒数。配置升级接手人时，第一次超时后转派并重新计时。最终超时或人工拒绝执行流程声明的失败策略。
+
+在「使用 → 运行 → 流程运行」处理「我的待审批」或检查全部可访问运行。告警详情的「关联流程」可进入原运行。审批记录保留审批人、转派时间与决策，流程继续使用原业务执行身份。动作步骤保留原运行编号。选择失败后补偿时，明确的业务失败会从最后一个已完成步骤向前执行其声明的补偿动作。明确失败的补偿保留原错误和回执，仍会推进更早的补偿。没有外部结论的步骤保留原回执和对账入口，由对账推进已有记录。
+
+原 `/api/ontology/v1/automations` 保存合同增补 `kind: "approval", approval: {assigneeId, timeoutSeconds, escalateTo?}`。运行列表 `GET /api/ontology/v1/automation-runs?state=waiting_approval&assignedToMe=true` 返回当前审批人的待办。运行详情的步骤返回 `approval` 状态。`POST /api/ontology/v1/automation-runs/{id}:decide-approval` 使用 `{stepId,decision:"approve"|"reject",comment?}`，后端持锁复核游标、期限及实际审批身份后推进。同一运行的步骤绑定与回执随原快照保留。
+
+2026-11-21 在本机采购合成空间 33 通过 Codex 内置浏览器验收。未命中运行 `FLOW-bb3a5854f63d46ec8d3b` 成功结束，后续四步全部跳过。命中运行 `FLOW-1b35d3620e2e47f587e5` 等待临时只读首审员 40 秒后转派给管理员。转派前管理员没有可用的批准按钮。转派后从「我的待审批」批准，两次正向更新分别得到 `ACT-20261121-0006` 和 `ACT-20261121-0007`。末端审批拒绝后，补偿依次生成 `ACT-20261121-0008` 和 `ACT-20261121-0009`，每步沿用原动作确认策略。独立订单页读回「跟进中 → 待核实 → 已催办 → 待核实 → 跟进中」，终态为「已补偿」。
+
+AI 函数的手动运行 `FLOW-b4e715e653474a5583a7` 返回 `needs_review`（`FI-2cf150bc990e480481d980541be0ac03`），网关命中。真实事件副作用由 `ACT-20261121-0010` 发出。修复「规则 + 对象」去重身份解析后，在原发布 `v2026.11.41` 核对并重试同一订阅，事件投递第二次成功，未重新发起动作。告警的关联流程打开 `FLOW-6923855b8c104feeae25`，该次 AI 调用 `FI-5bc24c7bfc3240ba92cce4f34c5946dc` 再次命中分支，审批后成功结束。补偿验收流程和事件规则的自动触发已关闭，临时账号已停用。当前验收未覆盖独立首审员登录后的详情刷新、外部 Action 结果未知或补偿动作本身失败。
+
+### 跨跳指标与贡献对象处置
+
+在「指标口径」为每个关系度量选择贡献对象和字段。编译器沿已发布 `LinkType` 路径分别按贡献键去重，再做汇总。同一个对象沿多条关系路径到达时，按同一贡献身份计算。分子和分母各自应用度量筛选，可在同一个关系指标中用 `m1 / m2` 计算，也可用两个固定版本的 `METRIC` 引用组成比率。跨组归属沿用已有的每组独立和禁止跨组策略。分母为零时结果为空。
+
+`MOM(expr)` 和 `YOY(expr)` 分别比较前一日历月和上一年对应粒度。按月比较同月份，按周同比使用上一 ISO 年同周，按日遇到月末或闰日时对齐到对应月最后一日。对照期缺失或为零时结果为空。问答保留原指标版本、日期、筛选和未格式化的分组键。声明式关系度量通过可选的 `relationPlan.measures[].filter` 保存独立筛选。
+
+从问答结果、指标查询结果或 Workshop 卡片点击数字，分页查看对应贡献对象。比率分别显示分子和分母，时序比较显示原期和对照期。历史版本和固定执行输入支持只读下钻。Workshops 可在「报表卡片 → 添加指标卡」选择已发布版本与查询方式，或固定带指标证据的问答结果。刷新、共享与模板继续使用卡片固定的口径和查看权限。
+
+`POST /api/qa/v1/metrics/{id}/drilldown` 接收原始 `query`、结果行键 `row:{date,objectCode?,dimensions?}`、可选 `component`、`executionId` 和分页。返回 `components` 及当前组件的贡献对象明细。动作目录位于 `GET /metrics/{id}/drilldown/actions?objectType=…`。执行位于 `POST /metrics/{id}/drilldown/actions/{actionId}:execute`，使用原 Workshop 批次参数加 `drill`，并发送一致的 `Idempotency-Key`。后端以同一受控读快照重新核对所选对象属于原分组，逐行按动作策略校验和执行。使用 `GET /metrics/{id}/drilldown/action-batches/{requestId}` 读取原批次及动作回执。结果未知时以原运行编号对账。Workshop 添加发布指标使用 `POST /pages/{pid}/metric-cards`，请求为 `{metricId,metricVersion,period}`。
+
+2026-11-21 在本机采购合成空间 33 通过 Codex 内置浏览器验收。原对象页确认 `PO-202611-001` 关联 4 笔收货。两跳关系指标「指标下钻验收 · 待核实占比」v1 返回 `0.20`，分母为 5 个唯一订单行，分子仅为 `PO-202611-005`。Workshop 的 P002 固定此卡，从分子勾选该行执行 `ACT-20261121-0011` 后读回 `0.00`。从分母恢复原状态并取得 `ACT-20261121-0012` 成功回执，数字与订单状态分别恢复为 `0.20` 和「待核实」。
+
+月环比验收以实际承诺到货日期计数，十一月 4 条，十二月 1 条。十二月结果为 `-75.00%`，下钻返回本期 1 条、对照期 4 条。同比对照年没有样本，返回空值。固定执行输入下钻读回原分子且保持只读。智能助手查询同一 v1 指标返回可点击的 `0.20`，下钻得到同一分子。
+
+验收修复了带 `ROUND` 的计数比率被误判为非数值、固定快照遇到未捕获的物理列映射返回 500，以及真实智能助手标量指标结果只显示文字的问题。当前验收未覆盖有基期数据的同比和独立受限账号。
+
+### 实例图谱
+
+从「本体概览 → 实例图谱」或「智能助手 → 更多选项 → 实例图谱」搜索并批量选择实例。真实对象抽屉和告警关联对象也可直接带入当前实例。对象与边分别使用真实实例主键和已发布关系定义。通过 `POST /api/qa/v1/instance-graph:expand` 提交 `{seeds:[{objectType,objectId}],hops,relationIds?}`，可按需展开 1–3 跳。
+
+`POST /api/qa/v1/instance-graph:path` 使用 `{source,target,hops?,relationIds?}` 搜索指定跳数内的路径，上限 6 跳。`shortestProven` 表示已读取足够的可见关系来确认最短性。查询容量或来源覆盖限制会反映在 `complete`、`issues` 中。`POST /api/qa/v1/instance-graph:alerts` 按节点批量查询待处理和处理中的告警，画布可见时每 15 秒更新。历史视图沿用可回放的发布时点，并标明实时告警不可用。
+
+节点菜单从 `/api/qa/v1/instance-graph/actions` 和 `/actions/{action_id}/form` 读取当前发布动作及参数合同。`POST /api/qa/v1/instance-graph/actions/{action_id}:simulate` 返回对象、关系和业务影响。`:execute` 需要当前登录用户确认及 `Idempotency-Key`，沿用已发布动作策略、审批和原 `runId` 的回执与对账。权限预览按查看人读取，动作执行禁用。
+
+2026-11-20 在 Codex 内置浏览器验收。采购验收空间的两条订单行展开 8 个实例，`GR-202611-01` 至 `GR-202611-02` 返回已证实的 2 跳最短链路。节点推演显示状态前后值，标亮 1 个实例，相同步骤可保存到「实例图谱前端验收」并重算。订单行 `PO-202611-002` 同值更新仍为「跟进中」，`ACT-20261120-0007` 从待确认进入成功。设备验收空间验证了未关闭告警的叠加和原告警跳转。该空间的本机 ES 观测源未能建立读取快照，图谱保留可读节点与告警，并显示原因。
 
 ### 持续维护本体事实
 
@@ -79,13 +176,27 @@
 
 聊天以回答为主，业务操作使用“审批模式”和“自动模式”。内部模式值继续为 `plan/auto`。查询和纯计算可直接处理，审批模式的业务写入先展示具体操作，自动模式按目标授权及已发布策略执行。原运行详情、事实和验收证据通过独立详情入口查询。
 
+工作台走一次问答时，审批模式的探索额度为 6 轮，自动模式默认 24 轮。可通过后端环境变量 `RENGU_QA_AUTO_EXPLORATION_ROUNDS` 调整自动模式额度（整数，至少 2）。一次模型决策发出的多项并行查询算一轮。取得足够证据即可回答，连续补查没有进展时提前收尾。已进入持续目标的事项按目标引擎自己的预算、等待和验收条件推进。
+
 工作台新事项使用 `goalMode`；当前事项修订仅在用户主动选择时携带可选 `revisionMode`。已明确的只读及审批要求仍参与当前事项检查，独立新事项重新解释其授权。缺少操作范围时直接进入业务对象选择并保留原任务及累计预算。会话使用唯一编号，任务关联核验实际会话和已保存消息。实际页面、模式、兼容及清理记录见[聊天体验验收记录](26-11-15-chat-experience-rebuild.md)。
 
 ### 动作效果与方案验证
 
 目标规划会使用已发布条件、动作字段效果和生命周期合同，对有明确状态模型的步骤执行独立方案验证。`GET /api/qa/v1/goals/{id}/plan-validation` 提供当前本人目标的只读验证结果。结果为 `valid/invalid/unverifiable/unsupported/timeout`，携带版本、时间、失败原因及预计变化，实际执行仍使用原动作和流程服务。
 
+已确认的提交拒绝、终态失败或真实观测到的效果偏离会保留原始记录，使用最新业务观测重新规划。自动调整连续最多三次，有已验证的新操作效果后重新计数。审批模式下备选方案仍须审批。在途和结果未知的操作继续使用原回执核对。
+
+通用目标使用持久化的 60 秒滑动窗口。每个窗口默认允许 512 次业务读取、64 次模型调用和 256 次工具调用。API 和任务消费者使用同一 `RENGU_GOAL_READ_LIMIT` 配置读取额度。额度用满时保留原检查点，释放后自动继续。已开始的只读核验可以跨窗口取完证据。单次原子动作校验若超过整个窗口容量，会返回该次操作需要的额度，未派发动作。累计计数继续用于审计，工作台的 `budget` 返回窗口内用量、累计读取数和可继续时间。升级使用迁移 `qa_0097_goal_read_window`，存量计数保留。
+
+等待原回执按原运行编号核对。镜像尚未发布到动作完成时点，或效果需要后续采样时，任务等待新观测并继续核验。明确的失败或效果偏离仍触发受控重规划。目标截止时间、审批、对象集合权限和固定验收条件在自动继续时仍生效。
+
+目标范围可选动态对象集合。提交 `scope` 项 `{objectType, collection:{id,version}, dynamic:true}` 授权同一版本集合的实时成员，并继续受目标配置、当前身份和行权限约束。规划和派发时均校验集合范围。审批模式要求目标同时属于本次审批范围和当前集合。集合定义修改后须重新选择版本。存量的固定范围及集合快照沿用原行为。
+
+2026-11-21 在 Codex 内置浏览器完成本机采购验收。临时读取额度为每分钟 2 次时，`QT-0f80c84951964ee0b82c8fa16e178fde` 显示额度等待并在原检查点自动继续，累计读取从 2 次增至 8 次。恢复默认额度并刷新验收镜像后，原目标连续达标 30 秒。撤回 `ACT-20261121-0001` 后，`QT-1c2dd2761e8540f7904a93c76ea76826` 保留原回执、自动重新观察和规划，进入只读等待。`QT-9e2d59d4702e41cf88c12079909b763c` 的集合成员由 1 条变为 2 条，旧审批被拒绝，重规划使用同一集合版本纳入新增成员。该审批样本已取消，临时改动的验收订单状态已恢复。
+
 业务目标的 `wait` 决策用于等待数据变化，固定条件和累计预算保留，相关事件可在原目标内唤醒核验。原标准与方案补充条件合并处理。实际页面证据、HTTP生命周期兼容和当前范围见[方案验证实施记录](26-11-15-plan-validation-implementation.md)。
+
+用户发起的只读目标在等待固定验收条件时，连接器、指标及缺少有效变更事件来源的条件默认每 30 秒安排一次检查。`wait` 可声明整数 `pollIntervalSeconds`（15–300）。目标详情的 `dataPollIntervalSeconds` 给出实际使用的间隔，`nextWakeAt` 给出下次检查时间。全为对象条件且对应 CDC 事件订阅健康时，由事件唤醒。定期检查复用现有验收、读取预算和截止时间，保留原目标及证据。
 
 ### 统一业务条件（0080，分批实施）
 
@@ -162,6 +273,17 @@
 | 订阅 / 规则 | 事件触发规则、告警或动作 | capabilities `rules[]` |
 | 正式发布 | 对已发布定义做完整校验并记录快照 | `/api/ontology/v1/releases/current`、`/releases:formal` |
 
+正式发布和带定义改动的分支合并需要启用核心评测门槛。从「问答调优 → 评测」保存固定题集、最低通过率和有效期，再以配置该门槛的成员身份在「版本发布」或分支合并弹窗试跑。静态检查扫描当前空间 Workshop 页面及模板、业务条件、规则、认证问答与核心题集中的失效引用。检查输出 `impact`、`quality` 和 `blocked`，提交时后端重新校验。
+
+| 预检查 | 请求方式与路径 | 请求参数 |
+|---|---|---|
+| 正式发布 | `POST /api/ontology/v1/releases:precheck` | `lockVersion` |
+| 分支合并 | `POST /api/ontology/v1/delivery/branches/{id}/precheck` | 比较后返回的 `lockVersion`、`reviewDigest` 及所选 `choices` |
+
+上述路径加 `/run` 即可送入已有 QA 评测队列。`quality.runId` 指向评测回执。分支试跑在回滚事务中套用已审阅差异并运行固定题集，保存评分回执。主线版本、分支审阅内容、题集、模型、授权范围或评分版本改变后须重新试跑。
+
+2026-11-21 在本机采购合成验收空间实际操作。必填动作参数改名命中 4 张操作页和 1 个模板，合并保持禁用。兼容候选完成核心题集 `ER-27cd408ffe93488ca000` 后正式发布为 `v2026.11.47`。兼容分支用独立试跑 `ER-0f67be75e0284ac5bb6b` 通过门禁并完成合并。
+
 集成有四个独立通道：
 
 ```text
@@ -188,6 +310,12 @@ QA的HTTP及SSE展示会将绝对值超过`2^53-1`的整数转为精确十进制
 配置 HTTP 生命周期的动作在最终请求中携带保留字段 `renguLifecycle`，接收端须在自己的事务内核验状态、可选强 ETag、guard、effects 及幂等键，并返回严格匹配的 `renguLifecycleReceipt`。超时、缺证明的冲突和缺失成功证据保留未知，只按原运行查询回执。达梦新计划使用 v2 原生逐变更行镜像，旧 v1 需要显式升级，新历史从新捕获生效后开始。[HTTP 接收端合同](26-11-07-source-lifecycle-consistency.md)、[达梦捕获升级](26-11-07-dm-row-image-capture.md)
 
 ---
+
+### 运行时序与业务验收基线
+
+系统运行页新增“变更时序”，通过 `GET /api/admin/v1/operations/cdc-timeline` 展示同一源变化的捕获、平台应用、目标核验及分段耗时。独立 worker 的镜像和 CDC 调度状态读取持久化心跳。
+
+问数调优页新增“业务验收基线”。迁移 `qa_0109_business_baselines` 提供追加保存的基线版本与运行回执，接口前缀为 `/api/qa/v1/tuning/eval/baselines`。可固定清单、指标、认证原题、写回收敛、超时对账、补偿及跨源分页期望。运行使用 UUID `Idempotency-Key`，逐项记录通过、失败和缺少证据。完整接口及本轮前端结果见 [变更时序与版本化业务验收](26-11-28-monitoring-business-baselines.md)。
 
 ## 2. 接入前准备
 
@@ -786,12 +914,12 @@ Content-Type: application/json
 
 ### 5.1 端点与协议
 
-- 地址：`POST /api/qa/v1/mcp`（注意是 `qa` 模块，不是 `/api/ontology/v1`）。
-- 协议：MCP Streamable HTTP 的无状态子集，JSON-RPC 2.0；单请求单响应；服务端不发 SSE，`GET /api/qa/v1/mcp` 返回 405。
-- 支持方法：`initialize`、`notifications/initialized`（通知无响应）、`ping`、`tools/list`、`tools/call`。
+- 地址：`POST /api/qa/v1/mcp`（注意是 `qa` 模块，不是 `/api/ontology/v1`）；`DELETE /api/qa/v1/mcp` 返回 `204`（无状态会话终止确认）。
+- 协议：MCP Streamable HTTP 的无状态子集，JSON-RPC 2.0；单请求单响应并附带 `MCP-Protocol-Version` 响应头；服务端不发 SSE，`GET /api/qa/v1/mcp` 返回 405。
+- 支持方法：`initialize`、`notifications/initialized`（通知无响应）、`ping`、`prompts/list`、`prompts/get`、`tools/list`、`tools/call`。
 - 协议版本：`2025-06-18`（兼容 `2025-03-26`、`2024-11-05`）。
-- 鉴权：入口要求 `meta:read` scope；每个工具再要求自己的 scope。
-- 每次请求独立，不使用会话头；所有请求都要带 `Authorization` 和 `X-Ontology-Id`。
+- 鉴权：入口要求 `meta:read` scope；每个工具再要求自己的 scope（例如业务读取需 `objects:read`，外部 AI 创建与构建专属本体需 `ontology:build`）。
+- 每次请求独立，不使用会话头；所有请求都要带 `Authorization` 和 `X-Ontology-Id`。工作空间创建与本体构建类工具额外支持可选 `ontologyId` 参数，便于在创建新工作空间后无需重启 MCP 客户端即可直接操作新工作空间。
 
 只读发现入口还包括 `GET /api/ontology/v1/workspaces/current`、`/releases/current`、`/link-types`、`/link-types/{id}`、`/functions`、`/functions/{code}` 和 `/functions/{code}/versions`。新签发的 `meta:read` 密钥仅获取安全的当前已发布定义投影，不包含关系质量样本、SQL、函数源码/示例、草稿或调用记录；函数详情与版本仍检查函数白名单。旧密钥的创建时权限快照不会自动扩大，缺页权限时按正常流程重新签发，不能借新路由扩大旧授权。函数执行继续要求 `functions:invoke`，安全元数据不授予执行权。
 
@@ -814,9 +942,11 @@ Content-Type: application/json
 }
 ```
 
-- 桌面客户端若不支持远程 HTTP，可用其 `mcp-remote` 或等价桥接把上面的 URL 暴露为 stdio；不要把密钥写进提交到代码仓库的配置。
+- 桌面客户端若仅支持 stdio 传输，可直接使用仓库自带零依赖桥接脚本 `docs/ai/mcp_stdio_bridge.py`（通过环境变量 `RENGU_MCP_URL`、`RENGU_API_KEY`、`RENGU_ONTOLOGY_ID` 传入）；在「系统管理 → 开发者集成 → MCP 与 SDK」页签可直接复制 Streamable HTTP / Stdio 配置或一键新建含 `ontology:build` 权限的构建密钥；不要把密钥写进提交到代码仓库的配置。
 - 生产使用 HTTPS；密钥放在客户端密钥库/环境变量中。
-- 仓库内自带一个无第三方依赖的冒烟脚本：`RENGU_API_KEY=... RENGU_ONTOLOGY_ID=6 python docs/ai/mcp_smoke.py`，可加 `--ask "当前有哪些平台？"` 验证问数工具。
+- 仓库内自带无第三方依赖的冒烟脚本：
+  - 验证问数能力：`RENGU_API_KEY=... RENGU_ONTOLOGY_ID=1 python docs/ai/mcp_smoke.py --ask "当前有哪些对象？"`
+  - 验证本体构建能力：`RENGU_API_KEY=... RENGU_ONTOLOGY_ID=1 python docs/ai/mcp_smoke.py --check-build`
 
 ### 5.3 初始化与工具发现
 
@@ -894,6 +1024,62 @@ Content-Type: application/json
 ```
 
 注意：第 4 步的 `action_ddgTurn` 名称只是示例，必须以 `tools/list` 返回的名称为准。`confirm` 策略下它只暂存，必须人工确认。
+
+### 5.5.1 外部系统通过 MCP + AI 创建并构建专属本体（`ontology:build`）
+
+外部系统及外部 AI Agent（Cursor、Claude Code、Claude Desktop、Windsurf、Codex、Antigravity 或自研 Agent）可通过连接 `POST /api/qa/v1/mcp`，为该外部系统创建独立的本体工作空间并完成全链路建模：
+
+#### 密钥签发与最小权限边界
+
+- 在「系统管理 → 开发者集成 → MCP 与 SDK」点击 **新建本体构建密钥**，或在「API 密钥」勾选 `meta:read` + `ontology:build`（可选加 `objects:read` 以便核验数据可读性）。
+- `ontology:build` 仅允许绑定**真实用户身份**（且为当前工作空间 `owner` 或 `editor`），禁止授予服务账号；权限快照自动与当前真实角色取交集，且**不包含** `roles` / `api-keys` / `users` 等平台管理权限。
+- 未携带 `ontology:build` 的存量密钥在 `tools/list` 中不可见任何构建工具，直接调用返回 `-32001`。
+
+#### 本体创建与构建工具清单
+
+| 工具名 | 所需 Scope | 说明 |
+|---|---|---|
+| `ontology_workspaces_list` | `meta:read` | 列出当前身份与密钥有权访问的全部本体工作空间 |
+| `ontology_workspace_create` | `ontology:build` | 为外部系统创建独立本体工作空间，将当前用户设为 `owner`、初始化平台默认事件，并自动将该工作空间 ID 加入当前 API 密钥的 `ontology_ids` |
+| `ontology_build_schema` | `ontology:build` | 获取全部允许维护的资源类型、字段合同、`${步骤key}` 依赖语法与建模规则（支持 `ontologyId`） |
+| `ontology_build_search` / `ontology_build_read` / `ontology_build_inspect` | `ontology:build` | 检索已有定义（含草稿）、读取完整定义与版本、诊断对象主键与读写就绪度 |
+| `ontology_build_source_search` / `ontology_build_source_read` | `ontology:build` | 检索已接入外部数据源的真实库表与列/主键/外键定义（不读样本数据），供配置 `source_mapping` |
+| `ontology_build_plan_create` | `ontology:build` | 校验并持久化按依赖排序的跨资源构建计划（最多 20 步，支持 `${前序步骤key}` 引用） |
+| `ontology_build_plan_get` | `ontology:build` | 查看构建计划状态、每步保存回执与失败诊断 |
+| `ontology_build_plan_apply` | `ontology:build` | 按依赖顺序逐项保存（`applyAll=true` 默认连续推进；每步以工作副本 `scope=working` 落库，不污染正式发布列表；单步失败时保留已保存步骤并给出字段级 `issues`） |
+| `ontology_build_plan_submit` / `ontology_build_job_get` | `ontology:build` | 将大型构建计划幂等提交至平台持久后台队列异步执行并查询进度与事件，避免单次 HTTP 超时 |
+| `ontology_build_plan_revise` | `ontology:build` | 修订待执行或失败步骤的 `patch`，不重放已保存步骤 |
+| `ontology_build_plan_verify` | `ontology:build` | 独立回读已保存定义、工程就绪度与能力配置（可选 `readData=true` 抽样核验可读性） |
+| `ontology_build_definition_save` | `ontology:build` | 单步直接创建或更新单个定义，适合增量补充或微调 |
+| `ontology_build_ai_generate` | `ontology:build` | 委托仁谷平台内置构建助手根据自然语言/数据结构描述生成构建计划，传 `autoApply=true` 可直接连续保存 |
+| `builder_datasources_list` / `builder_provision_managed_table` / `builder_function_save` | `ontology:build` | 查看数据源与受控绑定、为对象初始化工作空间隔离托管表、直接保存本地/AI 函数（均支持 `ontologyId`） |
+| `ontology_release_precheck` / `ontology_release_publish` | `ontology:build` | 正式发布前影响与评测门槛检查、发布正式完整快照版本（`scope=formal`） |
+| `ontology_action_execute` / `ontology_action_run_get` | `actions:execute` | 跨工作空间执行能力目录中的动作并查询回执（强制带 `idempotencyKey`，支持 `ontologyId`），新建工作空间后无需重连即可写入业务数据 |
+
+#### 推荐端到端调用链路（亦可通过 `prompts/get` 获取 `create_system_ontology` 模板）
+
+```text
+1) tools/call ontology_workspaces_list {}
+2) tools/call ontology_workspace_create {"code":"erp-oms","name":"ERP 订单本体","domain":"供应链"}
+   -> 返回 {"id": 42, "keyBound": true, ...}
+3) tools/call ontology_build_schema {"ontologyId": 42}
+4) 方式 A（外部 AI 直接建模，推荐）：
+   - tools/call ontology_build_plan_create {"ontologyId": 42, "title": "...", "steps": [
+       {"key":"order","target":"object","patch":{...}},
+       {"key":"order_tbl","target":"read_binding","dependsOn":["order"],"patch":{"objectType":"${order}","managed":true}},
+       {"key":"order_create","target":"action","dependsOn":["order","order_tbl"],"patch":{...}}
+     ]}
+   - tools/call ontology_build_plan_apply {"ontologyId": 42, "planId": "BUILD-...", "applyAll": true}
+   - 若某步失败：按 issues 调用 ontology_build_plan_revise 后再次 apply
+   方式 B（委托平台内置 AI）：
+   - tools/call ontology_build_ai_generate {"ontologyId": 42, "prompt": "...", "autoApply": true}
+5) tools/call ontology_build_plan_verify {"ontologyId": 42, "planId": "BUILD-...", "readData": true}
+6) tools/call capabilities_get {"ontologyId": 42}
+7) （可选归档正式版本）tools/call ontology_release_precheck {"ontologyId": 42}
+   -> 门槛通过后 tools/call ontology_release_publish {"ontologyId": 42, "note": "初始版本"}
+```
+
+> `qa_ask`、`object_query`、`metric_query`、`interface_search`、`condition_evaluate`、`condition_facts`、`ontology_action_execute` 与 `ontology_action_run_get` 同样支持可选 `ontologyId` 参数，外部系统创建并建完专属本体后无需重连即可直接写入并查询验证；后续长期对接该本体时，也可直接将客户端请求头 `X-Ontology-Id` 设为新建工作空间的 `id`（例如 `42`）。可在「开发者集成 → API 密钥 → 维护配置」中查看密钥绑定的工作空间名称并按需收窄。
 
 ---
 
@@ -984,6 +1170,10 @@ Content-Type: application/json
 - 测试连通性：`POST /api/data/v1/ext-systems/{sysId}:test`。
 
 ### 6.2 登记接口目录
+
+连接器操作通过 `POST /api/data/v1/ext-systems/{sysCode}/operations/{opCode}:execute` 调用，提交 `{"inputs":{...}}`。对于 `action` 和 `emit`，调用者需有外部系统管理权限，同一次业务请求使用固定的 `Idempotency-Key`。平台在发送前持久化 `runId`。相同编号和参数返回原回执，替换参数会返回 `409 IDEMPOTENCY_CONFLICT`。
+
+在原本体、身份和数据用途下，用 `GET /api/data/v1/connector-runs/{runId}` 查询状态。若首次响应丢失，用原请求头调用 `GET /api/data/v1/ext-systems/{sysCode}/operations/{opCode}/receipt` 找回编号。状态包括 `running`、`succeeded`、`failed` 和 `unknown`。执行结果未知时，先核实外部记录，再调用 `POST /api/data/v1/connector-runs/{runId}:reconcile`，提交 `outcome`（`succeeded` 或 `failed`）及 `note`。前端「外部系统 → 操作目录 → 在线调试」提供相同的刷新回执和对账入口。
 
 `PUT /api/data/v1/ext-systems/{sysId}/http-endpoints`，带上当前 `version`：
 

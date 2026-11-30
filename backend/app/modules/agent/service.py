@@ -36,6 +36,8 @@ MARKER = "agent-public-v1"
 OWNER_CODE = "AGENT-PUBLIC"
 SESSION_CODE = re.compile(r"P_[A-Za-z0-9_-]{43}")
 PUBLIC_NOTICE = "公共入口仅提供问答，不支持执行动作或规则。"
+PUBLIC_DATA_PURPOSE = "public_qa"
+PUBLIC_MAX_TURNS_PER_SESSION = 30
 
 
 def allowed_ids():
@@ -64,8 +66,12 @@ def published_only(execute_state):
 @asynccontextmanager
 async def public_db(ontology_id):
     require_public(ontology_id)
+    from app.modules.governance.query_guard import request_session
+
     async with get_sessionmaker()() as session, session.begin():
         event.listen(session.sync_session, "do_orm_execute", published_only)
+        ctx = {"session": session, "active": True}
+        token = request_session.set(ctx)
         try:
             await set_ontology_scope(session, ontology_id)
             workspace = await session.scalar(
@@ -78,8 +84,12 @@ async def public_db(ontology_id):
             release = await ReleaseRepo(session).latest()
             if workspace is None or release is None:
                 raise NotFound("公开本体不存在")
+            session.info["data_purpose"] = PUBLIC_DATA_PURPOSE
+            session.info["governance_user"] = await actor(session, ontology_id)
             yield session, workspace, release
         finally:
+            ctx["active"] = False
+            request_session.reset(token)
             event.remove(session.sync_session, "do_orm_execute", published_only)
 
 
@@ -213,10 +223,20 @@ async def session_out(session, row, user):
 
 
 async def ask(session, ontology_id, row, body: AskIn):
+    if len(getattr(row, "turns", ()) or ()) >= PUBLIC_MAX_TURNS_PER_SESSION:
+        raise AppError(
+            f"单次公开会话最多支持 {PUBLIC_MAX_TURNS_PER_SESSION} 轮问答，请新建会话继续",
+            code="RATE_LIMITED",
+            status_code=429,
+            details={"maxTurns": PUBLIC_MAX_TURNS_PER_SESSION},
+        )
     from app.modules.admin.model_settings import load_model_runtime
     from app.modules.qa.chain import open_qa_conn
 
     user = await actor(session, ontology_id)
+    if isinstance(getattr(session, "info", None), dict):
+        session.info.setdefault("data_purpose", PUBLIC_DATA_PURPOSE)
+        session.info["governance_user"] = user
     llm = get_llm(await load_model_runtime(session, "qa"))
     try:
         async with open_qa_conn(ontology_id) as connection:

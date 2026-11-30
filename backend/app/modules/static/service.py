@@ -199,10 +199,11 @@ class StaticService:
         await self._check_ver()
         o = await self.repo.object_type(oid)
         d = shapes.object_link_obj(o)
+        cutoff = getattr(o, "data_cutoff", None)
         d.update(
             status=o.status.value,
             meta=shapes.object_meta(o),
-            brief={**shapes.object_brief(o), **({"cutoff": display_time(o.data_cutoff)} if o.data_cutoff else {})},
+            brief={**shapes.object_brief(o), **({"cutoff": display_time(cutoff)} if cutoff else {})},
             db=shapes.db_of(o.datasource_name),
         )
         d["props"] = [shapes.prop(p) for p in o.properties]

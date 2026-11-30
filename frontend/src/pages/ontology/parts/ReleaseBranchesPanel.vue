@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import DefinitionValueEditor from '@/components/DefinitionValueEditor.vue';
 import DeliveryError from '@/components/DeliveryError.vue';
+import ReleaseGatePanel from './ReleaseGatePanel.vue';
 import { validationDetails } from '@/api/deliveryErrors';
 import { apiClient, currentApiContext, isApiError } from '@/api/http';
+import type { BranchReleaseReview } from '@/api/static';
 import { useReadonly } from '@/composables/useReadonly';
 import { usePreviewStore } from '@/stores/preview';
 
@@ -43,6 +46,7 @@ interface Comparison {
 }
 
 const api = apiClient('static');
+const route = useRoute();
 const preview = usePreviewStore();
 const useReadonlyState = useReadonly();
 const readonly = computed(() => useReadonlyState.readonly.value || preview.level('releases') !== 'manage');
@@ -65,10 +69,13 @@ const selected = ref<string[]>([]);
 const branch = ref<Branch>();
 const branchKey = ref('');
 const draft = ref<Record<string, unknown>>();
-const compare = ref<Comparison>();
-const choices = ref<Record<string, Record<string, string>>>({});
+const compare = ref<Comparison & { choices: BranchReleaseReview['choices'] }>();
+const choices = ref<BranchReleaseReview['choices']>({});
+const mergeGate = ref<InstanceType<typeof ReleaseGatePanel> | null>(null);
 function setChoice(key: string, field: string, value: unknown) {
-  choices.value[key] = { ...choices.value[key], [field]: String(value) };
+  if (value === 'ours' || value === 'theirs') {
+    choices.value[key] = { ...choices.value[key], [field]: value };
+  }
 }
 let epoch = 0;
 
@@ -94,6 +101,13 @@ const scope = () => {
   return `${c.ontologyId}|${c.demoAs}|${c.ver}|${c.previewAs}`;
 };
 const copy = <T,>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
+const savedDraft = computed(() => branch.value?.changes[branchKey.value] || branch.value?.base[branchKey.value]?.draft);
+const draftDirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(savedDraft.value));
+const gateReview = computed<BranchReleaseReview | undefined>(() => {
+  const current = branch.value, reviewed = compare.value;
+  if (readonly.value || current?.state !== 'open' || !reviewed || reviewed.conflicts.length || draftDirty.value) return;
+  return { branchId: current.id, lockVersion: current.lockVersion, choices: reviewed.choices, reviewDigest: reviewed.reviewDigest };
+});
 
 function clearError() {
   error.value = '';
@@ -160,6 +174,7 @@ watch(
     page.value = 1;
     createOpen.value = false;
     branch.value = undefined;
+    compare.value = undefined;
     selected.value = [];
     void load();
   },
@@ -183,6 +198,16 @@ function chooseBranch(item: Branch) {
   compare.value = undefined;
   choices.value = {};
 }
+watch([scope,()=>route.query.gateBranch],async([,id],_,invalidate)=>{
+  if(typeof id!=='string' || !api.isReal())return;
+  const controller=new AbortController();invalidate(()=>controller.abort());
+  try{
+    const item=await api.get<Branch>('/delivery/branches/'+encodeURIComponent(id),{signal:controller.signal});
+    if(controller.signal.aborted)return;
+    chooseBranch(item);
+    if(item.state==='open' && !readonly.value)await compareBranch();
+  }catch(e){if(!controller.signal.aborted)showError(e);}
+},{immediate:true});
 watch(branchKey, () => {
   draft.value = branch.value
     ? copy(branch.value.changes[branchKey.value] || branch.value.base[branchKey.value]?.draft)
@@ -208,94 +233,142 @@ async function createBranch() {
   });
 }
 async function saveBranch() {
-  if (!branch.value) return;
-  const current = branch.value;
+  if (!branch.value || readonly.value || !draftDirty.value) return;
+  const current = branch.value, key = scope(), target = branchKey.value;
   await run(async () => {
-    branch.value = await api.put(`/delivery/branches/${current.id}`, {
+    const saved = await api.put<Branch>(`/delivery/branches/${current.id}`, {
       lockVersion: current.lockVersion,
-      key: branchKey.value,
+      key: target,
       patch: draft.value,
     });
+    if (key !== scope() || branch.value !== current) return;
+    branch.value = saved;
+    draft.value = copy(savedDraft.value);
     compare.value = undefined;
     await load();
     message.success('已保存到分支');
   });
 }
 async function compareBranch() {
-  if (!branch.value) return;
-  const current = branch.value;
+  if (!branch.value || readonly.value || draftDirty.value) return;
+  const current = branch.value, key = scope(), reviewedChoices = copy(choices.value);
+  compare.value = undefined;
   await run(async () => {
-    compare.value = await api.post(`/delivery/branches/${current.id}/compare`, {
+    const result = await api.post<Comparison>(`/delivery/branches/${current.id}/compare`, {
       lockVersion: current.lockVersion,
-      choices: choices.value,
+      choices: reviewedChoices,
     });
+    if (key === scope() && branch.value === current) compare.value = { ...result, choices: reviewedChoices };
   });
 }
 async function mergeBranch() {
-  if (!branch.value || !compare.value) return;
-  const current = branch.value;
-  const reviewed = compare.value;
+  const reviewed = gateReview.value;
+  if (!reviewed || !mergeGate.value?.canProceed) return;
+  const key = scope();
   await run(async () => {
-    branch.value = await api.post(`/delivery/branches/${current.id}/merge`, {
-      lockVersion: current.lockVersion,
-      choices: choices.value,
-      reviewDigest: reviewed.reviewDigest,
-    });
+    const { branchId, ...body } = reviewed;
+    let merged: Branch;
+    try {
+      merged = await api.post<Branch>(`/delivery/branches/${branchId}/merge`, body);
+    } catch (e) {
+      if (key === scope() && isApiError(e) && e.status === 409) void mergeGate.value?.refresh();
+      throw e;
+    }
+    if (key !== scope() || branch.value?.id !== branchId) return;
+    branch.value = merged;
     compare.value = undefined;
     await load();
     message.success('已合并到当前本体');
   });
 }
+async function deleteBranch(item: Branch) {
+  if (readonly.value || item.state === 'merged') return;
+  const key = scope();
+  await run(async () => {
+    await api.delete(`/delivery/branches/${item.id}`, {
+      query: { lockVersion: item.lockVersion },
+    });
+    if (key !== scope()) return;
+    if (branch.value?.id === item.id) {
+      branch.value = undefined;
+      compare.value = undefined;
+    }
+    await load();
+    message.success(`已删除分支「${item.name}」`);
+  });
+}
+
+const canCreate = computed(() => !readonly.value && api.isReal());
+const columns = [
+  { title: '分支名称', dataIndex: 'name', key: 'name', ellipsis: true },
+  { title: '状态', key: 'state', width: 140 },
+  { title: '操作', key: 'open', width: 160 },
+];
+defineExpose({ loading, canCreate, load, openCreate });
 </script>
 
 <template>
-  <div v-if="!branch" class="rb-panel">
-    <div class="rb-toolbar">
-      <div class="rb-title-wrap">
-        <span class="t-16 fw-600 c-1">定义分支</span>
-        <span class="t-12 c-3">分支修改独立保存，合并前对比基线、分支与当前主线。</span>
-      </div>
-      <div class="rb-tools">
-        <a-button :loading="loading" @click="load">刷新</a-button>
-        <a-button type="primary" :disabled="readonly || !api.isReal()" @click="openCreate">创建分支</a-button>
-      </div>
-    </div>
-
+  <div class="rb-panel">
     <a-alert v-if="mockNotice" type="info" show-icon :message="mockNotice" class="rb-alert" />
     <DeliveryError v-else-if="!createOpen && !branch && error" :message="error" :details="errorDetails" class="rb-alert" @close="clearError" />
 
     <div class="rb-table paged-scroll">
       <a-table
         row-key="id"
-        size="middle"
+        size="small"
+        table-layout="fixed"
         :data-source="branches"
         :loading="loading"
         :pagination="false"
-        :columns="[
-          { title: '分支名称', dataIndex: 'name', key: 'name' },
-          { title: '状态', key: 'state', width: 140 },
-          { title: '操作', key: 'open', width: 140 },
-        ]"
+        :columns="columns"
         :locale="{ emptyText: mockNotice ? '前端演示模式下暂无远程分支数据' : '暂无定义分支' }"
       >
         <template #bodyCell="{ column, record }">
-          <a-tag v-if="column.key === 'state'" :color="record.state === 'merged' ? 'green' : 'blue'">
-            {{ record.state === 'merged' ? '已合并' : '编辑中' }}
-          </a-tag>
-          <button v-else-if="column.key === 'open'" type="button" class="ui-text-btn" @click="chooseBranch(record)">
-            打开分支
-          </button>
+          <span v-if="column.key === 'name'" class="rb-name" :title="record.name">{{ record.name }}</span>
+          <a-badge
+            v-else-if="column.key === 'state'"
+            :status="record.state === 'merged' ? 'success' : 'processing'"
+            :text="record.state === 'merged' ? '已合并' : '编辑中'"
+          />
+          <a-space v-else-if="column.key === 'open'" :size="12">
+            <a-button
+              type="link"
+              size="small"
+              class="rb-action-btn"
+              @click="chooseBranch(record)"
+            >
+              打开分支
+            </a-button>
+            <a-popconfirm
+              v-if="!readonly && record.state !== 'merged'"
+              title="确认删除该未合并分支？分支内未合并修改将丢失。"
+              ok-text="确认删除"
+              cancel-text="取消"
+              @confirm="deleteBranch(record)"
+            >
+              <a-button
+                type="link"
+                danger
+                size="small"
+                class="rb-action-btn"
+                :disabled="busy"
+              >
+                删除
+              </a-button>
+            </a-popconfirm>
+          </a-space>
         </template>
       </a-table>
     </div>
 
-    <div class="rb-footer">
+    <footer class="rb-footer">
       <AppPagination v-model:page="page" v-model:size="size" :total="total" :empty="false" unit="个分支" />
-    </div>
+    </footer>
   </div>
 
   <a-modal
     :open="createOpen"
+    centered
     title="创建定义分支"
     :width="'min(540px, 94vw)'"
     :body-style="{ maxHeight: '72vh', overflowY: 'auto' }"
@@ -327,18 +400,20 @@ async function mergeBranch() {
     </a-form>
   </a-modal>
 
-  <SubPage
-    v-if="branch"
+  <FormModal
+    :open="!!branch"
+    size="wide"
     :readonly="true"
+    :saving="busy"
     :title="branch ? `定义分支 · ${branch.name}` : '定义分支'"
-    back-label="定义分支"
-    @back="!busy && (branch = undefined)"
+    @cancel="!busy && (branch = undefined)"
   >
-    <div class="rb-sub-wrap">
+    <div class="rb-modal-wrap">
       <DeliveryError v-if="error" :message="error" :details="errorDetails" class="rb-mb" @close="clearError" />
       <div v-if="branch" class="rb-layout">
       <a-select
         v-model:value="branchKey"
+        :disabled="busy"
         :options="Object.keys(branch.base).map((key) => ({ value: key, label: key }))"
       />
       <a-alert v-if="branch.state === 'merged'" message="分支已合并" type="success" show-icon />
@@ -348,16 +423,17 @@ async function mergeBranch() {
         :disabled="readonly || branch.state === 'merged' || busy"
       />
       <a-space v-if="branch.state !== 'merged'">
-        <a-button :disabled="readonly || busy" @click="saveBranch">保存分支修改</a-button>
-        <a-button :disabled="readonly || busy" @click="compareBranch">比较主线</a-button>
+        <a-button :disabled="readonly || busy || !draftDirty" @click="saveBranch">保存分支修改</a-button>
+        <a-button :disabled="readonly || busy || draftDirty" @click="compareBranch">比较主线</a-button>
         <a-button
           type="primary"
-          :disabled="readonly || busy || !compare || compare.conflicts.length > 0"
+          :disabled="busy || !gateReview || !mergeGate?.canProceed"
           @click="mergeBranch"
         >
           合并到主线
         </a-button>
       </a-space>
+      <ReleaseGatePanel v-if="gateReview" :key="gateReview.reviewDigest" ref="mergeGate" :branch="gateReview" :disabled="busy" />
       <template v-if="compare">
         <div class="t-16 fw-600 c-1">合并差异</div>
         <template v-for="(change, key) in compare.changes" :key="String(key)">
@@ -390,6 +466,7 @@ async function mergeBranch() {
           </div>
           <a-select
             :value="choices[conflict.key]?.[conflict.field]"
+            :disabled="readonly || busy"
             placeholder="选择保留哪一方"
             :options="[
               { value: 'ours', label: '保留分支修改' },
@@ -398,29 +475,40 @@ async function mergeBranch() {
             @change="setChoice(conflict.key, conflict.field, $event)"
           />
         </div>
-        <a-button v-if="compare.conflicts.length" @click="compareBranch">应用冲突选择并重新比较</a-button>
+        <a-button v-if="compare.conflicts.length" :disabled="readonly || busy" @click="compareBranch">应用冲突选择并重新比较</a-button>
       </template>
     </div>
     </div>
-  </SubPage>
+  </FormModal>
 </template>
 
 <style scoped>
 .rb-panel { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.rb-toolbar { flex: none; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: var(--border); flex-wrap: wrap; }
-.rb-title-wrap { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.rb-tools { display: flex; align-items: center; gap: 10px; }
-.rb-alert { flex: none; margin: 14px 20px 0; }
-.rb-table { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 0 20px; }
-.rb-footer { flex: none; padding: 10px 20px; border-top: var(--border); }
+.rb-alert { flex: none; margin: 12px 24px 0; }
+.rb-table { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.rb-table :deep(.ant-table-thead > tr > th) { padding: 10px 16px; }
+.rb-table :deep(.ant-table-tbody > tr > td) { padding: 11px 16px; font-size: var(--font-body); }
+.rb-table :deep(.ant-table-thead > tr > th:first-child),
+.rb-table :deep(.ant-table-tbody > tr > td:first-child) { padding-left: 24px; }
+.rb-table :deep(.ant-table-thead > tr > th:last-child),
+.rb-table :deep(.ant-table-tbody > tr > td:last-child) { padding-right: 24px; }
+.rb-name { color: var(--text-1); font-weight: 500; }
+.rb-action-btn { padding: 0; height: auto; font-size: var(--font-body); line-height: inherit; }
+.rb-footer { flex: none; padding: 6px 24px; border-top: 1px solid var(--divider-subtle); }
 .rb-mb { margin-bottom: 12px; }
+.rb-modal-wrap { padding: 4px 2px 12px; display: flex; flex-direction: column; gap: 12px; }
 .rb-layout { display: grid; gap: 16px; min-width: 0; }
-.rb-diff-card { border: var(--border); border-radius: var(--radius); padding: 14px; display: grid; gap: 10px; }
+.rb-diff-card { border: 1px solid var(--divider-subtle); border-radius: var(--radius); padding: 14px; display: grid; gap: 10px; background: var(--surface-subtle); }
 .rb-conflict-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .rb-diff-label { margin-bottom: 6px; }
-.rb-diff-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr); gap: 12px; border-top: var(--border); padding-top: 12px; }
-.rb-sub-wrap { padding: var(--detail-body-padding); }
+.rb-diff-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr); gap: 12px; border-top: 1px solid var(--divider-subtle); padding-top: 12px; }
 @media (max-width: 900px) {
+  .rb-alert { margin: 12px 16px 0; }
+  .rb-table :deep(.ant-table-thead > tr > th:first-child),
+  .rb-table :deep(.ant-table-tbody > tr > td:first-child) { padding-left: 16px; }
+  .rb-table :deep(.ant-table-thead > tr > th:last-child),
+  .rb-table :deep(.ant-table-tbody > tr > td:last-child) { padding-right: 16px; }
+  .rb-footer { padding: 6px 16px; }
   .rb-conflict-values, .rb-diff-row { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

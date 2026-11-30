@@ -6,7 +6,7 @@ import pytest
 
 from app.core.errors import AppError
 from app.modules.office.service import operation_effect, operation_satisfied
-from app.modules.qa.goal_world import after_receipt, summarize, verification_reads
+from app.modules.qa.goal_world import after_receipt, summarize
 
 
 def test_unknown_observation_never_becomes_false_and_changes_preserve_evidence_truth():
@@ -34,12 +34,6 @@ def test_reordered_or_replaced_conditions_never_compare_unrelated_facts():
         criteria={"kind": "all", "children": [second, first]},
     )
     assert len(combined["changes"]) == 1 and combined["changes"][0]["path"] == "root.1"
-
-
-def test_write_budget_keeps_observation_and_final_acceptance_reads():
-    condition = {"kind": "metric", "metric": "m", "version": "v1", "expected": 0}
-    config = {"acceptance": {"kind": "all", "children": [condition, condition]}}
-    assert verification_reads(config, [condition, condition]) == 6
 
 
 def test_sampling_wait_does_not_hide_a_state_that_requires_intervention():
@@ -95,4 +89,6 @@ def test_old_mirror_cannot_prove_a_completed_action_effect():
         ],
     }
     receipt = {"resources": [{"receipt": {"finishedAt": "2026-11-14T02:00:00+00:00"}}]}
-    assert after_receipt(observation, receipt)["status"] == "unverifiable"
+    adjusted = after_receipt(observation, receipt)
+    assert adjusted["status"] == "unverifiable"
+    assert adjusted["receiptFreshnessPending"] is True

@@ -1,8 +1,9 @@
 """Read-task HTTP permissions and real PostgreSQL checkpoints/leases/budget; no actions or external IO."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -20,7 +21,7 @@ from app.core.errors import AppError, Conflict, Forbidden, IdempotencyConflict, 
 from app.db.session import get_session
 from app.modules.admin.models import SysUser, UserStatus
 from app.modules.ontology.models import OntologyWorkspace
-from app.modules.qa import task_checks, task_router, task_worker
+from app.modules.qa import goal_read_window as quota, task_checks, task_router, task_worker
 from app.modules.qa import task_service as service
 from app.modules.qa.task_models import QaTask, QaTaskStep
 from tests.function_access_support import grant_fixture_roles
@@ -28,6 +29,54 @@ from tests.helpers.workspace import TEST_DB
 
 URL = "/api/qa/v1/tasks"
 OWNER = {"X-Demo-As": "U010001", "X-Ontology-Id": "1"}
+
+
+@pytest.mark.asyncio
+async def test_goal_window_refills_without_resetting_cumulative_reads(monkeypatch):
+    stamp = datetime(2026, 11, 23, tzinfo=UTC)
+    expires = stamp + timedelta(minutes=5)
+    row = SimpleNamespace(task_type="goal-agent-v1", state="running", lease_token="lease", lease_until=expires,
+                          expires_at=expires, reads_used=512, operation_windows={},
+                          context={"goalRuntime": {"deadline": expires.isoformat()}})
+    session = SimpleNamespace(scalar=AsyncMock(return_value=row), commit=AsyncMock())
+
+    @asynccontextmanager
+    async def sessions(*args, **kwargs):
+        yield session
+
+    monkeypatch.setattr(service, "sessions", sessions)
+    monkeypatch.setattr(service, "now", lambda: stamp)
+    monkeypatch.setattr(quota, "get_settings", lambda: SimpleNamespace(goal_read_limit=1))
+    monkeypatch.setattr(service, "actor", AsyncMock())
+    monkeypatch.setattr(service, "current_contract", AsyncMock())
+    stop = AsyncMock()
+    monkeypatch.setattr(service, "stop", stop)
+
+    await service.reserve_read("task", 1, "lease")
+    assert row.reads_used == 513
+    with pytest.raises(quota.GoalWindowFull) as error:
+        await service.reserve_read("task", 1, "lease")
+    assert error.value.retry_at == stamp + timedelta(seconds=61)
+    stamp = error.value.retry_at
+    await service.reserve_read("task", 1, "lease")
+    assert row.reads_used == 514 and quota.usage(row, stamp).used == 1
+    stop.assert_not_awaited()
+
+
+def test_rate_deferral_preserves_the_original_checkpoint_and_deadline(monkeypatch):
+    stamp = datetime(2026, 11, 23, tzinfo=UTC)
+    deadline = stamp + timedelta(seconds=45)
+    monkeypatch.setattr(service, "now", lambda: stamp)
+    row = SimpleNamespace(state="running", lease_token="lease", lease_until=deadline, expires_at=deadline,
+                          context={"goalRuntime": {"phase": "observing", "deadline": deadline.isoformat()}})
+    step = SimpleNamespace(state="running", attempts=2, params={"sourceStep": "r1s001"}, result={"runId": "original"})
+
+    service.defer_goal_operation(row, step, quota.GoalWindowFull("read", stamp + timedelta(seconds=61), 2))
+
+    assert row.state == "waiting_action" and row.next_wake_at == deadline and row.lease_token is None
+    assert row.context["goalRuntime"]["rateWait"]["phase"] == "observing"
+    assert step.state == "pending" and step.attempts == 1
+    assert step.params == {"sourceStep": "r1s001"} and step.result == {"runId": "original"}
 
 
 def inspector(version):

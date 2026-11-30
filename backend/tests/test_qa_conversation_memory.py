@@ -55,6 +55,23 @@ def test_lazy_compaction_keeps_tail_and_never_serializes_internal_turns():
     assert memory.prepare(short, release, 8, 4, runtime=None) is None
 
 
+@pytest.mark.asyncio
+async def test_interactive_model_receives_only_public_memory(caplog):
+    from app.modules.qa import answer_entry
+    from app.modules.qa.llm import FakeLLM
+
+    conversation, release = fixture(40)
+    ctx = prepare(conversation, release)
+    llm = FakeLLM(json.dumps({"kind": "answer", "basis": "context", "text": "好的"}))
+    caplog.set_level("INFO", logger="app.qa.timing")
+    await answer_entry.answer(NS(info={"ontology_id": 8}), None, llm, NS(ontology_id=8, func={}),
+                              "你好", memory_context=ctx)
+    payload = json.loads(llm.prompts[0][1]["content"])
+    assert payload["memory"] == json.loads(memory.prompt_lines(ctx)[0])
+    assert any("qa_total " in record.getMessage() and "modelCount=1 " in record.getMessage()
+               for record in caplog.records)
+
+
 def test_checkpoint_survives_jsonb_key_reordering_and_does_not_rewrite_originals():
     conversation, release = fixture()
     original = [turn.question for turn in conversation.turns]

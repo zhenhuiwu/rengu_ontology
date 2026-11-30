@@ -8,7 +8,7 @@ import { useConfirmStore } from '@/stores/confirm';
 
 const props = defineProps<{ readonly: boolean; reason: string }>();
 const emit = defineEmits<{ dirty: [value: boolean] }>();
-type ModelDraft = ModelSettingsData & { changeKey: boolean; apiKey: string };
+type ModelDraft = Omit<ModelSettingsData, 'fastModel' | 'embeddingModel'> & { fastModel: string; embeddingModel: string; changeKey: boolean; apiKey: string };
 const items = ref<ModelDraft[]>([]);
 const saved = ref<ModelSettingsData[]>([]);
 const selected = ref<ModelSettingsData['usage']>('qa');
@@ -24,7 +24,17 @@ const confirm = useConfirmStore();
 let sequence = 0, connectionSequence = 0;
 const editable = computed(() => canManage.value && !props.readonly && !loading.value && !saving.value);
 const disabledReason = computed(() => props.reason || (!canManage.value ? '没有系统配置管理权限' : ''));
-const fields = (row: ModelSettingsData) => ({ provider: row.provider ?? 'openai', model: row.model, baseUrl: row.baseUrl, timeoutSec: row.timeoutSec, enabled: row.enabled, authMode: row.authMode, lockVersion: row.lockVersion });
+const fields = (row: ModelSettingsData) => ({
+  provider: row.provider ?? 'openai',
+  model: row.model,
+  fastModel: row.fastModel?.trim() || null,
+  embeddingModel: row.usage === 'qa' ? (row.embeddingModel?.trim() || null) : null,
+  baseUrl: row.baseUrl,
+  timeoutSec: row.timeoutSec,
+  enabled: row.enabled,
+  authMode: row.authMode,
+  lockVersion: row.lockVersion,
+});
 const signature = (row: ModelDraft) => JSON.stringify({ ...fields(row), changeKey: row.changeKey, apiKey: row.apiKey });
 const connectionSignature = (row: ModelDraft) => JSON.stringify({ provider: row.provider, baseUrl: row.baseUrl, authMode: row.authMode, changeKey: row.changeKey, apiKey: row.apiKey, timeoutSec: row.timeoutSec });
 const payload = (row: ModelDraft) => ({ ...fields(row), ...(row.authMode === 'key' && row.changeKey ? { apiKey: row.apiKey } : {}) });
@@ -71,8 +81,8 @@ async function load() {
     const data = await loadModelSettings();
     if (seq !== sequence || user !== identity()) return;
     emptyKey();
-    saved.value = data.items.map(row => ({ ...row, provider: row.provider ?? 'openai' }));
-    items.value = saved.value.map(row => ({ ...row, changeKey: false, apiKey: '' }));
+    saved.value = data.items.map(row => ({ ...row, provider: row.provider ?? 'openai', fastModel: row.fastModel ?? '', embeddingModel: row.embeddingModel ?? '' }));
+    items.value = saved.value.map(row => ({ ...row, fastModel: row.fastModel ?? '', embeddingModel: row.embeddingModel ?? '', changeKey: false, apiKey: '' }));
     canManage.value = data.canManage;
   } catch (e) { if (seq === sequence && user === identity()) error.value = `模型配置加载失败：${errText(e)}`; }
   finally { if (seq === sequence) loading.value = false; }
@@ -87,6 +97,10 @@ async function reload() {
 }
 function validation(row: ModelDraft, requireModel = true): string {
   if ((requireModel || row.model) && !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(row.model)) return '请输入有效模型名';
+  const fast = row.fastModel?.trim() ?? '';
+  if (fast && !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(fast)) return '请输入有效快速模型名';
+  const embed = row.usage === 'qa' ? (row.embeddingModel?.trim() ?? '') : '';
+  if (embed && !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(embed)) return '请输入有效向量模型名';
   try {
     const url = new URL(row.baseUrl);
     if (!['http:', 'https:'].includes(url.protocol) || row.baseUrl.includes('\\') || /[\s\x00-\x1f]/.test(row.baseUrl)) return '请输入有效的 HTTP(S) Base URL';
@@ -117,10 +131,10 @@ async function testConnection(row: ModelDraft) {
 async function save(row: ModelDraft) {
   if (!editable.value || !dirtyRow(row)) return;
   const invalid = validation(row);
-  if (invalid) { section.value = invalid.startsWith('请输入有效模型名') || invalid.startsWith('超时') ? 'runtime' : 'connection'; message.error(invalid); return; }
+  if (invalid) { section.value = invalid.startsWith('请输入有效模型名') || invalid.startsWith('请输入有效快速模型名') || invalid.startsWith('请输入有效向量模型名') || invalid.startsWith('超时') ? 'runtime' : 'connection'; message.error(invalid); return; }
   const seq = sequence, scope = context(), snapshot = signature(row), body = payload(row);
   const ok = await confirm.ask({ title: '保存模型配置', target: row.label, okText: '保存',
-    fields: [{ label: '服务', value: row.provider === 'ollama' ? 'Ollama' : 'OpenAI 兼容服务' }, { label: '地址', value: row.baseUrl }, { label: '模型', value: row.model }, { label: '状态', value: row.enabled ? '启用' : '停用' }, { label: '认证', value: row.authMode === 'none' ? '无鉴权' : row.changeKey ? '更换密钥，保存后不可查看' : '保留当前密钥' }],
+    fields: [{ label: '服务', value: row.provider === 'ollama' ? 'Ollama' : 'OpenAI 兼容服务' }, { label: '地址', value: row.baseUrl }, { label: '模型', value: row.model }, ...(body.fastModel ? [{ label: '快速模型', value: body.fastModel }] : []), ...(body.embeddingModel ? [{ label: '向量模型', value: body.embeddingModel }] : []), { label: '状态', value: row.enabled ? '启用' : '停用' }, { label: '认证', value: row.authMode === 'none' ? '无鉴权' : row.changeKey ? '更换密钥，保存后不可查看' : '保留当前密钥' }],
     impact: '配置对之后新发起的调用生效，并记入审计；本次保存不会调用模型。' });
   if (!ok || !editable.value) return;
   if (seq !== sequence || scope !== context() || !items.value.includes(row) || snapshot !== signature(row)) { message.info('配置已变化，请重新确认后保存'); return; }
@@ -128,7 +142,7 @@ async function save(row: ModelDraft) {
   try {
     const data = await saveModelSettings(row.usage, body);
     if (seq !== sequence || scope !== context() || !items.value.includes(row)) return;
-    const value = { ...data, provider: data.provider ?? 'openai' as const };
+    const value = { ...data, provider: data.provider ?? 'openai' as const, fastModel: data.fastModel ?? '', embeddingModel: data.embeddingModel ?? '' };
     saved.value = saved.value.map(x => x.usage === row.usage ? value : x);
     Object.assign(row, value, { changeKey: false, apiKey: '' });
     message.success('模型配置已保存');
@@ -144,7 +158,8 @@ async function discard(row: ModelDraft) {
   if (!editable.value || !dirtyRow(row)) return;
   const seq = sequence, scope = context(), snapshot = signature(row);
   if (!(await confirmDiscard()) || seq !== sequence || scope !== context() || snapshot !== signature(row) || !items.value.includes(row)) return;
-  Object.assign(row, saved.value.find((x) => x.usage === row.usage), { changeKey: false, apiKey: '' });
+  const original = saved.value.find((x) => x.usage === row.usage);
+  if (original) Object.assign(row, original, { fastModel: original.fastModel ?? '', embeddingModel: original.embeddingModel ?? '', changeKey: false, apiKey: '' });
 }
 </script>
 
@@ -189,7 +204,7 @@ async function discard(row: ModelDraft) {
               </a-form-item>
               <div class="model-test-actions"><a-button :loading="testing === active.usage" :disabled="!editable || !!testing" @click="testConnection(active)">检测连接</a-button></div>
               <div v-if="activeConnection" class="model-connection" :class="{ failed: !activeConnection.ok }" :role="activeConnection.ok ? 'status' : 'alert'">
-                <template v-if="activeConnection.ok">连接成功，发现 {{ activeConnection.modelOptions.length }} 个模型<span v-if="active.model && !activeConnection.modelOptions.some(option => option.value === active.model)" class="model-connection-note">请核对当前模型名称是否受该服务支持。</span></template>
+                <template v-if="activeConnection.ok">连接成功，发现 {{ activeConnection.modelOptions.length }} 个模型<span v-if="active.model && !activeConnection.modelOptions.some(option => option.value === active.model)" class="model-connection-note">请核对当前模型名称是否受该服务支持。</span><span v-if="active.fastModel?.trim() && !activeConnection.modelOptions.some(option => option.value === active.fastModel.trim())" class="model-connection-note">请核对快速模型名称是否受该服务支持。</span><span v-if="active.usage === 'qa' && active.embeddingModel?.trim() && !activeConnection.modelOptions.some(option => option.value === active.embeddingModel.trim())" class="model-connection-note">请核对向量模型名称是否受该服务支持。</span></template>
                 <template v-else>{{ activeConnection.error || '连接失败，请检查服务地址与认证配置' }}</template>
               </div>
             </div>
@@ -199,6 +214,12 @@ async function discard(row: ModelDraft) {
             <div class="model-fields">
               <a-form-item label="模型名称" required>
                 <a-auto-complete v-model:value="active.model" :options="connections[active.usage]?.modelOptions ?? []" :filter-option="filterModel" :show-action="['focus']" class="model-full"><a-input :maxlength="128" autocomplete="off" placeholder="输入模型名称，或检测连接后选择" class="num" /></a-auto-complete>
+              </a-form-item>
+              <a-form-item label="快速模型">
+                <a-auto-complete v-model:value="active.fastModel" :options="connections[active.usage]?.modelOptions ?? []" :filter-option="filterModel" :show-action="['focus']" class="model-full"><a-input :maxlength="128" autocomplete="off" placeholder="可选，用于快速总结与润色（留空同主模型）" class="num" /></a-auto-complete>
+              </a-form-item>
+              <a-form-item v-if="active.usage === 'qa'" label="向量模型">
+                <a-auto-complete v-model:value="active.embeddingModel" :options="connections[active.usage]?.modelOptions ?? []" :filter-option="filterModel" :show-action="['focus']" class="model-full"><a-input :maxlength="128" autocomplete="off" placeholder="可选，用于同义词与认证问答语义检索（留空用离线词向量）" class="num" /></a-auto-complete>
               </a-form-item>
               <a-form-item label="请求超时"><a-input-number v-model:value="active.timeoutSec" :min="5" :max="300" addon-after="秒" /></a-form-item>
               <a-form-item label="启用此用途"><span class="switch-field"><a-switch v-model:checked="active.enabled" /><span>{{ active.enabled ? '已启用' : '已停用' }}</span></span></a-form-item>
@@ -224,7 +245,7 @@ async function discard(row: ModelDraft) {
 .model-purpose-tabs :deep(.ant-tabs-nav::before) { border-bottom: 0; }
 .model-purpose-tabs :deep(.ant-tabs-content-holder) { display: none; }
 .model-sub-pills { display: inline-flex; align-items: center; gap: 4px; }
-.model-sub-pill { height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-2); font: inherit; font-size: var(--font-caption); cursor: pointer; }
+.model-sub-pill { height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-2); font: inherit; font-size: var(--font-caption); cursor: pointer; }
 .model-sub-pill:hover { color: var(--text-1); background: var(--surface-subtle); }
 .model-sub-pill.on { color: var(--brand-chip-text, var(--brand)); background: var(--brand-bg); border-color: color-mix(in srgb, var(--brand) 30%, transparent); font-weight: 500; }
 .models-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--detail-body-padding); }

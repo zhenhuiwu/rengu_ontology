@@ -1,5 +1,6 @@
 """Delivery always applies validated definition writers, never restores raw ORM snapshots."""
 
+from contextlib import asynccontextmanager, nullcontext
 from copy import deepcopy
 from uuid import uuid4
 
@@ -10,14 +11,41 @@ from app.core.errors import AppError, NotFound, VersionConflict
 from app.db.dialects import get_adapter
 from app.modules.auto_ontology.assistant_contracts import PAGES, clean_draft, clean_json
 from app.modules.auto_ontology.definition_edit import apply_definition_draft, load_definition_draft
-from app.modules.delivery.contracts import dependency_pins, digest, merge_fields, ordered, portable, references, remap, rename_function_source
+from app.modules.delivery.contracts import dependency_pins, digest, manifest_digest, merge_fields, ordered, portable, references, remap, rename_function_source
 from app.modules.delivery.models import DefinitionBranch, PackageInstall
+from app.modules.delivery import application_assets as apps
+
+
+def package_page(target):
+    return apps.PAGES[target] if target in apps.ADAPTERS else PAGES[target]
+
+
+def mapped_target_id(node, option, application):
+    if option.get("targetId"):
+        return option["targetId"]
+    if application and option.get("mode", "new") == "new" and node["draft"].get("api"):
+        return node["draft"]["api"]
+    return node["id"]
+
+
+async def package_catalog(session, user):
+    return [*await inventory(session, user), *await apps.inventory(session, user)]
+
+
+async def package_node(session, user, key):
+    target, _, code = key.partition("/")
+    if target in apps.ADAPTERS:
+        check_func(user, package_page(target), "manage")
+        return await apps.ADAPTERS[target].read(session, user, target, code)
+    return await read_node(session, user, key)
 
 
 def access(user, write=False):
+    from app.common.auth import can_author_ontology
+
     check_func(user, "releases", "manage" if write else "view")
-    if write and (user.ontology_role not in {"owner", "editor"} or user.is_service_account or user.ontology_ids is not None):
-        raise AppError("需要当前本体的人工编辑权限", code="FORBIDDEN", status_code=403)
+    if write and not can_author_ontology(user):
+        raise AppError("需要当前本体的编辑权限", code="FORBIDDEN", status_code=403)
 
 
 async def write_locks(session, targets=()):
@@ -25,6 +53,10 @@ async def write_locks(session, targets=()):
     from app.modules.static.publish import PUBLISH_LOCK
 
     adapter = get_adapter(session)
+    # Page pin/refresh takes the card and edit locks before the shared publication lock.
+    for code in sorted({code for target, code in targets if target == "workshop"}):
+        await adapter.xact_lock(session, f"qa.page.cards.{code}")
+        await adapter.xact_lock(session, f"qa.page.edit.{code}")
     await adapter.xact_lock(session, "functions.definition")
     await adapter.xact_lock(session, "dynamic.rule.code")
     await adapter.xact_lock(session, CR_CODE_LOCK)
@@ -130,30 +162,116 @@ async def branch_preview(session, user, row, choices):
 async def merge_branch(session, user, row, choices, review_digest):
     if row.state == "merged":
         return branch_public(row)
+    from app.modules.qa.eval.quality import check_release_quality, definition_snapshot
+    from app.modules.versioning.impact import scan_release_impact
+    from app.modules.versioning.precheck import enforce_impact, enforce_quality
+
+    preview, candidate = await checked_branch(session, user, row, choices, review_digest)
+    if any(change["fields"] for change in preview["changes"].values()):
+        from app.modules.versioning import business_gate
+        business = await business_gate.status(session, user, candidate)
+        business_gate.enforce(business)
+        enforce_quality(await check_release_quality(session, candidate=candidate, required=True))
+        before = await definition_snapshot(session)
+        receipts = await apply_branch(session, user, preview)
+        enforce_impact(await scan_release_impact(session, before, await definition_snapshot(session)))
+        if business["enabled"]:
+            from app.common.audit import audit
+            await audit(session, user, action="release.business-gate.merge", target=row.code,
+                        detail={"runId": business["runId"], "reviewDigest": review_digest})
+    else:
+        receipts = {}
+    row.state, row.receipt = "merged", receipts
+    await session.flush()
+    return branch_public(row)
+
+
+async def checked_branch(session, user, row, choices, review_digest):
+    from app.modules.versioning.repo import ReleaseRepo
+
+    access(user, True)
+    if row.state != "open":
+        raise AppError("分支已合并，请刷新列表", code="BRANCH_NOT_EDITABLE", status_code=409)
+    for key in row.base:
+        check_func(user, PAGES[key.partition('/')[0]], "manage")
     await write_locks(session, [(node["target"], node["id"]) for node in row.base.values()])
     preview = await branch_preview(session, user, row, choices)
     if preview["reviewDigest"] != review_digest:
         raise AppError("主线或分支已变化，请重新比较", code="DELIVERY_REVIEW_STALE", status_code=409)
     if preview["conflicts"]:
         raise AppError("请逐项解决冲突", code="BRANCH_CONFLICT", status_code=409, details={"conflicts": preview["conflicts"]})
+    head = await ReleaseRepo(session).latest()
+    return preview, {"branchId": row.code, "reviewDigest": review_digest, "lockVersion": row.lock_version,
+                     "choices": choices, "headId": head.id if head else 0}
+
+
+async def apply_branch(session, user, preview):
+    from app.modules.auto_ontology.definition_edit import replacement_patch
+
     receipts = {}
     for key, change in preview["changes"].items():
         if not change["fields"]:
             continue
         # Every preceding writer advances the shared release token. Re-read under the publication lock.
         current = await read_node(session, user, key)
-        from app.modules.auto_ontology.definition_edit import replacement_patch
-
         patch = replacement_patch(current["target"], current["draft"], change["draft"])
         receipts[key] = await apply_definition_draft(session, user, current["target"], current["id"], patch, list(patch), current["edit"])
-    row.state, row.receipt = "merged", receipts
-    await session.flush()
-    return branch_public(row)
+    return receipts
+
+
+@asynccontextmanager
+async def staged_branch(session, user, preview, *, at=None):
+    from app.core import clock
+
+    savepoint = await session.begin_nested()
+    try:
+        with clock.frozen(at) if at is not None else nullcontext():
+            await apply_branch(session, user, preview)
+        yield
+    finally:
+        if savepoint.is_active:
+            await savepoint.rollback()
+
+
+async def branch_precheck(session, user, row, body, *, start=False):
+    from app.modules.qa.eval.quality import candidates, check_release_quality, definition_snapshot, gate_row, pending_quality, start_gate_run
+    from app.modules.qa.models import RunStatus
+    from app.modules.versioning.impact import scan_release_impact
+    from app.modules.versioning.precheck import precheck_out
+
+    for key in row.base:
+        check_func(user, PAGES[key.partition('/')[0]], "manage")
+    version(row, body.lock_version)
+    # Poll the queued receipt without waiting on the candidate transaction's publishing lock.
+    if row.state == "open" and body.review_digest:
+        gate = await gate_row(session)
+        if gate and gate.enabled:
+            active = await candidates(session, candidate={"branchId": row.code, "reviewDigest": body.review_digest},
+                                      status=(RunStatus.queued, RunStatus.running), user_id=gate.config.get("userId"))
+            for run in active:
+                context = run.execution_context or {}
+                candidate = context.get("releaseCandidate") or {}
+                if (context.get("userId") == gate.config.get("userId") and candidate.get("choices") == body.choices
+                        and candidate.get("lockVersion") == body.lock_version and not context.get("selectedOnly")):
+                    return precheck_out([], pending_quality(run))
+    row = await get_row(session, user, DefinitionBranch, row.code, True)
+    version(row, body.lock_version)
+    preview, candidate = await checked_branch(session, user, row, body.choices, body.review_digest)
+    if not any(change["fields"] for change in preview["changes"].values()):
+        return precheck_out([], {"enabled": False, "passed": True, "code": "NO_DEFINITION_CHANGES", "message": "没有定义变更"})
+    before = await definition_snapshot(session)
+    async with staged_branch(session, user, preview):
+        impact = await scan_release_impact(session, before, await definition_snapshot(session))
+    quality = await check_release_quality(session, candidate=candidate, required=True)
+    if start and not impact and quality["enabled"] and quality.get("status") not in ("queued", "running"):
+        quality = pending_quality(await start_gate_run(session, user, candidate=candidate))
+    from app.modules.versioning.business_gate import status
+    return precheck_out(impact, quality, await status(session, user, candidate))
 
 
 async def export_package(session, user, name, roots):
     access(user)
-    catalog = await inventory(session, user)
+    catalog = await package_catalog(session, user)
     by_key = {item["key"]: item for item in catalog}
     aliases = {}
     for item in catalog:
@@ -167,17 +285,31 @@ async def export_package(session, user, name, roots):
             continue
         if key not in by_key:
             raise NotFound("交付定义不存在或不可见")
-        raw = await read_node(session, user, key)
-        draft, requirements = portable(raw["target"], raw["draft"])
-        deps = references(raw["target"], draft, aliases) - {key}
+        raw = await package_node(session, user, key)
+        adapter = apps.ADAPTERS.get(raw["target"])
+        draft, requirements = (adapter.portable if adapter else portable)(raw["target"], raw["draft"])
+        deps = references(raw["target"], draft, aliases, application=True) - {key}
         nodes[key] = {"target": raw["target"], "id": raw["id"], "draft": draft,
                       "version": raw["definitionVersion"], "dependsOn": sorted(deps), "requirements": requirements}
         pending.extend(sorted(deps - nodes.keys()))
         if len(nodes) + len(set(pending)) > 100:
             raise AppError("单个依赖包最多100个定义，请拆分交付", code="PACKAGE_TOO_LARGE", status_code=422)
-    manifest = {"format": "rengu.definition-package.v1", "name": name, "roots": roots, "nodes": nodes}
+    application = any(node["target"] in apps.ADAPTERS for node in nodes.values())
+    if application:
+        from app.modules.delivery.object_bindings import source_requirement
+        for node in nodes.values():
+            if node["target"] not in apps.ADAPTERS:
+                node["draft"].pop("owner", None)
+            if node["target"] == "object":
+                node["requirements"] = [await source_requirement(session, user, node)]
+            elif node["target"] == "rule":
+                for part in ("automation", "aiGoal"):
+                    nested = (node["draft"].get("trigger") or {}).get(part)
+                    if isinstance(nested, dict) and "enabled" in nested:
+                        nested["enabled"] = False
+    manifest = {"format": apps.FORMAT if application else "rengu.definition-package.v1", "name": name, "roots": roots, "nodes": nodes}
     for node in nodes.values():
-        for pin in dependency_pins(node["target"], node["draft"]):
+        for pin in dependency_pins(node["target"], node["draft"], application=application):
             candidates = aliases.get((pin["target"], pin["id"]), set())
             if len(candidates) != 1:
                 raise AppError("固定版本依赖不存在或有歧义", code="PACKAGE_PIN_UNAVAILABLE", status_code=422, details=pin)
@@ -185,36 +317,59 @@ async def export_package(session, user, name, roots):
             if dependency is None or str(dependency["version"]).removeprefix("v") != str(pin["version"]).removeprefix("v"):
                 raise AppError("引用了历史固定版本，请先单独迁移该版本后再导出当前定义", code="PACKAGE_PIN_UNAVAILABLE", status_code=422, details=pin)
     ordered(nodes)
-    clean_json(manifest)
-    return {**manifest, "digest": digest(manifest)}
+    clean_json(manifest, max_chars=8*1024*1024, max_depth=32)
+    result = {**manifest, "digest": manifest_digest(manifest) if application else digest(manifest)}
+    if application:
+        validate_manifest(result)
+    return result
 
 
 def validate_manifest(manifest):
-    clean_json(manifest)
+    try:
+        clean_json(manifest, max_chars=8*1024*1024, max_depth=32)
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise AppError("依赖包内容无效、含凭据或超过容量限制", code="PACKAGE_INVALID", status_code=422) from exc
     body = {key: value for key, value in manifest.items() if key != "digest"}
-    if body.get("format") != "rengu.definition-package.v1" or digest(body) != manifest.get("digest"):
+    application = body.get("format") == apps.FORMAT
+    valid_digest = manifest.get("digest") == digest(body) or (application and manifest.get("digest") == manifest_digest(body))
+    if body.get("format") not in {"rengu.definition-package.v1", apps.FORMAT} or not valid_digest:
         raise AppError("依赖包格式或摘要不匹配", code="PACKAGE_INVALID", status_code=422)
     nodes = body.get("nodes")
     if not isinstance(nodes, dict) or not 1 <= len(nodes) <= 100:
         raise AppError("依赖包须包含1至100个定义", code="PACKAGE_INVALID", status_code=422)
+    if not isinstance(body.get("name"), str) or not 1 <= len(body["name"].strip()) <= 120:
+        raise AppError("依赖包名称无效", code="PACKAGE_INVALID", status_code=422)
+    roots = body.get("roots")
+    if application and (not isinstance(roots, list) or not roots or any(not isinstance(key, str) or key not in nodes for key in roots)):
+        raise AppError("所选导出项不在依赖包内", code="PACKAGE_INVALID", status_code=422)
+    allowed_targets = PAGES.keys() | apps.ADAPTERS.keys() if application else PAGES.keys()
     for key, node in nodes.items():
-        if not isinstance(node, dict) or node.get("target") not in PAGES or key != f"{node['target']}/{node.get('id')}":
+        target, _, code = key.partition("/")
+        if (not isinstance(node, dict) or target not in allowed_targets or not code or len(code) > 64 or "/" in code
+                or node.get("target") != target or node.get("id") != code):
             raise AppError("依赖包定义标识无效", code="PACKAGE_INVALID", status_code=422)
         if not isinstance(node.get("dependsOn"), list) or any(not isinstance(dep, str) for dep in node["dependsOn"]) or not isinstance(node.get("requirements"), list) or any(not isinstance(r, dict) for r in node["requirements"]):
             raise AppError("依赖包依赖声明无效", code="PACKAGE_INVALID", status_code=422)
         try:
-            clean_draft(node["target"], node.get("draft"))
-        except (ValueError, TypeError):
-            raise AppError("依赖包定义字段无效", code="PACKAGE_INVALID", status_code=422) from None
+            adapter = apps.ADAPTERS.get(node["target"])
+            (adapter.clean if adapter else clean_draft)(node["target"], node.get("draft"))
+        except (ValueError, TypeError) as error:
+            from pydantic import ValidationError
+            if isinstance(error, ValidationError):
+                first = error.errors(include_input=False, include_url=False)[0]
+                reason = ".".join(map(str, first["loc"])) + " " + first["msg"]
+            else:
+                reason = str(error)
+            raise AppError(f"{key} 的定义字段无效：{reason}", code="PACKAGE_INVALID", status_code=422) from None
     aliases = {}
     for key, node in nodes.items():
         for alias in (node["id"], node["draft"].get("api"), node["draft"].get("name")):
             if alias:
                 aliases.setdefault((node["target"], alias), set()).add(key)
     for key, node in nodes.items():
-        if references(node["target"], node["draft"], aliases) - {key} - set(node["dependsOn"]):
+        if references(node["target"], node["draft"], aliases, application=application) - {key} - set(node["dependsOn"]):
             raise AppError("依赖包缺少定义依赖", code="PACKAGE_DEPENDENCY_MISSING", status_code=422)
-        for pin in dependency_pins(node["target"], node["draft"]):
+        for pin in dependency_pins(node["target"], node["draft"], application=application):
             candidates = aliases.get((pin["target"], pin["id"]), set())
             if len(candidates) != 1 or str(nodes[next(iter(candidates))].get("version")).removeprefix("v") != str(pin["version"]).removeprefix("v"):
                 raise AppError("依赖包缺少引用的固定版本", code="PACKAGE_PIN_UNAVAILABLE", status_code=422, details=pin)
@@ -287,36 +442,69 @@ async def package_binding(session, user, node, option, target_id):
     return result, effect_targets, digest(evidence)
 
 
+async def prepared_draft(session, user, node, option, target_id, draft, application):
+    """Resolve environment bindings identically at review and at the transactional write."""
+    adapter = apps.ADAPTERS.get(node["target"])
+    if adapter:
+        bound, evidence = await adapter.bind(session, user, node, option, deepcopy(draft))
+        return bound, digest(evidence), None
+    value = deepcopy(draft)
+    bound, effects, binding_digest = await package_binding(session, user, node, option, target_id)
+    if not bound and not effects:
+        binding_digest = None
+    value.update(bound)
+    for effect in value.get("effects", []):
+        if effect.get("kind") in {"通知", "Webhook"} and effect.get("target") in effects:
+            effect["target"] = effects[effect["target"]]
+    source_binding = None
+    if application and node["target"] == "object":
+        from app.modules.delivery.object_bindings import review_binding
+        source_binding, evidence = await review_binding(session, user, node, option)
+        binding_digest = digest(evidence)
+        for prop in value.get("properties", []):
+            if prop["api"] in source_binding.get("columns", {}):
+                prop["source"] = source_binding["columns"][prop["api"]]
+    return value, binding_digest, source_binding
+
+
 async def preflight(session, user, manifest, mapping):
     access(user, True)
     order = validate_manifest(manifest)
     try:
-        clean_json(mapping)
+        clean_json(mapping, max_chars=2*1024*1024, max_depth=24)
     except (ValueError, TypeError):
         raise AppError("依赖包映射格式无效", code="PACKAGE_MAPPING_INVALID", status_code=422) from None
     if set(mapping) - set(order) or any(
         not isinstance(option, dict)
-        or set(option) - {"mode", "targetId", "newName", "binding", "effectTargets"}
+        or set(option) - {"mode", "targetId", "newName", "binding", "effectTargets", "assetBindings", "objectBinding"}
         or any(field in option and option[field] is not None and not isinstance(option[field], str) for field in ("mode", "targetId", "newName"))
         or ("binding" in option and not isinstance(option["binding"], dict))
         or ("effectTargets" in option and not isinstance(option["effectTargets"], dict))
+        or any(field in option and not isinstance(option[field], dict) for field in ("assetBindings", "objectBinding"))
         for option in mapping.values()
     ):
         raise AppError("依赖包映射格式无效", code="PACKAGE_MAPPING_INVALID", status_code=422)
-    available = {item["key"]: item for item in await inventory(session, user)}
+    application = manifest.get("format") == apps.FORMAT
+    available = {item["key"]: item for item in await (package_catalog(session, user) if application else inventory(session, user))}
     rows, blocked, seen_ids, seen_names = [], False, {}, set()
     for key in order:
         node, option = manifest["nodes"][key], mapping.get(key, {})
-        check_func(user, PAGES[node["target"]], "manage")
+        check_func(user, package_page(node["target"]), "manage")
         mode = option.get("mode", "new")
         if mode not in {"new", "reuse", "update"}:
             raise AppError("请选择新建、复用或更新", code="PACKAGE_MAPPING_INVALID", status_code=422)
-        target_id = option.get("targetId") or node["id"]
+        target_id = mapped_target_id(node, option, application)
         target_key = f"{node['target']}/{target_id}"
-        current = await read_node(session, user, target_key) if target_key in available else None
+        generated = mode == "new" and application and (
+            node["target"] in {"workshop", "collection", "condition", "evalQuestion", "function", "rule", "knowledge"}
+        )
+        current = await package_node(session, user, target_key) if not generated and target_key in available else None
         problem = None
         if mode == "new" and current:
             problem = "目标编号已存在，请显式复用或更新"
+        elif (application and mode == "new" and not generated and
+              any(item["target"] == node["target"] and item["api"] == target_id for item in available.values())):
+            problem = "目标 API 名已存在，请显式复用或更新"
         elif mode != "new" and current is None:
             problem = "映射的目标定义不存在"
         if node["target"] == "function" and mode == "new":
@@ -337,11 +525,18 @@ async def preflight(session, user, manifest, mapping):
             if severity == "阻断":
                 problem = problem or note
         binding_digest = None
-        if mode != "reuse":
-            try:
-                _, _, binding_digest = await package_binding(session, user, node, option, target_id)
-            except AppError as error:
-                problem = problem or error.message
+        adapter = apps.ADAPTERS.get(node["target"])
+        if adapter and hasattr(adapter, "preflight_problem"):
+            problem = problem or await adapter.preflight_problem(session, user, node, option, current)
+        try:
+            if application and mode == "reuse" and node["target"] == "object" and current:
+                from app.modules.delivery.object_bindings import review_reuse, stamp
+                problem = problem or await review_reuse(session, user, node, target_id)
+                binding_digest = await stamp(session, user, target_id)
+            elif mode != "reuse":
+                _, binding_digest, _ = await prepared_draft(session, user, node, option, target_id, node["draft"], application)
+        except (AppError, ValueError, TypeError) as error:
+            problem = problem or getattr(error, "message", str(error))
         blocked = blocked or bool(problem)
         rows.append({"key": key, "mode": mode, "targetId": target_id, "current": current,
                      "incoming": node["draft"], "requirements": node.get("requirements", []), "problem": problem,
@@ -360,6 +555,8 @@ async def create_install(session, user, manifest, mapping, review_digest):
             approved.setdefault(item["key"], {})["bindingDigest"] = item["bindingDigest"]
         if item["current"]:
             approved.setdefault(item["key"], {})["baseDigest"] = digest(item["current"]["draft"])
+            if item["current"].get("definitionVersion") is not None:
+                approved[item["key"]]["baseVersion"] = item["current"]["definitionVersion"]
     row = PackageInstall(code=f"PKG-{uuid4().hex}", ontology_id=user.ontology_id, created_by=user.id,
                          name=manifest["name"], manifest=manifest, mapping=approved, receipts={})
     session.add(row)
@@ -374,7 +571,7 @@ def install_public(row):
 
 def install_revision_public(row):
     mapping = {key: {field: value for field, value in option.items()
-                    if field in {"mode", "targetId", "newName", "binding", "effectTargets"}}
+                    if field in {"mode", "targetId", "newName", "binding", "effectTargets", "assetBindings", "objectBinding"}}
                for key, option in row.mapping.items()}
     for key, receipt in row.receipts.items():
         mapping[key] = {"mode": "reuse", "targetId": receipt["targetId"]}
@@ -389,7 +586,7 @@ async def verify_install_receipts(session, user, row, *, allow_unverified=False)
             raise AppError("已保存步骤缺少完整目标回执", code="PACKAGE_RECEIPT_UNVERIFIABLE", status_code=409)
         node = row.manifest["nodes"][key]
         try:
-            current = await read_node(session, user, f"{node['target']}/{target_id}")
+            current = await package_node(session, user, f"{node['target']}/{target_id}")
         except NotFound:
             raise AppError("已保存目标已不存在，请先核对原成果", code="PACKAGE_COMPLETED_TARGET_CHANGED", status_code=409,
                            details={"key": key, "targetId": target_id}) from None
@@ -421,6 +618,11 @@ async def verify_install_receipts(session, user, row, *, allow_unverified=False)
                 or (baseline is not None and digest(current["draft"]) != baseline)):
             raise AppError("已保存目标已变化，不能作为原依赖继续使用，请先核对原成果",
                            code="PACKAGE_COMPLETED_TARGET_CHANGED", status_code=409, details={"key": key, "targetId": target_id})
+        if receipt.get("dataBindingDigest"):
+            from app.modules.delivery.object_bindings import stamp
+            if await stamp(session, user, target_id) != receipt["dataBindingDigest"]:
+                raise AppError("已保存对象的目标读取绑定发生变化，请核对后续依赖", code="PACKAGE_COMPLETED_TARGET_CHANGED",
+                               status_code=409, details={"key": key, "targetId": target_id})
     return unverified
 
 
@@ -465,6 +667,8 @@ async def revise_install_mapping(session, user, row, mapping, review_digest, rev
             option["bindingDigest"] = item["bindingDigest"]
         if item["current"]:
             option["baseDigest"] = digest(item["current"]["draft"])
+            if item["current"].get("definitionVersion") is not None:
+                option["baseVersion"] = item["current"]["definitionVersion"]
         approved[key] = option
     row.mapping, row.state, row.error = approved, "pending", None
     await session.flush()
@@ -478,18 +682,38 @@ async def advance_install(session, user, row):
         return install_public(row)
     order = validate_manifest(row.manifest)
     key = next((key for key in order if key not in row.receipts), None)
-    if key is None:
-        row.state = "complete"
-        await session.flush()
-        return install_public(row)
-    node, option = row.manifest["nodes"][key], row.mapping.get(key, {})
+    from app.modules.delivery.mirror_wait import mirror_keys, wait_for_mirrors
+
     receipts = deepcopy(row.receipts)
     try:
+        waiting, ready = await wait_for_mirrors(session, user, row, key)
+        if waiting:
+            row.state, row.error = "pending", None
+            await session.flush()
+            return {**install_public(row), "waitingFor": waiting}
+        if key is None and not ready:
+            row.state, row.error = "complete", None
+            await session.flush()
+            return install_public(row)
         async with session.begin_nested():
-            targets = [(node["target"], option.get("targetId") or node["id"])]
-            targets.extend((row.manifest["nodes"][saved]["target"], receipt["targetId"]) for saved, receipt in receipts.items())
+            targets = [(row.manifest["nodes"][saved]["target"], receipt["targetId"]) for saved, receipt in receipts.items()]
+            if key is not None:
+                node, option = row.manifest["nodes"][key], row.mapping.get(key, {})
+                targets.append((node["target"], mapped_target_id(node, option, row.manifest.get("format") == apps.FORMAT)))
             await write_locks(session, targets)
+            for target, code in sorted(set(targets)):
+                adapter = apps.ADAPTERS.get(target)
+                if adapter and hasattr(adapter, "lock"):
+                    await adapter.lock(session, user, target, code)
             await verify_install_receipts(session, user, row)
+            if key is None:
+                # A mirror can take several requests. Recheck every saved definition under the same
+                # locks used by normal advancement before committing the final readiness evidence.
+                for saved, proof in ready.items():
+                    receipts[saved]["mirrorReady"] = proof
+                row.state, row.receipts, row.error = "complete", receipts, None
+                await session.flush()
+                return install_public(row)
             substitutions, versions = {}, {}
             for previous, receipt in receipts.items():
                 old = row.manifest["nodes"][previous]
@@ -507,23 +731,28 @@ async def advance_install(session, user, row):
                         versions[(old["target"], old["draft"]["name"])] = definition_version
                 if old["target"] == "function":
                     substitutions[("function", old["draft"]["name"])] = receipt.get("name") or old["draft"]["name"]
-            draft = remap(node["draft"], substitutions, node["target"], version_mapping=versions)
+            application = row.manifest.get("format") == apps.FORMAT
+            if node["target"] in apps.ADAPTERS:
+                for previous, receipt in receipts.items():
+                    old = row.manifest["nodes"][previous]
+                    substitutions[(old["target"], old["id"])] = receipt["targetId"]
+            draft = remap(node["draft"], substitutions, node["target"], version_mapping=versions, application=application)
             if node["target"] == "action" and not draft.get("owner"):
                 draft.pop("owner", None)
-            target_id = option.get("targetId") or node["id"]
+            target_id = mapped_target_id(node, option, application)
             mode = option.get("mode", "new")
+            source_binding = None
             if mode != "reuse":
-                bound, effects, binding_digest = await package_binding(session, user, node, option, target_id)
-                if (bound or effects) and binding_digest != option.get("bindingDigest"):
+                draft, binding_digest, source_binding = await prepared_draft(session, user, node, option, target_id, draft, application)
+                if binding_digest is not None and binding_digest != option.get("bindingDigest"):
                     raise AppError("目标绑定已变化，请重新预检", code="PACKAGE_TARGET_CHANGED", status_code=409)
-                draft.update(bound)
-                for effect in draft.get("effects", []):
-                    if effect.get("kind") in {"通知", "Webhook"} and effect.get("target") in effects:
-                        effect["target"] = effects[effect["target"]]
+            adapter = apps.ADAPTERS.get(node["target"])
+            if node["target"] == "workshop" and option.get("newName") and mode != "reuse":
+                draft["name"] = option["newName"].strip()
             if mode in {"reuse", "update"}:
-                current = await read_node(session, user, f"{node['target']}/{target_id}")
+                current = await package_node(session, user, f"{node['target']}/{target_id}")
                 expected = option.get("baseDigest")
-                if not expected or digest(current["draft"]) != expected:
+                if not expected or digest(current["draft"]) != expected or ("baseVersion" in option and option["baseVersion"] != current["definitionVersion"]):
                     raise AppError("复用或更新目标已变化，请重新预检", code="PACKAGE_TARGET_CHANGED", status_code=409)
                 if mode == "update":
                     if node["target"] != "function" and "api" in draft:
@@ -535,8 +764,13 @@ async def advance_install(session, user, row):
                     fields = [field for field in draft if draft[field] != current["draft"].get(field)]
                     from app.modules.auto_ontology.definition_edit import replacement_patch
 
-                    patch = replacement_patch(node["target"], current["draft"], draft)
-                    result = await apply_definition_draft(session, user, node["target"], target_id, patch, list(patch), current["edit"]) if fields else {}
+                    if adapter:
+                        if draft != current["draft"]:
+                            await adapter.install(session, user, node["target"], draft, target_id=target_id)
+                        result = {}
+                    else:
+                        patch = replacement_patch(node["target"], current["draft"], draft)
+                        result = await apply_definition_draft(session, user, node["target"], target_id, patch, list(patch), current["edit"]) if fields else {}
                 else:
                     result = {}
                 result = {**result, "targetId": target_id, "api": current["draft"].get("api"), "name": current["draft"].get("name")}
@@ -547,22 +781,36 @@ async def advance_install(session, user, row):
                     if draft.get("runtimeMode", "local") == "local":
                         draft["code"] = rename_function_source(draft["code"], draft["name"], option["newName"])
                     draft["name"] = option["newName"]
-                result = await apply_definition_draft(session, user, node["target"], None, draft, list(draft))
+                if adapter:
+                    result = {"targetId": await adapter.install(session, user, node["target"], draft)}
+                else:
+                    result = await apply_definition_draft(session, user, node["target"], None, draft, list(draft))
                 result = {**result, "targetId": result.get("targetId") or result.get("id"), "api": draft.get("api"), "name": draft.get("name")}
                 if not result["targetId"]:
                     raise AppError("保存未返回定义标识", code="PACKAGE_RECEIPT_MISSING", status_code=409)
-            saved = await read_node(session, user, f"{node['target']}/{result['targetId']}")
+            if source_binding:
+                from app.modules.delivery.object_bindings import apply_binding
+                result["dataBinding"] = await apply_binding(session, user, result["targetId"], source_binding)
+            if application and node["target"] == "object":
+                from app.modules.delivery.object_bindings import stamp, reused_binding_status
+                result["dataBindingDigest"] = await stamp(session, user, result["targetId"])
+                if mode == "reuse" and result["dataBindingDigest"] != option.get("bindingDigest"):
+                    raise AppError("目标读取绑定已变化，请重新预检", code="PACKAGE_TARGET_CHANGED", status_code=409)
+                if mode == "reuse":
+                    result["dataBinding"] = await reused_binding_status(session, user, result["targetId"], start=True)
+            saved = await package_node(session, user, f"{node['target']}/{result['targetId']}")
             result["definitionVersion"] = saved["definitionVersion"]
             result["definitionDigest"] = digest(saved["draft"])
+            result["name"] = saved["draft"].get("name") or result.get("name")
             receipts[key] = result
     except (AppError, ValueError, TypeError) as error:
         row.state = "failed"
-        row.error = {"key": key, "code": getattr(error, "code", "PACKAGE_STEP_INVALID"),
+        row.error = {"key": key or (getattr(error, "details", None) or {}).get("key"), "code": getattr(error, "code", "PACKAGE_STEP_INVALID"),
                      "message": getattr(error, "message", "定义未通过字段合同，请修正映射并重新预检"),
                      "details": getattr(error, "details", None)}
         await session.flush()
         return install_public(row)
     row.receipts, row.error = receipts, None
-    row.state = "complete" if len(receipts) == len(order) else "pending"
+    row.state = "complete" if len(receipts) == len(order) and not mirror_keys(row.manifest, receipts) else "pending"
     await session.flush()
     return install_public(row)

@@ -7,6 +7,7 @@ import { message } from 'ant-design-vue';
 import { fitColumns } from '@/tableColumns';
 import AppPagination from '@/components/AppPagination.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import { fetchCurrentAfterWrite } from '@/api/static';
 import InfoTip from '@/components/InfoTip.vue';
@@ -66,14 +67,14 @@ async function loadList() {
   finally { if (seq === listSeq && key === listKey()) state.loading = false; }
 }
 const cols = fitColumns([
-  { title: '编号', dataIndex: 'id', key: 'id', width: 116 }, { title: '对象类型', key: 'type', width: 118 },
-  { title: '检查', dataIndex: 'kind', key: 'kind', width: 86 }, { title: '规则', dataIndex: 'rule', key: 'rule', width: 156, ellipsis: true },
-  { title: '阈值', dataIndex: 'threshold', key: 'threshold', width: 96 }, { title: '最近结果', key: 'actual', width: 196, ellipsis: true },
-  { title: '结果', key: 'result', width: 82 },
-  ...(real ? [{ title: '调度', key: 'schedule', width: 118 }, { title: '下次运行', key: 'nextRun', width: 132 }, { title: '定义状态', key: 'definition', width: 110 }] : []),
-  { title: '最近运行', key: 'lastRun', width: 112 },
-  ...(real ? [{ title: '操作', key: 'edit', width: 108 }] : []),
-]).map(column => ({ ...column, ellipsis: true }));
+  { title: '编号', dataIndex: 'id', key: 'id', width: 108 }, { title: '对象类型', key: 'type', width: 108 },
+  { title: '检查', dataIndex: 'kind', key: 'kind', width: 78 }, { title: '规则', dataIndex: 'rule', key: 'rule', width: 132, ellipsis: true },
+  { title: '阈值', dataIndex: 'threshold', key: 'threshold', width: 84 }, { title: '最近结果', key: 'actual', width: 156, ellipsis: true },
+  { title: '结果', key: 'result', width: 72 },
+  ...(real ? [{ title: '调度', key: 'schedule', width: 102 }, { title: '下次运行', key: 'nextRun', width: 112 }, { title: '定义状态', key: 'definition', width: 88 }] : []),
+  { title: '最近运行', key: 'lastRun', width: 100 },
+  ...(real ? [{ title: '操作', key: 'edit', width: 112, fixed: 'right' as const }] : []),
+]).map(column => ({ ...column, ellipsis: column.key !== 'edit' }));
 const selected = computed(() => q('check') ? checks.value.find((c) => c.id === q('check')) : rows.value[0]);
 const hpage = ref(1);
 const { size: historySize } = useAdaptivePageSize({ container: historyEl, rowHeight: 36, rowSelector: '.dq-hrow', reserve: 0, min: 1, max: 50, onSizeChange: () => { hpage.value = 1; } });
@@ -180,7 +181,9 @@ async function saveDefinition() {
       <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || busy || (real && !totalCount)" @click="runNow(true)">全部运行</a-button></a-tooltip>
     </a-space>
   </Teleport>
-  <a-drawer :open="ncOpen && !readonly" :width="'min(480px, 100vw)'" :title="editingCheck ? '编辑检查' : '新建检查'" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" @close="closeNew">
+  <FormModal :open="ncOpen && !readonly" size="standard" :title="editingCheck ? '编辑检查' : '新建检查'"
+    :dirty="ncDirty" :saving="busy" :can-save="ncOk && !busy" :save-text="real ? '保存并生效' : '新建'"
+    @cancel="closeNew" @save="saveNew">
     <a-form layout="vertical" :model="nc">
       <a-form-item label="名称" required><a-input v-model:value="nc.name" placeholder="如：订单 · 新鲜度" /></a-form-item>
       <a-form-item label="对象" required><a-select v-model:value="nc.obj" :options="objects.map((t) => ({ value: t.key, label: `${t.name}${t.kinds.length ? '' : '（不可用）'}`, disabled: !t.kinds.length }))" /></a-form-item>
@@ -188,16 +191,10 @@ async function saveDefinition() {
       <div v-if="nc.kind === '记录时效'" class="t-12 c-3">逐行统计超过时限及时间为空的记录；任一存在则失败。</div>
       <a-form-item v-if="availableFields.length" label="受控字段" required><a-select v-model:value="nc.field" :options="availableFields.map(value => ({ value, label: value }))" /></a-form-item>
       <a-form-item v-if="nc.kind === '格式'" label="格式规则" extra="空值不计入不合格；邮箱仅检查基本结构"><a-select v-model:value="nc.formatRule" :options="[{ value: '非空白', label: '非空白' }, { value: '整数', label: '非负整数字符串' }, { value: '邮箱', label: '邮箱基本结构' }]" /></a-form-item>
-      <a-form-item label="阈值" required extra="格式：≤ 2 小时、≤ 1%、重复 0 条、找不到 0 条、不合格 0 条"><a-input v-model:value="nc.threshold" /></a-form-item>
+      <a-form-item label="阈值" required><a-input v-model:value="nc.threshold" placeholder="如：≤ 2 小时、≤ 1%、重复 0 条、找不到 0 条" /></a-form-item>
       <a-form-item label="调度" :extra="real ? `保存后启用（${schedulingTimezone || '业务时区'}）；错过的时段只合并检查当前数据，不补造历史结果。` : undefined"><a-select :disabled="busy || (real && !automaticScheduling)" v-model:value="nc.schedule" :options="['手动', '每 2 小时', '每天 23:30', '每周一 06:00'].map((v) => ({ value: v, label: v }))" /></a-form-item>
     </a-form>
-    <template #footer>
-      <div class="ui-drawer-foot">
-        <a-button :disabled="busy" @click="closeNew">取消</a-button>
-        <a-button type="primary" :disabled="!ncOk || busy" @click="saveNew">{{ real ? '保存并生效' : '新建' }}</a-button>
-      </div>
-    </template>
-  </a-drawer>
+  </FormModal>
 
   <CatalogPage title="数据质量">
     <template #filters>
@@ -211,13 +208,13 @@ async function saveDefinition() {
     <div class="dq-cat-body">
       <div v-if="state.error" class="dq-alert" role="alert">加载失败：{{ state.error }} <button type="button" class="ui-text-btn" @click="loadList">重试</button></div>
       <div class="dq-summary-bar">
-        <span class="dq-stat">{{ real ? '生效检查项' : '检查项' }} <strong class="num">{{ totalCount }}</strong><InfoTip v-if="!real" :text="`覆盖 ${objects.length} 个对象类型`" /></span>
+        <span class="dq-stat">{{ real ? '生效检查项' : '检查项' }} <strong class="num">{{ totalCount }}</strong></span>
         <span class="dq-stat">通过 <strong class="num">{{ passedCount }}</strong><span class="c-3 num">（{{ passRate }}{{ totalCount ? '%' : '' }}）</span></span>
-        <span class="dq-stat">失败 <strong class="num tl-failed">{{ failedCount }}</strong><InfoTip :text="`${real ? '本页' : ''}涉及 ${failedTypes.size} 个对象类型`" /></span>
+        <span class="dq-stat">失败 <strong class="num tl-failed">{{ failedCount }}</strong></span>
         <span class="dq-stat dq-stat-meta">检测数据快照 {{ dataCutoff }} · 最近运行 {{ lastRun || '—' }}</span>
       </div>
       <div ref="tableEl" class="dq-table" :class="{ 'paged-scroll': pq.overflow.value }">
-        <a-table size="small" row-key="id" :loading="state.loading" :columns="cols" :data-source="paged.items" :pagination="false" :custom-row="rowProps" table-layout="fixed">
+        <a-table size="small" row-key="id" :loading="state.loading" :columns="cols" :data-source="paged.items" :pagination="false" :custom-row="rowProps" :scroll="{ x: 1120 }" table-layout="fixed">
           <template #bodyCell="{ column, record }">
             <span v-if="real && column.key === 'schedule'" class="dq-ellip" :title="`${record.schedule} · ${record.scheduleStatus}`">{{ record.schedule }} · {{ record.scheduleStatus }}</span>
             <template v-else-if="real && column.key === 'nextRun'">
@@ -229,7 +226,7 @@ async function saveDefinition() {
               <router-link v-else-if="record.pending" :to="`/build/ontology/releases?cr=${record.pending.crId}`" @click.stop>{{ record.pending.retire ? '删除草稿' : record.pending.status }} · {{ record.pending.crId }}</router-link>
               <span v-else>已发布</span>
             </template>
-            <a-space v-else-if="real && column.key === 'edit'" @click.stop>
+            <a-space v-else-if="real && column.key === 'edit'" :size="4" class="dq-actions" @click.stop>
               <a-button type="link" size="small" :disabled="readonly || busy || record.retired || !!record.pending && record.pending.status !== '草稿'" @click="openEdit(record)">编辑</a-button>
               <a-button type="link" size="small" :disabled="readonly || busy || record.retired || record.hasPublished === false || !!record.pending && record.pending.status !== '草稿'" @click="deleteCheck(record)">删除</a-button>
             </a-space>
@@ -297,6 +294,7 @@ async function saveDefinition() {
 .dq-table { flex: 1; min-width: 0; min-height: 0; max-width: 100%; overflow: auto; padding: 8px 16px 0; }
 .dq-table :deep(.ant-table-row) { cursor: pointer; }
 .dq-table :deep(.ant-table-cell) { white-space: nowrap; }
+.dq-actions :deep(.ant-btn-link) { padding: 0 4px; }
 .dq-table :deep(.dq-row-on > td) { background: var(--brand-bg) !important; }
 .dq-pager { padding: 6px 16px 8px; }
 .dq-hhead { padding: 0 16px 10px; border-bottom: var(--border); display: flex; flex-direction: column; gap: 4px; flex: none; }

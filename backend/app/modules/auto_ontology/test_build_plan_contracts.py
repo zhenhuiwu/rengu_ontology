@@ -56,6 +56,20 @@ def test_new_object_identity_and_credential_boundary():
     sections = edit_sections("object", {}, {"api": "Order", "properties": [{"api": "id", "name": "编号", "type": "string", "pk": True}]})
     assert sections[0]["rows"][0]["after"] == "Order"
     assert sections[1]["rows"][0]["op"] == "add"
+    assert sections[1]["rows"][0]["after"]["filterable"] is True
+    assert sections[1]["rows"][0]["after"]["sortable"] is True
+    assert sections[1]["rows"][0]["after"]["listed"] is True
+    assert sections[1]["rows"][0]["after"]["searchable"] is True
+    edited = edit_sections(
+        "object",
+        {"api": "Order", "properties": [{"api": "id", "name": "编号", "type": "string", "pk": True}]},
+        {"properties": [{"api": "due_date", "name": "截止日期", "type": "date"}, {"api": "secret_note", "name": "机密", "type": "string", "sensitive": True}]},
+    )
+    rows = {r["key"]: r["after"] for r in edited[0]["rows"]}
+    assert rows["due_date"]["filterable"] is True
+    assert rows["due_date"]["sortable"] is True
+    assert rows["due_date"]["listed"] is True
+    assert "filterable" not in rows["secret_note"]
     for value in ({"password": "hidden"}, {"nested": {"authorization": "hidden"}}, {"note": "Bearer abc"}):
         with pytest.raises(ValueError):
             clean_json(value)

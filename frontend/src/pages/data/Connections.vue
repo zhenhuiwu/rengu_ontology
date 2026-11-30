@@ -13,7 +13,7 @@ import AppPagination from '@/components/AppPagination.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage from '@/components/layout/DetailPage.vue';
 import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import StatusDot, { type StatusTone } from '@/components/StatusDot.vue';
 import TypeBadge from '@/components/TypeBadge.vue';
 import Disclosure from '@/components/Disclosure.vue';
@@ -29,7 +29,9 @@ import { fetchDatasourceMappings, type DatasourceMapping } from '@/api/objectImp
 import { useConfirmStore } from '@/stores/confirm';
 import { useAuthStore } from '@/stores/auth';
 import { useReadonly } from '@/composables/useReadonly';
+import { usePolling } from '@/composables/usePolling';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
+import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
 import { paginate, fmtInt, EMPTY } from '@/mock';
 import {
   DATASOURCES, DS_TYPES, DS_DEFAULT_PORT, DM_COMPAT, dsTables,
@@ -44,6 +46,23 @@ import {
   getObjectCdc, probeObjectCdc, planObjectCdc, installObjectCdc, enableObjectCdc, pauseObjectCdc, resumeObjectCdc, consumeObjectCdcOnce, type CdcState, type CdcProbe, type CdcPlan,
   getDatasourceMeta, type DatasourceMeta,
 } from '@/api/datasources';
+import {
+  introspectIoTDB,
+  queryIoTDBTimeSeries,
+  type IoTDBTsdbConfig,
+  type IoTDBQueryResult,
+} from '@/api/connectors';
+import { RadarChartOutlined, PlayCircleOutlined } from '@ant-design/icons-vue';
+
+type AnyDsType = DsType | 'Apache IoTDB';
+type AnyDatasource = Omit<Datasource, 'type'> & {
+  type: AnyDsType;
+  tsdbConfig?: IoTDBTsdbConfig | null;
+};
+const IOTDB_TYPE: AnyDsType = 'Apache IoTDB';
+const ALL_DS_TYPES: AnyDsType[] = [...DS_TYPES, IOTDB_TYPE];
+const ALL_DEFAULT_PORTS: Record<string, number> = { ...DS_DEFAULT_PORT, [IOTDB_TYPE]: 18080 };
+const isIoTDB = (d?: { type?: string } | null) => d?.type === IOTDB_TYPE;
 
 const route = useRoute();
 const router = useRouter();
@@ -56,16 +75,23 @@ const setQuery = (patch: Record<string, string | undefined>) =>
 
 const { readonly, reason } = useReadonly();
 const real = ref(isDataReal());
-const list = ref<Datasource[]>(real.value ? [] : DATASOURCES.map((d) => ({ ...d })));
+const list = ref<AnyDatasource[]>(real.value ? [] : DATASOURCES.map((d) => ({ ...d })));
 const contextKey = () => JSON.stringify(currentApiContext());
 const connectorMeta = ref<DatasourceMeta | null>(null), metaError = ref(''), metaLoading = ref(false);
 let metaSeq = 0;
 const metadataReady = computed(() => !real.value || !!connectorMeta.value);
-const supportedTypes = computed(() => real.value ? connectorMeta.value?.types ?? [] : DS_TYPES);
-const defaultPorts = computed(() => real.value ? connectorMeta.value?.defaultPort ?? {} : DS_DEFAULT_PORT);
+const supportedTypes = computed<AnyDsType[]>(() => {
+  if (!real.value) return ALL_DS_TYPES;
+  const fromMeta = (connectorMeta.value?.types ?? []) as AnyDsType[];
+  return fromMeta.length && !fromMeta.includes(IOTDB_TYPE) ? [...fromMeta, IOTDB_TYPE] : fromMeta;
+});
+const defaultPorts = computed<Record<string, number>>(() => ({
+  ...ALL_DEFAULT_PORTS,
+  ...(real.value ? connectorMeta.value?.defaultPort ?? {} : {}),
+}));
 const dmModes = computed(() => real.value ? connectorMeta.value?.dmCompat ?? [] : DM_COMPAT);
-function supportsType(value: DsType) { return supportedTypes.value.includes(value); }
-function unavailableType(value: DsType) { return !DS_TYPES.includes(value) || metadataReady.value && !supportsType(value); }
+function supportsType(value: AnyDsType) { return supportedTypes.value.includes(value); }
+function unavailableType(value: AnyDsType) { return !ALL_DS_TYPES.includes(value) || metadataReady.value && !supportsType(value); }
 async function loadConnectorMeta() {
   const request = ++metaSeq, key = contextKey();
   connectorMeta.value = null; metaError.value = '';
@@ -86,52 +112,54 @@ const apiFail = (what: string, e: unknown) => {
   message.error(`${what}失败：${isApiError(e) ? e.message || e.code : e instanceof Error ? e.message : '未知错误'}`);
 };
 
-// ---------- 左侧列表 ----------
-const LIST_SIZE = real.value ? 10 : 12;
+// ---------- 数据连接列表（full 分页，默认 20，可切换 20 / 50 / 100） ----------
+const listSize = ref(DEFAULT_PAGE_SIZE);
 const listTotal = ref(0), listContext = ref(''), listLoading = ref(false);
 const kw = ref('');
-const type = ref<'全部' | DsType>('全部');
+const type = ref<'全部' | AnyDsType>('全部');
 const listPage = ref(1);
-watch([kw, type], () => { listPage.value = 1; });
+watch([kw, type, listSize], () => { listPage.value = 1; }, { flush: 'sync' });
 const filtered = computed(() => list.value.filter((d) =>
   (type.value === '全部' || d.type === type.value) &&
   (!kw.value || d.name.includes(kw.value) || d.host.includes(kw.value) || d.database.toLowerCase().includes(kw.value.toLowerCase()))));
-const listPaged = computed(() => real.value ? { items: listContext.value === contextKey() ? list.value : [], total: listContext.value === contextKey() ? listTotal.value : 0 } : paginate(filtered.value, { page: listPage.value, size: LIST_SIZE }));
+const listPaged = computed(() => real.value ? { items: listContext.value === contextKey() ? list.value : [], total: listContext.value === contextKey() ? listTotal.value : 0 } : paginate(filtered.value, { page: listPage.value, size: listSize.value }));
 async function loadSources() {
   const n = ++listSeq, key = contextKey();
   if (!real.value) return;
   if (listContext.value !== key) { list.value = []; listTotal.value = 0; listContext.value = key; }
   listLoading.value = true;
-  try { const result = await queryDatasources({ page: listPage.value, size: LIST_SIZE, kw: kw.value || undefined, type: type.value });
+  try { const result = await queryDatasources({ page: listPage.value, size: listSize.value, kw: kw.value || undefined, type: type.value as '全部' | DsType });
     if (n !== listSeq || key !== contextKey()) return;
-    list.value = result.items; listTotal.value = result.total;
+    list.value = result.items as AnyDatasource[]; listTotal.value = result.total;
     if (result.page !== listPage.value) listPage.value = result.page;
   } catch (e) { if (n === listSeq && key === contextKey()) apiFail('加载数据连接', e); }
   finally { if (n === listSeq && key === contextKey()) listLoading.value = false; }
 }
-watch([contextKey, listPage, kw, type], loadSources, { immediate: true });
+watch([contextKey, listPage, listSize, kw, type], loadSources, { immediate: true });
 
 const selectedId = computed(() => q('ds') || (listContext.value === contextKey() ? list.value[0]?.id : ''));
-const detail = ref<{ key: string; id: string; item: Datasource }>();
+const detail = ref<{ key: string; id: string; item: AnyDatasource }>();
 const selected = computed(() => real.value ? detail.value?.key === contextKey() && detail.value.id === selectedId.value ? detail.value.item : null : list.value.find((d) => d.id === q('ds')) ?? filtered.value[0] ?? null);
 let detailSeq = 0;
 watch([contextKey, selectedId], async ([key, id]) => {
   const n = ++detailSeq; detail.value = undefined;
   if (!real.value || !id) return;
-  try { const item = await getDatasource(id); if (n === detailSeq && key === contextKey() && id === selectedId.value) detail.value = { key, id, item }; }
+  try { const item = await getDatasource(id) as AnyDatasource; if (n === detailSeq && key === contextKey() && id === selectedId.value) detail.value = { key, id, item }; }
   catch (e) { if (n === detailSeq && key === contextKey()) apiFail('加载连接详情', e); }
 }, { immediate: true });
 // 选中项不在当前页时，翻到它所在的页
 watch(() => q('ds'), (id) => {
   if (real.value) return;
   const i = filtered.value.findIndex((d) => d.id === id);
-  if (i >= 0) listPage.value = Math.floor(i / LIST_SIZE) + 1;
+  if (i >= 0) listPage.value = Math.floor(i / listSize.value) + 1;
 }, { immediate: true });
+const externalMirrorSource = (d?: AnyDatasource | null) =>
+  !!d && (['达梦 DM8', 'MySQL'].includes(d.type) || (d.type === 'PostgreSQL' && d.isExternal === true));
 const tab = computed<string>({
   get: () => {
     const kind = selected.value?.type;
     if (kind && supportsType(kind) && q('tab') === 'tables') return 'tables';
-    return kind && supportsType(kind) && ['达梦 DM8', 'MySQL'].includes(kind) && q('tab') === 'sync' ? 'sync' : 'params';
+    return kind && supportsType(kind) && externalMirrorSource(selected.value) && q('tab') === 'sync' ? 'sync' : 'params';
   },
   set: (v: string) => setQuery({ tab: v === 'params' ? undefined : v }),
 });
@@ -147,10 +175,8 @@ function closeCdcSub() {
   cdcSqlOpen.value = false;
 }
 
-const connTone = (d: Datasource): StatusTone => unavailableType(d.type) ? 'draft' : d.status === '异常' ? 'error' : d.status === '正常' ? 'normal' : 'warning';
+const connTone = (d: AnyDatasource): StatusTone => unavailableType(d.type) ? 'draft' : d.status === '异常' ? 'error' : d.status === '正常' ? 'normal' : 'warning';
 const tableRowKey = (r: { schema: string; name: string }) => `${r.schema}.${r.name}`;
-const typeShort: Record<DsType, string> = { PostgreSQL: 'PG', '达梦 DM8': 'DM8', '人大金仓 KingbaseES': 'KES', MySQL: 'MySQL', ERP: 'ERP', Elasticsearch: 'ES' };
-const shortTypeLabel = (t: DsType) => typeShort[t] || t;
 const switcherItems = computed<EntitySwitcherItem[]>(() =>
   list.value.map((d) => ({
     id: d.id,
@@ -164,8 +190,10 @@ const switcherItems = computed<EntitySwitcherItem[]>(() =>
 const detailTabs = computed(() => {
   if (!selected.value) return [];
   const items = [{ key: 'params', label: '连接参数' }];
-  if (supportsType(selected.value.type)) items.push({ key: 'tables', label: nativeSource.value ? '索引' : '库表' });
-  if (real.value && supportsType(selected.value.type) && ['达梦 DM8', 'MySQL'].includes(selected.value.type)) {
+  if (supportsType(selected.value.type)) {
+    items.push({ key: 'tables', label: isIoTDB(selected.value) ? '时序探查' : nativeSource.value ? '索引' : '库表' });
+  }
+  if (real.value && supportsType(selected.value.type) && externalMirrorSource(selected.value)) {
     items.push({ key: 'sync', label: '同步计划' });
   }
   return items;
@@ -180,27 +208,34 @@ const catalogCols = fitColumns([
   { title: '最近测试', key: 'lastTest', width: 186, ellipsis: true },
   { title: '状态', key: 'status', width: 112 },
 ]);
-const catalogRowProps = (d: Datasource) => ({
+const catalogRowProps = (d: AnyDatasource) => ({
   onClick: () => { void openFromCatalog(d.id); },
 });
 const nativeSource = computed(() => selected.value?.type === 'Elasticsearch');
-const externalType = computed(() => ['达梦 DM8', 'MySQL', 'Elasticsearch'].includes(selected.value?.type ?? ''));
+const externalType = computed(() => externalMirrorSource(selected.value) || selected.value?.type === 'Elasticsearch');
 
 // ---------- 详情：连接参数 ----------
-const jdbc = (d: Datasource) => ({
-  PostgreSQL: `jdbc:postgresql://${d.host}:${d.port}/${d.database}`,
-  '达梦 DM8': `jdbc:dm://${d.host}:${d.port}${d.database ? `?schema=${encodeURIComponent(d.database)}` : ''}`,
-  '人大金仓 KingbaseES': `jdbc:kingbase8://${d.host}:${d.port}/${d.database}`,
-  MySQL: `jdbc:mysql://${d.host}:${d.port}/${d.database}?useSSL=${d.ssl}`,
-  ERP: `https://${d.host}/openapi/${d.database.toLowerCase()}`,
-  Elasticsearch: `${d.ssl ? 'https' : 'http'}://${d.host}:${d.port}`,
-}[d.type]);
+const jdbc = (d: AnyDatasource) => {
+  if (d.type === IOTDB_TYPE) {
+    const cfg = d.tsdbConfig;
+    const isTable = cfg?.iotdbModel === 'table';
+    return `${d.ssl ? 'https' : 'http'}://${d.host}:${d.port}${isTable ? '/rest/table/v1/query' : '/rest/v2/query'}`;
+  }
+  return ({
+    PostgreSQL: `jdbc:postgresql://${d.host}:${d.port}/${d.database}`,
+    '达梦 DM8': `jdbc:dm://${d.host}:${d.port}${d.database ? `?schema=${encodeURIComponent(d.database)}` : ''}`,
+    '人大金仓 KingbaseES': `jdbc:kingbase8://${d.host}:${d.port}/${d.database}`,
+    MySQL: `jdbc:mysql://${d.host}:${d.port}/${d.database}?useSSL=${d.ssl}`,
+    ERP: `https://${d.host}/openapi/${d.database.toLowerCase()}`,
+    Elasticsearch: `${d.ssl ? 'https' : 'http'}://${d.host}:${d.port}`,
+  } as Record<string, string>)[d.type] ?? '';
+};
 
-// ---------- 详情：库表（simple 分页） ----------
-const TABLE_SIZE = real.value ? 10 : 12;
+// ---------- 详情：库表（full 分页，默认 20，可切换 20 / 50 / 100） ----------
+const tableSize = ref(DEFAULT_PAGE_SIZE);
 const tablePage = ref(1);
 const tableKw = ref('');
-watch([() => selected.value?.id, tableKw], () => { tablePage.value = 1; });
+watch([() => selected.value?.id, tableKw, tableSize], () => { tablePage.value = 1; }, { flush: 'sync' });
 const realTables = ref<{ id: string; key: string; items: DsTable[]; total: number } | null>(null);
 const tableLoading = ref(false);
 const mappings = ref<DatasourceMapping[]>([]);
@@ -212,17 +247,17 @@ function editMapping(table: DsTable) { if (!real.value || readonly.value) return
 let tableSeq = 0;
 async function loadTables() {
   const n = ++tableSeq, id = selected.value?.id, key = contextKey();
-  if (!real.value || !id || tab.value !== 'tables' || !selected.value || !supportsType(selected.value.type)) return;
+  if (!real.value || !id || tab.value !== 'tables' || !selected.value || !supportsType(selected.value.type) || isIoTDB(selected.value)) return;
   if (realTables.value?.key !== key || realTables.value.id !== id) realTables.value = { id, key, items: [], total: 0 };
   tableLoading.value = true;
-  try { const result = await queryDsTables(id, { page: tablePage.value, size: TABLE_SIZE, kw: tableKw.value || undefined });
+  try { const result = await queryDsTables(id, { page: tablePage.value, size: tableSize.value, kw: tableKw.value || undefined });
     if (n !== tableSeq || key !== contextKey() || selected.value?.id !== id) return;
     realTables.value = { id, key, items: result.items, total: result.total };
     if (result.page !== tablePage.value) tablePage.value = result.page;
   } catch (e) { if (n === tableSeq && key === contextKey()) apiFail('加载库表', e); }
   finally { if (n === tableSeq && key === contextKey()) tableLoading.value = false; }
 }
-watch([() => selected.value?.id, contextKey, tab, tablePage, tableKw], loadTables, { immediate: true });
+watch([() => selected.value?.id, contextKey, tab, tablePage, tableSize, tableKw], loadTables, { immediate: true });
 let mappingSeq = 0;
 async function loadMappings() {
   const n = ++mappingSeq, key = contextKey(), id = selected.value?.id; mappings.value = []; mappingError.value = '';
@@ -231,17 +266,17 @@ async function loadMappings() {
   catch (e) { if (n === mappingSeq && key === contextKey()) mappingError.value = `映射加载失败：${e instanceof Error ? e.message : String(e)}`; }
 }
 watch([() => selected.value?.id, contextKey, tab], () => { mappingOpen.value = false; void loadMappings(); }, { immediate: true });
-const tableSource = (d: Datasource): DsTable[] => !real.value ? dsTables(d) : realTables.value?.id === d.id && realTables.value.key === contextKey() ? realTables.value.items : [];
+const tableSource = (d: AnyDatasource): DsTable[] => !real.value ? (isIoTDB(d) ? [] : dsTables(d as Datasource)) : realTables.value?.id === d.id && realTables.value.key === contextKey() ? realTables.value.items : [];
 const tables = computed(() => (selected.value ? tableSource(selected.value) : []).filter((t) => real.value || !tableKw.value || t.name.toLowerCase().includes(tableKw.value.toLowerCase()) || t.comment.includes(tableKw.value)));
 const tableTotal = computed(() => real.value ? realTables.value?.key === contextKey() && realTables.value.id === selected.value?.id ? realTables.value.total : 0 : tables.value.length);
-const tablesPaged = computed(() => real.value ? { items: tables.value, total: tableTotal.value } : paginate(tables.value, { page: tablePage.value, size: TABLE_SIZE }));
+const tablesPaged = computed(() => real.value ? { items: tables.value, total: tableTotal.value } : paginate(tables.value, { page: tablePage.value, size: tableSize.value }));
 const runPage = ref(1), runTotal = ref(0), realRuns = ref<Datasource['runs']>([]);
 const runsKey = () => JSON.stringify([contextKey(), selected.value?.id]);
 const loadedRunsKey = ref(''); let runSeq = 0;
 watch([runsKey, runPage, tab], async () => {
   const n = ++runSeq, key = runsKey(), id = selected.value?.id;
   if (loadedRunsKey.value !== key) { runTotal.value = 0; realRuns.value = []; loadedRunsKey.value = key; }
-  if (!real.value || !id || tab.value !== 'sync' || ['达梦 DM8', 'MySQL'].includes(selected.value?.type ?? '')) return;
+  if (!real.value || !id || tab.value !== 'sync' || externalMirrorSource(selected.value)) return;
   try { const result = await queryDsRuns(id, runPage.value, 10); if (n !== runSeq || key !== runsKey()) return;
     realRuns.value = result.items; runTotal.value = result.total; if (runPage.value !== result.page) runPage.value = result.page;
   } catch (e) { if (n === runSeq && key === runsKey()) apiFail('加载同步记录', e); }
@@ -316,8 +351,17 @@ async function loadCdc(poll = false) {
   } finally { if (n === cdcSeq) cdcPending = false; }
 }
 watch([contextKey, () => selected.value?.id, tab], () => { ++cdcSeq; cdcPending = false; cdcBusy.value = ''; cdcStates.value = {}; cdcErrors.value = {}; cdcProbes.value = {}; cdcDetail.value = ''; cdcSqlOpen.value = false; cdcPlan.value = undefined; }, { immediate: true });
-const cdcTimer = window.setInterval(() => { if (!document.hidden) void loadCdc(true); }, 3000);
-onScopeDispose(() => window.clearInterval(cdcTimer));
+const cdcPollingEnabled = computed(
+  () => real.value && ['达梦 DM8', 'MySQL'].includes(selected.value?.type ?? '') && tab.value === 'sync' && !!cdcDetail.value,
+);
+usePolling(() => loadCdc(true), {
+  intervalMs: 3000,
+  enabled: cdcPollingEnabled,
+  immediate: false,
+  pauseWhenHidden: true,
+  resumeOnVisible: true,
+  resetKey: () => `${contextKey()}|${selected.value?.id ?? ''}|${cdcDetail.value}`,
+});
 async function openCdc(id: string, name = id) {
   const key = contextKey(); cdcName.value = name; cdcDetail.value = id; cdcSqlOpen.value = false; cdcPlan.value = undefined;
   const [, mirror] = await Promise.allSettled([loadCdc(), getObjectMirror(id)]);
@@ -380,8 +424,15 @@ async function loadScheduler(poll = false) {
   finally { if (n === schedulerSeq) schedulerPending = false; }
 }
 watch([contextKey, tab], () => { schedulerState.value = null; void loadScheduler(); }, { immediate: true });
-const schedulerTimer = window.setInterval(() => { if (!document.hidden) void loadScheduler(true); }, 10000);
-onScopeDispose(() => window.clearInterval(schedulerTimer));
+const schedulerPollingEnabled = computed(() => real.value && tab.value === 'sync');
+usePolling(() => loadScheduler(true), {
+  intervalMs: 10000,
+  enabled: schedulerPollingEnabled,
+  immediate: false,
+  pauseWhenHidden: true,
+  resumeOnVisible: true,
+  resetKey: () => `${contextKey()}|${tab.value}`,
+});
 onScopeDispose(() => { pollingDisposed = true; ++cdcSeq; ++schedulerSeq; });
 const mirrorHistory = ref(''), mirrorHistoryPage = ref(1), mirrorHistoryTotal = ref(0), mirrorHistoryRows = ref<MirrorRun[]>([]), mirrorHistoryBusy = ref(false);
 const dataHistoryOpen = ref(false);
@@ -409,7 +460,7 @@ const testing = ref(false);
 function connectionFailure(detail: string) {
   return /^连接失败[：:]/.test(detail) ? detail : `连接失败：${detail}`;
 }
-async function testConn(d: Datasource) {
+async function testConn(d: AnyDatasource) {
   if (readonly.value || testing.value || !supportsType(d.type)) return;
   const context = contextKey();
   const n = listSeq;
@@ -419,7 +470,7 @@ async function testConn(d: Datasource) {
     try {
       const t = await testDatasource(d.id);
       if (!current()) return;
-      const stored = await getDatasource(d.id);
+      const stored = await getDatasource(d.id) as AnyDatasource;
       if (!current()) return;
       Object.assign(d, stored);
       const listed = list.value.find((item) => item.id === d.id);
@@ -439,13 +490,13 @@ async function testConn(d: Datasource) {
 
 // ---------- 删除 ----------
 const confirm = useConfirmStore();
-async function remove(d: Datasource) {
+async function remove(d: AnyDatasource) {
   if (readonly.value) return;
   const context = contextKey();
   const n = listSeq;
   const current = () => context === contextKey() && n === listSeq && !readonly.value;
   const ok = await confirm.ask({
-    title: '删除数据连接', target: `${d.name}（${d.id}）`, danger: true, okText: '删除',
+    title: '删除数据连接', target: d.name, danger: true, okText: '删除',
     fields: [
       { label: '类型', value: d.type },
       { label: '地址', value: `${d.host}:${d.port} / ${d.database}` },
@@ -467,18 +518,43 @@ async function remove(d: Datasource) {
 }
 
 // ---------- 新建 / 编辑（抽屉表单） ----------
-interface Form { name: string; type: DsType; host: string; port: number; database: string; user: string; password: string; compatMode: string; databaseMode: string; erpSystem: string; appId: string; ssl: boolean; owner: string; mode: Datasource['sync']['mode']; cron: string }
-const blank = (): Form => ({ name: '', type: 'PostgreSQL', host: '', port: 5432, database: '', user: '', password: '', compatMode: 'Oracle', databaseMode: '', erpSystem: '', appId: '', ssl: true, owner: auth.user?.name || auth.user?.account || '', mode: '手动', cron: '-' });
+interface Form {
+  name: string;
+  type: AnyDsType;
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  compatMode: string;
+  databaseMode: string;
+  erpSystem: string;
+  appId: string;
+  ssl: boolean;
+  owner: string;
+  mode: Datasource['sync']['mode'];
+  cron: string;
+  iotdbModel: 'tree' | 'table';
+  iotdbTransport: 'rest_v2';
+  iotdbTimeColumn: string;
+  iotdbMaxPoints: number;
+}
+const blank = (): Form => ({
+  name: '', type: 'PostgreSQL', host: '', port: 5432, database: '', user: '', password: '',
+  compatMode: 'Oracle', databaseMode: '', erpSystem: '', appId: '', ssl: true,
+  owner: auth.user?.name || auth.user?.account || '', mode: '手动', cron: '-',
+  iotdbModel: 'tree', iotdbTransport: 'rest_v2', iotdbTimeColumn: 'time', iotdbMaxPoints: 1000,
+});
 const form = reactive<Form>(blank());
 const formInit = ref('');
 const formMode = computed(() => (q('form') === 'new' || q('form') === 'edit' ? q('form') : ''));
 const connectionLocked = computed(() => !supportsType(form.type));
 const connectionFieldsDisabled = computed(() => connectionLocked.value || readonly.value || saving.value || formTesting.value);
 const metadataMaintenance = computed(() => formMode.value === 'edit' && !!selected.value && form.type === selected.value.type
-  && (!DS_TYPES.includes(form.type) || metadataReady.value && connectionLocked.value));
+  && (!ALL_DS_TYPES.includes(form.type) || metadataReady.value && connectionLocked.value));
 const typeOptions = computed(() => {
-  const options: { value:DsType; label:string; disabled?:boolean }[] = supportedTypes.value.map(value => ({value,label:value}));
-  if (formMode.value === 'edit' && selected.value && !supportsType(selected.value.type)) options.unshift({ value:selected.value.type, label:`${selected.value.type}（历史配置）`, disabled:true });
+  const options: { value: AnyDsType; label: string; disabled?: boolean }[] = supportedTypes.value.map(value => ({ value, label: value }));
+  if (formMode.value === 'edit' && selected.value && !supportsType(selected.value.type)) options.unshift({ value: selected.value.type, label: `${selected.value.type}（历史配置）`, disabled: true });
   return options;
 });
 const formDirty = computed(() => !!formMode.value && JSON.stringify(form) !== formInit.value);
@@ -486,7 +562,7 @@ const guard = useUnsavedGuard(formDirty);
 const workspaceRole = ref('');
 const roleError = ref('');
 let roleSeq = 0, roleKey = '', rolePending = false;
-function mirrorType(type: DsType = form.type) { return type === '达梦 DM8' || type === 'MySQL'; }
+function mirrorType(type: AnyDsType = form.type) { return type === '达梦 DM8' || type === 'MySQL'; }
 function validCron(value: string) { return value.trim().split(/\s+/).length === 5; }
 function effectiveRole() {
   const id = String(currentApiContext().ontologyId ?? '');
@@ -533,25 +609,58 @@ const syncModeHelp = computed(() => {
   if (roleError.value) parts.push(roleError.value);
   return parts.join('；');
 });
+let hydratingForm = false;
 watch([formMode, () => formMode.value === 'edit' ? selected.value?.id : '', contextKey], ([m]) => {
   const d = selected.value;
+  const ts = d?.tsdbConfig;
+  hydratingForm = true;
   Object.assign(form, m === 'edit' && d ? {
     name: d.name, type: d.type, host: d.host, port: d.port, database: d.database, user: d.user, password: '',
     compatMode: d.compatMode ?? 'Oracle', databaseMode: d.databaseMode ?? '', erpSystem: d.erpSystem ?? '', appId: d.appId ?? '',
     ssl: d.ssl, owner: d.owner, mode: d.sync.mode, cron: d.sync.cron,
+    iotdbModel: ts?.iotdbModel === 'table' ? 'table' : 'tree',
+    iotdbTransport: 'rest_v2' as const,
+    iotdbTimeColumn: ts?.timeColumn || 'time',
+    iotdbMaxPoints: Number(ts?.maxPoints) || 1000,
   } : blank());
   formInit.value = JSON.stringify(form);
+  hydratingForm = false;
   if (m) void loadWorkspaceRole();
   else { roleSeq++; roleKey = ''; rolePending = false; roleError.value = ''; }
 }, { immediate: true });
+watch(() => form.iotdbModel, (model, old) => {
+  if (hydratingForm || !old || model === old || form.type !== IOTDB_TYPE) return;
+  const db = form.database.trim();
+  if (model === 'table') {
+    if (db.startsWith('root.')) {
+      const cleaned = db.slice(5).split('.')[0]?.trim() || '';
+      form.database = cleaned && cleaned !== '*' && cleaned !== '**' ? cleaned : 'factory';
+    }
+  } else if (model === 'tree') {
+    if (!db.startsWith('root.')) {
+      form.database = db && db !== '*' ? `root.${db}` : 'root.factory';
+    }
+  }
+}, { flush: 'sync' });
 watch(() => form.type, (t, old) => {
   const port = defaultPorts.value[t];
-  if (old && port && form.port === DS_DEFAULT_PORT[old]) form.port = port;
+  if (old && port && form.port === ALL_DEFAULT_PORTS[old]) form.port = port;
   if (old && formMode.value === 'new' && mirrorType(t)) { if (t === '达梦 DM8') form.ssl = false; form.mode = '手动'; form.cron = '-'; }
   if (old && old !== t) form.password = '';
   if (supportsType(t) && !mirrorType(t)) { form.mode = '手动'; form.cron = '-'; }
   if (t === 'Elasticsearch') { if (formMode.value === 'new') { form.database = '*'; form.ssl = false; } form.mode = '手动'; form.cron = '-'; }
   else if (old === 'Elasticsearch' && formMode.value === 'new' && form.database === '*') form.database = '';
+  if (t === IOTDB_TYPE) {
+    if (formMode.value === 'new') {
+      form.port = 18080;
+      form.ssl = false;
+      if (!form.database || form.database === '*') form.database = form.iotdbModel === 'table' ? 'factory' : 'root.factory';
+    }
+    form.mode = '手动';
+    form.cron = '-';
+  } else if (old === IOTDB_TYPE && formMode.value === 'new' && (form.database === 'root.factory' || form.database === 'root.**')) {
+    form.database = '';
+  }
 });
 watch(() => form.mode, (mode) => { if (mirrorType() && mode === '定时全量' && (!form.cron || form.cron === '-')) form.cron = '0 * * * *'; });
 const openForm = (m: 'new' | 'edit') => setQuery({ form: m });
@@ -570,7 +679,8 @@ async function formTest() {
     && form.database === saved.database && form.user === saved.user && form.ssl === saved.ssl
     && (form.type !== '达梦 DM8' || form.compatMode === (saved.compatMode ?? 'Oracle'))
     && (form.type !== '人大金仓 KingbaseES' || form.databaseMode === (saved.databaseMode ?? 'oracle'))
-    && (form.type !== 'ERP' || (form.erpSystem === (saved.erpSystem ?? '') && form.appId === (saved.appId ?? '')));
+    && (form.type !== 'ERP' || (form.erpSystem === (saved.erpSystem ?? '') && form.appId === (saved.appId ?? '')))
+    && (form.type !== IOTDB_TYPE || (form.iotdbModel === (saved.tsdbConfig?.iotdbModel ?? 'tree') && form.iotdbTransport === (saved.tsdbConfig?.transport ?? 'rest_v2')));
   if (!form.password && !unchanged) { message.warning('请填写密码以测试当前连接参数'); return; }
   formTesting.value = true;
   if (real.value) {
@@ -587,14 +697,25 @@ async function formTest() {
 const writeBody = (): DatasourceWrite => {
   const saved = selected.value;
   if (metadataMaintenance.value && saved) return {
-    name:form.name, owner:form.owner, type:saved.type, host:saved.host, port:saved.port, database:saved.database, user:saved.user, password:'',
-    compatMode:saved.compatMode, databaseMode:saved.databaseMode, erpSystem:saved.erpSystem, appId:saved.appId, ssl:saved.ssl, mode:saved.sync.mode, cron:saved.sync.cron,
+    name: form.name, owner: form.owner, type: saved.type as DsType, host: saved.host, port: saved.port, database: saved.database, user: saved.user, password: '',
+    compatMode: saved.compatMode, databaseMode: saved.databaseMode, erpSystem: saved.erpSystem, appId: saved.appId, ssl: saved.ssl, mode: saved.sync.mode, cron: saved.sync.cron,
   };
-  return {
-    name: form.name, type: form.type, host: form.host, port: form.port, database: form.database, user: form.user, password: form.password,
+  const payload: DatasourceWrite & { tsdbConfig?: IoTDBTsdbConfig } = {
+    name: form.name, type: form.type as DsType, host: form.host, port: form.port, database: form.database, user: form.user, password: form.password,
     compatMode: form.type === '达梦 DM8' ? form.compatMode : undefined,
     ssl: form.ssl, owner: form.owner, mode: mirrorType() ? form.mode : '手动', cron: mirrorType() ? form.cron : '-',
   };
+  if (form.type === IOTDB_TYPE) {
+    payload.tsdbConfig = {
+      iotdbModel: form.iotdbModel,
+      transport: form.iotdbTransport,
+      rootPrefix: form.database.trim() || (form.iotdbModel === 'table' ? 'factory' : 'root.factory'),
+      timeColumn: form.iotdbTimeColumn.trim() || 'time',
+      maxPoints: Math.min(2000, Math.max(100, Number(form.iotdbMaxPoints) || 1000)),
+      readOnly: true,
+    };
+  }
+  return payload;
 };
 const saving = ref(false);
 async function saveReal() {
@@ -604,7 +725,7 @@ async function saveReal() {
   saving.value = true;
   try {
     if (formMode.value === 'edit' && selected.value) {
-      const d = await updateDatasource(selected.value.id, writeBody());
+      const d = await updateDatasource(selected.value.id, writeBody()) as AnyDatasource;
       if (!current()) return;
       list.value = list.value.map((x) => (x.id === d.id ? d : x));
       detail.value = { key: context, id: d.id, item: d };
@@ -613,7 +734,7 @@ async function saveReal() {
       setQuery({ form: undefined });
       message.success(`已保存：${d.name}`);
     } else {
-      const d = await createDatasource(writeBody());
+      const d = await createDatasource(writeBody()) as AnyDatasource;
       if (!current()) return;
       list.value.unshift(d);
       void loadSources();
@@ -628,10 +749,10 @@ function save() {
   if (metadataMaintenance.value && selected.value) {
     if (!form.name.trim()) { message.warning('请填写名称'); return; }
     if (real.value) { void saveReal(); return; }
-    Object.assign(selected.value,{name:form.name,owner:form.owner});formInit.value=JSON.stringify(form);void setQuery({form:undefined});return;
+    Object.assign(selected.value, { name: form.name, owner: form.owner }); formInit.value = JSON.stringify(form); void setQuery({ form: undefined }); return;
   }
   if (!metadataReady.value || !supportsType(form.type)) { message.warning('请先加载并选择已支持的连接类型'); return; }
-  if (!form.name || !form.host || !form.user || (form.type !== '达梦 DM8' && !form.database)) { message.warning('请填写名称、主机、用户名及所需的数据库'); return; }
+  if (!form.name || !form.host || !form.user || (form.type !== '达梦 DM8' && !form.database)) { message.warning('请填写名称、主机、用户名及所需的数据库或根路径'); return; }
   if (mirrorType()) {
     if (form.mode === '定时增量') { message.warning('该同步方式已停用，请改选手动、定时全量或实时（CDC）'); return; }
     if (form.mode !== '手动' && form.mode !== '定时全量' && form.mode !== '实时（CDC）') { message.warning('请选择手动、定时全量或实时（CDC）同步'); return; }
@@ -640,7 +761,15 @@ function save() {
   }
   if ((formMode.value === 'new' || selected.value?.type !== form.type) && !form.password) { message.warning('新建或转换连接类型需要填写密码'); return; }
   if (real.value) { void saveReal(); return; }
-  const extra = { compatMode: form.type === '达梦 DM8' ? form.compatMode : undefined, databaseMode: form.type === '人大金仓 KingbaseES' ? form.databaseMode : undefined, erpSystem: form.type === 'ERP' ? form.erpSystem : undefined, appId: form.type === 'ERP' ? form.appId : undefined };
+  const tsdbConfig: IoTDBTsdbConfig | undefined = form.type === IOTDB_TYPE ? {
+    iotdbModel: form.iotdbModel,
+    transport: form.iotdbTransport,
+    rootPrefix: form.database.trim() || 'root.factory',
+    timeColumn: form.iotdbTimeColumn.trim() || 'time',
+    maxPoints: form.iotdbMaxPoints,
+    readOnly: true,
+  } : undefined;
+  const extra = { compatMode: form.type === '达梦 DM8' ? form.compatMode : undefined, databaseMode: form.type === '人大金仓 KingbaseES' ? form.databaseMode : undefined, erpSystem: form.type === 'ERP' ? form.erpSystem : undefined, appId: form.type === 'ERP' ? form.appId : undefined, tsdbConfig };
   if (formMode.value === 'edit' && selected.value) {
     const d = selected.value;
     Object.assign(d, { name: form.name, type: form.type, host: form.host, port: form.port, database: form.database, user: form.user, ssl: form.ssl, owner: form.owner, ...extra });
@@ -650,16 +779,142 @@ function save() {
     message.success(`已保存：${d.name}`);
     return;
   }
-  const id = `DS-${String(Math.max(...list.value.map((d) => Number(d.id.slice(3)))) + 1).padStart(3, '0')}`;
+  const id = `DS-${String(Math.max(0, ...list.value.map((d) => Number(d.id.slice(3)) || 0)) + 1).padStart(3, '0')}`;
   list.value.unshift({
     id, name: form.name, type: form.type, host: form.host, port: form.port, database: form.database, user: form.user, ssl: form.ssl, owner: form.owner, ...extra,
-    status: '未测试', lastTest: null, objectTypes: [], runs: [], tableCount: 0, createdAt: '2026-10-25',
+    status: '未测试', lastTest: null, objectTypes: [], runs: [], tableCount: 0, createdAt: '2026-11-24',
     sync: { mode: form.mode, cron: form.cron, cronText: form.cron, window: '全天', cursorField: 'updated_at', nextRun: null },
   });
   formInit.value = JSON.stringify(form);
   setQuery({ form: undefined, ds: id });
   message.success(`已创建：${form.name}`);
 }
+
+// ---------- Wave 4: Apache IoTDB 时序内省与试查 ----------
+const iotdbDrawerOpen = ref(false);
+const iotdbScopePrefix = ref('root.**');
+const iotdbIntrospectLimit = ref(50);
+const iotdbIntrospectLoading = ref(false);
+const iotdbIntrospectError = ref('');
+const iotdbIntrospectRes = ref<IoTDBQueryResult | null>(null);
+
+const iotdbQueryPath = ref('');
+const iotdbQueryMeasurements = ref('');
+const iotdbQueryMode = ref<'latest' | 'downsample' | 'aggregate' | 'raw_points'>('latest');
+const iotdbQueryAgg = ref('AVG');
+const iotdbQueryInterval = ref('5m');
+const iotdbQueryLimit = ref(100);
+const iotdbQueryLoading = ref(false);
+const iotdbQueryError = ref('');
+const iotdbQueryRes = ref<IoTDBQueryResult | null>(null);
+
+const iotdbModelLabel = (cfg?: IoTDBTsdbConfig | null) =>
+  cfg?.iotdbModel === 'table' ? '2.0 表模型 (Table)' : '树模型 (Tree)';
+
+function defaultIoTDBScope(d?: AnyDatasource | null): string {
+  const base = (d?.tsdbConfig?.rootPrefix || d?.database || 'root.**').trim();
+  if (!base.startsWith('root.')) return 'root.**';
+  return base.endsWith('.*') || base.endsWith('.**') ? base : `${base}.**`;
+}
+
+watch([() => selected.value?.id, contextKey], () => {
+  iotdbDrawerOpen.value = false;
+  iotdbIntrospectRes.value = null;
+  iotdbIntrospectError.value = '';
+  iotdbQueryRes.value = null;
+  iotdbQueryError.value = '';
+  if (selected.value && isIoTDB(selected.value)) {
+    iotdbScopePrefix.value = defaultIoTDBScope(selected.value);
+    iotdbQueryPath.value = selected.value.database || 'root.factory';
+  }
+}, { immediate: true });
+
+const iotdbIntrospectCols = computed(() =>
+  (iotdbIntrospectRes.value?.columns || []).map((c) => ({ title: c, dataIndex: c, key: c, ellipsis: true })),
+);
+const iotdbQueryCols = computed(() =>
+  (iotdbQueryRes.value?.columns || []).map((c) => ({ title: c, dataIndex: c, key: c, ellipsis: true })),
+);
+
+function openIoTDBIntrospect() {
+  if (!selected.value || !isIoTDB(selected.value)) return;
+  iotdbScopePrefix.value = defaultIoTDBScope(selected.value);
+  iotdbDrawerOpen.value = true;
+  if (real.value && !iotdbIntrospectRes.value && !iotdbIntrospectLoading.value) {
+    void runIoTDBIntrospect();
+  }
+}
+
+async function runIoTDBIntrospect() {
+  const d = selected.value;
+  if (!d || !isIoTDB(d) || iotdbIntrospectLoading.value) return;
+  if (!real.value) {
+    message.warning('演示模式暂不支持连接真实 IoTDB 实例');
+    return;
+  }
+  const key = contextKey();
+  iotdbIntrospectLoading.value = true;
+  iotdbIntrospectError.value = '';
+  try {
+    const res = await introspectIoTDB({
+      datasourceCode: d.id,
+      scopePrefix: d.tsdbConfig?.iotdbModel === 'table' ? undefined : (iotdbScopePrefix.value.trim() || 'root.**'),
+      limit: iotdbIntrospectLimit.value,
+    });
+    if (key !== contextKey() || selected.value?.id !== d.id) return;
+    iotdbIntrospectRes.value = res;
+    if (res.rows.length && !iotdbQueryPath.value) {
+      const firstRow = res.rows[0];
+      const candidate = firstRow?.Device ?? firstRow?.device ?? firstRow?.TableName ?? firstRow?.table ?? Object.values(firstRow || {})[0];
+      if (typeof candidate === 'string' && candidate) iotdbQueryPath.value = candidate;
+    }
+  } catch (e) {
+    if (key === contextKey()) {
+      iotdbIntrospectError.value = isApiError(e) ? `${e.message}（${e.code}）` : e instanceof Error ? e.message : String(e);
+    }
+  } finally {
+    iotdbIntrospectLoading.value = false;
+  }
+}
+
+function pickIntrospectRow(row: Record<string, unknown>) {
+  const candidate = row.Device ?? row.device ?? row.TableName ?? row.table ?? Object.values(row)[0];
+  if (typeof candidate === 'string' && candidate) {
+    iotdbQueryPath.value = candidate;
+  }
+}
+
+async function runIoTDBSampleQuery() {
+  const d = selected.value;
+  if (!d || !isIoTDB(d) || iotdbQueryLoading.value) return;
+  if (!iotdbQueryPath.value.trim()) {
+    message.warning('请填写设备路径或表名');
+    return;
+  }
+  const measurements = iotdbQueryMeasurements.value
+    .split(/[,，\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  iotdbQueryLoading.value = true;
+  iotdbQueryError.value = '';
+  try {
+    const res = await queryIoTDBTimeSeries({
+      datasourceCode: d.id,
+      pathOrTable: iotdbQueryPath.value.trim(),
+      measurements,
+      mode: iotdbQueryMode.value,
+      agg: iotdbQueryAgg.value,
+      interval: iotdbQueryMode.value === 'downsample' ? (iotdbQueryInterval.value.trim() || '5m') : null,
+      limit: iotdbQueryLimit.value,
+    });
+    iotdbQueryRes.value = res;
+  } catch (e) {
+    iotdbQueryError.value = isApiError(e) ? `${e.message}（${e.code}）` : e instanceof Error ? e.message : String(e);
+  } finally {
+    iotdbQueryLoading.value = false;
+  }
+}
+
 const onSelect = (id: string) => guard(() => select(id));
 const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ? 'c-1' : 'tl-failed');
 </script>
@@ -706,118 +961,11 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
       </template>
     </a-table>
     <template #footer>
-      <AppPagination v-model:page="listPage" variant="full" :total="real ? listTotal : filtered.length" :size="LIST_SIZE" unit="个" :empty="false" />
+      <AppPagination v-model:page="listPage" v-model:size="listSize" variant="full" :total="real ? listTotal : filtered.length" unit="个" :empty="false" />
     </template>
   </CatalogPage>
 
-  <SubPage
-    v-else-if="governedOpen && governedObject"
-    :readonly="true"
-    :title="externalType ? '配置外部只读绑定' : '受控读取与对象组合'"
-    :back-label="selected?.name || '数据连接'"
-    @back="governedOpen = false"
-  >
-    <div class="cn-sub-wrap">
-      <ExternalReadBindingModal v-if="externalType" v-model:open="governedOpen" inline :object-id="governedObject" :datasource-type="selected?.type" @saved="onBindingSaved" />
-      <GovernedBindingModal v-else v-model:open="governedOpen" inline :object-id="governedObject" @saved="loadTables()" />
-    </div>
-  </SubPage>
-
-  <SubPage
-    v-else-if="mirrorHistory"
-    :readonly="true"
-    :title="dataHistoryOpen ? `历史数据 · ${mirrorHistory}` : `数据同步运行记录 · ${mirrorHistory}`"
-    :back-label="dataHistoryOpen ? '返回运行记录' : (selected?.name || '数据连接')"
-    @back="dataHistoryOpen ? (dataHistoryOpen = false) : (mirrorHistory = '')"
-  >
-    <template v-if="!dataHistoryOpen" #actions>
-      <a-button @click="dataHistoryOpen = true">历史数据</a-button>
-    </template>
-    <div class="cn-sub-wrap">
-      <MirrorHistoryDrawer
-        v-if="dataHistoryOpen"
-        :open="true"
-        inline
-        :object-code="mirrorHistory"
-        :readonly="readonly || effectiveRole() !== 'owner'"
-        @update:open="dataHistoryOpen = $event"
-      />
-      <template v-else>
-        <a-descriptions v-if="mirrorHistoryState" :column="2" size="small" class="cn-mirror-details">
-          <a-descriptions-item label="当前状态">{{ mirrorText(mirrorHistoryState) }}</a-descriptions-item><a-descriptions-item label="已处理 / 当前镜像">{{ fmtInt(mirrorHistoryState.processed) }} / {{ fmtInt(mirrorHistoryState.currentStored) }} 行</a-descriptions-item>
-          <a-descriptions-item label="源数据核验">{{ mirrorTime(mirrorHistoryState.dataCheckedAt) }}</a-descriptions-item><a-descriptions-item label="镜像数据写入">{{ mirrorTime(mirrorHistoryState.dataUpdatedAt) }}</a-descriptions-item>
-          <a-descriptions-item label="状态更新时间">{{ mirrorTime(mirrorHistoryState.updatedAt) }}</a-descriptions-item><a-descriptions-item label="最近任务结束">{{ mirrorTime(mirrorHistoryState.lastFinishedAt) }}</a-descriptions-item>
-          <a-descriptions-item label="删除核对">{{ mirrorHistoryState.complete && mirrorHistoryState.deletionsAligned === true ? '已完成' : '待完整同步' }}</a-descriptions-item><a-descriptions-item label="完整扫描发布">{{ mirrorTime(mirrorHistoryState.dataPublishedAt) }}</a-descriptions-item>
-          <a-descriptions-item label="任务 / 每批行数">{{ mirrorHistoryState.runId ?? EMPTY }} / {{ mirrorHistoryState.batchSize ?? EMPTY }}</a-descriptions-item><a-descriptions-item label="含旧配置保留行">{{ fmtInt(mirrorHistoryState.totalStored) }} 行</a-descriptions-item>
-          <a-descriptions-item label="源配置版本" :span="2"><span class="num">{{ mirrorHistoryState.sourceFingerprint ?? EMPTY }}</span></a-descriptions-item><a-descriptions-item label="源结构版本" :span="2"><span class="num">{{ mirrorHistoryState.structureFingerprint ?? EMPTY }}</span></a-descriptions-item>
-        </a-descriptions>
-        <a-table size="small" :loading="mirrorHistoryBusy" row-key="id" :data-source="mirrorHistoryRows" :pagination="false" table-layout="fixed" :columns="[{title:'来源',key:'trigger',width:110},{title:'状态',dataIndex:'status',key:'status',width:110},{title:'开始',dataIndex:'startedAt',key:'startedAt',width:170,ellipsis:true},{title:'读取 / 写入',key:'counts',width:120},{title:'结果',key:'result'}]">
-          <template #bodyCell="{column,record}"><span v-if="column.key === 'trigger'">{{ record.trigger === 'cdc_snapshot' ? 'CDC 初始同步' : record.trigger === 'scheduled' ? '定时' : '手动' }}</span><span v-else-if="column.key === 'status'">{{ record.status === 'succeeded' && !record.complete ? '未完成' : runLabels[record.status] || record.status }}</span><span v-else-if="column.key === 'startedAt'" class="num" :title="record.startedAt || undefined">{{ mirrorTime(record.startedAt) }}</span><span v-else-if="column.key === 'counts'">{{ record.readCount }} / {{ record.writeCount }}</span><span v-else-if="column.key === 'result'">{{ record.error || (record.complete ? '本轮扫描完成' : '尚未完整同步') }}</span></template>
-        </a-table>
-        <AppPagination v-model:page="mirrorHistoryPage" variant="simple" :total="mirrorHistoryTotal" :size="10" unit="次" />
-      </template>
-    </div>
-  </SubPage>
-
-  <SubPage
-    v-else-if="cdcDetail"
-    :readonly="true"
-    :title="cdcEventMappingOpen ? `CDC 行事实 → 事件映射 · ${cdcObject?.name || cdcDetail}` : (cdcCurrent?.supported ? (cdcBinlog ? 'MySQL binlog CDC' : '事务触发器 CDC') : 'CDC 能力状态')"
-    :back-label="cdcEventMappingOpen ? '返回 CDC 状态' : (selected?.name || '数据连接')"
-    @back="closeCdcSub"
-  >
-    <div class="cn-sub-wrap">
-      <CdcEventMappingModal v-if="cdcEventMappingOpen && cdcCurrent?.version" v-model:open="cdcEventMappingOpen" inline :object-id="cdcDetail" :version="cdcCurrent.version" :paused="!cdcCurrent.enabled" />
-      <template v-else>
-        <p class="cn-cdc-source">{{ cdcObject?.name }} · {{ cdcDetail }}</p>
-        <a-alert v-if="cdcErrors[cdcDetail]" type="error" :message="cdcErrors[cdcDetail]" show-icon />
-        <template v-if="cdcCurrent">
-          <p v-if="cdcBinlog" class="t-12">只消费已COMMIT的ROW/FULL行镜像；首次一致快照交叠回放到栅栏后发布。日志断档或DDL变化将停止并要求重建基线。</p>
-          <a-form-item v-if="cdcBinlog && cdcCurrent.supported" label="此订阅独有的复制 server-id" extra="须不同于源服务器及其他复制客户端，不能复用其他订阅的server-id"><a-input-number v-model:value="mysqlServerId" :min="1" :max="4294967295" :precision="0" :disabled="!!cdcBusy || cdcCurrent.enabled" /></a-form-item>
-          <p v-if="cdcCurrent.supported && selected?.sync.mode !== '实时（CDC）'" class="t-12">启用前，请先编辑数据源，将同步方式保存为“实时（CDC）”；保存不会自动安装或启用任何对象。</p>
-          <a-alert v-if="cdcCurrent.supported && cdcCurrent.migrationRequired" type="warning" message="CDC 数据库尚未完成 0049 升级，请联系管理员应用迁移后刷新；无需清库或解除绑定。" show-icon />
-          <a-alert v-else-if="cdcCurrent.error" type="error" :message="cdcCurrent.error" show-icon />
-          <p v-if="cdcCurrent.recoveryAction" class="t-12">{{ cdcRecovery[cdcCurrent.recoveryAction] }}</p>
-          <a-descriptions :column="2" size="small" class="cn-mirror-details">
-            <a-descriptions-item label="状态">{{ cdcPhase[cdcCurrent.phase] || cdcCurrent.phase }}</a-descriptions-item><a-descriptions-item label="采集服务">{{ cdcCurrent.workerActive ? '运行中' : '未运行' }}</a-descriptions-item>
-            <a-descriptions-item label="待处理变更">{{ cdcCurrent.pendingCount ?? '未测得' }}</a-descriptions-item><a-descriptions-item label="最近应用">{{ mirrorTime(cdcCurrent.lastAppliedAt) }}</a-descriptions-item>
-            <a-descriptions-item label="最早待处理时长">{{ cdcCurrent.sourcePendingAgeSeconds == null ? '未测得' : `${Math.ceil(cdcCurrent.sourcePendingAgeSeconds)} 秒` }}</a-descriptions-item><a-descriptions-item label="最近源触发时间">{{ mirrorTime(cdcCurrent.lastSourceEventAt) }}</a-descriptions-item>
-            <a-descriptions-item label="采集心跳">{{ mirrorTime(cdcCurrent.heartbeatAt) }}</a-descriptions-item><a-descriptions-item label="最近观测">{{ mirrorTime(cdcCurrent.lastObservedAt) }}</a-descriptions-item>
-            <a-descriptions-item label="捕获代次">{{ cdcCurrent.sourceGeneration || EMPTY }}</a-descriptions-item><a-descriptions-item label="待确认应用">{{ cdcCurrent.pendingAckCount ?? EMPTY }}</a-descriptions-item>
-            <a-descriptions-item label="变更历史">{{ cdcCurrent.rowImagesAvailable ? '逐次授权字段前后值' : '当前状态观测' }}</a-descriptions-item><a-descriptions-item v-if="!cdcBinlog" label="捕获协议">{{ cdcCurrent.captureSchemaVersion ? `v${cdcCurrent.captureSchemaVersion}` : '尚未安装' }}</a-descriptions-item>
-          </a-descriptions>
-          <p v-if="cdcCurrent.phase === 'paused'" class="t-12 c-3">{{ cdcBinlog ? '已暂停消费并保留binlog提交位置；若日志已清理，恢复时会要求重新建立基线。' : '已暂停增量消费，源端触发器仍捕获变更；恢复后继续处理积压。' }}</p>
-          <p v-if="cdcCurrent.restartRequired" class="t-12">绑定或源结构已变化，请核对读取授权与源表，重新预览并确认安装后，再重新初始化。</p>
-          <div v-if="cdcCurrent.supported" class="cn-cdc-actions">
-            <a-button :loading="cdcBusy === 'probe'" :disabled="!!cdcBusy || cdcCurrent.migrationRequired" @click="cdcAction('probe')">检测 CDC 能力</a-button>
-            <a-button v-if="cdcCurrent.rowImagesAvailable && cdcCurrent.installed" :disabled="!!cdcBusy || !cdcCurrent.version" @click="cdcEventMappingOpen = true">行事实事件映射</a-button>
-            <a-button :loading="cdcBusy === 'plan'" :disabled="readonly || !!cdcBusy || cdcCurrent.migrationRequired || cdcProbes[cdcDetail]?.supported !== true || (cdcBinlog && cdcCurrent.enabled)" @click="cdcAction('plan')">{{ cdcBinlog ? '预览订阅配置' : cdcCurrent.captureUpgradeRequired ? '预览完整变更捕获升级' : '预览安装 SQL' }}</a-button>
-            <a-button v-if="cdcCurrent.installed && !cdcCurrent.enabled && cdcCurrent.phase !== 'paused' && !cdcCurrent.restartRequired" type="primary" :disabled="workersPaused || readonly || !!cdcBusy || cdcCurrent.migrationRequired || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'enable'" @click="cdcAction('enable')">启用 CDC</a-button>
-            <a-button v-if="cdcCurrent.enabled" :disabled="readonly || !!cdcBusy" :loading="cdcBusy === 'pause'" @click="cdcAction('pause')">暂停消费</a-button>
-            <a-button v-if="cdcCurrent.enabled" :disabled="workersPaused || readonly || !!cdcBusy" :loading="cdcBusy === 'consume'" @click="cdcAction('consume')">推进当前对象</a-button>
-            <a-button v-if="cdcCurrent.phase === 'paused' && !cdcCurrent.restartRequired && cdcCurrent.recoveryAction !== 'reinitialize'" type="primary" :disabled="workersPaused || readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'resume'" @click="cdcAction('resume')">恢复消费</a-button>
-            <a-button v-if="cdcCurrent.installed && (cdcCurrent.restartRequired || cdcCurrent.recoveryAction === 'reinitialize') && !cdcCurrent.enabled" :disabled="workersPaused || readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'reinitialize'" @click="cdcAction('reinitialize')">重新初始化</a-button>
-          </div>
-          <p v-if="cdcProbes[cdcDetail]" class="cn-cdc-source">{{ cdcProbes[cdcDetail].message || cdcProbes[cdcDetail].error || cdcProbes[cdcDetail].details?.error || cdcProbes[cdcDetail].details?.message || (cdcProbes[cdcDetail].supported ? '当前对象支持事务触发器 CDC' : '当前对象不支持 CDC') }}<template v-if="cdcProbes[cdcDetail].requiredPrivileges?.length"> · 所需权限：{{ cdcProbes[cdcDetail].requiredPrivileges?.join('、') }}</template></p>
-          <template v-if="cdcCurrent.supported && cdcPlan">
-            <p class="cn-cdc-source">源表：{{ cdcPlan.capture.schema }}.{{ cdcPlan.capture.table }}。将创建捕获资源，请核对后安装。</p>
-            <p v-if="cdcBinlog" class="t-12">不执行源DDL；确认后可启用此授权表的binlog订阅。</p>
-            <p v-else class="t-12 c-3">源捕捉安装与事务栅栏 SQL 已整理，请核对并交由 DBA 执行后再确认安装。</p>
-            <div class="cn-cdc-actions"><a-button v-if="!cdcBinlog" @click="cdcSqlOpen = !cdcSqlOpen">{{ cdcSqlOpen ? '收起安装 SQL' : '查看安装 SQL' }}</a-button><a-button v-if="!cdcBinlog" @click="downloadCdcSql">下载 SQL</a-button><a-button v-if="cdcPlan.previewOnly" :disabled="readonly || !!cdcBusy" @click="prepareCaptureInstall">暂停消费并准备安装</a-button><a-button v-else type="primary" :disabled="readonly || !!cdcBusy || cdcCurrent.enabled || cdcCurrent.version !== cdcPlanVersion" :loading="cdcBusy === 'install'" @click="cdcAction('install')">{{ cdcBinlog ? '确认订阅配置' : '确认安装源捕获' }}</a-button></div>
-            <Disclosure v-if="!cdcBinlog" v-model:open="cdcSqlOpen" title="DBA CDC 安装与授权 SQL">
-              <pre class="cn-cdc-sql">{{ cdcSql }}</pre>
-              <template v-if="cdcPlan.bootstrapFenceSql">
-                <a-alert type="info" show-icon message="安装后事务栅栏" description="请求源表排他锁并 COMMIT 释放；若存在未结束事务或缺少 LOCK 权限，处理后重试同一安装计划。" class="cn-cdc-fence-note" />
-                <pre class="cn-cdc-sql">{{ cdcFenceSql }}</pre>
-              </template>
-            </Disclosure>
-          </template>
-        </template>
-      </template>
-    </div>
-  </SubPage>
-
-  <DetailPage v-else-if="selected" v-model:tab="tab" :tabs="detailTabs" :seed="selected.id">
+  <DetailPage v-else-if="selected" v-model:tab="tab" :title="selected.name" :tabs="detailTabs" :seed="selected.id">
     <template #switcher>
       <EntitySwitcher
         :active-id="selected.id"
@@ -834,10 +982,13 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
       </EntitySwitcher>
     </template>
     <template #status>
-      <TypeBadge :text="selected.type" />
       <StatusDot :tone="connTone(selected)" :text="unavailableType(selected.type) ? '当前未支持' : selected.status" />
     </template>
     <template #actions>
+      <a-button v-if="isIoTDB(selected)" :disabled="!real" @click="openIoTDBIntrospect">
+        <template #icon><RadarChartOutlined /></template>
+        时序内省 / 探查
+      </a-button>
       <a-tooltip :title="readonly ? reason : !real ? '真实连接测试未启用' : !metadataReady ? '请先加载连接类型' : !supportsType(selected.type) ? '当前类型不提供连接测试' : ''"><a-button :disabled="readonly || !real || !supportsType(selected.type)" :loading="testing" @click="testConn(selected)">测试连接</a-button></a-tooltip>
       <a-tooltip :title="reason"><a-button :disabled="readonly" @click="openForm('edit')">编辑</a-button></a-tooltip>
       <a-tooltip :title="reason"><a-button danger :disabled="readonly" @click="remove(selected)">删除</a-button></a-tooltip>
@@ -853,6 +1004,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
       </template>
     </template>
     <template #meta>
+      <span>类型 <strong>{{ selected.type }}</strong></span>
       <span>编号 <strong class="num">{{ selected.id }}</strong></span>
       <span>负责人 <strong>{{ selected.owner || EMPTY }}</strong></span>
       <span>创建 <strong>{{ selected.createdAt }}</strong></span>
@@ -867,23 +1019,65 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <a-descriptions :column="2" bordered size="small" class="cn-desc">
           <a-descriptions-item label="类型">{{ selected.type }}</a-descriptions-item>
           <a-descriptions-item :label="selected.type === 'ERP' ? '接口地址' : '主机 : 端口'"><span class="num">{{ selected.host }}:{{ selected.port }}</span></a-descriptions-item>
-          <a-descriptions-item :label="nativeSource ? '索引范围' : selected.type === 'ERP' ? '账套 / 应用' : '数据库'"><span class="num">{{ selected.database }}</span></a-descriptions-item>
+          <a-descriptions-item :label="isIoTDB(selected) ? (selected.tsdbConfig?.iotdbModel === 'table' ? '目标数据库' : '根路径前缀') : nativeSource ? '索引范围' : selected.type === 'ERP' ? '账套 / 应用' : '数据库'"><span class="num">{{ selected.database }}</span></a-descriptions-item>
           <a-descriptions-item label="用户名"><span class="num">{{ selected.user }}</span></a-descriptions-item>
           <a-descriptions-item label="密码"><span class="num">••••••••</span><span class="t-12 c-3 cn-gap">已加密保存，不回显</span></a-descriptions-item>
-          <a-descriptions-item :label="nativeSource ? 'TLS' : 'SSL'">{{ selected.ssl ? '启用' : '未启用' }}</a-descriptions-item>
+          <a-descriptions-item :label="nativeSource || isIoTDB(selected) ? 'TLS' : 'SSL'">{{ selected.ssl ? '启用' : '未启用' }}</a-descriptions-item>
+          <template v-if="isIoTDB(selected)">
+            <a-descriptions-item label="数据模型">{{ iotdbModelLabel(selected.tsdbConfig) }}</a-descriptions-item>
+            <a-descriptions-item label="通信协议">REST API v2 (HTTP/HTTPS · 18080)</a-descriptions-item>
+            <a-descriptions-item label="默认时间列"><span class="num">{{ selected.tsdbConfig?.timeColumn || 'time' }}</span></a-descriptions-item>
+            <a-descriptions-item label="单次点数上限"><span class="num">{{ selected.tsdbConfig?.maxPoints ?? 1000 }}</span></a-descriptions-item>
+          </template>
           <a-descriptions-item v-if="selected.type === '达梦 DM8'" label="DM兼容模式" :span="2">{{ selected.compatMode }}</a-descriptions-item>
           <a-descriptions-item v-if="selected.type === '人大金仓 KingbaseES'" label="database_mode" :span="2">{{ selected.databaseMode }}</a-descriptions-item>
           <a-descriptions-item v-if="selected.type === 'ERP'" label="ERP 系统">{{ selected.erpSystem }}</a-descriptions-item>
           <a-descriptions-item v-if="selected.type === 'ERP'" label="应用 ID"><span class="num">{{ selected.appId }}</span></a-descriptions-item>
-          <a-descriptions-item :label="nativeSource ? '服务地址' : '连接串'" :span="2"><span class="num">{{ jdbc(selected) }}</span></a-descriptions-item>
+          <a-descriptions-item :label="nativeSource || isIoTDB(selected) ? '服务地址' : '连接串'" :span="2"><span class="num">{{ jdbc(selected) }}</span></a-descriptions-item>
           <a-descriptions-item label="连接池">{{ real ? '—' : '最小 2 · 最大 16 · 空闲 10 分钟回收' }}</a-descriptions-item>
           <a-descriptions-item label="超时">{{ real ? '—' : '连接 10 秒 · 查询 300 秒' }}</a-descriptions-item>
-          <a-descriptions-item label="读写">只读（数据接入只查询，不写回源库）</a-descriptions-item>
-          <a-descriptions-item label="接入能力">{{ unavailableType(selected.type) ? '当前版本未提供连接与读取适配' : nativeSource ? '按读取授权直接查询 Elasticsearch' : ['达梦 DM8','MySQL'].includes(selected.type) ? '支持元数据、授权镜像及按对象配置 CDC' : '支持连接测试和元数据；本应用同库表可配置受控读取授权' }}</a-descriptions-item>
+          <a-descriptions-item label="读写">
+            <a-tag v-if="isIoTDB(selected)" color="blue">只读下推 · 禁止写回与全量镜像</a-tag>
+            <template v-else>只读（数据接入只查询，不写回源库）</template>
+          </a-descriptions-item>
+          <a-descriptions-item label="接入能力">{{ unavailableType(selected.type) ? '当前版本未提供连接与读取适配' : isIoTDB(selected) ? '原生只读下推（最新值 / 聚合 / 降采样 / 有界明细）及动态路径指针联查' : nativeSource ? '按读取授权直接查询 Elasticsearch' : ['达梦 DM8','MySQL'].includes(selected.type) ? '支持元数据、授权镜像及按对象配置 CDC' : externalMirrorSource(selected) ? '支持元数据与授权对象镜像同步' : '支持连接测试和元数据；本应用同库表可配置受控读取授权' }}</a-descriptions-item>
         </a-descriptions>
       </div>
 
       <div v-else-if="tab === 'tables'" class="cn-body cn-col">
+        <template v-if="isIoTDB(selected)">
+          <div class="cn-iotdb-bar">
+            <a-tag color="blue">{{ iotdbModelLabel(selected.tsdbConfig) }}</a-tag>
+            <a-input
+              v-if="selected.tsdbConfig?.iotdbModel !== 'table'"
+              v-model:value="iotdbScopePrefix"
+              size="small"
+              class="cn-w240 num"
+              placeholder="路径前缀，如 root.factory.**"
+            />
+            <a-input-number v-model:value="iotdbIntrospectLimit" size="small" :min="1" :max="200" class="cn-w96" />
+            <a-button type="primary" size="small" :loading="iotdbIntrospectLoading" :disabled="!real" @click="runIoTDBIntrospect">
+              <template #icon><RadarChartOutlined /></template>
+              探查设备 / 表结构
+            </a-button>
+            <a-button size="small" :disabled="!real" @click="openIoTDBIntrospect">打开试查面板</a-button>
+          </div>
+          <a-alert v-if="iotdbIntrospectError" type="error" :message="iotdbIntrospectError" show-icon class="ui-mb-12" />
+          <div v-if="iotdbIntrospectRes" class="cn-iotdb-sql num">{{ iotdbIntrospectRes.sql }}</div>
+          <div class="paged-scroll cn-tscroll">
+            <a-table
+              size="small"
+              :columns="iotdbIntrospectCols"
+              :data-source="iotdbIntrospectRes?.rows ?? []"
+              :loading="iotdbIntrospectLoading"
+              :pagination="false"
+              :row-key="(_r: Record<string, unknown>, i?: number) => String(i ?? 0)"
+              table-layout="fixed"
+              :locale="{ emptyText: '点击上方“探查设备 / 表结构”获取实时 IoTDB 设备路径、测点或表清单' }"
+            />
+          </div>
+        </template>
+        <template v-else>
         <a-alert v-if="mappingError" type="warning" :message="mappingError" show-icon />
         <div class="cn-tbar">
           <a-button v-if="real && selected.type === '达梦 DM8'" size="small" :disabled="readonly" :loading="schemaBusy" @click="openSchemas">选择 Schema 并更新目录</a-button>
@@ -891,7 +1085,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
           <a-input-search v-model:value="tableKw" size="small" :placeholder="nativeSource ? '索引名 / 说明' : '表名 / 说明'" class="cn-w200" />
         </div>
         <div class="paged-scroll cn-tscroll">
-          <a-table size="small" :row-key="tableRowKey" :columns="tableCols" :data-source="tablesPaged.items" :pagination="false" table-layout="fixed">
+          <a-table size="small" :row-key="tableRowKey" :columns="tableCols" :data-source="tablesPaged.items" :loading="tableLoading" :pagination="false" table-layout="fixed">
             <template #bodyCell="{ column, record }">
               <span v-if="column.key === 'name'" class="num c-1">{{ record.name }}</span>
               <span v-else-if="column.key === 'rows'" class="num">{{ record.rows < 0 ? '—' : fmtInt(record.rows) }}</span>
@@ -909,11 +1103,12 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
             </template>
           </a-table>
         </div>
-        <AppPagination v-model:page="tablePage" variant="simple" :total="tableTotal" :size="TABLE_SIZE" :unit="nativeSource ? '个索引' : '张表'" class="cn-tpager" />
+        <AppPagination v-model:page="tablePage" v-model:size="tableSize" variant="full" :total="tableTotal" :unit="nativeSource ? '个索引' : '张表'" :empty="false" class="cn-tpager" />
+        </template>
       </div>
 
-      <div v-else class="cn-body cn-sync" :class="{ 'cn-sync-fixed': real && ['达梦 DM8', 'MySQL'].includes(selected.type) }">
-        <SourceSyncPanel v-if="real && ['达梦 DM8', 'MySQL'].includes(selected.type)" ref="syncPanel" :datasource-id="selected.id" :scheduler-active="schedulerState?.active" @configure-cdc="openCdc" @configure-binding="id => { governedObject = id; governedOpen = true; }" @history="showMirrorHistory" />
+      <div v-else class="cn-body cn-sync" :class="{ 'cn-sync-fixed': real && externalMirrorSource(selected) }">
+        <SourceSyncPanel v-if="real && externalMirrorSource(selected)" ref="syncPanel" :datasource-id="selected.id" :scheduler-active="schedulerState?.active" @configure-cdc="openCdc" @configure-binding="id => { governedObject = id; governedOpen = true; }" @history="showMirrorHistory" />
         <template v-else>
         <a-descriptions :column="2" bordered size="small" class="cn-desc">
           <a-descriptions-item label="同步方式">{{ selected.sync.mode }}</a-descriptions-item>
@@ -941,22 +1136,225 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
   </DetailPage>
 
   <div v-else class="cn-empty-card panel">
-    <a-empty :description="kw.trim() || type !== '全部' ? '没有符合条件的数据源' : '暂无数据源，点击右上方新建连接'">
+    <a-empty :description="kw.trim() || type !== '全部' ? '没有符合条件的数据源' : '暂无数据源'">
       <a-button v-if="!readonly && metadataReady && supportedTypes.length" type="primary" @click="openForm('new')">新建连接</a-button>
     </a-empty>
   </div>
 
-  <ObjectMappingModal v-if="selected && mappingTable" v-model:open="mappingOpen" :datasource-id="selected.id" :datasource-name="selected.name" :datasource-type="selected.type" :schema="mappingTable.schema" :table="mappingTable.name" :current-object-id="mappedObjects(mappingTable)[0]?.objectId" @saved="onBindingSaved" />
-  <a-modal v-model:open="schemaOpen" title="选择要更新的 Schema" :width="'min(520px, 94vw)'" ok-text="更新目录" :confirm-loading="schemaBusy" :closable="!schemaBusy" :mask-closable="!schemaBusy" :keyboard="!schemaBusy" :cancel-button-props="{ disabled: schemaBusy }" :ok-button-props="{disabled:!chosenSchemas.length || chosenSchemas.length > 32}" @ok="refreshSchemas">
+  <!-- 读取授权：居中弹窗 -->
+  <ExternalReadBindingModal v-if="governedObject && externalType" v-model:open="governedOpen" :object-id="governedObject" :datasource-type="(selected?.type as DsType)" @saved="onBindingSaved" />
+  <GovernedBindingModal v-else-if="governedObject" v-model:open="governedOpen" :object-id="governedObject" @saved="loadTables()" />
+
+  <!-- 数据同步运行记录（只读详情）：右侧抽屉 -->
+  <a-drawer :open="!!mirrorHistory" :width="'min(840px, 100vw)'" title="数据同步运行记录" @close="mirrorHistory = ''">
+    <template #extra>
+      <a-button size="small" @click="dataHistoryOpen = true">历史数据</a-button>
+    </template>
+    <div class="cn-modal-wrap">
+      <a-descriptions v-if="mirrorHistoryState" :column="2" size="small" class="cn-mirror-details">
+        <a-descriptions-item label="当前状态">{{ mirrorText(mirrorHistoryState) }}</a-descriptions-item><a-descriptions-item label="已处理 / 当前镜像">{{ fmtInt(mirrorHistoryState.processed) }} / {{ fmtInt(mirrorHistoryState.currentStored) }} 行</a-descriptions-item>
+        <a-descriptions-item label="源数据核验">{{ mirrorTime(mirrorHistoryState.dataCheckedAt) }}</a-descriptions-item><a-descriptions-item label="镜像数据写入">{{ mirrorTime(mirrorHistoryState.dataUpdatedAt) }}</a-descriptions-item>
+        <a-descriptions-item label="状态更新时间">{{ mirrorTime(mirrorHistoryState.updatedAt) }}</a-descriptions-item><a-descriptions-item label="最近任务结束">{{ mirrorTime(mirrorHistoryState.lastFinishedAt) }}</a-descriptions-item>
+        <a-descriptions-item label="删除核对">{{ mirrorHistoryState.complete && mirrorHistoryState.deletionsAligned === true ? '已完成' : '待完整同步' }}</a-descriptions-item><a-descriptions-item label="完整扫描发布">{{ mirrorTime(mirrorHistoryState.dataPublishedAt) }}</a-descriptions-item>
+        <a-descriptions-item label="任务 / 每批行数">{{ mirrorHistoryState.runId ?? EMPTY }} / {{ mirrorHistoryState.batchSize ?? EMPTY }}</a-descriptions-item><a-descriptions-item label="含旧配置保留行">{{ fmtInt(mirrorHistoryState.totalStored) }} 行</a-descriptions-item>
+        <a-descriptions-item label="源配置版本" :span="2"><span class="num">{{ mirrorHistoryState.sourceFingerprint ?? EMPTY }}</span></a-descriptions-item><a-descriptions-item label="源结构版本" :span="2"><span class="num">{{ mirrorHistoryState.structureFingerprint ?? EMPTY }}</span></a-descriptions-item>
+      </a-descriptions>
+      <a-table size="small" :loading="mirrorHistoryBusy" row-key="id" :data-source="mirrorHistoryRows" :pagination="false" table-layout="fixed" :columns="[{title:'来源',key:'trigger',width:110},{title:'状态',dataIndex:'status',key:'status',width:110},{title:'开始',dataIndex:'startedAt',key:'startedAt',width:170,ellipsis:true},{title:'读取 / 写入',key:'counts',width:120},{title:'结果',key:'result'}]">
+        <template #bodyCell="{column,record}"><span v-if="column.key === 'trigger'">{{ record.trigger === 'cdc_snapshot' ? 'CDC 初始同步' : record.trigger === 'scheduled' ? '定时' : '手动' }}</span><span v-else-if="column.key === 'status'">{{ record.status === 'succeeded' && !record.complete ? '未完成' : runLabels[record.status] || record.status }}</span><span v-else-if="column.key === 'startedAt'" class="num" :title="record.startedAt || undefined">{{ mirrorTime(record.startedAt) }}</span><span v-else-if="column.key === 'counts'">{{ record.readCount }} / {{ record.writeCount }}</span><span v-else-if="column.key === 'result'">{{ record.error || (record.complete ? '本轮扫描完成' : '尚未完整同步') }}</span></template>
+      </a-table>
+      <AppPagination v-model:page="mirrorHistoryPage" variant="simple" :total="mirrorHistoryTotal" :size="10" unit="次" />
+    </div>
+  </a-drawer>
+  <MirrorHistoryDrawer
+    v-if="mirrorHistory"
+    :open="dataHistoryOpen"
+    :object-code="mirrorHistory"
+    :readonly="readonly || effectiveRole() !== 'owner'"
+    @update:open="dataHistoryOpen = $event"
+  />
+
+  <!-- CDC 配置与操作：居中宽弹窗 -->
+  <FormModal :open="!!cdcDetail" size="wide" readonly :title="cdcCurrent?.supported ? (cdcBinlog ? 'MySQL binlog CDC 配置' : '事务触发器 CDC 配置') : 'CDC 能力状态'" @cancel="closeCdcSub">
+    <div class="cn-modal-wrap">
+      <p class="cn-cdc-source"><strong>{{ cdcObject?.name }}</strong></p>
+      <a-alert v-if="cdcErrors[cdcDetail]" type="error" :message="cdcErrors[cdcDetail]" show-icon />
+      <template v-if="cdcCurrent">
+        <p v-if="cdcBinlog" class="t-12">只消费已COMMIT的ROW/FULL行镜像；首次一致快照交叠回放到栅栏后发布。日志断档或DDL变化将停止并要求重建基线。</p>
+        <a-form-item v-if="cdcBinlog && cdcCurrent.supported" label="此订阅独有的复制 server-id" extra="须不同于源服务器及其他复制客户端，不能复用其他订阅的server-id"><a-input-number v-model:value="mysqlServerId" :min="1" :max="4294967295" :precision="0" :disabled="!!cdcBusy || cdcCurrent.enabled" /></a-form-item>
+        <p v-if="cdcCurrent.supported && selected?.sync.mode !== '实时（CDC）'" class="t-12">启用前，请先编辑数据源，将同步方式保存为“实时（CDC）”；保存不会自动安装或启用任何对象。</p>
+        <a-alert v-if="cdcCurrent.supported && cdcCurrent.migrationRequired" type="warning" message="CDC 数据库尚未完成 0049 升级，请联系管理员应用迁移后刷新；无需清库或解除绑定。" show-icon />
+        <a-alert v-else-if="cdcCurrent.error" type="error" :message="cdcCurrent.error" show-icon />
+        <p v-if="cdcCurrent.recoveryAction" class="t-12">{{ cdcRecovery[cdcCurrent.recoveryAction] }}</p>
+        <a-descriptions :column="2" size="small" class="cn-mirror-details">
+          <a-descriptions-item label="状态">{{ cdcPhase[cdcCurrent.phase] || cdcCurrent.phase }}</a-descriptions-item><a-descriptions-item label="采集服务">{{ cdcCurrent.workerActive ? '运行中' : '未运行' }}</a-descriptions-item>
+          <a-descriptions-item label="待处理变更">{{ cdcCurrent.pendingCount ?? '未测得' }}</a-descriptions-item><a-descriptions-item label="最近应用">{{ mirrorTime(cdcCurrent.lastAppliedAt) }}</a-descriptions-item>
+          <a-descriptions-item label="最早待处理时长">{{ cdcCurrent.sourcePendingAgeSeconds == null ? '未测得' : `${Math.ceil(cdcCurrent.sourcePendingAgeSeconds)} 秒` }}</a-descriptions-item><a-descriptions-item label="最近源触发时间">{{ mirrorTime(cdcCurrent.lastSourceEventAt) }}</a-descriptions-item>
+          <a-descriptions-item label="采集心跳">{{ mirrorTime(cdcCurrent.heartbeatAt) }}</a-descriptions-item><a-descriptions-item label="最近观测">{{ mirrorTime(cdcCurrent.lastObservedAt) }}</a-descriptions-item>
+          <a-descriptions-item label="捕获代次">{{ cdcCurrent.sourceGeneration || EMPTY }}</a-descriptions-item><a-descriptions-item label="待确认应用">{{ cdcCurrent.pendingAckCount ?? EMPTY }}</a-descriptions-item>
+          <a-descriptions-item label="变更历史">{{ cdcCurrent.rowImagesAvailable ? '逐次授权字段前后值' : '当前状态观测' }}</a-descriptions-item><a-descriptions-item v-if="!cdcBinlog" label="捕获协议">{{ cdcCurrent.captureSchemaVersion ? `v${cdcCurrent.captureSchemaVersion}` : '尚未安装' }}</a-descriptions-item>
+        </a-descriptions>
+        <p v-if="cdcCurrent.phase === 'paused'" class="t-12 c-3">{{ cdcBinlog ? '已暂停消费并保留binlog提交位置；若日志已清理，恢复时会要求重新建立基线。' : '已暂停增量消费，源端触发器仍捕获变更；恢复后继续处理积压。' }}</p>
+        <p v-if="cdcCurrent.restartRequired" class="t-12">绑定或源结构已变化，请核对读取授权与源表，重新预览并确认安装后，再重新初始化。</p>
+        <div v-if="cdcCurrent.supported" class="cn-cdc-actions">
+          <a-button :loading="cdcBusy === 'probe'" :disabled="!!cdcBusy || cdcCurrent.migrationRequired" @click="cdcAction('probe')">检测 CDC 能力</a-button>
+          <a-button v-if="cdcCurrent.rowImagesAvailable && cdcCurrent.installed" :disabled="!!cdcBusy || !cdcCurrent.version" @click="cdcEventMappingOpen = true">行事实事件映射</a-button>
+          <a-button :loading="cdcBusy === 'plan'" :disabled="readonly || !!cdcBusy || cdcCurrent.migrationRequired || cdcProbes[cdcDetail]?.supported !== true || (cdcBinlog && cdcCurrent.enabled)" @click="cdcAction('plan')">{{ cdcBinlog ? '预览订阅配置' : cdcCurrent.captureUpgradeRequired ? '预览完整变更捕获升级' : '预览安装 SQL' }}</a-button>
+          <a-button v-if="cdcCurrent.installed && !cdcCurrent.enabled && cdcCurrent.phase !== 'paused' && !cdcCurrent.restartRequired" type="primary" :disabled="workersPaused || readonly || !!cdcBusy || cdcCurrent.migrationRequired || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'enable'" @click="cdcAction('enable')">启用 CDC</a-button>
+          <a-button v-if="cdcCurrent.enabled" :disabled="readonly || !!cdcBusy" :loading="cdcBusy === 'pause'" @click="cdcAction('pause')">暂停消费</a-button>
+          <a-button v-if="cdcCurrent.enabled" :disabled="workersPaused || readonly || !!cdcBusy" :loading="cdcBusy === 'consume'" @click="cdcAction('consume')">推进当前对象</a-button>
+          <a-button v-if="cdcCurrent.phase === 'paused' && !cdcCurrent.restartRequired && cdcCurrent.recoveryAction !== 'reinitialize'" type="primary" :disabled="workersPaused || readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'resume'" @click="cdcAction('resume')">恢复消费</a-button>
+          <a-button v-if="cdcCurrent.installed && (cdcCurrent.restartRequired || cdcCurrent.recoveryAction === 'reinitialize') && !cdcCurrent.enabled" :disabled="workersPaused || readonly || !!cdcBusy || selected?.sync.mode !== '实时（CDC）' || mirrorActive(mirrorStates[cdcDetail])" :loading="cdcBusy === 'reinitialize'" @click="cdcAction('reinitialize')">重新初始化</a-button>
+        </div>
+        <p v-if="cdcProbes[cdcDetail]" class="cn-cdc-source">{{ cdcProbes[cdcDetail].message || cdcProbes[cdcDetail].error || cdcProbes[cdcDetail].details?.error || cdcProbes[cdcDetail].details?.message || (cdcProbes[cdcDetail].supported ? '当前对象支持事务触发器 CDC' : '当前对象不支持 CDC') }}<template v-if="cdcProbes[cdcDetail].requiredPrivileges?.length"> · 所需权限：{{ cdcProbes[cdcDetail].requiredPrivileges?.join('、') }}</template></p>
+        <template v-if="cdcCurrent.supported && cdcPlan">
+          <p class="cn-cdc-source">源表：{{ cdcPlan.capture.schema }}.{{ cdcPlan.capture.table }}。将创建捕获资源，请核对后安装。</p>
+          <p v-if="cdcBinlog" class="t-12">不执行源DDL；确认后可启用此授权表的binlog订阅。</p>
+          <p v-else class="t-12 c-3">源捕捉安装与事务栅栏 SQL 已整理，请核对并交由 DBA 执行后再确认安装。</p>
+          <div class="cn-cdc-actions"><a-button v-if="!cdcBinlog" @click="cdcSqlOpen = !cdcSqlOpen">{{ cdcSqlOpen ? '收起安装 SQL' : '查看安装 SQL' }}</a-button><a-button v-if="!cdcBinlog" @click="downloadCdcSql">下载 SQL</a-button><a-button v-if="cdcPlan.previewOnly" :disabled="readonly || !!cdcBusy" @click="prepareCaptureInstall">暂停消费并准备安装</a-button><a-button v-else type="primary" :disabled="readonly || !!cdcBusy || cdcCurrent.enabled || cdcCurrent.version !== cdcPlanVersion" :loading="cdcBusy === 'install'" @click="cdcAction('install')">{{ cdcBinlog ? '确认订阅配置' : '确认安装源捕获' }}</a-button></div>
+          <Disclosure v-if="!cdcBinlog" v-model:open="cdcSqlOpen" title="DBA CDC 安装与授权 SQL">
+            <pre class="cn-cdc-sql">{{ cdcSql }}</pre>
+            <template v-if="cdcPlan.bootstrapFenceSql">
+              <a-alert type="info" show-icon message="安装后事务栅栏" description="请求源表排他锁并 COMMIT 释放；若存在未结束事务或缺少 LOCK 权限，处理后重试同一安装计划。" class="cn-cdc-fence-note" />
+              <pre class="cn-cdc-sql">{{ cdcFenceSql }}</pre>
+            </template>
+          </Disclosure>
+        </template>
+      </template>
+    </div>
+  </FormModal>
+  <CdcEventMappingModal v-if="cdcDetail && cdcCurrent?.version" v-model:open="cdcEventMappingOpen" :object-id="cdcDetail" :version="cdcCurrent.version" :paused="!cdcCurrent.enabled" />
+
+  <ObjectMappingModal v-if="selected && mappingTable" v-model:open="mappingOpen" :datasource-id="selected.id" :datasource-name="selected.name" :datasource-type="(selected.type as DsType)" :schema="mappingTable.schema" :table="mappingTable.name" :current-object-id="mappedObjects(mappingTable)[0]?.objectId" @saved="onBindingSaved" />
+  <a-modal v-model:open="schemaOpen" centered title="选择要更新的 Schema" :width="'min(520px, 94vw)'" ok-text="更新目录" :confirm-loading="schemaBusy" :closable="!schemaBusy" :mask-closable="!schemaBusy" :keyboard="!schemaBusy" :cancel-button-props="{ disabled: schemaBusy }" :ok-button-props="{disabled:!chosenSchemas.length || chosenSchemas.length > 32}" @ok="refreshSchemas">
     <p class="t-12 c-3">只读取所选 Schema 的表目录；字段和主键在选择表导入时按需读取，不复制源数据。</p>
     <a-select v-model:value="chosenSchemas" mode="multiple" show-search :options="schemas.map(s => ({value:s,label:s}))" class="ui-full" placeholder="选择 1 至 32 个 Schema" />
     <p v-if="!schemas.length" class="t-12 c-3">此连接没有可访问的 Schema。</p>
   </a-modal>
+
+  <!-- Apache IoTDB 时序内省与试查抽屉 -->
   <a-drawer
-    :open="!!formMode" :width="'min(560px, 100vw)'" :title="formMode === 'edit' ? `编辑连接 · ${selected?.name ?? ''}` : '新建数据连接'"
-    :mask-closable="!saving" :closable="!saving" :keyboard="!saving" @close="closeForm"
+    :open="iotdbDrawerOpen"
+    :width="'min(780px, 96vw)'"
+    :title="selected ? `时序内省 / 探查 · ${selected.name}` : '时序内省 / 探查'"
+    @close="iotdbDrawerOpen = false"
   >
-    <a-alert v-if="metaError" type="warning" :message="metaError" show-icon><template #action><a-button size="small" :loading="metaLoading" @click="loadConnectorMeta">重新加载</a-button></template></a-alert>
+    <template v-if="selected && isIoTDB(selected)">
+      <div class="cn-iotdb-head">
+        <a-tag color="blue">{{ iotdbModelLabel(selected.tsdbConfig) }}</a-tag>
+        <a-tag>只读下推</a-tag>
+        <span class="num t-12 c-2">{{ jdbc(selected) }}</span>
+      </div>
+
+      <section class="cn-iotdb-panel">
+        <div class="cn-iotdb-panel-title">1. 设备路径 / 表结构内省</div>
+        <div class="cn-iotdb-bar">
+          <a-input
+            v-if="selected.tsdbConfig?.iotdbModel !== 'table'"
+            v-model:value="iotdbScopePrefix"
+            size="small"
+            class="cn-iotdb-flex num"
+            placeholder="路径前缀，如 root.factory.**"
+          />
+          <a-input-number v-model:value="iotdbIntrospectLimit" size="small" :min="1" :max="200" class="cn-w96" />
+          <a-button type="primary" size="small" :loading="iotdbIntrospectLoading" :disabled="!real" @click="runIoTDBIntrospect">
+            <template #icon><RadarChartOutlined /></template>
+            执行内省
+          </a-button>
+        </div>
+        <a-alert v-if="iotdbIntrospectError" type="error" :message="iotdbIntrospectError" show-icon class="ui-mb-12" />
+        <div v-if="iotdbIntrospectRes" class="cn-iotdb-sql num">{{ iotdbIntrospectRes.sql }}</div>
+        <a-table
+          size="small"
+          :columns="iotdbIntrospectCols"
+          :data-source="iotdbIntrospectRes?.rows ?? []"
+          :loading="iotdbIntrospectLoading"
+          :pagination="false"
+          :scroll="{ y: 200 }"
+          :row-key="(_r: Record<string, unknown>, i?: number) => String(i ?? 0)"
+          :custom-row="(row: Record<string, unknown>) => ({ onClick: () => pickIntrospectRow(row), style: { cursor: 'pointer' } })"
+          :locale="{ emptyText: '暂无结果，点击执行内省' }"
+        />
+      </section>
+
+      <section class="cn-iotdb-panel">
+        <div class="cn-iotdb-panel-title">2. 有界只读下推试查</div>
+        <a-form layout="vertical" class="cn-iotdb-qform">
+          <div class="cn-form-row">
+            <a-form-item :label="selected.tsdbConfig?.iotdbModel === 'table' ? '表名' : '设备路径'" required>
+              <a-input v-model:value="iotdbQueryPath" size="small" class="num" placeholder="如 root.factory.line1.plc01" />
+            </a-form-item>
+            <a-form-item label="测点 / 列（逗号分隔，留空查 *）">
+              <a-input v-model:value="iotdbQueryMeasurements" size="small" class="num" placeholder="temp, pressure, rpm" />
+            </a-form-item>
+          </div>
+          <div class="cn-iotdb-qrow">
+            <a-form-item label="查询模式" class="cn-iotdb-flex">
+              <a-select
+                v-model:value="iotdbQueryMode"
+                size="small"
+                :options="[
+                  { value: 'latest', label: '最新值 (latest)' },
+                  { value: 'downsample', label: '降采样 (downsample)' },
+                  { value: 'aggregate', label: '聚合 (aggregate)' },
+                  { value: 'raw_points', label: '有界明细 (raw_points)' },
+                ]"
+              />
+            </a-form-item>
+            <a-form-item v-if="iotdbQueryMode === 'downsample' || iotdbQueryMode === 'aggregate'" label="聚合函数" class="cn-w120">
+              <a-select
+                v-model:value="iotdbQueryAgg"
+                size="small"
+                :options="['AVG', 'MAX', 'MIN', 'SUM', 'COUNT', 'LAST_VALUE'].map(v => ({ value: v, label: v }))"
+              />
+            </a-form-item>
+            <a-form-item v-if="iotdbQueryMode === 'downsample'" label="降采样步长" class="cn-w96">
+              <a-input v-model:value="iotdbQueryInterval" size="small" class="num" placeholder="5m" />
+            </a-form-item>
+            <a-form-item label="条数上限" class="cn-w96">
+              <a-input-number v-model:value="iotdbQueryLimit" size="small" :min="1" :max="2000" class="cn-full" />
+            </a-form-item>
+            <a-form-item label=" ">
+              <a-button type="primary" size="small" :loading="iotdbQueryLoading" :disabled="!real" @click="runIoTDBSampleQuery">
+                <template #icon><PlayCircleOutlined /></template>
+                执行试查
+              </a-button>
+            </a-form-item>
+          </div>
+        </a-form>
+        <a-alert v-if="iotdbQueryError" type="error" :message="iotdbQueryError" show-icon class="ui-mb-12" />
+        <template v-if="iotdbQueryRes">
+          <div class="cn-iotdb-sql num">{{ iotdbQueryRes.sql }} · 返回 {{ iotdbQueryRes.pointCount ?? iotdbQueryRes.rows.length }} 行</div>
+          <a-table
+            size="small"
+            :columns="iotdbQueryCols"
+            :data-source="iotdbQueryRes.rows"
+            :pagination="false"
+            :scroll="{ y: 220, x: 'max-content' }"
+            :row-key="(_r: Record<string, unknown>, i?: number) => String(i ?? 0)"
+          />
+        </template>
+      </section>
+    </template>
+  </a-drawer>
+
+  <!-- 新建 / 编辑数据连接：居中标准弹窗 -->
+  <FormModal
+    :open="!!formMode"
+    size="standard"
+    :title="formMode === 'edit' ? `编辑连接 · ${selected?.name ?? ''}` : '新建数据连接'"
+    :dirty="formDirty"
+    :saving="saving"
+    :can-save="!readonly && !formTesting && (supportsType(form.type) || metadataMaintenance)"
+    :readonly="readonly"
+    @cancel="closeForm"
+    @save="save"
+  >
+    <template #actions>
+      <a-tooltip :title="!real ? '真实连接测试未启用' : !metadataReady ? '请先加载连接类型' : connectionLocked ? '当前类型不提供连接测试' : ''">
+        <a-button :disabled="!real || readonly || saving || connectionLocked" :loading="formTesting" @click="formTest">测试连接</a-button>
+      </a-tooltip>
+    </template>
+    <a-alert v-if="metaError" type="warning" :message="metaError" show-icon class="ui-mb-12"><template #action><a-button size="small" :loading="metaLoading" @click="loadConnectorMeta">重新加载</a-button></template></a-alert>
     <a-form layout="vertical" :model="form" class="cn-form" :disabled="readonly || saving || formTesting">
       <a-form-item label="名称" required><a-input v-model:value="form.name" placeholder="例如：POS 交易库（华东）" /></a-form-item>
       <a-form-item label="负责人"><a-input v-model:value="form.owner" /></a-form-item>
@@ -972,16 +1370,44 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         <a-form-item v-else-if="form.type === 'ERP'" label="ERP 系统">
           <span>{{ form.erpSystem || '未记录' }}</span>
         </a-form-item>
-        <a-form-item v-else :label="form.type === 'Elasticsearch' ? 'TLS' : 'SSL'"><a-switch v-model:checked="form.ssl" :disabled="connectionFieldsDisabled" /></a-form-item>
+        <a-form-item v-else :label="form.type === 'Elasticsearch' || form.type === IOTDB_TYPE ? 'TLS' : 'SSL'"><a-switch v-model:checked="form.ssl" :disabled="connectionFieldsDisabled" /></a-form-item>
       </div>
       <a-alert v-if="metadataMaintenance" type="info" message="连接参数暂不可修改" description="可维护名称和负责人，或选择已支持的类型后重新配置连接。" show-icon />
       <a-form-item v-if="form.type === '达梦 DM8'" label="SSL" extra="当前尚不支持验证达梦 TLS；开启时连接测试将被阻止。"><a-switch v-model:checked="form.ssl" :disabled="connectionFieldsDisabled" /></a-form-item>
+
+      <!-- Apache IoTDB 专用 tsdbConfig 配置区 -->
+      <div v-if="form.type === IOTDB_TYPE" class="cn-tsdb-box">
+        <div class="cn-tsdb-head">
+          <strong class="t-13">Apache IoTDB 时序配置</strong>
+          <a-tag color="blue">只读下推 · 不全量镜像</a-tag>
+        </div>
+        <div class="cn-form-row">
+          <a-form-item label="数据模型" required>
+            <a-radio-group v-model:value="form.iotdbModel" button-style="solid" size="small" :disabled="connectionFieldsDisabled">
+              <a-radio-button value="tree">树模型 (Tree)</a-radio-button>
+              <a-radio-button value="table">2.0 表模型 (Table)</a-radio-button>
+            </a-radio-group>
+          </a-form-item>
+          <a-form-item label="接入协议">
+            <a-tag color="blue">REST API v2 (HTTP/HTTPS · 默认端口 18080)</a-tag>
+          </a-form-item>
+        </div>
+        <div class="cn-form-row">
+          <a-form-item label="默认时间列">
+            <a-input v-model:value="form.iotdbTimeColumn" :disabled="connectionFieldsDisabled" class="num" placeholder="time" />
+          </a-form-item>
+          <a-form-item label="单次最大点数上限">
+            <a-input-number v-model:value="form.iotdbMaxPoints" :disabled="connectionFieldsDisabled" :min="100" :max="2000" :step="100" class="cn-full" />
+          </a-form-item>
+        </div>
+      </div>
+
       <div class="cn-form-row">
         <a-form-item :label="form.type === 'ERP' ? '接口域名' : '主机'" required><a-input v-model:value="form.host" :disabled="connectionFieldsDisabled" placeholder="10.12.8.21" /></a-form-item>
         <a-form-item label="端口" required><a-input-number v-model:value="form.port" :disabled="connectionFieldsDisabled" :min="1" :max="65535" class="cn-full" /></a-form-item>
       </div>
       <div class="cn-form-row">
-        <a-form-item :label="form.type === 'Elasticsearch' ? '索引范围' : form.type === 'ERP' ? '账套 / 应用' : form.type === '达梦 DM8' ? '限定 Schema（可选）' : '数据库'" :required="form.type !== '达梦 DM8'" :extra="form.type === '达梦 DM8' ? '填写后只使用该 Schema，名称大小写须与源端一致；留空时在库表页面选择。' : undefined"><a-input v-model:value="form.database" :disabled="connectionFieldsDisabled" :placeholder="form.type === 'Elasticsearch' ? '*' : undefined" /></a-form-item>
+        <a-form-item :label="form.type === IOTDB_TYPE ? (form.iotdbModel === 'table' ? '目标数据库' : '根路径前缀') : form.type === 'Elasticsearch' ? '索引范围' : form.type === 'ERP' ? '账套 / 应用' : form.type === '达梦 DM8' ? '限定 Schema（可选）' : '数据库'" :required="form.type !== '达梦 DM8'" :extra="form.type === '达梦 DM8' ? '填写后只使用该 Schema，名称大小写须与源端一致；留空时在库表页面选择。' : undefined"><a-input v-model:value="form.database" :disabled="connectionFieldsDisabled" :placeholder="form.type === IOTDB_TYPE ? (form.iotdbModel === 'table' ? 'factory' : 'root.factory') : form.type === 'Elasticsearch' ? '*' : undefined" /></a-form-item>
         <a-form-item v-if="form.type === 'ERP'" label="应用 ID"><a-input v-model:value="form.appId" disabled /></a-form-item>
       </div>
       <div class="cn-form-row">
@@ -996,19 +1422,8 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
         </a-form-item>
         <a-form-item v-if="form.mode === '定时全量'" label="Cron" required><a-input v-model:value="form.cron" placeholder="0 * * * *" /></a-form-item>
       </div>
-      <p v-if="!connectionLocked" class="t-12 c-3">保存后密码加密保存，不再显示。</p>
     </a-form>
-    <template #footer>
-      <div class="cn-foot">
-        <a-tooltip :title="!real ? '真实连接测试未启用' : !metadataReady ? '请先加载连接类型' : connectionLocked ? '当前类型不提供连接测试' : ''"><a-button :disabled="!real || readonly || saving || connectionLocked" :loading="formTesting" @click="formTest">测试连接</a-button></a-tooltip>
-        <a-space>
-          <span v-if="formDirty" class="t-12 c-2">有未保存的修改</span>
-          <a-button :disabled="saving" @click="closeForm">取消</a-button>
-          <a-button type="primary" :loading="saving" :disabled="readonly || formTesting || (!supportsType(form.type) && !metadataMaintenance)" @click="save">保存</a-button>
-        </a-space>
-      </div>
-    </template>
-  </a-drawer>
+  </FormModal>
 </template>
 
 <style scoped>
@@ -1027,7 +1442,7 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-cat-name { display: block; min-width: 0; }
 .cn-cat-type { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .cn-catalog-table :deep(.ant-table-row) { cursor: pointer; }
-.cn-sub-wrap { max-width: 1080px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.cn-modal-wrap { display: flex; flex-direction: column; gap: 16px; }
 .cn-detail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cn-empty-card { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 32px; }
 .cn-ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -1042,11 +1457,10 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-mirror-actions :deep(.ant-input-number) { width: 80px; }
 .cn-mirror-details :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
 .cn-mirror-details :deep(.ant-descriptions-item-content) { overflow-wrap: anywhere; }
-.cn-col { display: flex; flex-direction: column; padding-bottom: 6px; }
-.cn-tbar { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 8px; }
+.cn-col { display: flex; flex-direction: column; padding-bottom: 6px; overflow: hidden; }
+.cn-tbar { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 8px; flex: none; }
 .cn-tscroll { flex: 1; min-height: 0; min-width: 0; }
-/* Keep the table pager outside the fixed build-assistant launcher's 118px + edge/gap area. */
-.cn-tpager { padding: 6px 0 0; }
+.cn-tpager { flex: none; padding: 8px 0 2px; border-top: 1px solid var(--divider-subtle); }
 .cn-desc :deep(.ant-descriptions-item-label) { width: 140px; }
 .cn-desc :deep(.ant-descriptions-view > table) { width: 100%; table-layout: fixed; }
 .cn-desc :deep(.ant-descriptions-item-content) { overflow-wrap: anywhere; }
@@ -1063,4 +1477,16 @@ const runColor = (r: string) => (r === '成功' ? 'tl-normal' : r === '延迟' ?
 .cn-foot { display: flex; justify-content: space-between; align-items: center; }
 button.side-list-item { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; border: 0; font: inherit; text-align: left; -webkit-appearance: none; appearance: none; }
 button.side-list-item:not(.active):not(:hover) { background: transparent; color: var(--g9); }
+.cn-tsdb-box { padding: 12px 14px 2px; margin-bottom: 14px; border: 1px solid var(--divider-subtle); border-radius: var(--radius); background: var(--surface-subtle); }
+.cn-tsdb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.cn-iotdb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.cn-iotdb-panel { padding: 14px; border: 1px solid var(--divider-subtle); border-radius: var(--radius); background: var(--surface-subtle); margin-bottom: 14px; }
+.cn-iotdb-panel-title { font-size: var(--font-body); font-weight: 600; color: var(--text-1); margin-bottom: 10px; }
+.cn-iotdb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.cn-iotdb-flex { flex: 1; min-width: 160px; }
+.cn-w96 { width: 96px; }
+.cn-w120 { width: 120px; }
+.cn-iotdb-sql { padding: 6px 10px; margin-bottom: 10px; background: var(--surface-panel); border: var(--border); border-radius: var(--radius); font-size: var(--fs-12); color: var(--text-2); overflow-wrap: anywhere; }
+.cn-iotdb-qform :deep(.ant-form-item) { margin-bottom: 10px; }
+.cn-iotdb-qrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 </style>

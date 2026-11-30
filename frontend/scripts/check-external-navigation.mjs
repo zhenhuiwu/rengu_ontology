@@ -67,7 +67,7 @@ function harness() {
     '@/composables/useDefinitionDelete': { useDefinitionDelete: () => ({ allowed: vue.ref(false), busy: vue.ref(false), error: vue.ref(''), run: async () => {} }) },
     '@/mock': { paginate: slice, EMPTY: '—' }, '@/mock/extsys': { EXT_SYSTEMS: [], extCalls: () => [] },
     '@/mock/actionEvent': { ACTION_TYPES: [], runsOf: () => [] }, '@/mock/actions': { ACTIONS: [], RULE_CONFIRMER: {}, OBJ_KIND_LABEL: {} },
-    '@/api/http': { currentApiContext: () => context, isApiError: error => !!error?.code }, '@/api/integration': integration,
+    '@/api/http': { apiClient: () => ({ isReal: () => true, get: async () => ({}), post: async () => ({}) }), currentApiContext: () => context, isApiError: error => !!error?.code }, '@/api/integration': integration,
   };
   const source = readFileSync(new URL('../src/pages/data/ExternalSystems.vue', import.meta.url), 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
   const names = 'testCall, reqBody, respBody, loadSystems, systems, systemTotal, systemPage, systemSize, systemSearch, searchSystems, systemsLoading, systemsError, openSystem, backToList, changeTab, selected, selectedId, activeTab, endpointRows, endpointTotal, endpointPage, endpointSize, endpointSearch, searchEndpoints, endpointPurpose, loadEndpoints, editEndpoint, endpointEdit, endpointConflict, persistEndpoint, page, callsSize, result, paged, loadCalls, loadLinked, AUTHS, form, formErrors';

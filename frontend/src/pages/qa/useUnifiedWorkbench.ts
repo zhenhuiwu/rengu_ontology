@@ -1,4 +1,5 @@
 import * as goalApi from '@/api/goals';
+import { returnBuildToQuestion } from '@/api/autoOntologyPlans';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAppStore } from '@/stores/app';
@@ -12,9 +13,17 @@ import { errText } from './useQaSession';
 export function useUnifiedWorkbench() {
   const app = useAppStore(), auth = useAuthStore(), route = useRoute(), router = useRouter();
   const detail = ref<api.WorkbenchSession | null>(null), legacyTask = ref<tasks.ReadTask | null>(null);
-  const rows = ref<api.WorkbenchHistoryItem[]>([]), page = ref(1), total = ref(0);
+  const rows = ref<api.WorkbenchHistoryItem[]>([]), pageSize = ref(10), total = ref(0);
+  const historyOffset = ref(0);
+  const page = computed({
+    get: () => Math.floor(historyOffset.value / pageSize.value) + 1,
+    set: (value: number) => { historyOffset.value = (value - 1) * pageSize.value; },
+  });
+  const lastHistoryPage = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
   const draft = ref(''), busy = ref(false), loading = ref(false), historyLoading = ref(false), error = ref('');
   const historyError = ref(''), detailError = ref('');
+  const resumingBuild = ref(false), resumeError = ref('');
+  let activeResumeKey = '';
   const deleteTarget = ref<api.WorkbenchHistoryItem | null>(null), deleting = ref(false), deleteError = ref('');
   const renameTarget = ref<api.WorkbenchHistoryItem | null>(null), renameTitle = ref(''), renaming = ref(false), renameError = ref('');
   const workspaceStateError = ref('');
@@ -26,6 +35,7 @@ export function useUnifiedWorkbench() {
   const sessionId = computed(() => typeof route.query.session === 'string' ? route.query.session : '');
   const legacyId = computed(() => !sessionId.value && typeof route.query.task === 'string' ? route.query.task : '');
   const goalMode = ref<'plan'|'auto'>('plan'), runtimeEnabled = ref(false);
+  const thinkingEnabled = ref(true);
   let modeTask = '';
   let hasModePreference = false;
   let modeOverride: 'plan'|'auto'|null = null;
@@ -40,6 +50,17 @@ export function useUnifiedWorkbench() {
     app.ontologyId, app.workspace?.id, app.workspace?.role, app.workspaceLoading, app.workspaceError, app.ontologyVersion, route.query.ontology]);
   const storageKey = () => `rg.qa.workbench.pending.${auth.user?.code ?? ''}.${app.ontologyId}`;
   const modeStorageKey = () => `rg.qa.workbench.mode.${auth.user?.code ?? ''}.${app.ontologyId}`;
+  const thinkingStorageKey = computed(() => auth.user && app.ontologyId
+    ? `rg.qa.workbench.thinking.${JSON.stringify([auth.user.code, app.ontologyId])}` : '');
+  watch(thinkingStorageKey, key => {
+    try { thinkingEnabled.value = !key || localStorage.getItem(key) !== 'false'; }
+    catch { thinkingEnabled.value = true; }
+  }, { immediate: true, flush: 'sync' });
+  function selectThinking(enabled: boolean) {
+    thinkingEnabled.value = enabled;
+    try { if (thinkingStorageKey.value) localStorage.setItem(thinkingStorageKey.value, String(enabled)); }
+    catch { /* Keep the current choice when browser preference storage is unavailable. */ }
+  }
   let epoch = 0, selection = 0, historySeq = 0, readSeq = 0, workspaceSeq = 0, alive = true, timer: ReturnType<typeof setTimeout> | undefined;
   const valid = (key: number) => alive && key === epoch && available.value;
   const stopPoll = () => { if (timer) clearTimeout(timer); timer = undefined; };
@@ -62,8 +83,8 @@ export function useUnifiedWorkbench() {
   const sourceReady = computed(() => (!sessionId.value || detail.value?.id === sessionId.value)
     && (typeof route.query.task !== 'string' || !route.query.task || task.value?.id === route.query.task));
   const canDelete = computed(() => available.value && !currentApiContext().ver && !currentApiContext().previewAs
-    && !busy.value && !pending.value && !deleting.value && !renaming.value);
-  const canSend = computed(() => available.value && !readonly.value && storageReady.value && sourceReady.value && !busy.value && !loading.value && !pending.value && !deleting.value && !renaming.value);
+    && !busy.value && !resumingBuild.value && !pending.value && !deleting.value && !renaming.value);
+  const canSend = computed(() => available.value && !readonly.value && storageReady.value && sourceReady.value && !busy.value && !resumingBuild.value && !loading.value && !pending.value && !deleting.value && !renaming.value);
   function consumeQueryDraft() {
     const incoming = queryDraft;
     if (!incoming || !auth.user || app.workspaceLoading) return;
@@ -124,7 +145,7 @@ export function useUnifiedWorkbench() {
         loading.value = false; draft.value = ''; error.value = ''; detailError.value = '';
         await router.replace({ query: { ...route.query, session: undefined, task: undefined, qaMode: undefined, confirm: undefined, run: undefined } });
       }
-      if (page.value > Math.max(1, Math.ceil(total.value / 10))) page.value = Math.max(1, Math.ceil(total.value / 10));
+      if (page.value > lastHistoryPage.value) page.value = lastHistoryPage.value;
       else await loadHistory();
     } catch (cause) { if (valid(key)) deleteError.value = `删除失败：${errText(cause)}`; }
     finally { if (valid(key)) deleting.value = false; }
@@ -169,19 +190,28 @@ export function useUnifiedWorkbench() {
   function schedule() {
     stopPoll();
     if (task.value && ['queued', 'running', 'waiting_action'].includes(task.value.state))
-      timer = setTimeout(() => { void loadDetail(true); }, 2500);
+      timer = setTimeout(() => { void loadDetail(true); }, task.value.state === 'waiting_action' ? 2000 : 900);
+    else if (detail.value?.linkedTasks.some(item => ['queued', 'running', 'waiting_action'].includes(item.state)))
+      timer = setTimeout(() => { void loadDetail(true); }, 2000);
   }
   async function loadHistory() {
     if (!available.value) return;
     void refreshWorkspaceState();
     const key = epoch, seq = ++historySeq;
+    const requestedPage = page.value, requestedSize = pageSize.value;
+    const current = () => valid(key) && seq === historySeq && page.value === requestedPage && pageSize.value === requestedSize;
     historyLoading.value = true;
     try {
-      const result = await api.getWorkbenchHistory(page.value);
-      if (!valid(key) || seq !== historySeq) return;
-      rows.value = result.items; total.value = result.total; taskAvailability.value = result.taskAvailability; historyError.value = '';
+      const result = await api.getWorkbenchHistory(requestedPage, requestedSize);
+      if (!current()) return;
+      total.value = result.total; taskAvailability.value = result.taskAvailability; historyError.value = '';
+      if (requestedPage > lastHistoryPage.value) {
+        page.value = lastHistoryPage.value;
+        return;
+      }
+      rows.value = result.items;
       syncHistoryState();
-    } catch (e) { if (valid(key) && seq === historySeq) historyError.value = `读取历史失败：${errText(e)}`; }
+    } catch (e) { if (current()) historyError.value = `读取历史失败：${errText(e)}`; }
     finally { if (valid(key) && seq === historySeq) historyLoading.value = false; }
   }
   async function loadDetail(quiet = false) {
@@ -195,13 +225,13 @@ export function useUnifiedWorkbench() {
       if (sid) {
         const value = await api.getWorkbenchSession(sid);
         if (!current()) return;
-        detail.value = value; taskAvailability.value = value.taskAvailability;
         const chosen = typeof route.query.task === 'string' ? route.query.task : '';
         if (chosen && chosen !== value.activeTask?.id && value.linkedTasks.some(item => item.id === chosen)) {
           const previous = await tasks.getReadTask(chosen);
           if (!current()) return;
           legacyTask.value = previous;
         } else legacyTask.value = null;
+        detail.value = value; taskAvailability.value = value.taskAvailability;
       } else {
         const value = await tasks.getReadTask(tid);
         if (!current()) return;
@@ -238,7 +268,10 @@ export function useUnifiedWorkbench() {
     if (sent && draft.value.trim() === sent.message) draft.value = '';
     if (sent?.revisionMode === modeOverride) modeOverride = null;
     // Select only the original accepted session; never create a replacement after an uncertain response.
-    if (reply.sessionId !== sessionId.value || reply.operation === 'start_task' && route.query.task) {
+    if (
+      reply.sessionId !== sessionId.value
+      || (reply.operation === 'start_task' || (reply.route === 'task' && reply.operation === 'single_action')) && route.query.task
+    ) {
       await router.replace({ query: { ...route.query, session: reply.sessionId, task: undefined, qaMode: undefined } });
     } else await loadDetail(true);
     if (valid(key)) void loadHistory();
@@ -276,6 +309,7 @@ export function useUnifiedWorkbench() {
     if (retry && (!canRetry.value || !pending.value?.body || pending.value.body.message !== message)) return;
     const key = epoch, selected = selection;
     const body: api.WorkbenchDispatch = retry ? pending.value!.body! : {
+      thinkingEnabled: thinkingEnabled.value,
       goalMode: goalMode.value, message, clientMessageId: crypto.randomUUID(), ...(sessionId.value ? { sessionId: sessionId.value, expectedHead: detail.value?.head ?? null } : {}),
       ...(task.value ? { taskId: task.value.id, expectedTaskVersion: task.value.version } : {}),
       ...(task.value && modeOverride ? { revisionMode:modeOverride } : {}),
@@ -328,11 +362,57 @@ export function useUnifiedWorkbench() {
         error.value = `请求尚未确认：${errText(e)}。仅重新读取原任务和原运行，不重复提交。`; await loadDetail(true); }
     } finally { if (valid(key)) busy.value = false; }
   }
+  async function consumeResumeBuild(force = false) {
+    const buildId = typeof route.query.resumeBuild === 'string' ? route.query.resumeBuild.trim() : '';
+    if (!buildId) {
+      activeResumeKey = '';
+      return;
+    }
+    if (!available.value || readonly.value || resumingBuild.value) return;
+    const key = epoch;
+    const resumeKey = `${key}:${buildId}`;
+    if (!force && activeResumeKey === resumeKey) return;
+    activeResumeKey = resumeKey;
+    resumingBuild.value = true;
+    resumeError.value = '';
+    try {
+      const result = await returnBuildToQuestion(buildId);
+      if (!valid(key)) return;
+      const nextSession = result.sessionId || sessionId.value || undefined;
+      const currentTask = typeof route.query.task === 'string' && route.query.task ? route.query.task : undefined;
+      const nextTask = result.mode === 'restore_task' ? (result.taskId || currentTask) : undefined;
+      const targetChanged = nextSession !== (sessionId.value || undefined) || nextTask !== currentTask;
+      await router.replace({
+        query: {
+          ...route.query,
+          resumeBuild: undefined,
+          session: nextSession,
+          task: nextTask,
+          qaMode: undefined,
+        },
+      });
+      if (!valid(key)) return;
+      if (!targetChanged) await loadDetail(true);
+      void loadHistory();
+    } catch (cause) {
+      if (!valid(key)) return;
+      resumeError.value = `未能自动续查原问题：${errText(cause)}`;
+      if (isApiError(cause) && [400, 403, 404, 409, 422].includes(cause.status)) {
+        await router.replace({ query: { ...route.query, resumeBuild: undefined } });
+      }
+    } finally {
+      if (valid(key)) {
+        resumingBuild.value = false;
+        if (!route.query.resumeBuild) activeResumeKey = '';
+      }
+    }
+  }
   watch(contextKey, () => {
     ++epoch; ++selection; ++readSeq; stopPoll(); detail.value = null; legacyTask.value = null; rows.value = [];
     deleteTarget.value = null; deleting.value = false; deleteError.value = '';
     renameTarget.value = null; renameTitle.value = ''; renaming.value = false; renameError.value = '';
     draft.value = ''; pending.value = null; uncertainAction.value = ''; error.value = ''; historyError.value = ''; detailError.value = ''; workspaceStateError.value = ''; busy.value = false; loading.value = false;
+    resumingBuild.value = false; resumeError.value = ''; activeResumeKey = '';
     storageReady.value = false; taskAvailability.value = { ready: true };
     if (!available.value) return;
     hasModePreference=false; modeOverride=null;
@@ -359,14 +439,16 @@ export function useUnifiedWorkbench() {
     consumeQueryDraft();
   }, { immediate:true, flush:'sync' });
   watch([available,storageReady,sourceReady,loading], consumeQueryDraft);
-  watch(page, loadHistory);
+  watch([() => route.query.resumeBuild, available, readonly], () => { void consumeResumeBuild(); }, { immediate: true });
+  watch([page, pageSize], loadHistory);
   watch(goalMode, mode => {
     if (!available.value || !storageReady.value) return;
     try { sessionStorage.setItem(modeStorageKey(),mode); hasModePreference=true; }
     catch { /* The execution choice remains usable when preference storage is unavailable. */ }
   });
   onBeforeUnmount(() => { attached.value = false; alive = false; ++epoch; stopPoll(); if (typeof window !== 'undefined') window.removeEventListener('focus', onWindowFocus); });
-  return { goalMode, selectGoalMode, runtimeEnabled, detail, task, rows, page, total, draft, busy, loading, historyLoading, error, historyError, detailError, pending,
+  return { goalMode, selectGoalMode, thinkingEnabled, selectThinking, runtimeEnabled, detail, task, rows, page, pageSize, total, draft, busy, loading, historyLoading, error, historyError, detailError, pending,
+    resumingBuild, resumeError, retryResumeBuild: () => consumeResumeBuild(true),
     deleteTarget, deleting, deleteError, canDelete, requestDelete, deleteHistory,
     renameTarget, renameTitle, renaming, renameError, requestRename, renameHistory,
     available, readonly, paused, canSend, canRetry, taskAvailability, sessionId, legacyId, uncertainAction, select, selectTask, submit, chooseCandidate, recover, retryPending, releaseUnaccepted,

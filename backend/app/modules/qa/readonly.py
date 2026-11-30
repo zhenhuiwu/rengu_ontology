@@ -14,7 +14,7 @@ ORM 会话由 app/common/ontology 的 after_begin 监听统一降权；qa 自己
 from __future__ import annotations
 
 from collections.abc import Callable
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -29,7 +29,7 @@ class LocalReader:
         self.session, self.connection, self.sources = session, connection, sources
         self.actual_sources = actual_sources
 
-    async def execute(self, statement, *args, **kwargs):
+    async def _authorize(self, statement):
         from app.modules.governance.query_guard import check_orm_read
 
         await check_orm_read(self.session, statement)
@@ -37,7 +37,8 @@ class LocalReader:
             from app.modules.data.external_mirror import validate_read_snapshot
 
             await validate_read_snapshot(self.session, self.sources)
-        result = await self.connection.execute(statement, *args, **kwargs)
+
+    def _record(self, statement):
         from app.common.source_read import record, statement_sources
         from app.core.clock import now
         from app.core.schema import _fmt_dt_seconds
@@ -45,7 +46,30 @@ class LocalReader:
         read_at = _fmt_dt_seconds(now())
         sources = self.actual_sources if self.actual_sources is not None else statement_sources(self.session, statement)
         record(self.session, [{**source, "readAt": read_at} for source in sources])
+
+    async def execute(self, statement, *args, **kwargs):
+        await self._authorize(statement)
+        result = await self.connection.execute(statement, *args, **kwargs)
+        self._record(statement)
         return result
+
+    async def stream_rows(self, statement, size):
+        await self._authorize(statement)
+        if hasattr(self.connection, "stream_rows"):
+            async with aclosing(self.connection.stream_rows(statement, size)) as chunks:
+                recorded = False
+                async for rows in chunks:
+                    if not recorded:
+                        self._record(statement)
+                        recorded = True
+                    yield rows
+                if not recorded:
+                    self._record(statement)
+            return
+        async with self.connection.stream(statement) as result:
+            self._record(statement)
+            async for rows in result.mappings().partitions(size):
+                yield rows
 
 
 @asynccontextmanager
@@ -63,6 +87,17 @@ async def shared_local_reads(session):
                 session.info.pop(key, None)
 
 
+async def reset_local_reads(session) -> None:
+    """Release cached readonly connections before DDL on tables sampled in the same request."""
+    stack = session.info.get("local_read_stack")
+    try:
+        if stack is not None:
+            await stack.aclose()
+    finally:
+        for key in ("local_read_connection", "local_mirror_snapshot", "es_read_snapshots"):
+            session.info.pop(key, None)
+
+
 @asynccontextmanager
 async def local_read(session, connection=None):
     """Use the platform readonly connection, retaining a caller-owned readonly transaction."""
@@ -70,6 +105,13 @@ async def local_read(session, connection=None):
     from app.db.session import QaReadonlyNotConfigured, get_engine, get_qa_readonly_engine
     from app.modules.data.external_mirror import load_read_snapshot
 
+    if session.info.get("scenario_capture") is not None or session.info.get("qa_definition_trial"):
+        conn = await session.connection()
+        if "local_mirror_snapshot" not in session.info:
+            oid = require_ontology_id(session)
+            session.info["local_mirror_snapshot"] = oid, await load_read_snapshot(conn, oid)
+        yield conn
+        return
     async with shared_local_reads(session):
         oid = require_ontology_id(session)
         cached = session.info.get("local_read_connection")
@@ -80,7 +122,8 @@ async def local_read(session, connection=None):
                 raise AppError("本地读取快照已结束，请重新读取", code="READ_SNAPSHOT_UNAVAILABLE", status_code=409)
             yield cached[1]
             return
-        if connection is None or connection.engine is get_engine():
+        owned = connection is None or connection.engine is get_engine()
+        if owned:
             stack = session.info["local_read_stack"]
             try:
                 engine = get_qa_readonly_engine()
@@ -96,7 +139,12 @@ async def local_read(session, connection=None):
         session.info["local_read_connection"] = oid, connection
         session.info["local_mirror_snapshot"] = oid, states
         session.info.pop("governed_loaded", None)
-        yield connection
+        try:
+            yield connection
+        finally:
+            if not owned:
+                session.info.pop("local_read_connection", None)
+                session.info.pop("local_mirror_snapshot", None)
 
 
 class QaScopeUnavailable(AppError):

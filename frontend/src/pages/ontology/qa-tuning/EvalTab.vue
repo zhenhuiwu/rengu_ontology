@@ -20,11 +20,10 @@ import { EVAL_QS, EVAL_GROUPS, type EvalRun, type EvalQ, type FailKind, type Fai
 import { planText } from './catalog';
 import { tuning, tuningTick } from './state';
 import CrTag from './CrTag.vue';
-import InfoTip from '../../qa/InfoTip.vue';
+import InfoTip from '@/components/InfoTip.vue';
 import EvalExpectationEditor from './EvalExpectationEditor.vue';
 import EvalQualityGate from './EvalQualityGate.vue';
 import EvalRunTurns from './EvalRunTurns.vue';
-import SubPage from '@/components/layout/SubPage.vue';
 
 /** mock paginate 和真接口分页都有 items / total */
 type Rows<T> = { items: T[]; total: number };
@@ -39,7 +38,7 @@ const view = computed({ get: () => (q('ev') === 'questions' ? 'questions' : 'run
 
 /* 运行记录 */
 const trigF = computed({ get: () => q('etr') || undefined, set: (v?: string) => setQuery({ etr: v || undefined }) });
-const TRIGGERS = ['每日定时', '手动运行', '发布前回放', '发布后回放', '审核通过后试跑'];
+const TRIGGERS = ['每日定时', '手动运行', '基线原题评测', '发布前回放', '分支合并前回放', '发布后回放', '审核通过后试跑'];
 const runs = computed(() => tuning.runs.filter((r) => !trigF.value || r.trigger.includes(trigF.value)));
 const rq = usePagedQuery({ defaultSize: 15, filters: [trigF], prefix: 'e' });
 type Run = EvalRun | QaEvalRun;
@@ -64,7 +63,7 @@ const resultText = (x: EvalQ | QaEvalQ) => 'evaluation' in x && x.evaluation
   ? ({ pass: '通过', fail: '失败', unknown: '不可判定', unrun: '未运行' }[x.evaluation.status])
   : real ? (x.last ? `旧评分·${x.last}` : '未运行') : x.last;
 const resultReason = (x: EvalQ | QaEvalQ) => 'evaluation' in x ? x.evaluation?.reasons?.map(r => `${r.code}：${r.message}`).join('；') : '';
-const editingId = ref('');
+const editingId = computed({get: () => q('question'), set: id => { void setQuery({question:id || undefined}); }});
 function savedExpectation() { tuningTick.value++; }
 const failSummaryTitle = (r: Run) => { const s = summaryOf(r); return s ? `失败 ${s.failed}；不可判定 ${s.unknown}；未运行 ${s.unrun}` : '旧评分记录'; };
 const failSummaryText = (r: Run) => { const s = summaryOf(r); return r.status === '已完成' ? (s ? `${s.failed} / 未定 ${s.unknown}` : failN(r)) : '--'; };
@@ -118,8 +117,9 @@ if (real) {
     if (!live.value || view.value !== 'runs') { runsLoading.value = false; return; }
     runsLoading.value = true;
     try {
+      const wasRunning = running();
       const rows = await listEvalRuns({ trigger: trigF.value, page: rq.page.value, size: rq.size.value }, qaRequestOptions());
-      if (n === runsSeq && key === contextKey()) { rRemote.value = rows; if (rows.page !== rq.page.value) rq.page.value = rows.page; schedulePoll(); }
+      if (n === runsSeq && key === contextKey()) { rRemote.value = rows; if (rows.page !== rq.page.value) rq.page.value = rows.page; if (wasRunning && !running()) tuningTick.value++; schedulePoll(); }
     } catch (e) { if (n === runsSeq && key === contextKey()) loadErr(e); }
     finally { if (n === runsSeq) runsLoading.value = false; }
   }, { immediate: true });
@@ -138,8 +138,9 @@ if (real) {
     if (dRemote.value?.id !== id) dRemote.value = undefined;
     if (!id || !live.value) { dRemote.value = undefined; return; }
     try {
+      const wasRunning = running();
       const detail = await getEvalRun(id as string, { page: fpage.value, size: FSIZE }, qaRequestOptions());
-      if (n === detailSeq && key === contextKey()) { dRemote.value = detail; if (detail.fails.page !== fpage.value) fpage.value = detail.fails.page; schedulePoll(); }
+      if (n === detailSeq && key === contextKey()) { dRemote.value = detail; if (detail.fails.page !== fpage.value) fpage.value = detail.fails.page; if (wasRunning && !running()) tuningTick.value++; schedulePoll(); }
     } catch (e) { if (n === detailSeq && key === contextKey()) { dRemote.value = undefined; loadErr(e); } }
   }, { immediate: true });
 }
@@ -181,19 +182,8 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
 </script>
 
 <template>
-  <SubPage
-    v-if="real && editingId"
-    :readonly="true"
-    :title="editingId === '__new__' ? '新增人工评测用例' : `${editingId} · 配置评测期望`"
-    back-label="评测题库"
-    @back="editingId = ''"
-  >
-    <div class="qt-sub-wrap">
-      <EvalExpectationEditor :open="true" inline :id="editingId" :readonly="readonly" @close="editingId = ''" @saved="savedExpectation" />
-    </div>
-  </SubPage>
-  <template v-else>
-  <EvalQualityGate v-if="real" :readonly="readonly" @started="id => setQuery({ ev: undefined, run: id })" />
+  <EvalExpectationEditor v-if="real && editingId" :open="true" :id="editingId" :readonly="readonly" @close="editingId = ''" @saved="savedExpectation" />
+  <EvalQualityGate v-if="real" :readonly="readonly" :show-config="q('gate') === 'config'" @started="id => setQuery({ ev: undefined, run: id })" />
   <div class="qt-filters">
     <a-radio-group v-model:value="view" button-style="solid">
       <a-radio-button value="runs">运行记录</a-radio-button>
@@ -297,7 +287,6 @@ const trigText = (r: Run) => crsOf(r).reduce((t, id) => t.replace(id + ' ', ''),
       </div>
     </div>
   </a-drawer>
-  </template>
 </template>
 
 <style scoped src="./qt.css"></style>

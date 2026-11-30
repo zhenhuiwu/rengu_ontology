@@ -162,7 +162,7 @@ assert.equal(template.errors.length, 0);
 assert.doesNotMatch(descriptor.template.content, /最近命中|命中历史|hitOpen|tab === 'hits'/);
 assert.match(descriptor.template.content, /<CatalogPage/);
 assert.match(descriptor.template.content, /<DetailPage/);
-assert.match(descriptor.template.content, /<SubPage/);
+assert.match(descriptor.template.content, /<FormModal/);
 assert.doesNotMatch(descriptor.scriptSetup.content, /getRuleHit|remote\.(?:hits\b|recent\b|hit\b)/);
 assert.doesNotMatch(descriptor.scriptSetup.content, /listRuleActionRuns|\bstagedOf\b|\bloadStaged\b|\bwatchRuleTabData\b|\bruleTabDataKey\b|remote\.staged\b/);
 assert.doesNotMatch(descriptor.template.content, /已暂存的动作|stagedPending|staged\.slice|ru-act-right|ru-st-o/);

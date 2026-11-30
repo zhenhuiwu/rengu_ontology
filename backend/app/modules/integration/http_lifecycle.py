@@ -67,7 +67,7 @@ def validate_columns(props, columns, governed, reads, writes):
             raise invalid("HTTP 生命周期属性与受保护列映射冲突")
 
 
-async def prepare(session, user, run, definition):
+async def prepare(session, user, run, definition, *, pending_overlay=None):
     mapping = definition.get("httpMapping")
     if not isinstance(mapping, dict) or "lifecycle" not in mapping:
         return None
@@ -79,7 +79,7 @@ async def prepare(session, user, run, definition):
     from app.common.object_identity import property_column
     from app.modules.dynamic.lifecycle_runtime import lifecycle_plan, plain
     from app.modules.governance.policy import enforce
-    from app.modules.integration.action_edits import column_value, existing_row, object_binding, object_operation
+    from app.modules.integration.action_edits import capture_pending_fields, column_value, existing_row, object_binding, object_operation
     from app.modules.qa.object_source import check_object_read
     from app.modules.static.lineage import identity
 
@@ -150,8 +150,10 @@ async def prepare(session, user, run, definition):
                                            params=params, action_code=run.action_type_code)
     if transition is None:
         raise invalid("HTTP 生命周期合同必须执行真实状态迁移", "LIFECYCLE_TRANSITION_DENIED")
-    for api, value in {plan["field"]: target, **effects}.items():
-        column_value(columns[api], value)
+    projected = {columns[api].name: column_value(columns[api], value)
+                 for api, value in {plan["field"]: target, **effects}.items()}
+    if pending_overlay is not None:
+        capture_pending_fields(pending_overlay, obj, governed, run.obj_id, row, projected)
     receiver_guard = contract(transition.get("guard"), "guard")
     if original_condition is not None:
         receiver_guard = [{"field": api, "op": "eq", "value": before[api]} for api in sorted(condition_fields)]

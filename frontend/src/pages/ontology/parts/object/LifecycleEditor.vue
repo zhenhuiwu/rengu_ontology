@@ -159,7 +159,7 @@ async function save() {
 </script>
 
 <template>
-  <OverlayShell :inline="inline" :open="open" :title="lifecycle ? '编辑生命周期' : '新建生命周期'" width="min(840px, 94vw)" :confirm-loading="saving" :cancel-disabled="saving"
+  <OverlayShell :inline="inline" :open="open" :title="lifecycle ? '编辑生命周期' : '新建生命周期'" width="min(1040px, 94vw)" :confirm-loading="saving" :cancel-disabled="saving"
     ok-text="保存" :ok-disabled="!editable || loading || !!loadError || !!problem || !dirty"
     :mask-closable="!saving" :keyboard="!saving" :closable="!saving" @ok="save" @cancel="close">
     <a-spin :spinning="loading">

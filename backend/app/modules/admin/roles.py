@@ -727,8 +727,10 @@ class RoleService:
                 )
         order = {m["name"]: i for i, m in enumerate(po)}
         out.sort(key=lambda x: order[x["objType"]])
+        po_apis = {m["api"] for m in po}
+        preserved = [x for x in r.objs if x.get("objType") not in order and x.get("api") not in po_apis]
         self._touch(r, user)
-        await self.repo.update(r, {"func": full, "objs": out}, actor=user.id, lock_version=lock_version)
+        await self.repo.update(r, {"func": full, "objs": [*out, *preserved]}, actor=user.id, lock_version=lock_version)
         await self._audit(user, ip, "修改角色权限", f"角色「{r.name}」")
         return await self.get(code)
 

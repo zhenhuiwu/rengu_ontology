@@ -16,20 +16,16 @@ from sqlglot import exp
 from app.core.errors import AppError
 
 MAX_CALLS, MAX_DEPTH, MAX_HISTORY_DAYS = 32, 8, 731
+CALENDAR_WINDOWS = {"MOM", "YOY"}
+LAG_WINDOWS = {"PREV", "WOW", "DELTA", "PCT_CHANGE"} | CALENDAR_WINDOWS
+WINDOWS = LAG_WINDOWS | {"MOVING_AVG", "MOVING_SUM", "RUNNING_SUM"}
 FUNCTIONS = {
     "METRIC",
-    "PREV",
-    "WOW",
-    "DELTA",
-    "PCT_CHANGE",
-    "MOVING_AVG",
-    "MOVING_SUM",
-    "RUNNING_SUM",
     "COALESCE",
     "ABS",
     "ROUND",
     "GEO_DISTANCE",
-}
+} | WINDOWS
 
 
 def invalid(message, **details):
@@ -96,7 +92,7 @@ def references(tree):
                 raise invalid(f"{name} 需要指标表达式和可选窗口大小")
             if len(args) == 2:
                 integer(args[1], 1, 93)
-        elif name in {"WOW", "RUNNING_SUM", "ABS"} and len(args) != 1:
+        elif name in {"WOW", "RUNNING_SUM", "ABS"} | CALENDAR_WINDOWS and len(args) != 1:
             raise invalid(f"{name} 需要一个指标表达式")
         elif name == "GEO_DISTANCE" and len(args) != 4:
             raise invalid("GEO_DISTANCE 需要两个点的纬度、经度，共四项")
@@ -170,6 +166,37 @@ def shift(day, amount, period):
     return day + timedelta(days=amount * (7 if period == "week" else 1))
 
 
+def window_size(name, args, period):
+    if name == "WOW":
+        if period == "month":
+            raise invalid("周环比不能按月时间桶计算")
+        return 7 if period == "day" else 1
+    return integer(args[1], 1, 93) if len(args) == 2 else 1
+
+
+def window_padding(name, size, period):
+    if name == "MOM":
+        return 35 if period == "week" else 31
+    if name == "YOY":
+        return 371 if period == "week" else 366
+    return (size if name in LAG_WINDOWS else size - 1) * {"day": 1, "week": 7, "month": 31}[period]
+
+
+def previous_bucket(name, day, period, size):
+    if name == "YOY" and period == "week":
+        iso = day.isocalendar()
+        try:
+            return date.fromisocalendar(iso.year - 1, iso.week, 1)
+        except ValueError:  # An ISO week 53 has no counterpart in some years.
+            return None
+    if name in CALENDAR_WINDOWS:
+        previous = shift(day, -12 if name == "YOY" else -1, "month")
+        if period == "week":
+            return previous - timedelta(days=previous.weekday())
+        return previous
+    return shift(day, -size, period)
+
+
 def number(value):
     if value is None:
         return None
@@ -200,13 +227,19 @@ def distance(lat1, lon1, lat2, lon2):
     return Decimal(str(6371.0088 * 2 * math.asin(math.sqrt(min(1, max(0, h))))))
 
 
-async def evaluate(tree, loader, *, period, snapshot, start=None, end=None):
+async def evaluate(tree, loader, *, period, snapshot, start=None, end=None, trace=None):
     references(tree)
     if start is not None and period in {"week", "month"}:
         start = start - timedelta(days=start.weekday()) if period == "week" else start.replace(day=1)
     cache, sources, cutoffs = {}, [], []
 
     async def visit(node, extra=0):
+        value = await operand(node, extra)
+        if trace is not None:
+            trace[(id(node), extra)] = value
+        return value
+
+    async def operand(node, extra):
         if isinstance(node, exp.Paren):
             return await visit(node.this, extra)
         if isinstance(node, exp.Literal) and not node.is_string:
@@ -250,25 +283,26 @@ async def evaluate(tree, loader, *, period, snapshot, start=None, end=None):
                 if result.get("dataCutoff"):
                     cutoffs.append(result["dataCutoff"])
             return cache[key]
-        if name in {"PREV", "WOW", "DELTA", "PCT_CHANGE", "MOVING_AVG", "MOVING_SUM", "RUNNING_SUM"}:
+        if name in WINDOWS:
             if snapshot or period == "none":
                 raise invalid("窗口指标需要明确的日、周或月时间范围")
-            size = integer(args[1], 1, 93) if len(args) == 2 else 1
-            if name == "WOW":
-                if period == "month":
-                    raise invalid("周环比不能按月时间桶计算")
-                size = 7 if period == "day" else 1
-            padding = size if name in {"PREV", "WOW", "DELTA", "PCT_CHANGE"} else size - 1
-            padding *= 31 if period == "month" else 7 if period == "week" else 1
+            size = window_size(name, args, period)
+            padding = window_padding(name, size, period)
             if extra + padding > MAX_HISTORY_DAYS:
                 raise invalid("窗口依赖需要的历史范围超过731天")
             value = await visit(args[0], extra + padding)
             if not isinstance(value, dict):
                 raise invalid("窗口函数必须引用有时间序列的指标")
-            if name in {"PREV", "WOW", "DELTA", "PCT_CHANGE"}:
-                previous = {
-                    (str(shift(date.fromisoformat(k[0]), size, period)), *k[1:]): v for k, v in value.items()
-                }
+            if name in LAG_WINDOWS:
+                if name in CALENDAR_WINDOWS:
+                    previous = {}
+                    for day, *dimensions in value:
+                        found = previous_bucket(name, date.fromisoformat(day), period, size)
+                        previous[(day, *dimensions)] = value.get((found.isoformat(), *dimensions)) if found else None
+                else:
+                    previous = {
+                        (str(shift(date.fromisoformat(k[0]), size, period)), *k[1:]): v for k, v in value.items()
+                    }
                 if name == "PREV":
                     return previous
 
@@ -434,7 +468,7 @@ async def query_programs(
             raise invalid("一次组合指标查询的时间范围须为1至93天")
     elif grain != "none":
         raise invalid("时序或窗口查询需要明确的时间范围；整体快照可不指定时间")
-    combined, sources, execution = {}, [], []
+    combined, sources, execution, drill = {}, [], [], {}
     for name in metrics:
         definition = definitions[name]
         meta = definition.get("config", {}).get("meta", {}).get("rengu", {})
@@ -449,6 +483,15 @@ async def query_programs(
             raise invalid("指标版本已变化，请重新读取能力目录")
         execution.append({"id": meta["id"], "version": result.get("version"),
                           "executionContractDigest": result.get("executionContractDigest"), "dataMode": "current"})
+        drill[name] = {"metricId": meta["id"], "query": {
+            "metricVersion": result["version"], "snapshot": snapshot, "period": grain,
+            "groupBy": dimensions, "filters": filters, "page": 1, "size": 10,
+            **({"releaseVersion": meta["releaseVersion"]} if meta.get("releaseVersion") else {}),
+            **({"days": days, "at": at.isoformat()} if not snapshot else {}),
+        }, "dimensions": {dimension: dimension for dimension in dimensions},
+          **({"dateKey": METRIC_TIME} if grain != "none" else {
+              "date": str(result["rows"][0]["date"]) if result["rows"] else "当前"
+          })}
         for row in result["rows"]:
             if row.get("objectCode") is not None:
                 raise invalid("未声明的对象分组不能隐式合并")
@@ -472,6 +515,7 @@ async def query_programs(
         "columns": columns,
         "rows": rows[:limit] if limit else rows,
         "definitionVersions": execution,
+        "metricDrill": drill,
         "dataMode": "current",
         **source_metadata_fields(sources),
     }

@@ -121,4 +121,6 @@ def test_binding_snapshot_requires_current_compound_authoring_permission():
     user.func["object-types"] = "manage"
     assert plans.can_author(user, "source_mapping") and plans.can_author(user, "read_binding")
     user.ontology_role = "editor"
+    assert plans.can_author(user, "read_binding")
+    user.ontology_role = "viewer"
     assert not plans.can_author(user, "read_binding")

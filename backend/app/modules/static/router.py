@@ -310,6 +310,62 @@ async def ontology_graph(svc: Svc) -> Any:
     return await svc.graph()
 
 
+@get("/ontology/full-graph", "ontology-overview")
+async def ontology_full_graph(request: Request, svc: Svc) -> Any:
+    """全景本体图谱：对象、关系、动作、函数、指标、业务条件、规则、事件、接口与最短导航路径。"""
+    if svc.ver:
+        base = await svc.graph()
+        return {
+            "objects": [
+                {
+                    "id": n["id"],
+                    "name": n["name"],
+                    "group": n.get("group") or "",
+                    "description": "",
+                    "primaryKey": None,
+                    "titleField": None,
+                    "dataReady": True,
+                    "properties": [],
+                }
+                for n in base["nodes"]
+            ],
+            "relations": [
+                {
+                    "id": e["linkId"],
+                    "name": e["name"],
+                    "from": e["from"],
+                    "to": e["to"],
+                    "fromProp": "",
+                    "toProp": "",
+                    "cardinality": "1:N",
+                    "description": "",
+                    "status": e.get("status") or "已发布",
+                }
+                for e in base["edges"]
+            ],
+            "capabilityNodes": [],
+            "capabilityEdges": [],
+            "glossary": [],
+            "navigationPaths": [],
+            "summary": {
+                "objects": len(base["nodes"]),
+                "readyObjects": len(base["nodes"]),
+                "relations": len(base["edges"]),
+                "interfaces": 0,
+                "actions": 0,
+                "functions": 0,
+                "metrics": 0,
+                "conditions": 0,
+                "rules": 0,
+                "events": 0,
+                "glossary": 0,
+            },
+        }
+    from app.modules.qa.ontology_subgraph import export_full_ontology_graph
+
+    return await export_full_ontology_graph(svc.session, svc.user, request=request)
+
+
 # ---------------------------------------------------------------- 关系类型（LinkTypes.vue）
 
 
@@ -639,6 +695,19 @@ async def apply_model_change(body: ApplyModelIn, session: SessionDep, user: Curr
     return {"targetId": initial.id, "ver": ver, "crId": code, "created": created}
 
 
+@router.post("/releases:precheck", dependencies=_MANAGE)
+@router.post("/releases:precheck/run", dependencies=_MANAGE)
+async def release_precheck(session: SessionDep, user: CurrentUserDep, body: PublishIn, request: Request) -> Any:
+    from app.core.errors import AppError, Forbidden
+    from app.modules.versioning.precheck import formal_precheck
+
+    if not user.is_ontology_admin:
+        raise Forbidden("需要本体管理员进行发布检查")
+    if body.lock_version is None:
+        raise AppError("发布检查须提供当前版本锁", code="VALIDATION_FAILED", status_code=422)
+    return await formal_precheck(session, user, body.lock_version, start=request.url.path.endswith("/run"))
+
+
 @router.post("/releases:formal", dependencies=_MANAGE, response_model=ReleaseOut, status_code=201)
 async def formal_publish(session: SessionDep, user: CurrentUserDep, body: PublishIn) -> Any:
     from app.core.errors import AppError, Forbidden
@@ -648,6 +717,9 @@ async def formal_publish(session: SessionDep, user: CurrentUserDep, body: Publis
     if body.lock_version is None:
         raise AppError("发布须提供当前版本锁", code="VALIDATION_FAILED", status_code=422)
     ver = await VersioningService().create_formal(session, user=user, note=body.note or "", lock_version=body.lock_version)
+    from app.common.audit import audit
+
+    await audit(session, user, action="发布正式版本", target=ver)
     return ReleaseOut.model_validate(await ReleaseRepo(session).by_ver_or_404(ver))
 
 

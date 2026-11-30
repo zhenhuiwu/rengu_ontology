@@ -23,8 +23,25 @@ export const PERSONAS = {
 export type PersonaKey = keyof typeof PERSONAS;
 
 const WORKSPACE_KEY = 'ui-vue:ontology';
-const workspaceId = () => { try { return new URLSearchParams(location.search).get('ontology') ?? sessionStorage.getItem(WORKSPACE_KEY) ?? ''; } catch { return ''; } };
-const hasSavedWorkspace = () => { try { return !!sessionStorage.getItem(WORKSPACE_KEY); } catch { return false; } };
+const validWorkspaceId = (v: string | null | undefined) => (v && /^[1-9]\d*$/.test(v.trim()) ? v.trim() : '');
+const workspaceId = () => {
+  try {
+    return (
+      validWorkspaceId(new URLSearchParams(location.search).get('ontology')) ||
+      validWorkspaceId(sessionStorage.getItem(WORKSPACE_KEY)) ||
+      validWorkspaceId(localStorage.getItem(WORKSPACE_KEY))
+    );
+  } catch {
+    return '';
+  }
+};
+const hasSavedWorkspace = () => {
+  try {
+    return !!(validWorkspaceId(sessionStorage.getItem(WORKSPACE_KEY)) || validWorkspaceId(localStorage.getItem(WORKSPACE_KEY)));
+  } catch {
+    return false;
+  }
+};
 const lastRouteKey = (id: string) => `ui-vue:lastRoute:${id}`;
 
 const loadPersona = (): PersonaKey => {
@@ -85,12 +102,17 @@ export const useAppStore = defineStore('app', {
       this.assistantOpen = false;
       this.assistantConversationRequest = null;
       this.navigationClosedGroups = { use: [], build: [], admin: [] };
-      if (workspace) { this.workspaceSelectionSaved = true; try { sessionStorage.setItem(WORKSPACE_KEY, id); } catch { /* private mode */ } }
+      if (workspace) {
+        this.workspaceSelectionSaved = true;
+        try { sessionStorage.setItem(WORKSPACE_KEY, id); } catch { /* private mode */ }
+        try { localStorage.setItem(WORKSPACE_KEY, id); } catch { /* private mode */ }
+      }
     },
     clearWorkspace() {
       this.enterWorkspace('', null);
       this.workspaceSelectionSaved = false;
       try { sessionStorage.removeItem(WORKSPACE_KEY); } catch { /* private mode */ }
+      try { localStorage.removeItem(WORKSPACE_KEY); } catch { /* private mode */ }
     },
     /** Retained for old callers; a client persona cannot change a real session. */
     setPersona(_p: PersonaKey) {},

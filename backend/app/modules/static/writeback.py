@@ -170,11 +170,13 @@ async def apply_crs(
         for i in items:
             groups.setdefault((i.target_kind, i.target_id, i.section), []).append(i)
         # Same-CR relations may reference newly saved objects, regardless of editing order.
+        # Action HTTP endpoint validation in `config` reads ActionParam rows, so `config` must run after `params`.
         ordered = sorted(
             groups.items(),
             key=lambda item: (
                 item[0][0] != "object",
                 item[0][2] not in ("def", "config") if item[0][0] == "object" else False,
+                item[0][2] == "config" if item[0][0] == "action" else False,
             ),
         )
         for (kind, tid, sec), rows in ordered:
@@ -297,7 +299,7 @@ P_FIELDS = {
     "enumName": "enum_name",
 }
 P_FLAGS = {"pk": "is_pk", "title": "is_title", "dim": "is_dimension", "sensitive": "is_sensitive"}
-P_TYPES = {"string", "long_text", "int", "integer", "decimal", "date", "timestamp", "boolean", "enum", "json"}
+P_TYPES = {"string", "long_text", "int", "integer", "decimal", "number", "float", "date", "timestamp", "boolean", "enum", "json"}
 
 
 def _prop_type(value: Any, api: str) -> str:
@@ -315,6 +317,16 @@ def _set_prop(p: Property, after: dict[str, Any]) -> None:
     for k, col in P_FLAGS.items():
         if k in after:
             setattr(p, col, bool(after[k]))
+    if "derivation" in after:
+        deriv = after["derivation"]
+        if deriv is not None and not isinstance(deriv, dict):
+            raise _bad("派生属性配置 derivation 须为对象或空值", key=p.api_name, field="derivation")
+        p.derivation_json = dict(deriv) if isinstance(deriv, dict) else None
+    if "timeseriesSpec" in after or "timeseries_spec" in after:
+        ts_spec = after["timeseriesSpec"] if "timeseriesSpec" in after else after["timeseries_spec"]
+        if ts_spec is not None and not isinstance(ts_spec, dict):
+            raise _bad("时序测点配置 timeseriesSpec 须为对象或空值", key=p.api_name, field="timeseriesSpec")
+        p.timeseries_spec_json = dict(ts_spec) if isinstance(ts_spec, dict) else None
     for key, col in DISPLAY_FIELDS.items():
         if key not in after:
             continue
@@ -483,20 +495,29 @@ L_FIELDS = {
     "via": "via",
     "reverse": "reverse_name",
     "desc": "description",
+    "linkMode": "link_mode",
+    "pointerSpec": "pointer_spec_json",
 }
+L_MODES = {"value_join", "standard", "dynamic_es_index", "dynamic_iotdb_path"}
 
 
 @register("link", "def")
 async def link_def(ctx: Ctx, tid: str, rows: list[CrItem]) -> set[str]:
     s = ctx.session
     v = {r.item_key: r.after for r in rows if r.op != "delete"}
+    deleted_keys = {r.item_key for r in rows if r.op == "delete"}
     lk = await s.scalar(select(LinkType).where(LinkType.code == tid))
     from app.modules.static.link_validation import link_error, modeling_objects
     from app.modules.static.shapes import link
 
     objects, properties = await modeling_objects(s)
+    merged_link = {**(link(lk, with_runtime=False) if lk is not None else {}), **v}
+    if "pointerSpec" in deleted_keys and "pointerSpec" not in v:
+        merged_link["pointerSpec"] = None
+    if "linkMode" in deleted_keys and "linkMode" not in v:
+        merged_link["linkMode"] = "value_join"
     error = link_error(
-        {**(link(lk, with_runtime=False) if lk is not None else {}), **v},
+        merged_link,
         objects,
         properties,
         previous_via=lk.via if lk else None,
@@ -529,11 +550,26 @@ async def link_def(ctx: Ctx, tid: str, rows: list[CrItem]) -> set[str]:
             usage=[],
             history=[],
             seq=seq,
+            link_mode="value_join",
+            pointer_spec_json=None,
             created_by=ctx.by,
         )
         s.add(lk)
+    if "pointerSpec" in deleted_keys and "pointerSpec" not in v:
+        lk.pointer_spec_json = None
+    if "linkMode" in deleted_keys and "linkMode" not in v:
+        lk.link_mode = "value_join"
     for k, val in v.items():
-        if k in L_FIELDS:
+        if k == "linkMode":
+            mode_val = str(val or "value_join").strip() or "value_join"
+            if mode_val not in L_MODES:
+                raise _bad(f"关系模式 linkMode 不合法：{mode_val}", kind="link", id=tid, field="linkMode")
+            lk.link_mode = mode_val
+        elif k == "pointerSpec":
+            if val is not None and not isinstance(val, dict):
+                raise _bad("动态指针配置 pointerSpec 须为对象或空值", kind="link", id=tid, field="pointerSpec")
+            lk.pointer_spec_json = dict(val) if isinstance(val, dict) else None
+        elif k in L_FIELDS:
             setattr(lk, L_FIELDS[k], (val or None) if k == "via" else str(val or ""))
         elif k == "card":
             lk.cardinality = _label(Cardinality, val, "基数")
@@ -543,7 +579,18 @@ async def link_def(ctx: Ctx, tid: str, rows: list[CrItem]) -> set[str]:
             setattr(lk, f"{k}_code", str(val))
     objs = {o.code: o.id for o in await s.scalars(select(ObjectType))}
     lk.from_object_id, lk.to_object_id = objs.get(lk.from_code), objs.get(lk.to_code)
-    if lk.cardinality == Cardinality.many_to_many:
+    if lk.link_mode in ("dynamic_es_index", "dynamic_iotdb_path"):
+        spec = lk.pointer_spec_json if isinstance(lk.pointer_spec_json, dict) else {}
+        src_prop = lk.from_prop or str(spec.get("sourcePointerProp") or spec.get("source_pointer_prop") or "")
+        pats = spec.get("allowedPatterns") or spec.get("allowed_patterns")
+        pat = str(
+            spec.get("allowedPattern")
+            or spec.get("allowed_pattern")
+            or (pats[0] if isinstance(pats, list) and pats else "")
+        )
+        lk.key_expr = f"动态指针 {src_prop} → {pat or lk.link_mode}"[:256]
+        lk.join_sql = ""
+    elif lk.cardinality == Cardinality.many_to_many:
         lk.key_expr = f"经 {lk.via or '（未选择）'} 中间表"
     else:
         lk.key_expr = f"{lk.from_prop} = {lk.to_code}.{lk.to_prop}" if lk.to_code else ""

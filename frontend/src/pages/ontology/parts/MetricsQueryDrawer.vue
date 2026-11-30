@@ -1,15 +1,16 @@
 <script setup lang="ts">
 /** 指标查询与执行重放（第 3 级子界面）：替代原 900px 抽屉。 */
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import dayjs, { type Dayjs } from 'dayjs';
 import AppPagination from '@/components/AppPagination.vue';
 import Disclosure from '@/components/Disclosure.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import QaQuerySources from '@/pages/qa/components/QaQuerySources.vue';
+import MetricDrillDrawer from '@/pages/qa/pages/MetricDrillDrawer.vue';
 import { currentApiContext } from '@/api/http';
 import {
   queryMetric, captureMetricExecution, metricExecutions, replayMetricExecution,
-  type MetricExecution, type MetricQueryDimension, type MetricQueryInput, type MetricQueryResult,
+  type MetricDrillTarget, type MetricExecution, type MetricQueryDimension, type MetricQueryInput, type MetricQueryResult,
 } from '@/api/metricsQuery';
 
 const props = defineProps<{ id: string; name: string; dimensions?: MetricQueryDimension[] }>();
@@ -26,6 +27,8 @@ const groupBy = ref<string[]>([]), discoveredDimensions = ref<MetricQueryDimensi
 interface Filter { dimension: string; type: 'text' | 'number' | 'boolean' | 'null'; value: string | number | null }
 const filters = ref<Filter[]>([]);
 const result = ref<MetricQueryResult>(), error = ref(''), busy = ref(false), page = ref(1), pageSize = ref(10);
+const submittedInput = shallowRef<MetricQueryInput>();
+const drill = shallowRef<MetricDrillTarget>();
 const queried = ref(false), total = ref(0);
 const dimensions = computed(() => discoveredDimensions.value ?? props.dimensions ?? []);
 const inputProofRows = computed(() => result.value?.proof?.inputs ?? result.value?.execution?.inputProof?.sources ?? []);
@@ -35,7 +38,10 @@ const signature = () => JSON.stringify([open.value, props.id, contextKey(), inpu
 const requestKey = () => JSON.stringify([signature(), page.value, pageSize.value]);
 let seq = 0;
 
-watch(signature, () => { ++seq; busy.value = false; queried.value = false; total.value = 0; result.value = undefined; error.value = ''; page.value = 1; }, { flush: 'sync' });
+watch(signature, () => {
+  ++seq; busy.value = false; queried.value = false; total.value = 0;
+  result.value = undefined; submittedInput.value = undefined; drill.value = undefined; error.value = ''; page.value = 1;
+}, { flush: 'sync' });
 watch(snapshot, value => { if (value) at.value = ''; }, { flush: 'sync' });
 watch(() => [open.value, props.id, contextKey()], () => {
   if (!open.value) return;
@@ -79,22 +85,31 @@ function buildInput(): MetricQueryInput {
   };
 }
 
-async function run(action: 'query' | 'capture' = 'query') {
+async function run(action: 'query' | 'capture' = 'query', sameQuery = false) {
   if (!open.value || busy.value || validation.value) return;
+  const input = { ...(sameQuery && submittedInput.value ? submittedInput.value : buildInput()), page: page.value, size: pageSize.value };
+  if (!input.snapshot && !input.at) input.at = new Date().toISOString();
   const my = ++seq, key = requestKey(); queried.value = true; busy.value = true; error.value = ''; result.value = undefined;
   try {
-    const response = action === 'capture' ? await captureMetricExecution(props.id, { ...buildInput(), page: 1 })
+    const response = action === 'capture' ? await captureMetricExecution(props.id, { ...input, page: 1 })
       : inputMode.value === 'execution' ? await replayMetricExecution(props.id, executionId.value, page.value, pageSize.value)
-      : await queryMetric(props.id, buildInput());
+      : await queryMetric(props.id, input);
     if (my !== seq || key !== requestKey()) return;
     if (action === 'capture' && response.executionId) {
       inputMode.value = 'execution'; executionId.value = response.executionId;
       queried.value = true; void loadExecutions();
     }
+    submittedInput.value = { ...input, metricVersion: response.version, releaseVersion: response.releaseVersion || input.releaseVersion };
     result.value = response; total.value = response.total;
     if (response.dimensions) discoveredDimensions.value = response.dimensions;
   } catch (e) { if (my === seq && key === requestKey()) error.value = e instanceof Error ? e.message : String(e); }
   finally { if (my === seq) busy.value = false; }
+}
+
+function openDrill({ date, objectCode, dimensions, value }: MetricQueryResult['rows'][number]) {
+  if (!submittedInput.value || !result.value || value == null) return;
+  drill.value = { metricId: result.value.id, query: submittedInput.value, row: { date, objectCode, dimensions },
+    executionId: result.value.executionId || (inputMode.value === 'execution' ? executionId.value : undefined) };
 }
 
 const columns = computed(() => [
@@ -106,12 +121,12 @@ const rows = computed(() => (result.value?.rows ?? []).map((row, index) => ({ ..
 watch([page, pageSize], ([, size], [, previousSize]) => {
   ++seq; busy.value = false;
   if (size !== previousSize && page.value !== 1) { page.value = 1; return; }
-  if (queried.value) void run();
+  if (queried.value) void run('query', true);
 });
 </script>
 
 <template>
-  <SubPage v-if="open" :title="`指标查询 · ${name}`" back-label="返回指标详情" readonly @back="!busy && (open = false)">
+  <FormModal :open="open" size="wide" :title="`指标查询 · ${name}`" readonly @back="!busy && (open = false)" @cancel="!busy && (open = false)">
     <template #actions>
       <a-button v-if="inputMode !== 'execution'" :disabled="busy || !!validation || !!currentApiContext().previewAs" @click="run('capture')">捕获执行输入</a-button>
       <a-button type="primary" :loading="busy" :disabled="!!validation" @click="run()">{{ inputMode === 'execution' ? '重放固定执行' : inputMode === 'history' ? '查询历史数据' : '执行查询' }}</a-button>
@@ -188,6 +203,8 @@ watch([page, pageSize], ([, size], [, previousSize]) => {
         <a-table :columns="columns" :data-source="rows" :pagination="false" size="middle" row-key="key">
           <template #bodyCell="{ column, record }">
             <template v-if="!['date', 'value'].includes(String(column.key))">{{ record.dimensions?.[column.key] ?? '空值' }}</template>
+            <button v-else-if="column.key === 'value' && submittedInput && record.value != null"
+              type="button" class="ui-text-btn num" :aria-label="`下钻 ${name} ${record.date} ${record.value}`" @click="openDrill(record)">{{ record.value }}</button>
             <template v-else>{{ record[column.key] ?? '空值' }}</template>
           </template>
         </a-table>
@@ -196,11 +213,12 @@ watch([page, pageSize], ([, size], [, previousSize]) => {
 
       <AppPagination v-if="queried" v-model:page="page" v-model:size="pageSize" :total="total" variant="full" unit="条" />
     </div>
-  </SubPage>
+    <MetricDrillDrawer v-if="drill" :target="drill" :title="name" @close="drill = undefined" @refresh="run('query', true)" />
+  </FormModal>
 </template>
 
 <style scoped>
-.mq-wrap { max-width: 1080px; padding: 16px 24px 40px; display: flex; flex-direction: column; gap: 16px; }
+.mq-wrap { padding: 4px 2px 12px; display: flex; flex-direction: column; gap: 16px; }
 .mq-section { padding: 12px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
 .mq-section:last-child { border-bottom: 0; }
 .mq-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }

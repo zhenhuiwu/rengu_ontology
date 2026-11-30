@@ -7,11 +7,13 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from app.common.auth import CurrentUser
 from app.core.errors import AppError, Forbidden
 from app.modules.automation import service
 
 SECRET = "private-object-parameter"
 HIDDEN = "参数不可用：无法确认全部引用对象的可见性"
+VIEWER = CurrentUser(id="user", name="流程查看者")
 
 
 def run_fixture():
@@ -80,7 +82,7 @@ async def test_action_parameter_visibility_applies_to_the_whole_run(hidden):
         patch("app.modules.dynamic.catalog.get_list_catalog", AsyncMock(return_value=object())),
         patch("app.modules.dynamic.service.ActionService", Mock(return_value=actions)),
     ):
-        result = await service.detail(session, object(), run.code)
+        result = await service.detail(session, VIEWER, run.code)
     authorize.assert_awaited_once_with(
         session, authorize.call_args.args[1], run.definition, origin=run.origin
     )
@@ -122,7 +124,7 @@ async def test_action_governance_failure_hides_values_and_keeps_run_status():
         patch("app.modules.dynamic.catalog.get_list_catalog", AsyncMock(return_value=object())),
         patch("app.modules.dynamic.service.ActionService", Mock(return_value=actions)),
     ):
-        result = await service.detail(session, object(), run.code)
+        result = await service.detail(session, VIEWER, run.code)
     assert result["id"] == run.code and result["state"] == run.state
     assert result["valuesUnavailable"] and SECRET not in json.dumps(result, ensure_ascii=False)
 
@@ -169,7 +171,7 @@ async def test_pending_action_literals_use_the_current_parameter_and_target_visi
             AsyncMock(return_value=set() if hidden else {("Thing", SECRET)}),
         ),
     ):
-        result = await service.detail(session, object(), run.code)
+        result = await service.detail(session, VIEWER, run.code)
     pending = parameters.await_args.args[2]
     assert pending[0].params == {"reference": SECRET} and pending[0].object_id == SECRET
     if hidden:

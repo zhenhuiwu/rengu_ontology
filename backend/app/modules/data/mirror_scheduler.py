@@ -15,7 +15,7 @@ from app.common.auth import CurrentUserDep
 from app.modules.data.governed_router import authorize
 from app.core.errors import AppError
 from app.db.dialects import get_adapter
-from app.db.session import get_engine, get_sessionmaker
+from app.db.session import SessionDep, get_engine, get_sessionmaker
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.jobs.scope import workspace_ids
 from app.modules.data.models import Datasource, DsSyncMode, DsType, ExternalMirrorRun, ExternalMirrorState, ExternalReadBinding
@@ -182,7 +182,7 @@ async def loop():
 
 
 @router.get('/mirror-scheduler/status')
-async def scheduler_status(user: CurrentUserDep):
+async def scheduler_status(session: SessionDep, user: CurrentUserDep):
     authorize(user)
-    active = bool(not _last_error and _last_tick and (datetime.now(UTC) - _last_tick).total_seconds() < 180)
-    return {'active': active, 'lastHeartbeat': _last_tick, 'error': _last_error}
+    from app.jobs.observability import scheduler_observation
+    return await scheduler_observation(session, "mirror")

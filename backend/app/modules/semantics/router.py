@@ -33,11 +33,13 @@ async def maintained_facts(code: str, session: SessionDep, user: CurrentUserDep,
 
 
 def human_editor(user):
+    from app.common.auth import can_author_ontology
+
     check_func(user, "rules", "manage")
     if user.ontology_role not in ("owner", "editor"):
         raise Forbidden("当前本体成员身份不可编辑业务条件")
-    if user.api_scopes is not None:
-        raise Forbidden("业务条件的编辑与发布使用正常登录的建模账号")
+    if not can_author_ontology(user):
+        raise Forbidden("业务条件的编辑与发布使用正常登录的建模账号或具备 ontology:build 权限的用户密钥")
 
 
 @router.get("", dependencies=[Depends(require_api_scope("meta:read"))])

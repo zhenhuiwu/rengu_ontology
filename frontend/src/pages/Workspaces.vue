@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { createDefinitionCode } from '@/utils/definitionCode';
-import { EditOutlined, DeleteOutlined, PauseCircleOutlined, PlayCircleOutlined } from '@ant-design/icons-vue';
+import { EditOutlined, DeleteOutlined, PauseCircleOutlined, PlayCircleOutlined, TeamOutlined } from '@ant-design/icons-vue';
 
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -16,6 +16,7 @@ import { resetDraftState } from '@/pages/ontology/parts/useDraftView';
 import { RELEASES } from '@/api/releases';
 import { pauseQuerySync, resumeQuerySync, usePagedQuery } from '@/composables/usePagedQuery';
 import AppPagination from '@/components/AppPagination.vue';
+import WorkspaceMembers from '@/components/WorkspaceMembers.vue';
 
 const app = useAppStore(), router = useRouter();
 const tableEl = ref<HTMLElement | null>(null);
@@ -47,6 +48,7 @@ function closeForm() {
 }
 const target = ref<OntologyWorkspace | null>(null), confirmation = ref(''), lifecycleBusy = ref(false);
 const workerTarget = ref<OntologyWorkspace | null>(null);
+const memberTarget = ref<OntologyWorkspace | null>(null);
 let seq = 0;
 let request: AbortController | undefined;
 let loadedIdentity = '';
@@ -89,6 +91,7 @@ watch(editorIdentity, () => {
   open.value = false;
   creating.value = false;
   editing.value = null;
+  memberTarget.value = null;
 });
 function enter(workspace: OntologyWorkspace) {
   keepPageQuery = false;
@@ -187,7 +190,7 @@ const columns = [
   { title: '领域', dataIndex: 'domain', width: 130, ellipsis: true },
   { title: '描述', dataIndex: 'description', ellipsis: true },
   { title: '自动化', key: 'workers', width: 110 },
-  { title: '操作', key: 'action', width: 230 },
+  { title: '操作', key: 'action', width: 260 },
 ];
 </script>
 
@@ -205,10 +208,13 @@ const columns = [
         <template v-else-if="column.key === 'action'">
           <span class="ws-actions">
             <a-button type="link" size="small" @click="enter(record)">进入本体</a-button>
+            <a-tooltip v-if="record.role === 'owner'" title="成员管理">
+              <a-button type="text" size="small" :disabled="lifecycleBusy" :aria-label="`管理${record.name}的成员`" @click="memberTarget = record"><TeamOutlined /></a-button>
+            </a-tooltip>
             <template v-if="record.role === 'owner' && canCreate">
               <a-tooltip title="编辑资料"><a-button type="text" size="small" :disabled="lifecycleBusy || !record.lockVersion || creating" :aria-label="`编辑${record.name}`" @click="startEdit(record)"><EditOutlined /></a-button></a-tooltip>
               <a-tooltip :title="record.workersPaused ? '启用自动化' : '暂停自动化'"><a-button type="text" size="small" :disabled="lifecycleBusy" :aria-label="`${record.workersPaused ? '启用' : '暂停'}${record.name}的自动化`" @click="workerTarget = record"><PlayCircleOutlined v-if="record.workersPaused" /><PauseCircleOutlined v-else /></a-button></a-tooltip>
-              <a-tooltip title="删除本体"><a-button type="text" danger size="small" :disabled="lifecycleBusy" :aria-label="`删除${record.name}`" @click="target = record; confirmation = ''"><DeleteOutlined /></a-button></a-tooltip>
+              <a-tooltip :title="record.isDefault ? '默认工作空间不可删除' : '删除本体'"><a-button type="text" danger size="small" :disabled="lifecycleBusy || !!record.isDefault" :aria-label="`删除${record.name}`" @click="target = record; confirmation = ''"><DeleteOutlined /></a-button></a-tooltip>
             </template>
           </span>
         </template>
@@ -217,12 +223,13 @@ const columns = [
       </template>
     </a-table></div>
     <div class="ws-pager"><AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" v-model:mode="pq.mode.value" :total="total" :empty="false" /></div>
-    <a-modal :open="!!target" title="永久删除工作空间" :width="'min(520px, 94vw)'" ok-text="永久删除" :confirm-loading="lifecycleBusy" :closable="!lifecycleBusy" :mask-closable="!lifecycleBusy" :keyboard="!lifecycleBusy" :cancel-button-props="{ disabled: lifecycleBusy }" :ok-button-props="{ danger: true, disabled: !target || confirmation !== target.name }" @cancel="!lifecycleBusy && (target = null)" @ok="removeWorkspace"><p>删除后无法恢复；必要审计记录及源数据库原始数据会保留，已发送的请求无法撤回。请输入本体名称「{{ target?.name }}」确认。</p><a-input v-model:value="confirmation" /></a-modal>
-    <a-modal :open="!!workerTarget" :title="workerTarget?.workersPaused ? '启用自动化' : '暂停自动化'" :width="'min(480px, 94vw)'" ok-text="确认" cancel-text="取消" :confirm-loading="lifecycleBusy" :closable="!lifecycleBusy" :mask-closable="!lifecycleBusy" :keyboard="!lifecycleBusy" :cancel-button-props="{ disabled: lifecycleBusy }" @cancel="!lifecycleBusy && (workerTarget = null)" @ok="workerTarget && setWorkers(workerTarget, !workerTarget.workersPaused)">
+    <WorkspaceMembers v-if="memberTarget" :workspace="memberTarget" @close="memberTarget = null" />
+    <a-modal :open="!!target" centered title="永久删除工作空间" :width="'min(520px, 94vw)'" ok-text="永久删除" :confirm-loading="lifecycleBusy" :closable="!lifecycleBusy" :mask-closable="!lifecycleBusy" :keyboard="!lifecycleBusy" :cancel-button-props="{ disabled: lifecycleBusy }" :ok-button-props="{ danger: true, disabled: !target || confirmation !== target.name }" @cancel="!lifecycleBusy && (target = null)" @ok="removeWorkspace"><p>删除后将彻底清空该本体内全部定义、记录及托管数据且无法恢复；外部源数据库原始数据及平台删除操作审计会保留，已发送的外部请求无法撤回。请输入本体名称「{{ target?.name }}」确认。</p><a-input v-model:value="confirmation" /></a-modal>
+    <a-modal :open="!!workerTarget" centered :title="workerTarget?.workersPaused ? '启用自动化' : '暂停自动化'" :width="'min(480px, 94vw)'" ok-text="确认" cancel-text="取消" :confirm-loading="lifecycleBusy" :closable="!lifecycleBusy" :mask-closable="!lifecycleBusy" :keyboard="!lifecycleBusy" :cancel-button-props="{ disabled: lifecycleBusy }" @cancel="!lifecycleBusy && (workerTarget = null)" @ok="workerTarget && setWorkers(workerTarget, !workerTarget.workersPaused)">
       <p class="fw-600">{{ workerTarget?.name }}</p>
       <p>{{ workerTarget?.workersPaused ? '重新启用后可能处理恢复前积压的未发送任务。' : '暂停后不再发起新的后台任务；已发送的请求仍需核对结果。' }}</p>
     </a-modal>
-    <a-modal :open="open" :title="editing ? '编辑本体资料' : '新建本体工作空间'" :width="'min(520px, 94vw)'" :confirm-loading="creating" :closable="!creating" :mask-closable="false" :keyboard="!creating" :cancel-button-props="{ disabled: creating }" :ok-text="editing ? '保存' : '创建并进入'" cancel-text="取消" @ok="create" @cancel="closeForm">
+    <a-modal :open="open" centered :title="editing ? '编辑本体资料' : '新建本体工作空间'" :width="'min(520px, 94vw)'" :confirm-loading="creating" :closable="!creating" :mask-closable="false" :keyboard="!creating" :cancel-button-props="{ disabled: creating }" :ok-text="editing ? '保存' : '创建并进入'" cancel-text="取消" @ok="create" @cancel="closeForm">
       <a-form layout="vertical" class="ws-form" :disabled="creating">
         <a-form-item label="本体名称" required><a-input v-model:value="form.name" :maxlength="128" placeholder="输入本体名称" /></a-form-item>
         <a-form-item label="领域"><a-input v-model:value="form.domain" :maxlength="64" placeholder="输入业务领域" /></a-form-item>
@@ -234,9 +241,9 @@ const columns = [
 </template>
 
 <style scoped>
-.ws-viewport { display: flex; align-items: flex-start; flex: 1; min-height: 0; min-width: 0; }
-.ws-page { flex: 0 1 auto; width: 100%; min-height: 0; min-width: 0; max-width: 100%; max-height: 100%; }
-.ws-table { flex: 0 1 auto; min-height: 0; min-width: 0; overflow: auto; }
+.ws-viewport { display: flex; align-items: stretch; flex: 1; min-height: 0; min-width: 0; }
+.ws-page { flex: 1; width: 100%; min-height: 0; min-width: 0; max-width: 100%; }
+.ws-table { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .ws-pager { flex: none; padding: 4px 16px; border-top: var(--border); }
 .ws-table :deep(.ant-table),
 .ws-table :deep(.ant-table-container),

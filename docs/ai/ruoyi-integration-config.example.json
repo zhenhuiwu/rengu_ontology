@@ -1,0 +1,109 @@
+{
+  "description": "RuoYi 仿真管理系统接入仁谷本体平台的参考配置模板（所有密钥与密码均为环境变量占位符，严禁提交真实凭据）",
+  "renguBackendEnv": {
+    "RENGU_DS_REAL_CONNECT": "1",
+    "RENGU_DS_ALLOWED_HOSTS": "192.168.31.141,127.0.0.1",
+    "RENGU_INTEGRATION_REAL_CONNECT": "true",
+    "RENGU_INTEGRATION_PROBE_NETWORKS": [
+      {
+        "cidr": "127.0.0.1/32",
+        "ports": [8081]
+      }
+    ],
+    "RENGU_INTEGRATION_ADAPTERS": {
+      "<ONTOLOGY_ID>/EXT-RUOYI": {
+        "origin": "http://127.0.0.1:8081",
+        "probe_path": "/ontology/external/health",
+        "submit_path": "/ontology/external/platform/maneuver",
+        "submit_paths": [
+          "/ontology/external/platform/maneuver",
+          "/ontology/external/platform/turn",
+          "/ontology/external/platform/speed",
+          "/ontology/external/simulation/terminate-task",
+          "/ontology/external/route/analysis",
+          "/ontology/external/simulation/control",
+          "/ontology/external/plan/launch",
+          "/ontology/external/plan/copy",
+          "/ontology/external/replay/start",
+          "/ontology/external/replay/control",
+          "/ontology/external/teaching/group/state",
+          "/ontology/external/teaching/force/bind",
+          "/ontology/external/platform/launch-weapon",
+          "/ontology/external/platform/batch-control",
+          "/ontology/external/plan/compose"
+        ],
+        "query_path": "/ontology/external/action/query",
+        "actions": [
+          "ruoyi_platform_maneuver",
+          "ruoyi_platform_turn",
+          "ruoyi_platform_speed",
+          "ruoyi_terminate_task",
+          "ruoyi_route_analysis",
+          "ruoyi_simu_control",
+          "ruoyi_plan_launch",
+          "ruoyi_plan_copy",
+          "ruoyi_replay_start",
+          "ruoyi_replay_control",
+          "ruoyi_teach_group_state",
+          "ruoyi_teach_force_bind",
+          "ruoyi_launch_weapon",
+          "ruoyi_batch_control",
+          "ruoyi_plan_compose"
+        ],
+        "token": "REPLACE_WITH_RENGU_ONTOLOGY_INBOUND_TOKEN",
+        "signing_secret": "REPLACE_WITH_AT_LEAST_16_BYTE_HMAC_SECRET"
+      }
+    }
+  },
+  "renguDatasourceTemplate": {
+    "name": "RuoYi 仿真达梦主库",
+    "type": "达梦 DM8",
+    "host": "192.168.31.141",
+    "port": 5236,
+    "database": "HYHJ_TY_DT_JC",
+    "user": "SYSDBA",
+    "password": "REPLACE_WITH_DM8_PASSWORD_VIA_ENV",
+    "compatMode": "Oracle",
+    "ssl": false,
+    "mode": "实时（CDC）",
+    "owner": "admin"
+  },
+  "renguExtSystemTemplate": {
+    "name": "RuoYi 仿真与教学控制服务",
+    "vendor": "RenGu-RuoYi",
+    "category": "仿真控制系统",
+    "endpoint": "http://127.0.0.1:8081",
+    "auth": "Bearer Token",
+    "authDetail": "Bearer + HMAC-SHA256 (X-Signature-Timestamp / X-Signature-256)",
+    "idempotent": true,
+    "idemKey": "Idempotency-Key",
+    "timeoutMs": 10000,
+    "maxRetry": 0,
+    "rateLimit": "20 次/秒",
+    "owner": "admin",
+    "env": "生产"
+  },
+  "ruoyiRecommendedApiKey": {
+    "name": "ruoyi-simu-events",
+    "env": "生产",
+    "scopes": ["meta:read", "events:ingest"],
+    "eventTypes": [
+      "SimuRoomAssigned",
+      "SimuTacticalEvent",
+      "SimuRunFinished",
+      "SimuTrackDetected",
+      "SimuReplayReady"
+    ],
+    "lifeDays": 90,
+    "ratePerMinute": 240,
+    "quotaPerDay": 100000,
+    "note": "RuoYi 仿真事件桥接推送至本体平台 /internal/v1/events"
+  },
+  "ruoyiApplicationEnvVars": {
+    "RENGU_ONTOLOGY_INBOUND_TOKEN": "与 RENGU_INTEGRATION_ADAPTERS 中的 token 一致",
+    "RENGU_ONTOLOGY_SIGNING_SECRET": "与 RENGU_INTEGRATION_ADAPTERS 中的 signing_secret 一致（>=16 字节）",
+    "RENGU_ONTOLOGY_BASE_URL": "http://127.0.0.1:8000",
+    "RENGU_ONTOLOGY_ID": "<新建工作空间数字编号>",
+    "RENGU_ONTOLOGY_API_KEY": "rg_live_REPLACE_WITH_ISSUED_EVENT_KEY"
+  }
+}

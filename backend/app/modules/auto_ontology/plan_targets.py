@@ -29,14 +29,76 @@ FIELDS = {
     "condition": {"name": "str", "description": "str", "objectType": "str", "expression": "object", "freshnessSeconds": "int", "publish": "bool", "enabled": "bool"},
     "source_mapping": {"objectType": "str", "datasourceId": "str", "schema": "str", "table": "str"},
 }
-SCHEMAS = {"automation": {"definition": AutomationDefinition.model_json_schema(by_alias=True)},
-           "condition": {"expression": ConditionExpression.model_json_schema(by_alias=True)}}
+SCHEMAS = {
+    "automation": {"definition": AutomationDefinition.model_json_schema(by_alias=True)},
+    "condition": {"expression": ConditionExpression.model_json_schema(by_alias=True)},
+    "collection": {
+        "mode": "dynamic | fixed",
+        "query": {
+            "kw": "可选关键词字符串",
+            "filters": {"属性api": ["枚举或字符串取值"], "数值或日期属性api": {"min": 0, "max": 100}},
+            "sort": "可选排序属性api（前缀-表示倒序）",
+        },
+        "ids": "mode=fixed时的对象主键值数组",
+    },
+}
+
+
+def _normalize_collection_query(raw_query: dict) -> dict:
+    """Normalize rule-like {logic, conds} or scalar filter values into ExploreIn shape {kw, filters, sort}."""
+    out = {k: v for k, v in raw_query.items() if k in {"kw", "filters", "sort", "asOf", "includePendingOverlay"}}
+    filters: dict = {}
+    if isinstance(out.get("filters"), dict):
+        for k, v in out["filters"].items():
+            if isinstance(v, (list, dict)) or v is None:
+                filters[k] = v
+            else:
+                filters[k] = [v]
+    conds = raw_query.get("conds") if isinstance(raw_query.get("conds"), list) else raw_query.get("conditions")
+    logic = str(raw_query.get("logic") or "and").strip().lower()
+    if isinstance(conds, list) and logic in {"", "and", "all"}:
+        for cond in conds:
+            if not isinstance(cond, dict):
+                continue
+            field = cond.get("field") or cond.get("prop") or cond.get("api")
+            if not isinstance(field, str) or not field.strip():
+                continue
+            field = field.strip()
+            op = str(cond.get("op") or "eq").strip().lower()
+            val = cond.get("values") if "values" in cond else cond.get("value")
+            if op in {"eq", "=", "==", "is", "in"}:
+                items = list(val) if isinstance(val, list) else ([] if val is None else [val])
+                existing = filters.get(field)
+                if isinstance(existing, list):
+                    filters[field] = list(dict.fromkeys([*existing, *items]))
+                else:
+                    filters[field] = items
+            elif op in {"gte", ">=", "gt", ">"} and val is not None:
+                rng = dict(filters[field]) if isinstance(filters.get(field), dict) else {}
+                rng["min"] = val
+                filters[field] = rng
+            elif op in {"lte", "<=", "lt", "<"} and val is not None:
+                rng = dict(filters[field]) if isinstance(filters.get(field), dict) else {}
+                rng["max"] = val
+                filters[field] = rng
+            else:
+                # Preserve unsupported operators so downstream validation rejects rather than silently dropping.
+                return raw_query
+    if filters or "filters" in out or isinstance(conds, list):
+        out["filters"] = filters
+    return out
 
 
 def clean(target, patch):
     clean_json(patch)
     if not isinstance(patch, dict) or set(patch) - FIELDS[target].keys():
         raise ValueError("构建计划包含该模块不支持的字段")
+    patch = dict(patch)
+    if target == "collection":
+        if isinstance(patch.get("query"), dict):
+            patch["query"] = _normalize_collection_query(patch["query"])
+        if not patch.get("mode"):
+            patch["mode"] = "fixed" if patch.get("ids") and not patch.get("query") else "dynamic"
     for key, value in patch.items():
         kind = FIELDS[target][key]
         if value is None and target == "connection" and key in {"compatMode", "databaseMode", "erpSystem", "appId"}:
@@ -68,7 +130,7 @@ async def base(session, user, target, code, *, lock=False):
     if target == "automation":
         from app.modules.automation import service
         from app.modules.automation.models import Automation
-        service.human_control(user)
+        service.author_control(user)
         if lock:
             from app.db.dialects import get_adapter
             await get_adapter(session).xact_lock(session, f"automation.definition.{code}")

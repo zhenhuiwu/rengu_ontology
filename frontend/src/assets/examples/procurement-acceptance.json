@@ -1,0 +1,33 @@
+{
+  "code": "procurement-followup",
+  "name": "采购跟进验收",
+  "cases": [
+    {
+      "id": "pending-lines", "name": "待核实订单行清单", "kind": "objectSet", "maxLatencyMs": 5000,
+      "query": {"expression":{"kind":"filter","source":{"kind":"base","objectType":"po_line"},"filters":{"followup_status":"待核实"}},"fields":["po_line_id","ordered_qty"],"sort":"po_line_id","page":1,"size":20},
+      "expectedTotal": 1,
+      "expected": {"rows":[{"po_line_id":"PO-202611-005","ordered_qty":80}],"mode":"ordered"}
+    },
+    {
+      "id": "pending-ratio", "name": "待核实占比（5 行中 1 行）", "kind": "metric", "maxLatencyMs": 5000,
+      "metricId": "metric_9ac9d5c5ef2d21b3", "query": {"metricVersion":"v1","snapshot":true},
+      "expected": {"rows":[{"value":0.20}],"absoluteTolerance":0.00001}
+    },
+    {
+      "id": "metric-question", "name": "助手按认证口径回答待核实占比", "kind": "qaQuestion",
+      "questionId": "EQ-c22f5ae851cd4833995d", "maxLatencyMs": 60000
+    },
+    {
+      "id": "writeback", "name": "外部写回成功、CDC 追平并撤下在途值", "kind": "writebackCdc",
+      "actionId": "external_followup_status", "objectType": "po_line", "expectedFields": {"followup_status":"已催办"}
+    },
+    {
+      "id": "uncertain", "name": "催货接口超时后按原回执对账", "kind": "timeout",
+      "actionId": "submit_followup_ticket", "reconciliationOwner": "采购跟进值班负责人"
+    },
+    {
+      "id": "compensation", "name": "逆向补偿失败保留原动作回执", "kind": "sagaCompensation",
+      "automationId": "flow_545633d23d42f7a8", "expectedOutcome": "compensation_incomplete"
+    }
+  ]
+}

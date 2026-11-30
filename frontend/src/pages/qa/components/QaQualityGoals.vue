@@ -154,9 +154,8 @@ const status = (value: string) => ({ queued: '等待推进', running: '正在核
 
 <template>
   <a-button size="small" :disabled="disabled" @click="show">数据质量目标</a-button>
-  <a-drawer :open="open" title="数据质量目标" :width="'min(680px, 100vw)'" :closable="!busy" :mask-closable="false" @close="close">
+  <a-modal :open="open" centered title="数据质量目标" :width="'min(680px, 94vw)'" :body-style="{ maxHeight: '74vh', overflowY: 'auto' }" :footer="null" :closable="!busy" :mask-closable="false" @cancel="close">
     <div class="quality-goals">
-      <p class="c-2">设置检查范围与验收条件，系统会逐项核查、保留来源证据并形成说明。</p>
       <a-alert v-if="error" type="error" :message="error" show-icon />
       <a-alert v-if="pending && !busy" type="info" message="原请求等待核对，重试会使用同一请求标识。" show-icon />
       <a-form layout="vertical" :disabled="busy || !!pending || disabled">
@@ -186,7 +185,7 @@ const status = (value: string) => ({ queued: '等待推进', running: '正在核
       </section>
       <section v-if="runOwner" class="quality-runs"><header><h3>{{ runOwner.name }} · 触发记录</h3><a-button size="small" @click="loadRuns(runOwner, runPage)">刷新</a-button></header><p v-if="!runs.length" class="c-3">暂无新事件触发记录</p><article v-for="run in runs" :key="run.eventId"><span>{{ run.eventId }} · {{ status(run.state) }}</span><a-button v-if="run.taskId" type="link" size="small" @click="guard(() => openTask(run.taskId!))">查看任务与验收</a-button><p v-if="run.error" class="c-warning">{{ run.error }}</p></article><a-pagination v-if="runTotal > 10" :current="runPage" :total="runTotal" :page-size="10" :show-size-changer="false" size="small" @change="loadRuns(runOwner, $event)" /></section>
     </div>
-  </a-drawer>
+  </a-modal>
 </template>
 <style scoped>
 .quality-goals { display: grid; gap: 20px; }

@@ -16,6 +16,7 @@ import { message } from 'ant-design-vue';
 import { fitColumns } from '@/tableColumns';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
+import InstanceGraphLauncher from '@/components/InstanceGraphLauncher.vue';
 import { usePagedQuery } from '@/composables/usePagedQuery';
 import { useDebouncedRef } from '@/composables/useDebouncedRef';
 import HoverCard from '@/components/HoverCard.vue';
@@ -26,6 +27,7 @@ import { PEOPLE, alertDims, type AlertDim } from '@/mock/dynamic';
 import { ACTIONS, ACTION_META, OBJ_KIND_LABEL } from '@/mock/actions';
 import { useAppStore } from '@/stores/app';
 import { isApiError } from '@/api/http';
+import { flowStates } from '@/pages/ontology/parts/automationPlan';
 import {
   dynamicApi, dynamicContextKey, getAlertMeta, getAlertFacets, listAlerts, getAlert, claimAlert, batchClaimAlerts, transferAlert, closeAlert, batchCloseAlerts, deleteAlert,
   startAlertAction, listPeople, getAlertDecision, evaluateAlertDecision, type DecisionDto, type DecisionRecommendation, type AlertDto, type AlertDetailDto, type AlertRuleDto, type AlertTab, type AlertFacetsDto, type AlertCan,
@@ -33,7 +35,7 @@ import {
 
 type LogItem = { time: string; text: string; who: string; abnormal?: boolean };
 /** dims：通用维度值（演示数据里是所属门店）；objKindLabel：对象类型显示名（真接口由后台给，mock 取对象类型目录） */
-type Row = Alert & { lockVersion?: number; log: LogItem[]; actionRef?: string; actionStatus?: string; actionId?: string | null; actionOutcome?: string | null; actionReason?: string | null; actionExtRef?: string | null; dims: AlertDim[]; objKindLabel?: string; assigneeId?: string | null; canClose?: boolean; canClaim?: boolean; assignedToMe?: boolean; can?: AlertCan };
+type Row = Alert & { lockVersion?: number; log: LogItem[]; actionRef?: string; actionStatus?: string; actionId?: string | null; actionOutcome?: string | null; actionReason?: string | null; actionExtRef?: string | null; dims: AlertDim[]; objKindLabel?: string; assigneeId?: string | null; canClose?: boolean; canClaim?: boolean; assignedToMe?: boolean; can?: AlertCan; automationRuns?: AlertDetailDto['automationRuns'] };
 const REAL_API = dynamicApi.isReal();
 /** 页面内的告警状态（模拟后台：认领、转派、关闭、发起动作都会改它并写处理记录） */
 /** 关联动作取自动作中心同一份数据（mock/actions.ts，按来源告警匹配最近一条），两页的幂等键和状态一致 */
@@ -488,7 +490,7 @@ const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
 
 <template>
   <div class="al">
-    <div class="panel al-list">
+    <div class="panel al-list" :class="{ 'al-list-solo': !current }">
       <div class="panel-head">
         <a-radio-group v-model:value="tab" size="small" button-style="solid">
           <a-radio-button v-for="t in TABS" :key="t.key" :value="t.key">{{ t.title }}</a-radio-button>
@@ -551,6 +553,8 @@ const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
           <a-descriptions-item label="告警编号"><span class="num">{{ current.id }}</span></a-descriptions-item>
           <a-descriptions-item label="对象">
             <span class="c-3">{{ kindLabel(current) }} · </span><ObjRef :kind="current.objKind" :id="current.objId">{{ current.objLabel }}</ObjRef>
+            <InstanceGraphLauncher v-if="live && current.objKind && current.objId" :object-type="current.objKind"
+              :seeds="[{ objectType: current.objKind, objectId: current.objId }]" size="small" />
           </a-descriptions-item>
           <a-descriptions-item v-for="d in current.dims" :key="`${d.objKind}:${d.id}`" :label="dimKind(d)">
             <ObjRef :kind="d.objKind" :id="d.id">{{ d.label }}</ObjRef>
@@ -565,6 +569,14 @@ const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
           <a-descriptions-item v-if="rule?.dedupe" label="去重">{{ rule.dedupe }}</a-descriptions-item>
           <a-descriptions-item label="数据截至"><span class="num">{{ current.cutoff }}</span></a-descriptions-item>
           <a-descriptions-item label="处理人">{{ current.assignee ?? '未认领' }}</a-descriptions-item>
+          <a-descriptions-item v-if="current.automationRuns?.length" label="关联流程">
+            <div v-for="flow in current.automationRuns" :key="flow.id">
+              <router-link :to="{ name: 'automation-runs', query: { ontology: app.ontologyId, ...(route.query.ver ? { ver: route.query.ver } : {}), run: flow.id, scope: 'all' } }">
+                {{ flow.name }}
+              </router-link>
+              <span class="c-3"> · {{ flowStates[flow.state] ?? flow.state }}</span>
+            </div>
+          </a-descriptions-item>
           <a-descriptions-item v-if="current.actionRef" label="关联动作"><router-link v-if="current.actionId" :to="{ path: '/use/ops/actions', query: { ontology: app.ontologyId, act: current.actionId, tab: current.actionStatus === '结果未知' ? 'unknown' : 'records' } }" class="num">{{ current.actionId }}</router-link><span v-else class="num">{{ current.actionRef }}</span><span class="c-3"> · {{ current.actionStatus }}<template v-if="current.actionOutcome"> · {{ current.actionOutcome }}</template></span><div v-if="current.actionReason" class="t-12 c-error">{{ current.actionReason }}</div><div v-if="current.actionExtRef" class="t-12 num">外部回执 {{ current.actionExtRef }}</div></a-descriptions-item>
         </a-descriptions>
 
@@ -573,9 +585,9 @@ const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
             <span>AI 处置建议</span>
             <a-button size="small" :loading="decisionLoading" @click="loadDecision(true)">{{ decision ? '重新生成' : '生成建议' }}</a-button>
           </div>
-          <div v-if="!decision" class="t-14 c-3">{{ decisionLoading ? '加载中…' : '暂无建议，可点击“生成建议”获取处置建议。' }}</div>
+          <div v-if="!decision" class="t-14 c-3">{{ decisionLoading ? '加载中…' : '暂无处置建议' }}</div>
           <template v-else>
-            <div class="t-12 c-3">{{ decisionBy(decision) }} · <span class="num">{{ decision.createdAt.slice(0, 19).replace('T', ' ') }}</span> · 只给建议，执行需人工确认</div>
+            <div class="t-12 c-3">{{ decisionBy(decision) }} · <span class="num">{{ decision.createdAt.slice(0, 19).replace('T', ' ') }}</span></div>
             <div v-if="decision.error" class="t-14 c-3">评估失败：{{ decision.error }}</div>
             <div v-else-if="!decision.recommendations.length" class="t-14 c-3">没有可推荐的动作<span v-if="decision.notes.length">：{{ decision.notes.join('；') }}</span></div>
             <div v-for="r in decision.recommendations.slice(0, 3)" :key="r.actionType.id" class="al-ai">
@@ -632,9 +644,9 @@ const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
         <span v-else class="t-14 c-3">已关闭，处理人 {{ current.assignee }}</span>
       </div>
     </div>
-    <a-modal :open="actionOpen" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :title="rule?.action || '发起动作'" ok-text="确认参数" :confirm-loading="actionBusy" :closable="!actionBusy" :mask-closable="!actionBusy" :keyboard="!actionBusy" :cancel-button-props="{ disabled: actionBusy }" @ok="runAction" @cancel="!actionBusy && (actionOpen = false)">
+    <a-modal :open="actionOpen" centered :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :title="rule?.action || '发起动作'" ok-text="确认参数" :confirm-loading="actionBusy" :closable="!actionBusy" :mask-closable="!actionBusy" :keyboard="!actionBusy" :cancel-button-props="{ disabled: actionBusy }" @ok="runAction" @cancel="!actionBusy && (actionOpen = false)">
       <a-descriptions size="small" :column="1">
-        <a-descriptions-item v-for="p in remote.detail?.actionParams" :key="p.api" :label="`${p.name} (${p.api})`">{{ p.type }}{{ p.required ? ' · 必填' : '' }}<span v-if="p.rule"> · {{ p.rule }}</span></a-descriptions-item>
+        <a-descriptions-item v-for="p in remote.detail?.actionParams" :key="p.api" :label="p.name">{{ p.type }}{{ p.required ? ' · 必填' : '' }}<span v-if="p.rule"> · {{ p.rule }}</span></a-descriptions-item>
       </a-descriptions>
       <a-form layout="vertical" :disabled="actionBusy"><a-form-item label="参数 JSON"><a-textarea v-model:value="actionParamsText" :rows="8" spellcheck="false" /></a-form-item></a-form>
     </a-modal>
@@ -657,7 +669,8 @@ const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
 .al-table :deep(.ant-table-cell:not(.ant-table-selection-column)) { padding-inline: 10px !important; }
 .al-pager { flex: none; padding: 8px 16px 12px; }
 .al-table :deep(.ant-table-row) { cursor: pointer; }
-.al-table :deep(.al-row-active > td) { background: var(--brand-bg) !important; }
+.al-table :deep(.ant-table-tbody > tr.al-row-active > td),
+.al-table :deep(.ant-table-tbody > tr.al-row-active:hover > td) { background: var(--brand-bg) !important; }
 .al-detail { width: clamp(360px, 31vw, 440px); flex: none; }
 .al-body { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; padding: 12px 16px; }
 .al-sub { margin: 16px 0 12px; }
@@ -676,8 +689,10 @@ const alertCustomRow = (r: Row) => ({ onClick: () => pick(r) });
 .al-ai-list { margin: 2px 0; padding-left: 16px; }
 @media (max-width: 1100px) {
   .al { flex-direction: column; overflow: auto; }
-  .al-list, .al-detail { flex: none; width: 100%; }
-  .al-table { flex: none; overflow: visible; }
+  .al-list, .al-detail { flex: 1 0 auto; width: 100%; }
+  .al-list.al-list-solo { flex: 1 1 0; min-height: 0; }
+  .al-table { flex: 1 0 auto; overflow-x: auto; }
+  .al-list.al-list-solo .al-table { flex: 1; min-height: 0; overflow: auto; }
   .al-body { flex: none; overflow: visible; }
 }
 </style>

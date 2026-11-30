@@ -182,3 +182,115 @@ class ValidateOut(ApiModel):
     checks: list[dict[str, Any]]
     summary: str
     blocked: bool
+
+
+# ---------------------------------------------------------------- Wave 3/4 扩展属性与动态指针关系 Schema
+
+LinkMode = Literal["standard", "value_join", "dynamic_es_index", "dynamic_iotdb_path"]
+
+
+class PropertySchema(ApiModel):
+    """对象属性读写 Schema（含 Wave 3 派生属性 `derivation` 与 Wave 4 时序测点 `timeseriesSpec`）。"""
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+    api: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=64)
+    type: str = Field(default="string", max_length=32)
+    group: str = Field(default="基本", max_length=32)
+    source: str = Field(default="", max_length=256)
+    desc: str = Field(default="")
+    pk: bool = False
+    title: bool = False
+    dim: bool = False
+    sensitive: bool = False
+    derivation: dict[str, Any] | None = None
+    timeseries_spec: dict[str, Any] | None = None
+
+    @classmethod
+    def from_orm_property(cls, prop: Any) -> "PropertySchema":
+        return cls.model_validate(
+            {
+                "api": prop.api_name,
+                "name": prop.display_name,
+                "type": prop.data_type,
+                "group": prop.prop_group,
+                "source": prop.source_column,
+                "desc": prop.description,
+                "pk": bool(prop.is_pk),
+                "title": bool(prop.is_title),
+                "dim": bool(prop.is_dimension),
+                "sensitive": bool(prop.is_sensitive),
+                "derivation": getattr(prop, "derivation_json", None),
+                "timeseriesSpec": getattr(prop, "timeseries_spec_json", None),
+            }
+        )
+
+
+class PropertyCreate(PropertySchema):
+    pass
+
+
+class PropertyUpdate(PropertySchema):
+    pass
+
+
+class PropertyOut(PropertySchema):
+    pass
+
+
+class LinkTypeSchema(ApiModel):
+    """关系类型读写 Schema（含 Wave 4 动态索引 / 路径指针 `linkMode` 与 `pointerSpec`）。"""
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+    id: str | None = Field(default=None, max_length=64)
+    name: str = Field(min_length=1, max_length=64)
+    api: str | None = Field(default=None, max_length=64)
+    from_code: str = Field(alias="from", min_length=1, max_length=64)
+    to_code: str = Field(alias="to", min_length=1, max_length=64)
+    card: str = Field(default="1 : N", max_length=16)
+    key: str = Field(default="", max_length=256)
+    from_prop: str = Field(default="", max_length=64)
+    to_prop: str = Field(default="", max_length=64)
+    join: str = Field(default="")
+    reverse: str = Field(default="", max_length=64)
+    nullable: bool = True
+    desc: str = Field(default="")
+    link_mode: LinkMode = "standard"
+    pointer_spec: dict[str, Any] | None = None
+
+    @classmethod
+    def from_orm_link(cls, lt: Any) -> "LinkTypeSchema":
+        raw_mode = str(getattr(lt, "link_mode", "standard") or "standard")
+        return cls.model_validate(
+            {
+                "id": lt.code,
+                "name": lt.display_name,
+                "api": lt.api_name,
+                "from": lt.from_code,
+                "to": lt.to_code,
+                "card": getattr(lt.cardinality, "value", str(lt.cardinality)),
+                "key": lt.key_expr,
+                "fromProp": lt.from_prop,
+                "toProp": lt.to_prop,
+                "join": lt.join_sql,
+                "reverse": lt.reverse_name,
+                "nullable": bool(lt.nullable),
+                "desc": lt.description,
+                "linkMode": raw_mode,
+                "pointerSpec": getattr(lt, "pointer_spec_json", None),
+            }
+        )
+
+
+class LinkTypeCreate(LinkTypeSchema):
+    pass
+
+
+class LinkTypeUpdate(LinkTypeSchema):
+    pass
+
+
+class LinkTypeOut(LinkTypeSchema):
+    pass

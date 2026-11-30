@@ -1,10 +1,10 @@
-"""数据源密码加密存储（可解密，真实测试连接 / 内省要用）。
+"""数据源密码及平台内部凭据加密存储（可解密，真实测试连接 / 内省要用）。
 
-- 存法：`fernet$<token>`（cryptography.Fernet，AES-128-CBC + HMAC-SHA256）。写进 datasource.password_enc。
-- 密钥：环境变量 `RENGU_DS_SECRET_KEY`（Fernet.generate_key() 生成的 urlsafe base64 32 字节）。
-  dev / test 没配时用固定的开发密钥（只为本地能跑，不能用于生产）；prod 没配直接报错。
+- 存法：`fernet$<token>`（cryptography.Fernet，AES-128-CBC + HMAC-SHA256）。写进 datasource.password_enc 等密文字段。
+- 密钥：默认使用内置密钥，部署无需手动生成或配置 `RENGU_DS_SECRET_KEY`。
+- 兼容与轮换：若既有部署显式设置了可选环境变量 `RENGU_DS_SECRET_KEY`（单把或逗号分隔的多把 Fernet 密钥），
+  则优先使用配置值（第一把加密，全部都能解密，支持 MultiFernet 轮换）。
 - 旧数据：上一版存的是 PBKDF2 摘要（`pbkdf2_sha256$…`），解不出来，按「没有密码」处理，重新保存一次即可。
-- 换密钥：`RENGU_DS_SECRET_KEY` 可以写成逗号分隔的多把，第一把加密，全部都能解密（MultiFernet 轮换）。
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 PREFIX = "fernet$"
 _DEV_SEED = b"rengu-ontology-dev-only-datasource-key"
+_BUILTIN_KEY = base64.urlsafe_b64encode(hashlib.sha256(_DEV_SEED).digest())
 
 
 class SecretKeyMissing(AppError):
@@ -33,25 +34,45 @@ class SecretKeyInvalid(AppError):
     status_code, code, message = 500, "DS_SECRET_KEY_INVALID", "数据源密码密钥 RENGU_DS_SECRET_KEY 格式不对"
 
 
-def _strict() -> bool:
-    return get_settings().env == "prod" or os.environ.get("RENGU_DS_REAL_CONNECT") == "1"
+def _configured_key() -> str:
+    raw = os.environ.get("RENGU_DS_SECRET_KEY")
+    if raw is not None:
+        return raw.strip()
+    configured = get_settings().ds_secret_key
+    return configured.get_secret_value().strip() if configured else ""
+
+
+def signing_key_material() -> bytes:
+    """Return primary secret key bytes for internal HMAC signing domains (falls back to built-in key)."""
+    raw = _configured_key()
+    if raw:
+        parts = [k.strip() for k in raw.split(",") if k.strip()]
+        if parts:
+            return parts[0].encode()
+    return _BUILTIN_KEY
 
 
 def check_secret_key() -> None:
     """启动检查（app.main lifespan 调用）：
 
-    - prod 或 RENGU_DS_REAL_CONNECT=1：没配密钥 → 抛 SecretKeyMissing，服务起不来；
-      密钥格式不对 → SecretKeyInvalid；
-    - dev / test：没配只打 warning（用开发密钥），格式不对同样直接失败（否则第一次存密码才报 500）。
+    - prod 环境强制要求显式配置 RENGU_DS_SECRET_KEY 且禁止使用仓库内置开发种子；
+    - dev/test 未配置时兼容回退内置密钥并输出告警；
+    - 显式配置了 RENGU_DS_SECRET_KEY 但格式不对时抛 SecretKeyInvalid。
     不打印密钥内容。
     """
-    raw = os.environ.get("RENGU_DS_SECRET_KEY", "").strip()
+    settings = get_settings()
+    raw = _configured_key()
     if not raw:
-        if _strict():
-            log.error("未配置 RENGU_DS_SECRET_KEY：prod / 真实连接下必须配置数据源密码密钥，服务停止启动")
+        if settings.env == "prod":
+            log.error("生产环境（RENGU_ENV=prod）必须配置强随机 RENGU_DS_SECRET_KEY，禁止使用内置开发种子")
             raise SecretKeyMissing()
-        log.warning("未配置 RENGU_DS_SECRET_KEY，数据源密码用开发密钥加密（仅限 dev / test，不能用于生产）")
+        if settings.env == "dev":
+            log.warning("当前开发环境未配置 RENGU_DS_SECRET_KEY，正在使用内置开发种子（生产部署前必须替换）")
         return
+    parts = [k.strip() for k in raw.split(",") if k.strip()]
+    if settings.env == "prod" and any(p.encode() == _BUILTIN_KEY for p in parts):
+        log.error("生产环境禁止在 RENGU_DS_SECRET_KEY 中保留仓库内置开发种子")
+        raise SecretKeyInvalid()
     try:
         _fernet()
     except (ValueError, TypeError) as e:
@@ -59,14 +80,29 @@ def check_secret_key() -> None:
         raise SecretKeyInvalid() from e
 
 
+def rotate_ciphertext(stored: str | None, *, include_builtin_fallback: bool = False) -> str | None:
+    """使用当前主密钥重加密密文；若 include_builtin_fallback=True，允许先用内置开发种子解密旧密文。"""
+    if not stored or not stored.startswith(PREFIX):
+        return None
+    raw = _configured_key()
+    keys = [Fernet(k.strip().encode()) for k in raw.split(",") if k.strip()] if raw else []
+    if include_builtin_fallback or not keys:
+        keys.append(Fernet(_BUILTIN_KEY))
+    mf = MultiFernet(keys)
+    try:
+        plain = mf.decrypt(stored[len(PREFIX) :].encode()).decode()
+    except InvalidToken:
+        return None
+    return encrypt_password(plain)
+
+
 def _fernet() -> MultiFernet:
-    raw = os.environ.get("RENGU_DS_SECRET_KEY", "").strip()
+    raw = _configured_key()
     if raw:
-        return MultiFernet([Fernet(k.strip().encode()) for k in raw.split(",") if k.strip()])
-    # prod，或开了真实连接（RENGU_DS_REAL_CONNECT=1，存的是真库密码）时必须配密钥，不用仓库里的开发密钥
-    if _strict():
-        raise SecretKeyMissing()
-    return MultiFernet([Fernet(base64.urlsafe_b64encode(hashlib.sha256(_DEV_SEED).digest()))])
+        keys = [Fernet(k.strip().encode()) for k in raw.split(",") if k.strip()]
+        if keys:
+            return MultiFernet(keys)
+    return MultiFernet([Fernet(_BUILTIN_KEY)])
 
 
 def encrypt_password(raw: str) -> str:

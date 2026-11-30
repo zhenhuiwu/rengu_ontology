@@ -15,7 +15,7 @@ from app.db import models as _models  # noqa: F401
 from app.db.session import get_sessionmaker
 from app.jobs.scope import scoped_sessions, workspace_ids
 from app.modules.auto_ontology import build_jobs as jobs
-from app.modules.auto_ontology.models import BuildJob
+from app.modules.auto_ontology.models import BuildConversation, BuildJob, BuildPlan
 
 log = logging.getLogger(__name__)
 
@@ -44,36 +44,116 @@ def transient(error):
 
 
 async def process(code, ontology_id):
+    import time
+    from app.modules.qa.wakeup import emit_stream_event, notify_conversation
+
     sessions = scoped_sessions(ontology_id, worker=False)
-    async with sessions() as session:
-        token = await jobs.claim(session, code)
-        await session.commit()
-    if token is None:
-        return
-    try:
-        async with asyncio.timeout(90):
-            async with sessions() as session:
-                await jobs.advance(session, code, token)
-                await session.commit()
-    except asyncio.CancelledError:
-        raise
-    except WorkspaceInactive:
-        return
-    except Exception as error:
-        if pool_timeout(error):
-            # Leave the lease. The next sweep continues the same job without spending a retry.
-            log.warning("Authoring job %s waited on the connection pool", code)
-            return
-        # Commit acknowledgements can be lost. Fence by the original token before recording any failure.
+    deadline = time.monotonic() + 15.0
+    for _ in range(32):
+        claim_cancelled_conv = None
+        claim_cancelled_job_code = None
         async with sessions() as session:
-            _, job = await jobs.locked(session, code)
-            if job and job.state == "running" and job.lease_token == token:
-                if await jobs.cancelled(session, job):
-                    jobs.finish(session, job, "cancelled", "取消已确认，本次未提交步骤已回滚")
-                else:
-                    jobs.fail(session, job, error, retryable=transient(error))
+            prev_state = await session.scalar(select(BuildJob.state).where(BuildJob.code == code))
+            token = await jobs.claim(session, code)
+            if token is None:
+                await session.flush()
+                job_row = await session.scalar(
+                    select(BuildJob).where(BuildJob.code == code).execution_options(populate_existing=True)
+                )
+                if job_row is not None and job_row.state == "cancelled" and prev_state != "cancelled":
+                    claim_cancelled_job_code = job_row.code
+                    if job_row.plan_id is not None:
+                        claim_cancelled_conv = await session.scalar(
+                            select(BuildConversation.code)
+                            .where(BuildConversation.plan_id == job_row.plan_id)
+                            .order_by(BuildConversation.id.desc())
+                            .limit(1)
+                        )
             await session.commit()
-        log.warning("Authoring job %s interrupted (%s)", code, type(error).__name__)
+        if token is None:
+            if claim_cancelled_conv and claim_cancelled_job_code:
+                emit_stream_event(
+                    ontology_id,
+                    claim_cancelled_conv,
+                    "build_job_progress",
+                    {"jobId": claim_cancelled_job_code, "state": "cancelled", "stage": "已取消"},
+                )
+                notify_conversation(ontology_id, claim_cancelled_conv)
+            return
+        try:
+            async with asyncio.timeout(90):
+                async with sessions() as session:
+                    await jobs.advance(session, code, token)
+                    _, job_after = await jobs.locked(session, code)
+                    next_state = job_after.state if job_after else "completed"
+                    completed_steps = job_after.completed_steps if job_after else 0
+                    total_steps = len(job_after.snapshot or []) if job_after else 0
+                    conv_code = None
+                    if job_after is not None and job_after.plan_id is not None:
+                        conv_code = await session.scalar(
+                            select(BuildConversation.code)
+                            .where(BuildConversation.plan_id == job_after.plan_id)
+                            .order_by(BuildConversation.id.desc())
+                            .limit(1)
+                        )
+                    await session.commit()
+            if conv_code:
+                payload = {
+                    "jobId": code,
+                    "state": next_state,
+                    "completedSteps": completed_steps,
+                    "totalSteps": total_steps,
+                }
+                if next_state == "cancelled":
+                    payload["stage"] = "已取消"
+                emit_stream_event(
+                    ontology_id,
+                    conv_code,
+                    "build_job_progress",
+                    payload,
+                )
+                if next_state == "cancelled":
+                    notify_conversation(ontology_id, conv_code)
+            if next_state != "queued" or time.monotonic() >= deadline:
+                return
+            # Yield cleanly to the event loop and immediately advance the next step without sleeping 1s.
+            await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            raise
+        except WorkspaceInactive:
+            return
+        except Exception as error:
+            if pool_timeout(error):
+                # Leave the lease. The next sweep continues the same job without spending a retry.
+                log.warning("Authoring job %s waited on the connection pool", code)
+                return
+            # Commit acknowledgements can be lost. Fence by the original token before recording any failure.
+            err_cancelled_conv = None
+            async with sessions() as session:
+                _, job = await jobs.locked(session, code)
+                if job and job.state == "running" and job.lease_token == token:
+                    if await jobs.cancelled(session, job):
+                        jobs.finish(session, job, "cancelled", "取消已确认，本次未提交步骤已回滚")
+                        if job.plan_id is not None:
+                            err_cancelled_conv = await session.scalar(
+                                select(BuildConversation.code)
+                                .where(BuildConversation.plan_id == job.plan_id)
+                                .order_by(BuildConversation.id.desc())
+                                .limit(1)
+                            )
+                    else:
+                        jobs.fail(session, job, error, retryable=transient(error))
+                await session.commit()
+            if err_cancelled_conv:
+                emit_stream_event(
+                    ontology_id,
+                    err_cancelled_conv,
+                    "build_job_progress",
+                    {"jobId": code, "state": "cancelled", "stage": "已取消"},
+                )
+                notify_conversation(ontology_id, err_cancelled_conv)
+            log.warning("Authoring job %s interrupted (%s)", code, type(error).__name__)
+            return
 
 
 async def sweep(ontology_id=None):
@@ -103,13 +183,26 @@ async def sweep(ontology_id=None):
 
 
 async def loop(ontology_id=None):
+    from app.modules.qa.wakeup import pop_pending_authoring_ontologies, wait_authoring
+
     while True:
         try:
-            processed = await sweep(ontology_id)
+            targeted = pop_pending_authoring_ontologies()
+            if ontology_id is not None:
+                processed = await sweep(ontology_id)
+            elif targeted:
+                processed = 0
+                for oid in targeted:
+                    processed += await sweep(oid)
+            else:
+                processed = await sweep(None)
         except Exception as error:
             log.error("Authoring sweep interrupted (%s)", type(error).__name__)
             processed = 0
-        await asyncio.sleep(1 if processed else 3)
+        if processed:
+            await asyncio.sleep(0.05)
+        else:
+            await wait_authoring(3.0)
 
 
 async def main(ontology_id=None):

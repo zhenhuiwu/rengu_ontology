@@ -3,10 +3,10 @@ import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import OperationsChangeTimeline from './OperationsChangeTimeline.vue';
 import { currentApiContext, isApiError } from '@/api/http';
 import {
-  getOperationsSummary, getOperationsTasks, getOperationsHistory, recoverPeriodicTasks,
+  getOperationsSummary, getOperationsTasks, getOperationsHistory, getOperationsChanges, recoverPeriodicTasks, type OperationsChange,
   type OperationsSummary, type OperationsTask, type OperationsSample, type OperationsProcess, type OperationsTiming, type OperationsQueue,
 } from '@/api/operations';
 import { useReadonly } from '@/composables/useReadonly';
@@ -20,7 +20,7 @@ const context = () => JSON.stringify({ api: currentApiContext(), ver: route.quer
 const queryText = (key: string) => typeof route.query[key] === 'string' ? route.query[key] as string : '';
 const explicitReadonly = computed(() => [route.query.ver, route.query.previewAs].flat().some(value => typeof value === 'string' && value.length > 0));
 const setQuery = (patch: Record<string, string | undefined>) => router.replace({ query: { ...route.query, ...patch } });
-const tab = computed(() => ['tasks', 'queues', 'processes', 'history'].includes(queryText('opsTab')) ? queryText('opsTab') : 'tasks');
+const tab = computed(() => ['tasks', 'queues', 'processes', 'history', 'changes'].includes(queryText('opsTab')) ? queryText('opsTab') : 'tasks');
 const positive = (key: string, fallback: number) => {
   const text = queryText(key), value = /^\d+$/.test(text) ? Number(text) : NaN;
   return Number.isSafeInteger(value) && value > 0 ? value : fallback;
@@ -38,9 +38,14 @@ async function changeMode(value?: PageSizeMode) {
 const queue = computed(() => queryText('opsQueue'));
 const state = computed(() => queryText('opsState'));
 const processId = computed(() => queryText('opsProcess'));
+const objectType = computed(() => queryText('opsObject'));
+const objectSearch = ref(objectType.value);
+const objectOptions = ref<string[]>([]);
+watch(objectType, code => { objectSearch.value = code; });
 const queueHealthFilter = ref<'all' | 'attention'>('all');
 const summary = ref<OperationsSummary | null>(null);
 const tasks = ref<OperationsTask[]>([]), history = ref<OperationsSample[]>([]), total = ref(0);
+const changes = ref<OperationsChange[]>([]);
 const summaryError = ref(''), listError = ref(''), listObservedAt = ref('');
 const loading = ref(!ready.value), refreshing = ref(false), autoRefresh = ref(true), recovering = ref(false);
 const detail = ref<OperationsProcess | OperationsSample | null>(null);
@@ -85,7 +90,7 @@ const errorText = (error: unknown) => isApiError(error) ? `${error.message}（${
 const canRecover = computed(() => !!summary.value?.canRecover && !readonly.value && !explicitReadonly.value && !summaryError.value && !refreshing.value && !recovering.value);
 const queueOptions = computed(() => (summary.value?.queues ?? []).map(item => ({ value: item.queue, label: item.queue })));
 const processOptions = computed(() => (summary.value?.processes ?? []).map(item => ({ value: item.id, label: `${item.kind} · ${item.id.slice(0, 8)}` })));
-const requestKey = computed(() => JSON.stringify([context(), tab.value, page.value, size.value, queue.value, state.value, processId.value]));
+const requestKey = computed(() => JSON.stringify([context(), tab.value, page.value, size.value, queue.value, state.value, processId.value, objectType.value]));
 let sequence = 0, disposed = false, loadedContext = '', activeKey = '';
 let controller: AbortController | undefined, recoveryController: AbortController | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -104,9 +109,10 @@ async function refresh(poll = false) {
   activeKey = requestKey.value;
   if (loadedContext !== key) {
     loadedContext = key; summary.value = null; detail.value = null; summaryError.value = '';
+    objectOptions.value = []; objectSearch.value = objectType.value;
     recoveryController?.abort(); recovering.value = false;
   }
-  if (changed) { tasks.value = []; history.value = []; total.value = 0; listObservedAt.value = ''; listError.value = ''; detail.value = null; }
+  if (changed) { tasks.value = []; history.value = []; changes.value = []; total.value = 0; listObservedAt.value = ''; listError.value = ''; detail.value = null; }
   loading.value = !poll && changed; refreshing.value = true;
   const summaryRequest = async () => {
     try {
@@ -117,11 +123,16 @@ async function refresh(poll = false) {
   const listRequest = async () => {
     if (view === 'processes' || view === 'queues') return;
     try {
-      const result = view === 'history'
+      const result = view === 'changes'
+        ? await getOperationsChanges({ page: page.value, size: size.value, objectType: objectType.value || undefined }, signal)
+        : view === 'history'
         ? await getOperationsHistory({ page: page.value, size: size.value, processId: processId.value || undefined }, signal)
         : await getOperationsTasks({ page: page.value, size: size.value, queue: queue.value || undefined, state: state.value || undefined }, signal);
       if (!current()) return;
-      if (view === 'history') history.value = result.items as OperationsSample[];
+      if (view === 'changes') {
+        changes.value = result.items as OperationsChange[];
+        objectOptions.value = 'objectTypes' in result ? result.objectTypes : [...new Set(changes.value.map(row => row.objectType))].sort();
+      } else if (view === 'history') history.value = result.items as OperationsSample[];
       else tasks.value = result.items as OperationsTask[];
       total.value = result.total; listError.value = ''; listObservedAt.value = new Date().toISOString();
       if (result.page !== page.value) page.value = result.page;
@@ -130,6 +141,9 @@ async function refresh(poll = false) {
   await Promise.all([summaryRequest(), listRequest()]);
   if (current()) { loading.value = false; refreshing.value = false; schedule(); }
 }
+watch(() => currentApiContext().ontologyId, () => {
+  if (tab.value === 'changes') void setQuery({ opsObject: undefined, opsPage: undefined });
+});
 watch([requestKey, ready], () => { void refresh(); }, { immediate: true });
 watch(autoRefresh, schedule);
 function onVisibility() {
@@ -163,6 +177,8 @@ async function recover() {
 function changeTab(value: string | number) { void setQuery({ opsTab: value === 'tasks' ? undefined : String(value), opsPage: undefined }); }
 function filter(key: string, value: string | undefined) { void setQuery({ [key]: value, opsPage: undefined }); }
 const filterOpt = (key: string) => (value: unknown) => filter(key, typeof value === 'string' ? value : undefined);
+function selectObject(value = objectSearch.value) { filter('opsObject', value.trim() || undefined); }
+function chooseObject(value: unknown) { if (typeof value === 'string') selectObject(value); }
 function openQueueTasks(targetQueue: string) { void setQuery({ opsTab: undefined, opsQueue: targetQueue || undefined, opsPage: undefined }); }
 function showQueueAttention() { queueHealthFilter.value = 'attention'; changeTab('queues'); }
 function showTaskState(value: string) { void setQuery({ opsTab: undefined, opsState: value, opsQueue: undefined, opsPage: undefined }); }
@@ -244,20 +260,21 @@ const queueSnapshotColumns = fitColumns([
 </script>
 
 <template>
-  <section v-if="!detail" class="panel admin-workspace operations" aria-label="运行与监控">
+  <section class="panel admin-workspace operations" aria-label="运行与监控">
     <header class="admin-toolbar operations-toolbar">
       <div class="operations-observation">
-        <span class="operations-section-title fw-600 c-1">平台运行概况</span>
-        <span class="t-12 c-3">采样于 {{ time(summary?.observedAt) }} · 北京时间</span>
+        <span class="operations-section-title fw-600 c-1">{{ tab === 'changes' ? '本体变更时序' : '平台运行概况' }}</span>
+        <span v-if="tab === 'changes'" class="t-12 c-3">{{ summary?.currentWorkspace.name || currentApiContext().ontologyId }} · 北京时间</span>
+        <span v-else class="t-12 c-3">采样于 {{ time(summary?.observedAt) }} · 北京时间</span>
       </div>
       <div class="operations-tools">
         <a-checkbox v-model:checked="autoRefresh">每 10 秒刷新</a-checkbox>
         <a-button :loading="refreshing" :disabled="recovering" @click="refresh()">刷新</a-button>
-        <a-dropdown :trigger="['click']"><a-button :loading="recovering">调度操作</a-button><template #overlay><a-menu><a-menu-item :disabled="!canRecover" @click="recover"><a-tooltip :title="reason || (explicitReadonly ? '链接指定版本或身份预览，只读' : summaryError ? '先刷新确认当前状态' : !summary?.canRecover ? '需系统配置管理权限' : '')">恢复周期调度</a-tooltip></a-menu-item></a-menu></template></a-dropdown>
+        <a-dropdown v-if="tab !== 'changes'" :trigger="['click']"><a-button :loading="recovering">调度操作</a-button><template #overlay><a-menu><a-menu-item :disabled="!canRecover" @click="recover"><a-tooltip :title="reason || (explicitReadonly ? '链接指定版本或身份预览，只读' : summaryError ? '先刷新确认当前状态' : !summary?.canRecover ? '需系统配置管理权限' : '')">恢复周期调度</a-tooltip></a-menu-item></a-menu></template></a-dropdown>
       </div>
     </header>
-    <a-alert v-if="summaryError" type="error" show-icon message="平台状态刷新失败" :description="summaryError" />
-    <a-alert v-if="summary && (!summary.schemaReady || summary.degraded.length)" type="warning" show-icon message="监控处于降级状态">
+    <a-alert v-if="tab !== 'changes' && summaryError" type="error" show-icon message="平台状态刷新失败" :description="summaryError" />
+    <a-alert v-if="tab !== 'changes' && summary && (!summary.schemaReady || summary.degraded.length)" type="warning" show-icon message="监控处于降级状态">
       <template #description>
         <div v-if="!summary.schemaReady">运行监控结构尚未就绪，部分状态未观测。</div>
         <div v-for="issue in summary.degraded" :key="issue.code">
@@ -265,14 +282,11 @@ const queueSnapshotColumns = fitColumns([
         </div>
       </template>
     </a-alert>
-    <div v-if="summary" class="operations-context t-12 c-2">
-      <span class="c-3">队列与进程为平台范围观测</span>
-    </div>
-    <div v-if="!summary && !summaryError" class="operations-unobserved c-3">
+    <div v-if="tab !== 'changes' && !summary && !summaryError" class="operations-unobserved c-3">
       <a-spin size="small" /> 正在读取平台观测…
     </div>
-    <div v-else-if="!summary" class="operations-unobserved c-3">尚无可用观测</div>
-    <div v-if="summary" class="operations-queue-bar" :class="{ 'operations-stale': !!summaryError }">
+    <div v-else-if="tab !== 'changes' && !summary" class="operations-unobserved c-3">尚无可用观测</div>
+    <div v-if="summary && tab !== 'changes'" class="operations-queue-bar" :class="{ 'operations-stale': !!summaryError }">
       <div v-if="summary.queues.length" class="operations-queue-stats">
         <button type="button" class="operations-stat" @click="showQueueAttention">
           <span class="t-12 c-3">需关注队列</span>
@@ -305,11 +319,18 @@ const queueSnapshotColumns = fitColumns([
       <div class="operations-list-head">
         <a-tabs :active-key="tab" :animated="false" class="operations-tabs" @change="changeTab">
           <a-tab-pane key="tasks" tab="队列任务" />
+          <a-tab-pane key="changes" tab="变更时序" />
           <a-tab-pane key="queues" tab="队列健康" />
           <a-tab-pane key="processes" tab="进程与连接池" />
           <a-tab-pane key="history" tab="监控历史" />
         </a-tabs>
         <div class="operations-filters">
+          <form v-if="tab === 'changes'" class="operations-change-filter" @submit.prevent="selectObject()">
+            <a-auto-complete v-model:value="objectSearch" allow-clear placeholder="全部对象类型" aria-label="按对象类型编码筛选"
+              :options="objectOptions.map(value => ({ value }))" :filter-option="true"
+              @select="chooseObject" @clear="selectObject('')" />
+            <a-button html-type="submit">筛选</a-button>
+          </form>
           <template v-if="tab === 'tasks'">
             <a-select :value="queue || undefined" allow-clear placeholder="全部队列" aria-label="任务队列"
               :options="queueOptions" @change="filterOpt('opsQueue')" />
@@ -325,7 +346,8 @@ const queueSnapshotColumns = fitColumns([
       <a-alert v-if="listError" type="error" show-icon
         :message="`列表刷新失败${listObservedAt ? `，保留 ${time(listObservedAt)} 读取的记录` : ''}`" :description="listError" />
       <div ref="viewport" class="operations-table paged-scroll">
-        <a-table v-if="tab === 'tasks'" :columns="taskColumns" :data-source="tasks" :loading="loading" :pagination="false"
+        <OperationsChangeTimeline v-if="tab === 'changes'" :rows="changes" :loading="loading" :error="listError" />
+        <a-table v-else-if="tab === 'tasks'" :columns="taskColumns" :data-source="tasks" :loading="loading" :pagination="false"
           row-key="id" size="small" table-layout="fixed" :locale="{ emptyText: listError ? '任务记录未读取成功' : '当前筛选下暂无任务' }">
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'id'" class="t-12 c-3 num">#{{ record.id }}</span>
@@ -374,15 +396,15 @@ const queueSnapshotColumns = fitColumns([
           </template>
         </a-table>
       </div>
-      <div v-if="tab === 'tasks' || tab === 'history'" class="operations-pagination">
+      <div v-if="tab === 'tasks' || tab === 'history' || tab === 'changes'" class="operations-pagination">
         <AppPagination v-model:page="page" :size="size" :mode="mode" :total="total" :empty="false"
           @update:size="changeMode" @update:mode="changeMode" />
       </div>
       <div v-else class="operations-pagination"><AppPagination v-model:page="page" :size="size" :mode="mode" :total="tab === 'queues' ? filteredQueues.length : summary?.processes.length ?? 0" :empty="false" @update:size="changeMode" @update:mode="changeMode" /></div>
     </div>
   </section>
-  <SubPage v-else-if="detail" :readonly="true" title="运行观测详情" back-label="运行与监控" @back="detail = null">
-    <div class="operations-sub-wrap">
+  <a-drawer :open="!!detail" :width="'min(840px, 100vw)'" title="运行观测详情" @close="detail = null">
+    <div class="operations-drawer-wrap">
       <template v-if="detail">
         <a-descriptions :column="1" bordered size="small">
           <a-descriptions-item label="类型">{{ detail.kind }}</a-descriptions-item>
@@ -454,7 +476,7 @@ const queueSnapshotColumns = fitColumns([
         </a-tabs>
       </template>
     </div>
-  </SubPage>
+  </a-drawer>
 </template>
 
 <style scoped>
@@ -481,9 +503,10 @@ const queueSnapshotColumns = fitColumns([
 .operations-tabs { flex: 1; min-width: 0; }
 .operations-list-head :deep(.ant-tabs-nav) { margin-bottom: 8px; }
 .operations-filters { flex-wrap: wrap; padding-bottom: 8px; }
+.operations-change-filter { display: flex; align-items: center; gap: var(--space-2); }
 .operations-filters :deep(.ant-select) { width: 180px; }
-.operations-table { min-width: 0; }
-.operations-pagination { flex: none; min-height: 40px; padding-top: 8px; }
+.operations-table { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.operations-pagination { flex: none; min-height: 40px; padding-top: 8px; border-top: 1px solid var(--divider-subtle); }
 .operations-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .operations-detail-tabs { margin-top:24px; }
 .operations-detail-section { display: flex; flex-direction: column; gap: 16px; }

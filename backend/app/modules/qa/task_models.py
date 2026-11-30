@@ -30,12 +30,17 @@ class QaTask(CodeMixin, MutableTableMixin, Base):
         ),
         CheckConstraint(
             "(task_type='relationship-integrity-v1' AND reads_used BETWEEN 0 AND 8) OR "
-            "(task_type='goal-agent-v1' AND reads_used BETWEEN 0 AND "
-            "CASE WHEN context ? 'goalRuntime' THEN 512 ELSE 24 END)",
+            "(task_type='goal-agent-v1' AND reads_used >= 0 AND (context ? 'goalRuntime' OR reads_used <= 24))",
             name="qa_task_reads",
         ),
-        CheckConstraint("model_calls_used BETWEEN 0 AND CASE WHEN context ? 'goalRuntime' THEN 64 ELSE 12 END", name="qa_task_models"),
-        CheckConstraint("tool_calls_used BETWEEN 0 AND CASE WHEN context ? 'goalRuntime' THEN 256 ELSE 12 END", name="qa_task_tools"),
+        CheckConstraint(
+            "model_calls_used >= 0 AND (context ? 'goalRuntime' OR model_calls_used <= 12)",
+            name="qa_task_models",
+        ),
+        CheckConstraint(
+            "tool_calls_used >= 0 AND (context ? 'goalRuntime' OR tool_calls_used <= 12)",
+            name="qa_task_tools",
+        ),
         Index("ix_qa_task_owner_created", "ontology_id", "owner_id", "id"),
         Index("ix_qa_task_claim", "ontology_id", "state", "lease_until", "id"),
         Index("ix_qa_task_wake", "ontology_id", "state", "next_wake_at", "id"),
@@ -61,9 +66,12 @@ class QaTask(CodeMixin, MutableTableMixin, Base):
     contract: Mapped[dict | None] = mapped_column(JsonType)
     state: Mapped[str] = mapped_column(String(32), nullable=False)
     question_id: Mapped[str | None] = mapped_column(String(40))
-    reads_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    model_calls_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    tool_calls_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    reads_used: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    operation_windows: Mapped[dict[str, list[list[int]]]] = mapped_column(
+        JsonType, nullable=False, default=dict, server_default="{}",
+    )
+    model_calls_used: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    tool_calls_used: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     lease_token: Mapped[str | None] = mapped_column(String(32))

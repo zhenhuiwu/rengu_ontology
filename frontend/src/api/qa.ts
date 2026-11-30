@@ -4,6 +4,7 @@
  */
 import type { QaSession, QaFavorite, QaPage, QaDemoTurn } from '@/mock/qa';
 import type { CertQa, FreqQ, SemPlan, EvalRun, EvalQ, FailCase, FailKind, Feedback } from '@/mock/qa-tuning';
+import type { AgentTracePayload, CorrectionContext } from './assistantQueue';
 import { apiClient, workspaceFetch, currentApiContext, ApiError, API_BASE, handleUnauthorized, type ApiErrorBody, type PageResult, type RequestOptions } from './http';
 
 const api = apiClient('qa');
@@ -45,7 +46,7 @@ async function download(path: string, query?: Record<string, string>): Promise<R
 }
 
 /** W3 会话详情：轮次快照形状同 QA_DEMO_TURNS；链路新生成的回答是 card='table' + text（后台 chain.py） */
-export interface QaChainTable { id: string; title: string; columns: { key: string; title: string; align?: string; dataType?: string }[]; items: Record<string, unknown>[]; total: number; summary: string; paged: boolean }
+export interface QaChainTable { id: string; title: string; columns: { key: string; title: string; align?: string; dataType?: string }[]; items: Record<string, unknown>[]; total: number; summary: string; paged: boolean; metricDrill?: Record<string, import('./metricsQuery').MetricDrillColumn> }
 export interface QaDynamicSummary {
   objKind: string; objKindLabel?: string; id: string; objLabel?: string;
   alerts: { available: boolean; openCount?: number; latest?: { id: string; ruleId?: string; level?: string; status?: string }[] };
@@ -55,7 +56,16 @@ export interface QaDynamicSummary {
 }
 export interface QaConditionCheck { condition:string; name:string; version:number; objectId:string; truth:string; observedAt:string; observationId:string }
 export interface QaEngineeringNeed { objectType: string; name: string; fields: string[] }
-export interface QaDynamicAnswer { engineeringNeeds?: QaEngineeringNeed[]; conditionChecks?:QaConditionCheck[]; dynamicSummary?: QaDynamicSummary; dynamicSummaries?: QaDynamicSummary[] }
+export interface QaAnswerContinuation {
+  sourceTurnId: string;
+  buildConversationId?: string;
+  originalAskedAt?: string;
+  referenceDate?: string;
+  yesterday?: string;
+  scope?: string | null;
+  caliber?: string | null;
+}
+export interface QaDynamicAnswer { whatIfPreviews?: { evidenceIndex: number; name: string; passed?: boolean; scenario?: import('./scenarios').ScenarioResult; step: { objectId?: string | null; outcome?: string } }[]; engineeringNeeds?: QaEngineeringNeed[]; continuation?: QaAnswerContinuation; conditionChecks?:QaConditionCheck[]; dynamicSummary?: QaDynamicSummary; dynamicSummaries?: QaDynamicSummary[]; agentTrace?: AgentTracePayload | null }
 export interface QaQuerySource {
   sourceType?: string; objectType?: string; objectName?: string; datasourceId?: string;
   readMode?: string; mode?: string; index?: string; readAt?: string; queriedAt?: string;
@@ -74,10 +84,10 @@ export interface QaQueryExecution {
   steps?: { id: string; object?: string; name?: string; rows?: number; elapsedMs?: number; reused?: boolean; source?: QaQuerySource }[];
   relations?: { id: string; name?: string }[];
 }
-export interface QaChainAnswer extends QaDynamicAnswer { card: 'table'; definition?: { ids: string[] }; text: string; dataAsOf?: string; basis?: Record<string, string>; table: QaChainTable; dataSources?: QaQuerySource[]; queryExecution?: QaQueryExecution; canPin?: false }
+export interface QaChainAnswer extends QaDynamicAnswer { card: 'table'; definition?: { ids: string[] }; text: string; sourceLabel?: string; dataAsOf?: string; basis?: Record<string, string>; table: QaChainTable; dataSources?: QaQuerySource[]; queryExecution?: QaQueryExecution; canPin?: false }
 /** applied：越权轮次已提交待审批的申请（W16 之后 W3 返回）；vote：这一轮的赞踩（W12）；主卡 answer.caliber：W9 切过的口径 */
 /** 链路反问（qa-reuse a35d3b6）：kind=answer、card='clarify'，不执行 SQL；选项点了以后前端再问一轮 */
-export interface QaClarifyAnswer { card: 'clarify'; text: string; dataAsOf?: string; clarify: { term: string; chosen: string | null; options: QaOption[] }; suggest?: { followUps: string[] } }
+export interface QaClarifyAnswer { card: 'clarify'; text: string; dataAsOf?: string; clarify: { term: string; chosen: string | null; options: QaOption[] }; suggest?: { followUps: string[] }; agentTrace?: AgentTracePayload | null }
 /** 拒答 code（链路 refuse）：NO_PERMISSION 是权限拦截（带申请入口），其余是「无法回答」 */
 /** 相关告警引用（只读，动态模块 alert；后台 intent.related_alerts） */
 export interface QaAlertRef { id: string; rule: string; level: string; objKind: string; objId: string; objLabel: string | null; value: unknown; threshold: unknown; status: string; triggeredAt: string | null }
@@ -96,7 +106,7 @@ export interface QaActionSuggest {
   stage: { typeId: string; objKind: string | null; objId: string; objLabel: string; params: string | null };
 }
 export interface QaActionAnswer extends QaDynamicAnswer { card: 'action'; text: string; basis?: Record<string, string>; action: QaActionSuggest; alerts?: QaAlertRef[] }
-export interface QaRuleAnswer { card: 'rule'; text: string; rule: { id: string; version: number; cardVersion: number; triggerKind?: string; eventId?: string; result?: Record<string, unknown> } }
+export interface QaRuleAnswer { card: 'rule'; text: string; rule: { id: string; version: number; cardVersion: number; triggerKind?: string; eventId?: string; result?: Record<string, unknown> }; agentTrace?: AgentTracePayload | null }
 export interface QaTextAnswer extends QaDynamicAnswer { card: 'text'; text: string; sourceLabel?: string; canPin?: false }
 export type QaRefuseCode = 'NOT_SELECT' | 'OUT_OF_SCOPE' | 'NO_PERMISSION' | 'NO_DATA';
 export type QaRealTurn = (
@@ -107,7 +117,7 @@ export type QaRealTurn = (
   | { id: string; kind: 'answer'; time?: string; question: string; answer: QaRuleAnswer }
   | { id: string; kind: 'answer'; time?: string; question: string; answer: QaTextAnswer }
   | { id: string; kind: 'empty'; time?: string; question: string; lead: string; bold: string; tail: string; tag: string; retry?: undefined; dataSources?: QaQuerySource[]; queryExecution?: QaQueryExecution }
-) & { taskReference?: string | null };
+) & { taskReference?: string | null; workshopAvailable?: boolean; vote?: QaVote; agentTrace?: AgentTracePayload; elapsedMs?: number };
 export interface QaSessionDetail extends QaSession { scope: string | null; caliber: string | null; ownerId: string; turns: QaRealTurn[] }
 export interface QaOption { value: string; label: string }
 export interface QaSessionOptions { scopes: QaOption[]; calibers: QaOption[] }
@@ -120,8 +130,8 @@ export const createSession = (body: { scope: string; caliber: string }, options:
 export const patchSession = (sid: string, body: { title?: string; scope?: string; caliber?: string }, options: Omit<RequestOptions, 'method' | 'body'> = {}) =>
   api.patch<QaSessionDetail>(`/sessions/${encodeURIComponent(sid)}`, body, options);
 export const deleteSession = (sid: string, options: Omit<RequestOptions, 'method' | 'body'> = {}) => api.delete<void>(`/sessions/${encodeURIComponent(sid)}`, options);
-export const askTurn = (sid: string, question: string, options: Omit<RequestOptions, 'method' | 'body'> = {}, expectedHead?: string | null) =>
-  api.post<QaAskOut>(`/sessions/${encodeURIComponent(sid)}/turns`, { question, refs: [], expectedHead }, options);
+export const askTurn = (sid: string, question: string, options: Omit<RequestOptions, 'method' | 'body'> = {}, expectedHead?: string | null, correctionContext?: CorrectionContext) =>
+  api.post<QaAskOut>(`/sessions/${encodeURIComponent(sid)}/turns`, { question, refs: [], expectedHead, ...(correctionContext ? { correctionContext } : {}) }, options);
 /** W7 SSE 事件（qa-api §3.1）；status 只在实时流里有（链路阶段），其余事件带 id、落 qa_turn_event 可续传 */
 export interface QaStreamEvent { id: number | null; event: string; data: any }
 /** Only a confirmed unsupported route/method may fall back to a new synchronous POST. */
@@ -144,7 +154,7 @@ export function parseSseBlock(block: string): QaStreamEvent | null {
  * 直接用 fetch 读 ReadableStream（http.ts 的 workspaceFetch 会把整个响应先读完）；头部 / ?ver 规则同 download。
  * 仅确定未受理的路由/方法不支持抛 QaStreamUnsupported；网络、协议或已受理流错误绝不重提。
  */
-export async function askTurnStream(sid: string, question: string, onEvent: (e: QaStreamEvent) => void, signal?: AbortSignal, expectedHead?: string | null): Promise<QaAskOut> {
+export async function askTurnStream(sid: string, question: string, onEvent: (e: QaStreamEvent) => void, signal?: AbortSignal, expectedHead?: string | null, correctionContext?: CorrectionContext): Promise<QaAskOut> {
   if (!api.isReal()) throw new ApiError(0, { code: 'MOCK_ONLY', message: '问数真实接口未开启' });
   const ctx = currentApiContext();
   const qs = new URLSearchParams();
@@ -155,7 +165,7 @@ export async function askTurnStream(sid: string, question: string, onEvent: (e: 
   if (ctx.dataPurpose) headers['X-Data-Purpose'] = ctx.dataPurpose;
   const url = `${API_BASE}/${api.prefix}/v1/sessions/${encodeURIComponent(sid)}/turns:stream${qs.size ? `?${qs}` : ''}`;
   let res: Response;
-  try { res = await fetch(url, { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ question, refs: [], expectedHead }), signal }); }
+  try { res = await fetch(url, { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ question, refs: [], expectedHead, ...(correctionContext ? { correctionContext } : {}) }), signal }); }
   catch (e) {
     if ((e as Error)?.name === 'AbortError') throw e;
     throw new ApiError(0, { code: 'NETWORK_ERROR', message: '回答连接中断，请刷新会话核对结果；系统未自动重新提问' });
@@ -224,7 +234,12 @@ export const recalcTurn = (tid: string, caliber: QaCaliberKey) =>
   api.post<Record<string, unknown> & { caliber: QaCaliberKey }>(`/turns/${encodeURIComponent(tid)}:recalc`, { caliber });
 /** W12 赞踩：'' = 取消；踩会在问数调优生成一条待处理反馈 */
 export type QaVote = '' | 'up' | 'down';
-export const voteTurn = (tid: string, vote: QaVote) => api.put<{ id: string; vote: QaVote }>(`/turns/${encodeURIComponent(tid)}/vote`, { vote });
+export const voteTurn = (tid: string, vote: QaVote, extra?: { reason?: string; fixKind?: 'synonym' | 'cert' }) =>
+  api.put<{ id: string; vote: QaVote }>(`/turns/${encodeURIComponent(tid)}/vote`, {
+    vote,
+    ...(extra?.reason?.trim() ? { reason: extra.reason.trim() } : {}),
+    ...(extra?.fixKind ? { fixKind: extra.fixKind } : {}),
+  });
 /** W10 结果表翻页：summary 按全部数据算 */
 export interface QaTurnResult<R = Record<string, unknown>> extends PageResult<R> { columns: { key: string; title: string; align?: string }[]; summary: Record<string, number | string | null> }
 export const getTurnResult = <R = Record<string, unknown>>(tid: string, q: { page: number; size: number }) =>

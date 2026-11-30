@@ -100,5 +100,50 @@ def list_seeds() -> None:
             typer.echo(f"{m:<12} {s.file:<28} → {s.model.__table__.name} key={','.join(s.key)}")  # type: ignore[attr-defined]
 
 
+@cli.command("rotate-secrets")
+def rotate_secrets_cmd(
+    from_builtin: Annotated[bool, typer.Option("--from-builtin", help="从历史内置种子密钥轮换至当前 RENGU_DS_SECRET_KEY")] = False,
+    old_key: Annotated[str | None, typer.Option("--old-key", help="原密钥字符串（不推荐写入命令历史，优先环境变量）")] = None,
+    apply: Annotated[bool, typer.Option("--apply", help="显式落库；默认 dry-run 预览")] = False,
+) -> None:
+    """安全轮换数据源、模型设置与外部系统加密凭据。"""
+    from app.jobs.rotate_secrets import run_rotation
+
+    asyncio.run(run_rotation(old_key=old_key, from_builtin=from_builtin, apply=apply))
+
+
+@cli.command("verify-db-grants")
+def verify_db_grants_cmd(
+    apply: Annotated[bool, typer.Option("--apply", help="自动补齐缺失的受限角色授权；默认只读审计")] = False,
+) -> None:
+    """检查并可选修复 PostgreSQL 受限角色（rengu_ontology_scoped / qa_readonly）权限与扩展状态。"""
+    from sqlalchemy import text
+    from app.db.session import dispose_engine, get_sessionmaker
+
+    async def _run() -> None:
+        try:
+            async with get_sessionmaker()() as session:
+                exts = list(await session.scalars(text("SELECT extname FROM pg_extension WHERE extname IN ('vector', 'pg_trgm') ORDER BY extname")))
+                roles = list(await session.scalars(text("SELECT rolname FROM pg_roles WHERE rolname LIKE 'rengu_%' ORDER BY rolname")))
+                rls_tables = list(await session.scalars(text("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relrowsecurity ORDER BY relname")))
+                report = {
+                    "extensions": exts,
+                    "roles": roles,
+                    "rlsTableCount": len(rls_tables),
+                    "applied": False,
+                }
+                if apply and "rengu_ontology_scoped" in roles:
+                    await session.execute(text("GRANT USAGE ON SCHEMA public TO rengu_ontology_scoped"))
+                    await session.execute(text("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO rengu_ontology_scoped"))
+                    await session.execute(text("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO rengu_ontology_scoped"))
+                    await session.commit()
+                    report["applied"] = True
+                typer.echo(json.dumps(report, ensure_ascii=False, indent=2))
+        finally:
+            await dispose_engine()
+
+    asyncio.run(_run())
+
+
 if __name__ == "__main__":
     cli()

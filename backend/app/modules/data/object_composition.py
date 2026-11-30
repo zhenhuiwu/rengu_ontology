@@ -9,6 +9,7 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
+    false,
     Integer,
     MetaData,
     Numeric,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     Table,
     and_,
     func,
+    null,
     select,
     text,
 )
@@ -39,89 +41,43 @@ async def mirror_candidates(session, oid):
     return {g.object_type: g for g in mirrors.values()}
 
 
+async def composition_candidates(session, oid, *, local_sources=None):
+    """Use the original approved projections so a source never borrows computed columns."""
+    if local_sources is None:
+        from app.modules.data.governed_binding import load_bindings
+
+        local, _ = await load_bindings(session, oid, include_supplementary=False)
+        local_sources = {binding.object_type: binding for binding in local.values()}
+    return {**await mirror_candidates(session, oid), **local_sources}
+
+
 async def enforce_sources(session, user, codes):
-    """Derived outputs do not bypass the mirrored source's own governance grants."""
+    """Make sure derived output was compiled for this caller's governing scope."""
     from app.common.auth import row_filter
     from app.core.errors import Forbidden
-    from app.modules.governance.policy import enforce
-    from app.modules.static.lineage import identity
-    from app.modules.static.models import ObjectType
 
     for code in set(codes):
         spec = session.info.get("object_compositions", {}).get(code)
         if not spec:
             continue
         template = session.info.get("composition_templates", {}).get(code)
-        master = template[1] if template else None
-        if hasattr(master, "storage_kind"):
-            main_keys = {source["mainKey"] for source in spec["sources"]}
-            main_inputs = main_keys | {
-                column_of(prop, master)
-                for source in spec["sources"]
-                for api, field in source["fields"].items()
-                for prop in template[0].properties
-                if prop.api_name == api
-                and field["conflict"] in {"preferMain", "coalesce"}
-                and column_of(prop, master) in master.projection
-            }
-            main_fields = [
-                identity("property", code, p.api_name)
-                for p in template[0].properties
-                if p.source_column in main_inputs
-            ]
-            await enforce(session, user, [identity("object", code), *main_fields], "read", unmasked=True)
-            await enforce(
-                session,
-                user,
-                [
-                    identity("property", code, p.api_name)
-                    for p in template[0].properties
-                    if p.source_column in main_keys
-                ],
-                "filter",
-                unmasked=True,
-            )
-            if scope_signature(await row_filter(user, code), user.attrs) != session.info.get(
-                "composition_source_scopes", {}
-            ).get(code, {}).get(code):
-                raise Forbidden("组合主来源的调用者范围已变化", code="COMPOSITION_SOURCE_SCOPE_REQUIRED")
+        if template is None:
+            raise Forbidden("组合来源已不可用", code="COMPOSITION_SOURCE_DENIED")
+        signatures = session.info.get("composition_source_scopes", {}).get(code, {})
+        if signatures.get(None) != reader_signature(session, user):
+            raise Forbidden("组合来源的调用者范围已变化，请按当前身份重新读取", code="COMPOSITION_SOURCE_SCOPE_REQUIRED")
+        master = template[1]
+        if (hasattr(master, "storage_kind")
+                and scope_signature(await row_filter(user, code), user.attrs) != signatures.get(code)):
+            raise Forbidden("组合主来源的调用者范围已变化", code="COMPOSITION_SOURCE_SCOPE_REQUIRED")
         for source in spec["sources"]:
             origin = source.get("objectType")
             if not origin:
                 continue
-            obj = await session.scalar(
-                select(ObjectType).where(
-                    ObjectType.ontology_id == user.ontology_id, ObjectType.code == origin
-                )
-            )
-            if obj is None:
-                raise Forbidden("组合镜像来源已不可用", code="COMPOSITION_SOURCE_DENIED")
-            columns = {f["column"] for f in source["fields"].values()}
-            fields = [
-                identity("property", origin, p.api_name) for p in obj.properties if p.source_column in columns
-            ]
-            await enforce(
-                session,
-                user,
-                [identity("object", origin), *fields],
-                "aggregate" if source["cardinality"] == "many" else "read",
-                unmasked=True,
-            )
-            await enforce(
-                session,
-                user,
-                [
-                    identity("property", origin, p.api_name)
-                    for p in obj.properties
-                    if p.source_column == source["joinKey"]
-                ],
-                "filter",
-                unmasked=True,
-            )
             signature = scope_signature(await row_filter(user, origin), user.attrs)
-            if signature != session.info.get("composition_source_scopes", {}).get(code, {}).get(origin):
+            if signature != signatures.get(origin):
                 raise Forbidden(
-                    "组合镜像来源的调用者范围已变化，请按当前身份重新读取",
+                    "组合来源的调用者范围已变化，请按当前身份重新读取",
                     code="COMPOSITION_SOURCE_SCOPE_REQUIRED",
                 )
 
@@ -132,19 +88,92 @@ def scope_signature(expression, attributes):
     ).hexdigest()
 
 
+def reader_signature(session, user):
+    return scope_signature(
+        [user.ontology_id, user.id, sorted(getattr(user, "roles", ())), getattr(user, "ontology_role", None),
+         getattr(user, "is_service_account", False), sorted(getattr(user, "api_scopes", None) or ()),
+         session.info.get("data_purpose")],
+        user.attrs,
+    )
+
+
+async def readable_source_fields(session, user, source, loaded, obj):
+    from app.core.errors import Forbidden
+    from app.modules.governance.policy import enforce
+    from app.modules.static.lineage import identity
+
+    if obj is None:
+        return set()
+    origin = loaded.object_type
+    resources = {}
+    for prop in obj.properties:
+        column = column_of(prop, loaded)
+        if column in loaded.projection:
+            resources.setdefault(column, []).append(identity("property", origin, prop.api_name))
+    mode = "aggregate" if source["cardinality"] == "many" else "read"
+    join_fields = resources.get(source["joinKey"])
+    if not join_fields:
+        return set()
+    try:
+        await enforce(session, user, identity("object", origin), mode, unmasked=True)
+        await enforce(session, user, join_fields, "filter", unmasked=True)
+    except Forbidden as exc:
+        if exc.code != "GOVERNANCE_DENIED":
+            raise
+        return set()
+    selected = {field["column"] for field in source["fields"].values()} & resources.keys()
+    try:
+        await enforce(session, user, [resource for column in selected for resource in resources[column]],
+                      mode, unmasked=True)
+    except Forbidden as exc:
+        if exc.code != "GOVERNANCE_DENIED":
+            raise
+    else:
+        return selected
+    visible = set()
+    for column in selected:
+        try:
+            await enforce(session, user, resources[column], mode, unmasked=True)
+            visible.add(column)
+        except Forbidden as exc:
+            if exc.code != "GOVERNANCE_DENIED":
+                raise
+    return visible
+
+
+async def main_key_readable(session, user, obj, main, key):
+    from app.core.errors import Forbidden
+    from app.modules.governance.policy import enforce
+    from app.modules.static.lineage import identity
+
+    fields = [identity("property", obj.code, prop.api_name)
+              for prop in obj.properties if column_of(prop, main) == key]
+    try:
+        await enforce(session, user, fields, "read", unmasked=True)
+        await enforce(session, user, fields, "filter", unmasked=True)
+    except Forbidden as exc:
+        if exc.code != "GOVERNANCE_DENIED":
+            raise
+        return False
+    return bool(fields)
+
+
 async def scope_compositions(session, user):
-    """Compile mirrored child scopes inside their aggregate, before any main-row association."""
+    """Apply each child's own field and row grants before its rows reach the main object."""
     from dataclasses import replace
 
     from app.common.auth import row_filter
 
     if user is None:
         return
+    from app.modules.static.models import ObjectStatus, ObjectType
+
     changed = False
+    source_objects = {}
     for code, (obj, main, reads, writes, spec, tables) in session.info.get(
         "composition_templates", {}
     ).items():
-        scopes, signatures = {}, {}
+        scopes, signatures = {}, {None: reader_signature(session, user)}
         if hasattr(main, "storage_kind"):
             expression = await row_filter(user, main.object_type)
             scopes["main"] = (expression, user.attrs)
@@ -157,7 +186,25 @@ async def scope_compositions(session, user):
             signatures[loaded.object_type] = scope_signature(expression, user.attrs)
         if session.info.setdefault("composition_source_scopes", {}).get(code) == signatures:
             continue
-        binding = compose_binding(obj, main, reads, spec, tables, scopes=scopes)
+        visible = {}
+        keys = {}
+        for index, (source, loaded) in enumerate(zip(spec["sources"], tables, strict=True)):
+            key = source["mainKey"]
+            if key not in keys:
+                keys[key] = await main_key_readable(session, user, obj, main, key)
+            if not keys[key]:
+                visible[index] = set()
+                continue
+            if not hasattr(loaded, "scope_column"):
+                continue
+            origin = loaded.object_type
+            if origin not in source_objects:
+                source_objects[origin] = await session.scalar(select(ObjectType).where(
+                    ObjectType.ontology_id == user.ontology_id, ObjectType.code == origin,
+                    ObjectType.status == ObjectStatus.published,
+                ))
+            visible[index] = await readable_source_fields(session, user, source, loaded, source_objects[origin])
+        binding = compose_binding(obj, main, reads, spec, tables, scopes=scopes, visible=visible)
         if hasattr(main, "storage_kind"):
             binding.source_metadata["compositionVersion"] = session.info.get("composition_versions", {}).get(
                 code
@@ -231,7 +278,8 @@ def aggregate(column, operation):
     ](column)
 
 
-async def validate_composition(session, obj, main, reads, writes, spec, *, inspector=None, guards=None):
+async def validate_composition(session, obj, main, reads, writes, spec, *, inspector=None, guards=None,
+                               local_sources=None):
     if not isinstance(spec, dict) or set(spec) != {"version", "sources"} or spec["version"] != 2:
         raise invalid("对象组合配置版本无效")
     sources = spec["sources"]
@@ -251,8 +299,8 @@ async def validate_composition(session, obj, main, reads, writes, spec, *, inspe
         await require_unique(session, main, column_of(primary), guards)
     props = {p.api_name: p for p in obj.properties}
     seen, tables = set(), []
-    mirrors = (
-        await mirror_candidates(session, obj.ontology_id)
+    candidates = (
+        await composition_candidates(session, obj.ontology_id, local_sources=local_sources)
         if any(isinstance(s, dict) and s.get("objectType") for s in sources)
         else {}
     )
@@ -264,22 +312,23 @@ async def validate_composition(session, obj, main, reads, writes, spec, *, inspe
             raise invalid("补充来源须明确表、关联键、基数及字段映射")
         name, main_key, join_key = (source[k] for k in ("table", "mainKey", "joinKey"))
         if "objectType" in source and (not isinstance(source["objectType"], str) or not source["objectType"]):
-            raise invalid("镜像对象标识无效")
-        mirror = mirrors.get(source.get("objectType")) if source.get("objectType") else None
+            raise invalid("来源对象标识无效")
+        bound = candidates.get(source.get("objectType"))
         if source.get("objectType") and (
-            mirror is None or mirror.object_type == obj.code or mirror.name != name
+            bound is None or bound.object_type == obj.code or bound.name != name
         ):
-            raise invalid("补充镜像未完成受控授权、来源已变化或引用了主对象自身")
+            raise invalid(f"补充对象「{source['objectType']}」未进入当前受控目录、来源表已变化或引用了主对象自身")
         if not all(isinstance(v, str) and re.fullmatch(r"\w{1,128}", v) for v in (name, main_key, join_key)):
             raise invalid("来源表及关联字段名称无效")
         if name == main.name or main_key not in reads or main_key not in main.c:
             raise invalid("来源表须不同于主表，主表关联键须已授权读取")
         if not isinstance(source["cardinality"], str) or source["cardinality"] not in {"one", "many"}:
             raise invalid("来源基数只能是一对一或一对多")
-        if mirror:
-            table = mirror.table
-            if join_key not in mirror.projection:
-                raise invalid("补充镜像关联字段未授权读取")
+        is_mirror = bound is not None and bound.storage_kind == "mirror"
+        if bound:
+            table = bound.table
+            if join_key not in bound.projection:
+                raise invalid("补充对象关联字段未授权读取")
         else:
             if master:
                 from app.common.sql_guard import _GOVERNED
@@ -298,14 +347,14 @@ async def validate_composition(session, obj, main, reads, writes, spec, *, inspe
             or main.c[main_key].type._type_affinity is not table.c[join_key].type._type_affinity
         ):
             raise invalid("关联字段不存在或类型不一致")
-        if not mirror:
+        if not is_mirror:
             await session.execute(select(table.c[join_key]).limit(0))
-        if source["cardinality"] == "one" and mirror:
+        if source["cardinality"] == "one" and is_mirror:
             from app.modules.static.models import ObjectType
 
             source_obj = await session.scalar(
                 select(ObjectType).where(
-                    ObjectType.code == mirror.object_type, ObjectType.ontology_id == obj.ontology_id
+                    ObjectType.code == bound.object_type, ObjectType.ontology_id == obj.ontology_id
                 )
             )
             source_pk = primary_property(source_obj)
@@ -334,8 +383,8 @@ async def validate_composition(session, obj, main, reads, writes, spec, *, inspe
             if (
                 not isinstance(col, str)
                 or col not in table.c
-                or (mirror and col not in mirror.projection)
-                or (not mirror and col in {"id", "ontology_id"})
+                or (bound and col not in bound.projection)
+                or (not bound and col in {"id", "ontology_id"})
             ):
                 raise invalid("来源字段不存在或属于内部身份字段")
             if not isinstance(conflict, str) or conflict not in {
@@ -387,11 +436,11 @@ async def validate_composition(session, obj, main, reads, writes, spec, *, inspe
 
         from app.common.object_identity import row_source
 
-        readable = row_source(mirror) if mirror else table
-        scope_column = mirror.scope_column if mirror else "ontology_id"
+        readable = row_source(bound) if is_mirror else table
+        scope_column = bound.scope_column if bound else "ontology_id"
         needed = {join_key, scope_column, *[f["column"] for f in fields.values()]}
         granted = set((guards or {}).get("grants", {}).get(table.name, ()))
-        cached = guards is not None and guards.get("grants_loaded") and mirror is None and needed <= granted
+        cached = guards is not None and guards.get("grants_loaded") and not is_mirror and needed <= granted
         if not cached:
             try:
                 async with get_qa_readonly_engine().connect() as conn, conn.begin():
@@ -407,11 +456,11 @@ async def validate_composition(session, obj, main, reads, writes, spec, *, inspe
                 raise
             except Exception:
                 raise invalid("只读账号缺少补充来源字段读取权限") from None
-        tables.append(mirror or table)
+        tables.append(bound or table)
     return tables
 
 
-def compose_binding(obj, main, reads, spec, tables, *, scopes=None):
+def compose_binding(obj, main, reads, spec, tables, *, scopes=None, visible=None):
     """One derived row per original main row; no raw 1:N joins escape this compiler."""
     from app.common.object_identity import row_source
     from app.common.sql_guard import GovernedTable
@@ -433,39 +482,48 @@ def compose_binding(obj, main, reads, spec, tables, *, scopes=None):
         "objectType": obj.code, "table": logical_name, "sourceType": "PostgreSQL", "readMode": "sql",
     }]
     for index, (source, loaded) in enumerate(zip(spec["sources"], tables, strict=True)):
-        from app.common.object_identity import row_source
-
-        is_mirror = hasattr(loaded, "scope_column")
-        table = loaded.table if is_mirror else loaded
-        if is_mirror and loaded.source_metadata:
+        is_governed = hasattr(loaded, "scope_column")
+        table = loaded.table if is_governed else loaded
+        if is_governed and loaded.source_metadata:
             source_states.append(dict(loaded.source_metadata))
         else:
-            source_states.append({"objectType": obj.code, "table": table.name,
+            source_states.append({"objectType": loaded.object_type if is_governed else obj.code, "table": table.name,
                                   "sourceType": "PostgreSQL", "readMode": "sql", "kind": "composition_source"})
-        scope_column = loaded.scope_column if is_mirror else "ontology_id"
-        raw = (row_source(loaded) if is_mirror else table.to_metadata(MetaData(), schema="public")).alias(
+        scope_column = loaded.scope_column if is_governed else "ontology_id"
+        raw = (row_source(loaded) if is_governed and loaded.source_sql else
+               table.to_metadata(MetaData(), schema="public")).alias(
             f"composition_raw_{index}"
         )
         fields = source["fields"]
+        allowed = (visible or {}).get(index)
         projections = [raw.c[scope_column].label("ontology_id"), raw.c[source["joinKey"]].label("__join_key")]
         for pos, field in enumerate(fields.values()):
             value = raw.c[field["column"]]
             if source["cardinality"] == "many":
                 value = aggregate(value, field["aggregate"])
+            if allowed is not None and field["column"] not in allowed:
+                value = null().cast(value.type)
             projections.append(value.label(f"__field_{pos}"))
         query = select(*projections).where(raw.c[scope_column] == obj.ontology_id)
-        if is_mirror:
+        if allowed is not None and not allowed:
+            query = query.where(false())
+        elif is_governed:
+            from app.core.errors import AppError
             from app.common.row_filter import to_sql
 
             expression, attributes = (scopes or {}).get(index, ({"deny": True}, {}))
-            query = query.where(
-                to_sql(
+            try:
+                predicate = to_sql(
                     expression,
                     {name: raw.c[col.name] for name, col in loaded.columns.items()},
                     attributes,
                     loaded.links,
                 )
-            )
+            except AppError as exc:
+                if exc.code != "BAD_ROW_FILTER":
+                    raise
+                predicate = to_sql({"deny": True}, {}, {})
+            query = query.where(predicate)
         if source["cardinality"] == "many":
             query = query.group_by(raw.c[scope_column], raw.c[source["joinKey"]])
         child = query.subquery(f"composition_source_{index}")
@@ -487,6 +545,7 @@ def compose_binding(obj, main, reads, spec, tables, *, scopes=None):
                 "outputColumn": target,
                 "table": table.name,
                 "cardinality": source["cardinality"],
+                **({"objectType": loaded.object_type} if is_governed else {}),
             }
     projected = set(reads) | {
         column_of(props[api], master) for source in spec["sources"] for api in source["fields"]
@@ -703,6 +762,7 @@ async def load_mirror_compositions(session, oid, mirrors):
     from app.modules.static.models import ObjectType
 
     blocked = set()
+    problems = session.info["mirror_composition_issues"] = {}
     if not await external_composition_available(session):
         return mirrors, blocked
     rows = (
@@ -731,7 +791,8 @@ async def load_mirror_compositions(session, oid, mirrors):
             if not composition(spec):
                 raise invalid("镜像主对象只支持多来源版本2配置")
             tables = await validate_composition(
-                session, obj, main, list(main.projection), await source_write_columns(session, obj), spec
+                session, obj, main, list(main.projection), await source_write_columns(session, obj), spec,
+                local_sources=session.info.get("composition_local_sources"),
             )
             binding = compose_binding(obj, main, list(main.projection), spec, tables)
             binding.source_metadata["compositionVersion"] = version
@@ -739,6 +800,7 @@ async def load_mirror_compositions(session, oid, mirrors):
             session.info["object_compositions"][code] = spec
             session.info["composition_templates"][code] = (obj, main, list(main.projection), [], spec, tables)
             session.info.setdefault("composition_versions", {})[code] = version
-        except (AppError, ValueError, TypeError, KeyError):
+        except (AppError, ValueError, TypeError, KeyError) as exc:
             session.info.setdefault("supplementary_invalid", set()).add(code)
+            problems[code] = exc.message if isinstance(exc, AppError) else "补充来源配置与当前字段定义不匹配"
     return mirrors, blocked

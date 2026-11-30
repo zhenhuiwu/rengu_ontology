@@ -299,7 +299,8 @@ async def check_orm_read(session, statement):
     if context is not None and context["session"] is session and not context["active"]:
         raise Forbidden("数据请求上下文已结束", code="GOVERNANCE_CONTEXT_CLOSED")
     from app.core.config import get_settings
-    if not get_settings().governance_policy_enabled:
+    from app.modules.governance.policy import governance_enabled
+    if not governance_enabled(get_settings()):
         return
     from app.common.auth import owns_current_workspace
     if owns_current_workspace(session, user):
@@ -310,7 +311,15 @@ async def check_orm_read(session, statement):
             await ensure_governed_tables(session)
             bound = governed_tables(user.ontology_id, session)
             try:
-                sql = str(statement.compile(dialect=postgresql.dialect(paramstyle="numeric_dollar")))
+                # Projection-only base comparisons are authorized reads; user WHERE/ORDER still require filter rights.
+                from sqlalchemy.sql.visitors import replacement_traverse
+
+                inspection = statement
+                if any("authorized_pending_overlay_column" in node._annotations for node in unique_nodes(statement)):
+                    inspection = replacement_traverse(
+                        statement, {}, lambda node: node._annotations.get("authorized_pending_overlay_column"),
+                    )
+                sql = str(inspection.compile(dialect=postgresql.dialect(paramstyle="numeric_dollar")))
                 tree = sqlglot.parse_one(sql, read="postgres")
             except (ValueError, sqlglot.errors.ParseError, sqlglot.errors.TokenError) as exc:
                 raise Forbidden("无法确认查询用途与属性范围", code="GOVERNANCE_QUERY_UNRESOLVED") from exc

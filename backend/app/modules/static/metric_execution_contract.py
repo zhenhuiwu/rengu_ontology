@@ -196,6 +196,71 @@ async def _source_contract(session, obj, governed):
     return source
 
 
+async def _managed_legacy_endpoint_digests(session, oid: int, datasource_name: str | None) -> set[str]:
+    """Compute legacy pre-masking endpoint digests for `DS-MANAGED-{oid}` after host/db masking migration."""
+    managed_code = f"DS-MANAGED-{oid}"
+    if datasource_name != managed_code:
+        return set()
+    from sqlalchemy.engine import make_url
+    from app.core.config import get_settings
+    from app.modules.data.models import Datasource
+
+    endpoints = list(await session.execute(select(
+        Datasource.id, Datasource.code, Datasource.type, Datasource.host, Datasource.port,
+        Datasource.database, Datasource.compat_mode, Datasource.database_mode,
+    ).where(
+        Datasource.ontology_id == oid,
+        Datasource.code == managed_code,
+    ).order_by(Datasource.code)))
+    if not endpoints:
+        return set()
+    main = make_url(get_settings().database_url)
+    host_candidates = list(dict.fromkeys([
+        main.host or "127.0.0.1",
+        "127.0.0.1",
+        "localhost",
+    ]))
+    port_val = int(main.port or 5432)
+    db_val = main.database or "rengu"
+    digests: set[str] = set()
+    for host in host_candidates:
+        rows = []
+        for row in endpoints:
+            vals = list(row)
+            if vals[1] == managed_code and (vals[3] or "").strip().lower() == "platform-managed":
+                vals[3] = host
+                vals[4] = port_val
+                vals[5] = db_val
+            rows.append([str(v) if v is not None else None for v in vals])
+        digests.add(digest(rows))
+    return digests
+
+
+async def _objects_match_contract(session, oid: int, actual: list[dict], saved: list[dict]) -> bool:
+    if actual == saved:
+        return True
+    if not isinstance(actual, list) or not isinstance(saved, list) or len(actual) != len(saved):
+        return False
+    for a, b in zip(actual, saved):
+        if a == b:
+            continue
+        if not isinstance(a, dict) or not isinstance(b, dict):
+            return False
+        if set(a.keys()) != set(b.keys()):
+            return False
+        if any(a[k] != b[k] for k in a if k != "source"):
+            return False
+        sa, sb = a.get("source"), b.get("source")
+        if not isinstance(sa, dict) or not isinstance(sb, dict) or set(sa.keys()) != set(sb.keys()):
+            return False
+        if any(sa[k] != sb[k] for k in sa if k != "endpointDigest"):
+            return False
+        legacy_digests = await _managed_legacy_endpoint_digests(session, oid, sa.get("datasource"))
+        if sb.get("endpointDigest") not in legacy_digests:
+            return False
+    return True
+
+
 async def _mapping_contract(session, user, metric):
     """Capture logical fields and stable source identities without reading business rows."""
     from app.common.sql_guard import ensure_governed_tables
@@ -242,6 +307,7 @@ async def _mapping_contract(session, user, metric):
             for obj_code, prop_name in ((link.from_code, link.from_prop), (link.to_code, link.to_prop)):
                 selected.setdefault(obj_code, set()).add(prop_name)
         formulas = [("measure:" + measure["id"], measure.get("expression")) for measure in plan["measures"]]
+        formulas += [("measureFilter:" + measure["id"], measure.get("filter")) for measure in plan["measures"]]
         formulas += [("dimension:" + dimension["id"], dimension["field"]) for dimension in plan["dimensions"]]
         bindings = await execution_bindings(session, objects, {"formula": " + ".join(
             f"COUNT({obj.code})" for obj in aliases.values()), "def": []}, historical=False)
@@ -261,7 +327,8 @@ async def _mapping_contract(session, user, metric):
     for key, value in formulas:
         if not value:
             continue
-        tree = parse_formula("1 WHERE " + value, normalize_separators=True) if key == "defaultFilter" else parse_formula(value)
+        predicate = key == "defaultFilter" or key.startswith("measureFilter:")
+        tree = parse_formula("1 WHERE " + value, normalize_separators=True) if predicate else parse_formula(value)
         for column in tree.find_all(exp.Column):
             if isinstance(column.parent, exp.Count) and not column.table and not plan:
                 obj = resolver.resolve_object(column.name)
@@ -283,7 +350,7 @@ async def _mapping_contract(session, user, metric):
             if not plan:
                 column.set("table", exp.to_identifier(obj.code, quoted=True))
         rendered = tree.expressions[0].sql(dialect="postgres")
-        if key == "defaultFilter":
+        if predicate:
             rendered = tree.args["where"].this.sql(dialect="postgres")
         elif tree.args.get("where"):
             rendered += " WHERE " + tree.args["where"].this.sql(dialect="postgres")
@@ -291,6 +358,8 @@ async def _mapping_contract(session, user, metric):
             normalized["formula"] = rendered
         elif key.startswith("measure:"):
             next(row for row in normalized["execDef"]["relationPlan"]["measures"] if row["id"] == key[8:])["expression"] = rendered
+        elif key.startswith("measureFilter:"):
+            next(row for row in normalized["execDef"]["relationPlan"]["measures"] if row["id"] == key[14:])["filter"] = rendered
         elif key.startswith("dimension:"):
             next(row for row in normalized["execDef"]["relationPlan"]["dimensions"] if row["id"] == key[10:])["field"] = rendered
         else:
@@ -402,6 +471,6 @@ async def validate_execution_contract(session, user, metric, *, _trail=(), _stat
             await validate_execution_contract(session, user, child, _trail=(*_trail, key), _state=state)
     else:
         _, objects, relations = await _mapping_contract(session, user, normalized)
-        if objects != contract["objects"] or relations != contract["relations"]:
+        if not await _objects_match_contract(session, require_ontology_id(session), objects, contract["objects"]) or relations != contract["relations"]:
             raise unavailable("当前来源或字段映射已变化，历史口径需要重新确认", "METRIC_EXECUTION_MAPPING_CHANGED")
     return contract

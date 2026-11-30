@@ -5,17 +5,17 @@
  *   第 2 级 详情页（?rule=）：名称与状态、一行事实摘要、≤2 个常驻按钮 + 更多菜单、平铺页签（条件 / 触发方式 / 动作 / 定时运行）。
  *   第 3 级 子界面（&sub=edit | &sub=replay | &sub=automation）：编辑规则、回放试跑、自动化编排画布。
  */
-import InfoTip from '@/components/InfoTip.vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import Disclosure from '@/components/Disclosure.vue';
 import StatusDot, { type StatusTone } from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
 import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import { UnorderedListOutlined } from '@ant-design/icons-vue';
 import { useAssistantCurrentDefinition } from '@/composables/useAssistantDraft';
 import AutomationDrawer from './parts/AutomationDrawer.vue';
+import RuleReplayModal from './parts/RuleReplayModal.vue';
 import { useDefinitionDelete } from '@/composables/useDefinitionDelete';
 
 import { computed, nextTick, reactive, ref, watch, onMounted, onScopeDispose } from 'vue';
@@ -24,7 +24,6 @@ import { fallBackIfDown } from '@/api/fallback';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
-import ObjRef from '@/components/ObjRef.vue';
 import HoverCard from '@/components/HoverCard.vue';
 import { usePagedQuery } from '@/composables/usePagedQuery';
 import { DEFAULT_PAGE_SIZE, useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
@@ -141,7 +140,7 @@ onMounted(() => {
 const listMode = computed(() => q('mode') === 'list');
 const returnId = computed(() => q('rule') || firstId.value || (!live.value ? RULE_DEFS[0]?.id ?? '' : ''));
 const realId = computed(() =>
-  q('rule') || (!listMode.value && q('sub') !== 'automation' ? (firstId.value || (!live.value ? RULE_DEFS[0]?.id ?? '' : '')) : ''),
+  q('rule') || (!listMode.value ? (firstId.value || (!live.value ? RULE_DEFS[0]?.id ?? '' : '')) : ''),
 );
 const base = computed<RuleDef>(() => {
   if (!realId.value) return EMPTY_RULE;
@@ -159,6 +158,10 @@ const automationOpen = computed({
   get: () => q('sub') === 'automation',
   set: (v: boolean) => { void setQ({ sub: v ? 'automation' : undefined }, true); },
 });
+const boundAutomation = computed(() => base.value.trigger.automation?.enabled ? base.value.trigger.automation : undefined);
+const automationTriggerLabel = computed(() => boundAutomation.value
+  ? `${base.value.trigger.kind} · ${base.value.name} · v${boundAutomation.value.version}`
+  : undefined);
 
 const pick = (id: string) => {
   replayOpen.value = false;
@@ -173,6 +176,7 @@ const TABS = ['cond', 'trigger', 'action', 'runs'];
 const mappingPage = ref(1);
 const mappingViewport = ref<HTMLElement | null>(null);
 const { size: mappingSize, measure: measureMappings } = useAdaptivePageSize({ container: mappingViewport, rowHeight: 56, rowSelector: '.ant-table-row', min: 1, initialSize: 1 });
+watch(mappingSize, () => { mappingPage.value = 1; });
 const tab = computed({
   get: () => {
     const t = q('tab');
@@ -420,9 +424,23 @@ function updateDefinition(patch: RuleDefinitionPatch) {
   if (patch.output === '通知') {
     edit.autoStage.enabled = false;
     const trigger = edit.definition.trigger ?? rule.value.trigger;
-    if (trigger.automation) edit.definition.trigger = { ...trigger, automation: { ...trigger.automation, enabled: false } };
+    const nextTrigger = { ...trigger };
+    if (nextTrigger.automation) nextTrigger.automation = { ...nextTrigger.automation, enabled: false };
+    if (nextTrigger.aiGoal) nextTrigger.aiGoal = { ...nextTrigger.aiGoal, enabled: false };
+    if (trigger.automation || trigger.aiGoal) edit.definition.trigger = nextTrigger;
   }
-  if (patch.trigger?.automation?.enabled) edit.autoStage.enabled = false;
+  if (patch.trigger?.automation?.enabled) {
+    edit.autoStage.enabled = false;
+    if (edit.definition.trigger?.aiGoal?.enabled) {
+      edit.definition.trigger = { ...edit.definition.trigger, aiGoal: { ...edit.definition.trigger.aiGoal, enabled: false } };
+    }
+  }
+  if (patch.trigger?.aiGoal?.enabled) {
+    edit.autoStage.enabled = false;
+    if (edit.definition.trigger?.automation?.enabled) {
+      edit.definition.trigger = { ...edit.definition.trigger, automation: { ...edit.definition.trigger.automation, enabled: false } };
+    }
+  }
   if (patch.conds) { edit.thresholds = patch.conds.map(c => c.value); delete edit.definition.expr; }
   if (patch.logic) {
     if (!edit.definition.conds) edit.definition.conds = rule.value.conds.map(c => ({ ...c }));
@@ -562,6 +580,9 @@ async function showMappingIssue() {
   await setQ({ sub: 'edit' });
   await nextTick();
   if (!mounted || id !== base.value.id) return;
+  actionPanelOpen.value = true;
+  await nextTick();
+  if (!mounted || id !== base.value.id) return;
   measureMappings();
   const index = mappingRows.value.findIndex(row => missingReq.value.includes(row.param) || invalidLiterals.value.includes(row.param) || invalidSources.value.includes(row.param));
   mappingPage.value = Math.floor(Math.max(0, index) / mappingSize.value) + 1;
@@ -605,7 +626,13 @@ const VER_OPTS = computed(() => [{ label: '当前规则', value: 'cur' }, ...(dr
 const ran = computed(() => q('run') === '1');
 const running = ref(false);
 const replayError = ref('');
-const rmode = computed({ get: () => q('rmode') === 'events' ? 'events' : q('rmode') === 'snapshot' ? 'snapshot' : base.value.trigger.kind === '事件' ? 'events' : 'snapshot', set: (v) => setQ({ rmode: v, run: undefined, rpage: undefined }) });
+const rmode = computed({
+  get: () => {
+    if (live.value) return base.value.trigger.kind === '事件' ? 'events' : 'snapshot';
+    return q('rmode') === 'events' ? 'events' : q('rmode') === 'snapshot' ? 'snapshot' : base.value.trigger.kind === '事件' ? 'events' : 'snapshot';
+  },
+  set: (v) => setQ({ rmode: v, run: undefined, rpage: undefined }),
+});
 const rq = usePagedQuery({ defaultSize: LPAGE, prefix: 'r' });
 const replayContextKey = computed(() => `${dynamicContextKey()}|${base.value.id}|${rmode.value}|${rrange.value}|${rver.value}|${JSON.stringify(rver.value === 'draft' ? draftDef.value : base.value)}`);
 const replayAnchor = ref<{ context: string; token: string } | null>(null);
@@ -697,7 +724,7 @@ if (live.value) {
 }
 
 const deletion = useDefinitionDelete('rule', {
-  target: () => base.value.id ? { id: base.value.id, name: `${base.value.name}（${base.value.id}）` } : undefined,
+  target: () => base.value.id ? { id: base.value.id, name: base.value.name || base.value.id } : undefined,
   enabled: () => live.value && !readonly.value && !interfaceOrigin.value && !newOpen.value && !draftCR.value && !savingDraft.value && !openingEdit.value,
   context: dynamicContextKey,
   afterDelete: async (id, current) => {
@@ -749,7 +776,6 @@ const detailTabs = computed<DetailTab[]>(() => [
 
 const moreMenuItems = computed<ActionMenuItem[]>(() => [
   ...(live.value ? [{ key: 'automation', label: '自动化编排' }] : []),
-  { key: 'copy', label: '复制规则标识', disabled: !base.value.id },
   ...(draftCR.value ? [{ key: 'discard', label: '放弃当前草稿', danger: true }] : []),
   ...(live.value && !interfaceOrigin.value ? [{
     key: 'delete', label: '删除规则', danger: true,
@@ -758,18 +784,8 @@ const moreMenuItems = computed<ActionMenuItem[]>(() => [
   }] : []),
 ]);
 
-async function copyIdentifier() {
-  if (!base.value.id) return;
-  try {
-    await navigator.clipboard?.writeText(base.value.id);
-    message.success('已复制规则标识');
-  } catch {
-    message.info(`规则标识：${base.value.id}`);
-  }
-}
 function onMoreSelect(key: string) {
   if (key === 'automation') { automationOpen.value = true; return; }
-  if (key === 'copy') { void copyIdentifier(); return; }
   if (key === 'discard') { void onDraftDiscard(); return; }
   if (key === 'delete') deletion.run();
 }
@@ -783,7 +799,29 @@ const canSaveDraft = computed(() => stageParametersReady.value
 
 /* 模板事件辅助（保持模板内纯 JS） */
 const setMockThreshold = (index: number, value: unknown) => { ensureEdits().thresholds[index] = String(value ?? ''); };
-const setStageEnabled = (value: unknown) => { ensureEdits().autoStage.enabled = !!value; };
+const actionPanelOpen = ref(false);
+watch(() => [editSubOpen.value, base.value.id] as const, ([open]) => {
+  if (open) actionPanelOpen.value = Boolean(stageEdit.value.enabled);
+});
+const actionPanelSummary = computed(() =>
+  stageEdit.value.enabled ? (stageType.value?.name || actType.value?.name || '已启用') : '未启用',
+);
+
+const setStageEnabled = (value: unknown) => {
+  const edit = ensureEdits();
+  edit.autoStage.enabled = !!value;
+  if (edit.autoStage.enabled) {
+    actionPanelOpen.value = true;
+    const trigger = edit.definition.trigger ?? rule.value.trigger;
+    if (trigger.automation?.enabled || trigger.aiGoal?.enabled) {
+      edit.definition.trigger = {
+        ...trigger,
+        ...(trigger.automation?.enabled ? { automation: { ...trigger.automation, enabled: false } } : {}),
+        ...(trigger.aiGoal?.enabled ? { aiGoal: { ...trigger.aiGoal, enabled: false } } : {}),
+      };
+    }
+  }
+};
 const setStageActionType = (value: unknown) => onStageType(String(value ?? ''));
 const setStageExecMode = (value: unknown) => { ensureEdits().autoStage.executionMode = value as 'confirm' | 'auto'; };
 const setStageConfirmer = (value: unknown) => { ensureEdits().autoStage.confirmer = String(value ?? ''); };
@@ -803,18 +841,19 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 </script>
 
 <template>
-  <Teleport v-if="extraMounted && !editSubOpen && !replaySubOpen && !automationOpen" to="#page-extra">
+  <Teleport v-if="extraMounted" to="#page-extra">
     <a-button v-if="!listMode && realId" @click="toCatalog">
       <template #icon><UnorderedListOutlined /></template>
       全部规则 ({{ listTotal }})
     </a-button>
   </Teleport>
 
-  <!-- 第 3 级 C：自动化流程编排子界面 -->
-  <AutomationDrawer v-if="automationOpen" v-model:open="automationOpen" />
+  <!-- 自动化流程编排（居中宽弹窗） -->
+  <AutomationDrawer v-if="automationOpen" v-model:open="automationOpen"
+    :automation-id="q('automation') || (listMode ? undefined : boundAutomation?.id)" :trigger-label="listMode ? undefined : automationTriggerLabel" />
 
   <!-- 第 1 级：规则目录页（?mode=list 或空库） -->
-  <CatalogPage v-else-if="listMode || !realId" title="规则与自动化">
+  <CatalogPage v-if="listMode || !realId" title="规则与自动化">
     <template #filters>
       <a-select v-model:value="trig" :options="triggerMenuOptions" class="ru-sel" />
       <a-select v-model:value="stf" :options="STATUS_OPTS" class="ru-sel" />
@@ -847,165 +886,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
     </template>
   </CatalogPage>
 
-  <!-- 第 3 级 A：编辑规则子界面（条件、触发与流程绑定、动作与参数映射一页编辑一次保存） -->
-  <SubPage v-else-if="editSubOpen" :title="`编辑规则 · ${rule.name || realId}`" back-label="返回规则详情"
-    :dirty="hasUnsavedEdits" :saving="savingDraft" :can-save="canSaveDraft"
-    :readonly="readonly || !isDraft" :save-text="live ? '保存并生效' : '保存草稿'"
-    @back="closeEditSub" @cancel="closeEditSub" @save="saveDraft">
-    <template #actions>
-      <a-button v-if="draftCR" danger :disabled="savingDraft" @click="onDraftDiscard">放弃草稿</a-button>
-      <a-button @click="openReplay('draft')">回放试跑</a-button>
-    </template>
-
-    <div class="ru-sub-wrap">
-      <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
-      <a-alert v-else-if="saveError" type="error" :message="saveError" show-icon />
-      <a-alert v-else-if="saveTip" type="warning" :message="saveTip" show-icon />
-      <a-alert v-if="assistantNotes[base.id]" type="info" show-icon message="助手建议条件：请在下方选择字段与比较方式" :description="assistantNotes[base.id]" />
-
-      <div v-if="metricBumped.length" class="ru-remind">
-        <span class="c-warning">条件引用的{{ metricBumped.map((m) => m.name).join('、') }}口径已修改，建议保存前先回放试跑。</span>
-        <button type="button" class="ui-text-btn" @click="openReplay('draft')">去回放试跑</button>
-      </div>
-
-      <!-- 1. 条件与基础设置 -->
-      <RuleDefinitionEditor v-if="live" :rule="rule" :meta="remote.meta" :editable="definitionEditable" section="conditions"
-        :condition-changed="!!edits[base.id]?.definition.conds && !edits[base.id]?.definition.expr" @update="updateDefinition" />
-      <section v-else class="ru-sub-section">
-        <h3 class="ru-h3">命中条件（{{ rule.logic }}）</h3>
-        <a-table :columns="condCols" :data-source="rule.conds" :pagination="false" size="middle" :row-key="condRowKey">
-          <template #bodyCell="{ column, record, index }">
-            <template v-if="column.key === 'field'">
-              <HoverCard v-if="record.metric" kind="metric" :id="record.metric">{{ record.field }}</HoverCard>
-              <span v-else>{{ record.field }}</span>
-            </template>
-            <template v-else-if="column.key === 'value'">
-              <a-input v-if="isDraft" :value="record.value" class="ru-th" @update:value="setMockThreshold(index, $event)" />
-              <span v-else class="num">{{ record.value }}</span>
-            </template>
-          </template>
-        </a-table>
-      </section>
-
-      <!-- 2. 触发方式与流程绑定 -->
-      <section class="ru-sub-section">
-        <h3 class="ru-h3">触发方式</h3>
-        <RuleDefinitionEditor v-if="live" :rule="rule" :meta="remote.meta" :editable="definitionEditable" section="trigger" @update="updateDefinition" />
-        <div v-if="live && rule.trigger.kind === '事件'" class="ru-event-wiring">
-          <a-alert v-if="wiringMetaError || eventWiring" :type="wiringMetaError ? 'error' : eventWiring?.type" :message="wiringMetaError || eventWiring?.title" show-icon />
-          <a-space>
-            <router-link v-if="eventWiringLink" :to="eventWiringLink"><a-button size="small">配置该事件订阅方</a-button></router-link>
-            <a-button v-if="!currentApiContext().ver" size="small" :loading="wiringMetaLoading" @click="refreshWiringMeta">刷新接线状态</a-button>
-          </a-space>
-        </div>
-      </section>
-
-      <!-- 3. 命中后动作与参数映射 -->
-      <section class="ru-sub-section">
-        <div class="ru-sub-head">
-          <h3 class="ru-h3">命中后生成动作</h3>
-          <a-tooltip :title="editTip">
-            <a-switch :checked="stageEdit.enabled" :disabled="!isDraft || rule.output === '通知'" aria-label="命中后生成动作" @change="setStageEnabled" />
-          </a-tooltip>
-        </div>
-        <a-form layout="vertical" class="ru-action-form">
-          <a-form-item label="动作类型"><a-select :value="stageEdit.actionTypeId || undefined" :options="actOptions" :disabled="!isDraft || !stageEdit.enabled" placeholder="选择动作类型" @change="setStageActionType" /></a-form-item>
-          <a-form-item label="执行方式"><a-select :value="stageEdit.executionMode ?? 'confirm'" :options="[{ value: 'confirm', label: '生成待确认' }, { value: 'auto', label: '自动执行' }]" :disabled="!definitionEditable || !stageEdit.enabled" @change="setStageExecMode" /></a-form-item>
-          <a-form-item v-if="stageEdit.executionMode !== 'auto'" label="确认人"><a-select :value="stageEdit.confirmer || undefined" :options="confirmers.map((c) => ({ value: c, label: c }))" :disabled="!isDraft || !stageEdit.enabled" placeholder="选择确认人" @change="setStageConfirmer" /></a-form-item>
-          <a-form-item label="有效期（秒）"><a-input-number :value="stageEdit.validitySeconds ?? 0" :min="0" :max="86400" :precision="0" :disabled="!definitionEditable || !stageEdit.enabled" @update:value="setStageValidity" /></a-form-item>
-        </a-form>
-
-        <h3 class="ru-h3 ru-h3-sub">参数映射</h3>
-        <a-table :columns="fitColumns(mapCols)" :data-source="mappingRows" :pagination="false" size="middle" table-layout="fixed" row-key="param" class="ru-map"
-          :locale="{ emptyText: stageEdit.actionTypeId ? '暂无参数' : '请选择动作类型' }">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'param'">
-              <div class="ru-map-param" :title="`${record.param} · ${formatParamType(record.type)}`">{{ record.param }}<span v-if="record.required" class="c-error"> *</span> <span class="ru-type-note">{{ formatParamType(record.type) }}</span></div>
-            </template>
-            <template v-else-if="column.key === 'from'">
-              <div v-if="isDraft && stageEdit.enabled" class="ru-mapping-inputs" :class="{ 'ru-mapping-literal': record.from === '固定值' }">
-                <a-select :value="record.from || undefined" :aria-label="`${record.param}取值来源`" placeholder="选择取值来源" allow-clear
-                  :options="mappingSourceOptions(record.from, mappingSources)" @change="setRuleMapping(record.param, $event)" />
-                <template v-if="record.from === '固定值'">
-                  <span v-if="record.type === '布尔'" class="switch-field"><a-switch :checked="record.value === true" :aria-label="`${record.param}固定值`" @update:checked="setLiteral(record.param, !!$event)" /><span>{{ record.value === true ? '是' : '否' }}</span></span>
-                  <a-input-number v-else-if="numericLiteral(record.type)" :value="record.value" :precision="record.type === '整数' ? 0 : undefined" :aria-label="`${record.param}固定值`" @update:value="setLiteral(record.param, $event)" />
-                  <a-input v-else :value="record.value" placeholder="填写固定值" :aria-label="`${record.param}固定值`" @update:value="setLiteral(record.param, $event)" />
-                </template>
-              </div>
-              <span v-else class="ru-map-value" :title="mappingText(record)" :class="record.from ? 'c-1' : 'c-3'">{{ mappingText(record) || '未映射' }}</span>
-            </template>
-          </template>
-        </a-table>
-      </section>
-    </div>
-  </SubPage>
-
-  <!-- 第 3 级 B：回放试跑子界面 -->
-  <SubPage v-else-if="replaySubOpen" :title="`回放试跑 · ${rule.name || realId}`" back-label="返回规则详情" readonly @back="closeReplay">
-    <template #actions>
-      <a-tooltip :title="reason">
-        <a-button type="primary" :loading="running" :disabled="readonly" @click="runReplay">开始试跑</a-button>
-      </a-tooltip>
-    </template>
-
-    <div class="ru-replay-page">
-      <div v-if="metricBumped.length" class="ru-remind">
-        <span class="c-warning">草稿引用的{{ metricBumped.map((m) => m.name).join('、') }}口径已修改，请确认命中变化后再发布。</span>
-      </div>
-      <div class="ru-tool">
-        <a-segmented v-if="live" v-model:value="rmode" :options="[{ label: '当前数据推演', value: 'snapshot' }, { label: '历史事件回放', value: 'events' }]" size="small" />
-        <template v-if="!live || rmode === 'events'">
-          <span class="ru-label">时间范围</span>
-          <a-segmented v-model:value="rrange" :options="HRANGES" size="small" />
-        </template>
-        <span class="ru-label">试跑版本</span>
-        <a-segmented v-model:value="rver" :options="VER_OPTS" size="small" />
-        <InfoTip text="回放仅计算条件命中结果，不会生成告警或执行外部动作" />
-      </div>
-
-      <a-alert v-if="replayError" type="error" show-icon :message="replayError" />
-      <template v-if="result">
-        <template v-if="realReplay">
-          <a-alert v-if="realReplay.unknown" type="warning" show-icon :message="`${realReplay.unknown} 个样本缺少有效输入，详见列表`" />
-          <dl class="ru-kv-grid">
-            <div class="ru-kv-row"><dt>可见样本</dt><dd class="num">{{ realReplay.candidates }}</dd></div>
-            <div class="ru-kv-row"><dt>已求值</dt><dd class="num">{{ realReplay.evaluated }}</dd></div>
-            <div class="ru-kv-row"><dt>条件满足</dt><dd class="num">{{ realReplay.would }}</dd></div>
-            <div class="ru-kv-row"><dt>无法求值</dt><dd class="num">{{ realReplay.unknown }}</dd></div>
-            <div v-if="realReplay.filtered" class="ru-kv-row"><dt>事件筛选排除</dt><dd class="num">{{ realReplay.filtered }}</dd></div>
-            <div class="ru-kv-row"><dt>计算时间<InfoTip :text="`${realReplay.notice} 分页固定本次计算时间，有效期 10 分钟；输入变化需重新试跑。`" /></dt><dd class="num">{{ realReplay.ranAt }} · {{ rver === 'draft' ? '已保存草稿' : '当前规则' }}</dd></div>
-          </dl>
-        </template>
-        <dl v-else class="ru-kv-grid">
-          <div class="ru-kv-row"><dt>当前规则命中</dt><dd class="num">{{ result.actual }}</dd></div>
-          <div class="ru-kv-row"><dt>试跑命中（{{ rver === 'draft' ? '草稿' : '当前规则' }}）</dt><dd class="num">{{ result.would }}</dd></div>
-          <div class="ru-kv-row"><dt>新增命中</dt><dd class="num">{{ result.added }}</dd></div>
-          <div class="ru-kv-row"><dt>不再命中</dt><dd class="num">{{ result.removed }}</dd></div>
-          <div class="ru-kv-row"><dt>被去重<InfoTip :text="`命中数只统计会生成告警或通知的记录；冷却期（${base.cooldown}）内同去重键样本不重复计入`" /></dt><dd class="num">{{ result.deduped }}</dd></div>
-        </dl>
-
-        <div class="ru-replay-table paged-scroll">
-          <a-table :columns="sampleCols" :data-source="samples.items" :pagination="false" size="middle" row-key="key"
-            :locale="{ emptyText: realReplay?.candidates === 0 ? '没有可见的真实数据样本，无法据此判断规则效果' : '没有条件满足或无法求值的样本' }">
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'obj'"><ObjRef :kind="record.objKind" :id="record.objId">{{ record.objLabel }}</ObjRef></template>
-              <template v-else-if="column.key === 'dims'">
-                <template v-if="dimsOf(record).length">
-                  <template v-for="(dm, i) in dimsOf(record)" :key="`${dm.objKind}:${dm.id}`">{{ i ? '、' : '' }}<ObjRef :kind="dm.objKind" :id="dm.id">{{ dm.label ?? dm.id }}</ObjRef></template>
-                </template>
-                <span v-else class="c-3">--</span>
-              </template>
-              <template v-else-if="column.key === 'diff'"><StatusDot :tone="record.diff === '被去重' ? 'draft' : 'normal'" :text="record.diff === '被去重' ? `被去重 · ${dedupeText}` : record.diff" /></template>
-            </template>
-          </a-table>
-        </div>
-        <AppPagination v-model:page="rq.page.value" v-model:size="rq.size.value" :total="samples.total" :default-size="rq.defaultSize" unit="条" :empty="false" />
-      </template>
-      <a-empty v-else class="ru-empty" description="选择时间范围和规则版本后点击“开始试跑”" />
-    </div>
-  </SubPage>
-
-  <!-- 第 2 级：规则详情页 -->
+  <!-- 第 2 级：规则详情页（常驻底层，弹窗不卸载页面） -->
   <DetailPage v-else v-model:tab="tab" :title="rule.name || realId" :tabs="detailTabs" :seed="rule.objKind || realId">
     <template #switcher>
       <EntitySwitcher
@@ -1044,7 +925,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 
     <template #actions>
       <a-button @click="openReplay()">回放试跑</a-button>
-      <router-link v-if="interfaceOrigin" :to="{ name: 'object-interfaces', query: { ontology: route.query.ontology, ver: route.query.ver, interface: interfaceOrigin.interfaceId, tab: 'rules' } }">
+      <router-link v-if="interfaceOrigin" :to="{ name: 'object-interfaces', query: { ontology: route.query.ontology, ...(route.query.ver ? { ver: route.query.ver } : {}), interface: interfaceOrigin.interfaceId, tab: 'rules' } }">
         <a-button type="primary">管理共享规则</a-button>
       </router-link>
       <a-tooltip v-else :title="readonly ? reason : ''">
@@ -1079,7 +960,6 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
       <template v-else>
         <div class="ru-tool">
           <h3 class="ru-h3">命中条件（{{ rule.logic }}）</h3>
-          <InfoTip text="指标引用的是已保存的口径，后续修改不会自动跟随" />
         </div>
         <a-table :columns="condCols" :data-source="rule.conds" :pagination="false" size="middle" :row-key="condRowKey">
           <template #bodyCell="{ column, record }">
@@ -1105,21 +985,12 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
           <div v-if="live && rule.output === '通知'" class="ru-kv-row"><dt>通知收件人</dt><dd>{{ remote.meta.notificationRecipients?.find(person => person.id === rule.trigger.notification?.recipientUserId)?.name || rule.owner }}</dd></div>
         </dl>
       </section>
-
-      <Disclosure title="开发者信息">
-        <dl class="ru-kv-grid">
-          <div class="ru-kv-row">
-            <dt>调用标识</dt>
-            <dd class="ru-code-cell"><code class="num">{{ base.id || '—' }}</code><button v-if="base.id" type="button" class="ui-text-btn" @click="copyIdentifier">复制</button></dd>
-          </div>
-          <div v-if="rule.objKind" class="ru-kv-row"><dt>适用对象标识</dt><dd class="num">{{ rule.objKind }}</dd></div>
-        </dl>
-      </Disclosure>
     </div>
 
     <!-- 触发方式 -->
     <div v-else-if="tab === 'trigger'" class="ru-body">
       <RuleDefinitionEditor v-if="live" :rule="rule" :meta="remote.meta" :editable="definitionEditable" section="trigger" @update="updateDefinition" />
+      <a-button v-if="live && boundAutomation" size="small" @click="automationOpen = true">查看已绑定流程</a-button>
       <div v-if="live && rule.trigger.kind === '事件'" class="ru-event-wiring">
         <a-alert v-if="wiringMetaError || eventWiring" :type="wiringMetaError ? 'error' : eventWiring?.type" :message="wiringMetaError || eventWiring?.title" show-icon />
         <a-space><router-link v-if="eventWiringLink" :to="eventWiringLink"><a-button size="small">配置该事件订阅方</a-button></router-link><a-button v-if="!currentApiContext().ver" size="small" :loading="wiringMetaLoading" @click="refreshWiringMeta">刷新接线状态</a-button></a-space>
@@ -1128,7 +999,6 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
       <div class="ru-tool">
         <StatusDot tone="normal" :text="rule.trigger.kind" />
         <span class="ru-label">{{ rule.trigger.kind === '定时' ? '按计划时间批量计算' : '收到事件后逐条计算，延迟秒级' }}</span>
-        <InfoTip text="规则发布后才按新的触发方式运行，草稿里的修改只在回放试跑中生效。" />
       </div>
       <a-descriptions v-if="rule.trigger.kind === '定时'" :column="2" size="small">
         <a-descriptions-item label="计划表达式"><span class="num">{{ rule.trigger.cron }}</span></a-descriptions-item>
@@ -1190,13 +1060,142 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
             </template>
           </a-table>
         </div>
-        <AppPagination v-model:page="mappingPage" :size="mappingSize" :total="mappingRows.length" unit="条" :empty="false" />
+        <AppPagination v-model:page="mappingPage" v-model:size="mappingSize" :total="mappingRows.length" unit="条" :empty="false" />
       </section>
     </div>
   </DetailPage>
 
-  <!-- 新建规则轻量弹窗（≤560px） -->
-  <a-modal v-model:open="newOpen" title="新建规则" ok-text="开始编辑" :z-index="1000" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" @ok="onNewOk" @cancel="assistantNew = null">
+  <!-- 编辑规则：居中宽弹窗 -->
+  <FormModal :open="editSubOpen" size="wide" :title="`编辑规则 · ${rule.name || realId}`"
+    :dirty="hasUnsavedEdits" :saving="savingDraft" :can-save="canSaveDraft"
+    :readonly="readonly || !isDraft" :save-text="live ? '保存并生效' : '保存草稿'"
+    @cancel="closeEditSub" @save="saveDraft">
+    <template #actions>
+      <a-button v-if="draftCR" danger :disabled="savingDraft" @click="onDraftDiscard">放弃草稿</a-button>
+      <a-button @click="openReplay('draft')">回放试跑</a-button>
+    </template>
+
+    <div class="ru-modal-wrap">
+      <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
+      <a-alert v-else-if="saveError" type="error" :message="saveError" show-icon />
+      <a-alert v-else-if="saveTip" type="warning" :message="saveTip" show-icon />
+      <a-alert v-if="assistantNotes[base.id]" type="info" show-icon message="助手建议条件：请在下方选择字段与比较方式" :description="assistantNotes[base.id]" />
+
+      <div v-if="metricBumped.length" class="ru-remind">
+        <span class="c-warning">条件引用的{{ metricBumped.map((m) => m.name).join('、') }}口径已修改，建议保存前先回放试跑。</span>
+        <button type="button" class="ui-text-btn" @click="openReplay('draft')">去回放试跑</button>
+      </div>
+
+      <!-- 1. 条件与基础设置 -->
+      <RuleDefinitionEditor v-if="live" :rule="rule" :meta="remote.meta" :editable="definitionEditable" section="conditions"
+        :condition-changed="!!edits[base.id]?.definition.conds && !edits[base.id]?.definition.expr" @update="updateDefinition" />
+      <section v-else class="ru-sub-section">
+        <h3 class="ru-h3">命中条件（{{ rule.logic }}）</h3>
+        <a-table :columns="condCols" :data-source="rule.conds" :pagination="false" size="middle" :row-key="condRowKey">
+          <template #bodyCell="{ column, record, index }">
+            <template v-if="column.key === 'field'">
+              <HoverCard v-if="record.metric" kind="metric" :id="record.metric">{{ record.field }}</HoverCard>
+              <span v-else>{{ record.field }}</span>
+            </template>
+            <template v-else-if="column.key === 'value'">
+              <a-input v-if="isDraft" :value="record.value" class="ru-th" @update:value="setMockThreshold(index, $event)" />
+              <span v-else class="num">{{ record.value }}</span>
+            </template>
+          </template>
+        </a-table>
+      </section>
+
+      <!-- 2. 触发方式与流程绑定 -->
+      <section class="ru-sub-section">
+        <h3 class="ru-h3">触发方式</h3>
+        <RuleDefinitionEditor v-if="live" :rule="rule" :meta="remote.meta" :editable="definitionEditable" section="trigger" @update="updateDefinition" />
+        <div v-if="live && rule.trigger.kind === '事件'" class="ru-event-wiring">
+          <a-alert v-if="wiringMetaError || eventWiring" :type="wiringMetaError ? 'error' : eventWiring?.type" :message="wiringMetaError || eventWiring?.title" show-icon />
+          <a-space>
+            <router-link v-if="eventWiringLink" :to="eventWiringLink"><a-button size="small">配置该事件订阅方</a-button></router-link>
+            <a-button v-if="!currentApiContext().ver" size="small" :loading="wiringMetaLoading" @click="refreshWiringMeta">刷新接线状态</a-button>
+          </a-space>
+        </div>
+      </section>
+
+      <!-- 3. 命中后动作与参数映射（渐进式折叠） -->
+      <Disclosure v-model:open="actionPanelOpen" keep-mounted title="命中后生成动作">
+        <template #extra>{{ actionPanelSummary }}</template>
+        <div class="ru-action-toggle-row">
+          <span class="ru-label">启用自动生成动作</span>
+          <a-tooltip :title="editTip">
+            <a-switch :checked="stageEdit.enabled" :disabled="!isDraft || rule.output === '通知'" aria-label="命中后生成动作" @change="setStageEnabled" />
+          </a-tooltip>
+        </div>
+        <a-form layout="vertical" class="ru-action-form">
+          <a-form-item label="动作类型"><a-select :value="stageEdit.actionTypeId || undefined" :options="actOptions" :disabled="!isDraft || !stageEdit.enabled" placeholder="选择动作类型" @change="setStageActionType" /></a-form-item>
+          <a-form-item label="执行方式"><a-select :value="stageEdit.executionMode ?? 'confirm'" :options="[{ value: 'confirm', label: '生成待确认' }, { value: 'auto', label: '自动执行' }]" :disabled="!definitionEditable || !stageEdit.enabled" @change="setStageExecMode" /></a-form-item>
+          <a-form-item v-if="stageEdit.executionMode !== 'auto'" label="确认人"><a-select :value="stageEdit.confirmer || undefined" :options="confirmers.map((c) => ({ value: c, label: c }))" :disabled="!isDraft || !stageEdit.enabled" placeholder="选择确认人" @change="setStageConfirmer" /></a-form-item>
+          <a-form-item label="有效期（秒）"><a-input-number :value="stageEdit.validitySeconds ?? 0" :min="0" :max="86400" :precision="0" :disabled="!definitionEditable || !stageEdit.enabled" @update:value="setStageValidity" /></a-form-item>
+        </a-form>
+
+        <h3 class="ru-h3 ru-h3-sub">参数映射</h3>
+        <a-table :columns="fitColumns(mapCols)" :data-source="mappingRows" :pagination="false" size="middle" table-layout="fixed" row-key="param" class="ru-map"
+          :locale="{ emptyText: stageEdit.actionTypeId ? '暂无参数' : '请选择动作类型' }">
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'param'">
+              <div class="ru-map-param" :title="`${record.param} · ${formatParamType(record.type)}`">{{ record.param }}<span v-if="record.required" class="c-error"> *</span> <span class="ru-type-note">{{ formatParamType(record.type) }}</span></div>
+            </template>
+            <template v-else-if="column.key === 'from'">
+              <div v-if="isDraft && stageEdit.enabled" class="ru-mapping-inputs" :class="{ 'ru-mapping-literal': record.from === '固定值' }">
+                <a-select :value="record.from || undefined" :aria-label="`${record.param}取值来源`" placeholder="选择取值来源" allow-clear
+                  :options="mappingSourceOptions(record.from, mappingSources)" @change="setRuleMapping(record.param, $event)" />
+                <template v-if="record.from === '固定值'">
+                  <span v-if="record.type === '布尔'" class="switch-field"><a-switch :checked="record.value === true" :aria-label="`${record.param}固定值`" @update:checked="setLiteral(record.param, !!$event)" /><span>{{ record.value === true ? '是' : '否' }}</span></span>
+                  <a-input-number v-else-if="numericLiteral(record.type)" :value="record.value" :precision="record.type === '整数' ? 0 : undefined" :aria-label="`${record.param}固定值`" @update:value="setLiteral(record.param, $event)" />
+                  <a-input v-else :value="record.value" placeholder="填写固定值" :aria-label="`${record.param}固定值`" @update:value="setLiteral(record.param, $event)" />
+                </template>
+              </div>
+              <span v-else class="ru-map-value" :title="mappingText(record)" :class="record.from ? 'c-1' : 'c-3'">{{ mappingText(record) || '未映射' }}</span>
+            </template>
+          </template>
+        </a-table>
+      </Disclosure>
+    </div>
+  </FormModal>
+
+  <!-- 回放试跑：居中宽弹窗 -->
+  <RuleReplayModal
+    :open="replaySubOpen"
+    :title="`回放试跑 · ${rule.name || realId}`"
+    :live="live"
+    :readonly="readonly"
+    :reason="reason"
+    :running="running"
+    :metric-bumped="metricBumped"
+    :trigger-kind="base.trigger.kind"
+    :rmode="rmode"
+    :rrange="rrange"
+    :hranges="HRANGES"
+    :rver="rver"
+    :ver-opts="VER_OPTS"
+    :replay-error="replayError"
+    :result="result"
+    :real-replay="realReplay"
+    :cooldown="base.cooldown"
+    :sample-cols="sampleCols"
+    :samples="samples"
+    :dedupe-text="dedupeText"
+    :dims-of="dimsOf"
+    :page="rq.page.value"
+    :size="rq.size.value"
+    :default-size="rq.defaultSize"
+    @cancel="closeReplay"
+    @run="runReplay"
+    @update:rmode="rmode = $event"
+    @update:rrange="rrange = $event"
+    @update:rver="rver = $event"
+    @update:page="rq.page.value = $event"
+    @update:size="rq.size.value = $event"
+  />
+
+  <!-- 新建规则轻量弹窗（居中） -->
+  <a-modal v-model:open="newOpen" centered title="新建规则" ok-text="开始编辑" :z-index="1000" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" @ok="onNewOk" @cancel="assistantNew = null">
     <a-form layout="vertical">
       <a-form-item label="对象类型" required><a-select v-model:value="newForm.objKind" :options="objKindOptions" show-search option-filter-prop="label" /></a-form-item>
       <a-form-item label="规则名称"><a-input v-model:value="newForm.name" placeholder="未命名规则" :maxlength="60" /></a-form-item>
@@ -1206,7 +1205,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
         <a-form-item label="建议动作"><a-select v-model:value="assistantNew.actionType" :options="newActionOptions" placeholder="选择动作" allow-clear /></a-form-item>
         <a-form-item label="建议执行方式"><a-select v-model:value="assistantNew.executionMode" :options="[{ value: 'confirm', label: '生成待确认' }, { value: 'auto', label: '自动执行' }]" placeholder="选择执行方式" /></a-form-item>
         <a-form-item label="助手建议条件（仅作参考）"><a-textarea v-model:value="assistantNew.condition" :rows="3" placeholder="请在下一步选择明确条件" /></a-form-item>
-        <p class="ru-label">进入编辑后请核对触发方式、条件和动作；触发与动作默认停用。</p>
+        <p class="ru-label">触发与动作默认停用。</p>
       </template>
     </a-form>
   </a-modal>
@@ -1225,22 +1224,24 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-fact-val { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ru-inline-alert { margin: 12px 24px 0; }
 .ru-body, .ru-replay-page { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.ru-sub-wrap { max-width: 1080px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ru-modal-wrap { padding: 4px 2px 12px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .ru-replay-page { flex: 1; min-height: 0; }
 .ru-sub-section, .ru-detail-section { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line-subtle, var(--g4)); min-width: 0; }
 .ru-detail-section:first-child { border-top: 0; padding-top: 0; }
 .ru-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ru-action-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .ru-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }
 .ru-h3-sub { margin-top: 4px; font-size: var(--font-body); }
 .ru-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
 .ru-label { color: var(--text-3); font-size: var(--font-secondary); margin: 0; }
-.ru-remind { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--warning); border-radius: var(--radius); background: var(--warning-bg); }
-.ru-event-wiring { display: grid; gap: 10px; }
+.ru-remind { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--warning); border-radius: var(--radius); background: var(--warning-bg); }
+.ru-remind .ui-text-btn { white-space: nowrap; flex: none; }
+.ru-event-wiring { display: grid; gap: 12px; }
 .ru-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; margin: 0; }
 .ru-kv-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
 .ru-kv-row dt { margin: 0; color: var(--text-3); display: inline-flex; align-items: center; gap: 4px; }
 .ru-kv-row dd { margin: 0; min-width: 0; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ru-code-cell { display: inline-flex; align-items: center; gap: 10px; }
+.ru-code-cell { display: inline-flex; align-items: center; gap: 12px; }
 .ru-action-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 .ru-action-form :deep(.ant-form-item) { margin-bottom: 12px; min-width: 0; }
 .ru-action-form :deep(.ant-input-number) { width: 100%; }
@@ -1248,7 +1249,7 @@ useAssistantCurrentDefinition('rule', () => realId.value, () => readonly.value |
 .ru-table-viewport, .ru-replay-table { flex: 1; min-width: 0; min-height: 0; }
 .ru-map-param, .ru-map-value { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ru-type-note { color: var(--text-3); font-size: var(--font-secondary); margin-left: 4px; }
-.ru-mapping-inputs { display: grid; gap: 10px; min-width: 0; align-items: center; }
+.ru-mapping-inputs { display: grid; gap: 12px; min-width: 0; align-items: center; }
 .ru-mapping-literal { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .ru-mapping-inputs :deep(.ant-input-number) { width: 100%; }
 .ru-expr { margin: 0; padding: 12px; background: var(--g2); border: var(--border); border-radius: var(--radius); font-size: var(--font-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }

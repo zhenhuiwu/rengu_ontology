@@ -25,7 +25,7 @@ function setup({ query = {}, saved = new Map(), initialDetail } = {}) {
   const state = { detail: initialDetail ?? session(), nextDetail: null, nextDispatch: null, request: null, task: task(), availability: { ready: true }, serverPaused: false, nextWorkspace: null };
   let nonce = 0;
   const api = {
-    getWorkbenchHistory: async page => { calls.push(['history', page]); return { items: [], total: 0, ...state.history, page, size: 10, taskAvailability: state.availability }; },
+    getWorkbenchHistory: async (page, size) => { calls.push(['history', page, size]); return { items: [], total: 0, ...state.history, page, size, taskAvailability: state.availability }; },
     deleteWorkbenchHistory: async item => {
       calls.push(['delete', item.kind, item.id]);
       if (state.deleteFailure) throw state.deleteFailure;
@@ -133,6 +133,15 @@ deletingOther.app.workspaceEpoch++; await tick();
 deletingOther.state.nextDelete.resolve(); await staleDelete;
 assert.equal(deletingOther.deleteTarget.value, null); assert.equal(deletingOther.deleting.value, false);
 deletingOther.close();
+
+const resizedHistory = setup(); await tick();
+resizedHistory.state.history = { items: [], total: 100 };
+resizedHistory.page.value = 9; await tick();
+resizedHistory.pageSize.value = 24; await tick();
+assert.deepEqual(resizedHistory.calls.filter(call => call[0] === 'history').at(-1), ['history', 4, 24]);
+resizedHistory.pageSize.value = 10; await tick();
+assert.equal(resizedHistory.page.value, 9, 'resizing back keeps the original history position');
+resizedHistory.close();
 
 const renamingSession = setup({ query: { session: 'S1' } }); await tick();
 renamingSession.rows.value = [historyItem('S1')]; renamingSession.draft.value = '保留草稿';
@@ -562,12 +571,13 @@ runInNewContext(transpile(read('api/workbench.ts')), { exports: apiExports, requ
     delete: async (path, opts) => { apiCalls.push({ module, method: 'DELETE', path, opts }); } }),
 } : (() => { throw Error(key); })() });
 await apiExports.dispatchWorkbench({ message: '原问题', clientMessageId: 'opaque_nonce' });
-await apiExports.getWorkbenchRequest('opaque_nonce'); await apiExports.getWorkbenchSession('S/1'); await apiExports.getWorkbenchHistory(2);
+await apiExports.getWorkbenchRequest('opaque_nonce'); await apiExports.getWorkbenchSession('S/1'); await apiExports.getWorkbenchHistory(2, 24);
 assert.deepEqual(JSON.parse(JSON.stringify(apiCalls[0].body)), { message: '原问题', clientMessageId: 'opaque_nonce' });
 assert.equal(apiCalls[0].path, '/workbench/dispatch'); assert.equal(apiCalls[0].opts.headers['X-Ontology-Id'], '8');
 assert.equal(apiCalls[0].opts.headers['X-Data-Purpose'], 'scope-test'); assert.equal(apiCalls[0].opts.headers['Idempotency-Key'], undefined);
 assert.equal(apiCalls[1].path, '/workbench/requests/opaque_nonce'); assert.equal(apiCalls[2].path, '/workbench/sessions/S%2F1');
-assert.equal(apiCalls[3].opts.query.page, 2); assert.equal(apiCalls.some(call => call.path.endsWith('/turns')), false);
+assert.equal(apiCalls[3].opts.query.page, 2); assert.equal(apiCalls[3].opts.query.size, 24);
+assert.equal(apiCalls.some(call => call.path.endsWith('/turns')), false);
 await apiExports.deleteWorkbenchHistory(historyItem('S/1'));
 await apiExports.deleteWorkbenchHistory({ ...historyItem('OLD'), kind: 'tasklegacy', taskId: 'T/1' });
 assert.equal(apiCalls[4].id, 'S/1'); assert.equal(apiCalls[4].opts.headers['X-Ontology-Id'], '8');
@@ -713,9 +723,9 @@ const historyEvents = [], historyScope = vue.effectScope();
 const historyProps = vue.reactive({ rows: [
   { kind: 'session', id: 'S1', title: '正在核对', state: 'running', updatedAt: '2026-11-11' },
   { kind: 'tasklegacy', id: 'T0', title: '已保存结论', state: 'completed', updatedAt: '2026-11-10' },
-], selected: '', loading: false, disabled: false, canDelete: true, total: 2, page: 1 });
+], selected: '', loading: false, disabled: false, canDelete: true, total: 2, page: 1, pageSize: 24, active: false });
 const historyEmit = (...event) => historyEvents.push(event);
-historyScope.run(() => runInNewContext(transpile(historyFile.scriptSetup.content + '\nexport { states, itemKey, act };'), {
+historyScope.run(() => runInNewContext(transpile(historyFile.scriptSetup.content + '\nexport { states, badgeLabels, badgeTone, itemKey, act };'), {
   exports: historyExports, defineProps: () => historyProps, defineEmits: () => historyEmit,
   require: key => key === 'vue' ? vue : key === '@/utils/dateTime' ? { formatDateTime: String } : {},
 }));
@@ -815,14 +825,23 @@ const bridge = setup({ query: { session: 'S1' } }); await tick();
 const cardAction = { type: 'adjust', name: '合成动作', reason: '真实卡片合同测试', params: { enabled: false }, stage: { typeId: 'adjust', objKind: 'Obj', objId: '1', params: '{"enabled":false}' }, canStage: true };
 bridge.detail.value = { ...session(), turns: [{ id: 'S1-T1', kind: 'answer', question: '原卡', answer: { card: 'action', text: '建议', action: cardAction } }] };
 const bridgeEvents = [], bridgeExports = {}, bridgeUnmount = [], bridgeScope = vue.effectScope();
+const queueRows = vue.ref([]), localMessage = vue.ref(null);
 const bridgeDeps = { vue: { ...vue, onMounted() {}, onBeforeUnmount: fn => bridgeUnmount.push(fn) }, '../useUnifiedWorkbench': { useUnifiedWorkbench: () => bridge }, '@ant-design/icons-vue': {},
   'vue-router': { useRoute: () => bridge.route, useRouter: () => ({ replace: async ({ query }) => { bridge.route.query = query; } }) },
-  '@/composables/useAssistantQueue': { useAssistantQueue: () => ({ items: vue.ref([]), active: vue.ref(false), error: vue.ref(''), submitting: vue.ref(false), uncertain: vue.ref(''), nextBefore: vue.ref(null), refresh: async () => {}, recover: async () => {}, retry: async () => {}, enqueue: async () => {}, change: async () => {} }) },
+  '@/composables/useAssistantQueue': { useAssistantQueue: () => ({ items: queueRows, localMessage, active: vue.ref(false), error: vue.ref(''), submitting: vue.ref(false), uncertain: vue.ref(''), nextBefore: vue.ref(null), refresh: async () => {}, recover: async () => {}, retry: async () => {}, enqueue: async () => {}, change: async () => {} }) },
   '../goalPresentation': { goalModeLabel: mode => mode === 'auto' ? '自动模式' : '审批模式' } };
-bridgeScope.run(() => runInNewContext(transpile(parse(unified).descriptor.scriptSetup.content + '\nexport { forwardSuggest, forwardAction, compact, expanded, historyTrigger, closeHistory, afterHistoryChange, toggleHistory, composer, composerInput, requestAdjustment, scopeOpen, adjusting, taskAnchor };'), {
+bridgeScope.run(() => runInNewContext(transpile(parse(unified).descriptor.scriptSetup.content + '\nexport { forwardSuggest, forwardAction, compact, expanded, historyTrigger, closeHistory, afterHistoryChange, toggleHistory, composer, composerInput, requestAdjustment, scopeOpen, adjusting, taskAnchor, outgoing };'), {
   exports: bridgeExports, defineProps: () => ({}), defineExpose() {}, defineEmits: () => (...event) => bridgeEvents.push(event), require: key => key.endsWith('.vue') ? {} : bridgeDeps[key],
 }));
 let adjustmentFocus = 0;
+localMessage.value = { id: 'MSG1', conversationId: 'S1', message: '查询当前记录' };
+assert.equal(bridgeExports.outgoing.value[0].message, '查询当前记录');
+queueRows.value = [{ ...localMessage.value, state: 'running', previewText: '已读取', result: {} }];
+assert.equal(bridgeExports.outgoing.value.length, 1);
+assert.equal(bridgeExports.outgoing.value[0].previewText, '已读取');
+bridge.detail.value.acceptedMessageIds = ['MSG1'];
+assert.equal(bridgeExports.outgoing.value.length, 0, 'the committed turn replaces its pending bubble');
+queueRows.value = []; localMessage.value = null;
 bridgeExports.composerInput.value = { focus: () => adjustmentFocus++ };
 const draftBeforeAdjustment = bridge.draft.value;
 bridgeExports.requestAdjustment();

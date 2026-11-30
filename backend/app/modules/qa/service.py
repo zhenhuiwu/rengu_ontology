@@ -170,12 +170,277 @@ def caliber_lines(label: str | None, idx: dict[str, list[dict[str, Any]]]) -> li
     return [f"- 用户选定口径「{label}」（静态指标里没有这个变体，仅供参考）"]
 
 
+_AUTO_PROP_TOKENS: dict[str, str] = {
+    "po": "采购单",
+    "so": "销售单",
+    "pr": "请购单",
+    "wo": "工单",
+    "asn": "发货通知",
+    "grn": "收货单",
+    "sku": "商品编码",
+    "order": "订单",
+    "line": "行",
+    "item": "明细",
+    "id": "编号",
+    "code": "编码",
+    "no": "单号",
+    "num": "编号",
+    "seq": "序号",
+    "name": "名称",
+    "title": "标题",
+    "label": "标签",
+    "status": "状态",
+    "state": "状态",
+    "phase": "阶段",
+    "type": "类型",
+    "kind": "类别",
+    "category": "分类",
+    "group": "分组",
+    "level": "等级",
+    "severity": "严重度",
+    "priority": "优先级",
+    "qty": "数量",
+    "quantity": "数量",
+    "count": "数量",
+    "ordered": "订购",
+    "received": "已收",
+    "delivered": "已交",
+    "open": "未结",
+    "pending": "待处理",
+    "overdue": "逾期",
+    "delay": "延期",
+    "days": "天数",
+    "amount": "金额",
+    "price": "单价",
+    "cost": "成本",
+    "tax": "税额",
+    "rate": "比率",
+    "score": "评分",
+    "total": "合计",
+    "unit": "单位",
+    "currency": "币种",
+    "date": "日期",
+    "time": "时间",
+    "at": "时间",
+    "promised": "承诺交期",
+    "due": "到期",
+    "expected": "预计",
+    "actual": "实际",
+    "created": "创建",
+    "updated": "更新",
+    "closed": "关闭",
+    "submitted": "提交",
+    "approved": "审批",
+    "supplier": "供应商",
+    "vendor": "供应商",
+    "customer": "客户",
+    "material": "物料",
+    "product": "商品",
+    "part": "物料",
+    "warehouse": "仓库",
+    "store": "门店",
+    "plant": "工厂",
+    "region": "区域",
+    "city": "城市",
+    "dept": "部门",
+    "buyer": "采购员",
+    "owner": "负责人",
+    "manager": "负责人",
+    "assignee": "处理人",
+    "creator": "创建人",
+    "operator": "操作人",
+    "contact": "联系人",
+    "phone": "电话",
+    "mobile": "手机",
+    "email": "邮箱",
+    "address": "地址",
+    "followup": "跟进",
+    "expedite": "催办",
+    "ticket": "工单",
+    "alert": "告警",
+    "memo": "备忘",
+    "note": "备注",
+    "remark": "备注",
+    "reason": "原因",
+    "content": "内容",
+    "summary": "摘要",
+    "desc": "说明",
+    "description": "说明",
+    "source": "来源",
+    "target": "目标",
+    "ref": "关联单号",
+    "idem": "幂等",
+    "key": "键",
+    "submit": "提交",
+    "retry": "重试",
+    "version": "版本",
+    "active": "启用",
+    "is": "是否",
+}
+
+
+def humanize_prop_label(api_name: str | None, display_name: str | None) -> str:
+    """将无注释导入产生的英文 Title-Case 列名（如 Po Line Id）自动转为自然中文，已有中文保持不变。"""
+    raw = (display_name or "").strip()
+    api = (api_name or "").strip()
+    if raw and any("\u4e00" <= ch <= "\u9fff" for ch in raw):
+        return raw
+    parts = [p.lower() for p in api.replace("-", "_").split("_") if p]
+    if not parts:
+        return raw or api
+    default_en = " ".join(p.capitalize() for p in parts)
+    if raw and raw.lower() not in (default_en.lower(), api.lower()):
+        return raw
+    if not all(p in _AUTO_PROP_TOKENS for p in parts):
+        return raw or api
+    # Special natural compound pairs
+    joined = "_".join(parts)
+    compounds = {
+        "promised_date": "承诺交货日期",
+        "due_date": "到期日期",
+        "created_at": "创建时间",
+        "updated_at": "更新时间",
+        "closed_at": "关闭时间",
+        "po_line_id": "采购订单行号",
+        "po_no": "采购订单号",
+        "idem_key": "幂等键",
+        "submit_count": "提交次数",
+        "retry_count": "重试次数",
+    }
+    if joined in compounds:
+        return compounds[joined]
+    return "".join(_AUTO_PROP_TOKENS[p] for p in parts)
+
+
+def derive_session_title(text: str | None, max_len: int = 24) -> str:
+    """从首轮用户消息提取简洁会话标题（去除换行与首尾标点）。"""
+    if not text:
+        return "新对话"
+    cleaned = " ".join(str(text).splitlines()).strip()
+    cleaned = cleaned.strip(" \t\r\n，,。！？!?；;：:、·—-")
+    if not cleaned:
+        return "新对话"
+    return cleaned if len(cleaned) <= max_len else f"{cleaned[:max_len].rstrip()}…"
+
+
 def session_out(s: QaSession) -> SessionOut:
     return SessionOut(id=s.code, title=s.title, date=fmt_date(s.last_at) or "")
 
 
+def forward_correction_context(body: Any) -> dict[str, Any] | None:
+    """Extract validated optional correctionContext from an AskIn/DispatchIn payload."""
+    ctx = getattr(body, "correction_context", None)
+    if isinstance(ctx, dict) and ctx:
+        return dict(ctx)
+    return None
+
+
+def turn_trace(
+    t: QaTurn,
+    projected: dict[str, Any] | None = None,
+    events: list[Any] | None = None,
+) -> dict[str, Any]:
+    """Return persisted AgentTrace v1 for a turn, falling back to queryExecution.steps or QaTurnEvent rows."""
+    from app.modules.qa.trace_formatter import redact_trace_text
+
+    snap = projected if isinstance(projected, dict) else (t.snapshot or {})
+    ans = snap.get("answer") if isinstance(snap.get("answer"), dict) else {}
+    raw_trace = ans.get("agentTrace") or snap.get("agentTrace")
+    if isinstance(raw_trace, dict) and (raw_trace.get("steps") or raw_trace.get("summary")):
+        elapsed = raw_trace.get("totalDurationMs", t.elapsed_ms)
+        return safe_values(
+            {
+                "schemaVersion": int(raw_trace.get("schemaVersion") or 1),
+                "channel": str(raw_trace.get("channel") or "qa"),
+                "status": str(raw_trace.get("status") or "completed"),
+                **({"totalDurationMs": int(elapsed)} if elapsed is not None else {}),
+                **({"modelDurationMs": raw_trace["modelDurationMs"]} if "modelDurationMs" in raw_trace else {}),
+                "summary": redact_trace_text(str(raw_trace.get("summary") or ""), max_len=400),
+                "steps": list(raw_trace.get("steps") or []),
+            }
+        )
+
+    plan = t.sem_plan if isinstance(t.sem_plan, dict) else {}
+    qexec = ans.get("queryExecution") if isinstance(ans.get("queryExecution"), dict) else (
+        plan.get("queryExecution") if isinstance(plan.get("queryExecution"), dict) else None
+    )
+    exec_steps = qexec.get("steps") if isinstance(qexec, dict) and isinstance(qexec.get("steps"), list) else []
+    steps: list[dict[str, Any]] = []
+    if exec_steps:
+        for idx, step in enumerate(exec_steps, start=1):
+            if not isinstance(step, dict):
+                continue
+            row_count = step.get("rows")
+            elapsed = step.get("elapsedMs")
+            title = redact_trace_text(str(step.get("name") or step.get("object") or f"查询步骤 {idx}"), max_len=160)
+            entry: dict[str, Any] = {
+                "id": str(step.get("id") or f"exec-{idx}"),
+                "index": idx,
+                "kind": "tool_call",
+                "title": title,
+                "status": "ok",
+            }
+            if isinstance(elapsed, (int, float)):
+                entry["durationMs"] = max(0, int(elapsed))
+            if isinstance(row_count, int):
+                entry["summary"] = f"返回 {row_count} 条记录"
+                entry["observation"] = {"rowCount": row_count}
+            steps.append(entry)
+    elif events:
+        idx = 0
+        for ev in events:
+            name = getattr(ev, "event_name", None)
+            payload = getattr(ev, "payload", None)
+            if not isinstance(payload, dict):
+                continue
+            if name == "status":
+                idx += 1
+                stage = str(payload.get("stage") or "")
+                text_val = redact_trace_text(str(payload.get("text") or stage or f"阶段 {idx}"), max_len=160)
+                kind = "grounding" if stage in ("linking", "subgraph") else (
+                    "tool_call" if stage in ("executing", "querying") else "thinking"
+                )
+                steps.append(
+                    {
+                        "id": f"event-{getattr(ev, 'seq', idx)}",
+                        "index": idx,
+                        "kind": kind,
+                        "title": text_val,
+                        "status": "ok",
+                        "summary": text_val,
+                    }
+                )
+            elif name == "done" and not steps:
+                idx += 1
+                steps.append(
+                    {
+                        "id": f"event-{getattr(ev, 'seq', idx)}",
+                        "index": idx,
+                        "kind": "verification",
+                        "title": "完成回答",
+                        "status": "ok",
+                        "durationMs": int(payload.get("elapsedMs") or t.elapsed_ms or 0),
+                    }
+                )
+
+    total_ms = t.elapsed_ms
+    summary = f"已记录 {len(steps)} 个步骤" if steps else "已完成回答"
+    return safe_values(
+        {
+            "schemaVersion": 1,
+            "channel": "qa",
+            "status": "completed" if getattr(t.status, "value", t.status) == "done" else str(getattr(t.status, "value", t.status)),
+            **({"totalDurationMs": total_ms} if total_ms is not None else {}),
+            "summary": summary,
+            "steps": steps,
+        }
+    )
+
+
 def turn_out(t: QaTurn, applied: bool = False) -> dict[str, Any]:
     out: dict[str, Any] = {"id": t.code, "kind": t.kind.value}
+    if getattr(t, "elapsed_ms", None) is not None:
+        out["elapsedMs"] = t.elapsed_ms
     if t.asked_at:
         out["time"] = display_time(t.asked_at)
     if t.question is not None:
@@ -200,21 +465,46 @@ def turn_out(t: QaTurn, applied: bool = False) -> dict[str, Any]:
         out["vote"] = t.vote  # W12 赞踩，刷新后保留
     if applied:
         out["applied"] = True  # [推断] 越权轮次已提交过待审批的申请（W16）→「已申请 · 待审批」
+    answer = out["answer"] if isinstance(out.get("answer"), dict) else {}
+    has_pinnable_viz = any(
+        isinstance(b, dict)
+        and b.get("kind") in ("metric_tree", "metric_network", "metric_container_map", "timeseries")
+        and isinstance(b.get("query"), dict)
+        for b in (answer.get("vizBlocks") or [])
+    )
     out["pinnable"] = bool(
         not t.is_seed
         and t.kind.value == "answer"
         and t.status.value == "done"
-        and t.sql_text
-        and t.release_id
-        and t.answered_ver
+        and (
+            has_pinnable_viz
+            or (t.sql_text and t.release_id and t.answered_ver)
+        )
     )
+    reads = answer.get("discoveryReads") or []
+    if not t.is_seed and t.status.value == "done" and t.kind.value in ("answer", "empty"):
+        from app.modules.qa.workshop_query_source import legacy_source_candidate
+        action = answer["action"] if isinstance(answer.get("action"), dict) else {}
+        idx = answer.get("workshopReadIndex")
+        if type(idx) is int and 0 <= idx < len(reads):
+            reads = [reads[idx]]
+        if (any(isinstance(read, dict) and isinstance(read.get("arguments"), dict)
+                and not read["arguments"].get("asOf") and read.get("tool") in ("query_objects", "query_object_set", "query_relation")
+                for read in reads) or (action.get("stage") or {}).get("objKind") or action.get("runId")
+                or legacy_source_candidate(t)):
+            out["workshopAvailable"] = True
     return safe_values(out)
 
 
 def session_detail_out(s: QaSession, applied: set[int] | frozenset[int] = frozenset()) -> SessionDetailOut:
+    title = s.title
+    if (not title or title == "新对话") and s.turns:
+        first_q = next((t.question for t in s.turns if t.question and t.question.strip()), None)
+        if first_q:
+            title = derive_session_title(first_q)
     return SessionDetailOut(
         id=s.code,
-        title=s.title,
+        title=title,
         date=fmt_date(s.last_at) or "",
         scope=s.scope,
         caliber=s.caliber,
@@ -283,6 +573,7 @@ def page_brief_out(p: QaPage) -> PageBriefOut:
     return PageBriefOut(
         id=p.code,
         name=p.name,
+        page_type="workshop" if getattr(p, "workshop", None) else None,
         cards=len(p.cards),
         updated_at=fmt_md(p.updated_at) or "",
         shared=p.share_mode.name != "private",
@@ -294,9 +585,18 @@ def page_full_out(p: QaPage, *, deny_cards: bool = False) -> PageFullOut:
     if deny_cards:
         cards = [denied_card(c) for c in cards]
     sub = p.subscription
+    workshop = getattr(p, "workshop", None)
+    widgets = workshop.get("widgets", []) if workshop else []
     return PageFullOut(
         id=p.code,
         name=p.name,
+        page_type="workshop" if workshop else "report",
+        workshop_widgets=widgets if workshop else None,
+        workshop_component_count=(
+            sum(widget != "report_cards" for widget in widgets) + (len(cards) if "report_cards" in widgets else 0)
+            if workshop else None
+        ),
+        workshop_reads_on_open="object_table" in widgets if workshop else None,
         owner=p.owner.name,
         owner_id=p.owner.code,
         owner_dept=p.owner.dept,
@@ -338,6 +638,7 @@ def template_out(t: QaTemplate) -> dict[str, Any]:
         "id": t.code,
         "name": t.name,
         "scene": t.scene,
+        "page_type": "workshop" if getattr(t, "workshop", None) else "report",
         "cards": [
             {key: value for key, value in card_out(c).items() if key in _CARD_FRAME_KEYS} for c in t.cards
         ],
@@ -374,12 +675,18 @@ async def page_view_out(session, page, user, ctx, *, temporary=False, metadata_o
     )
     writable = not ctx.read_only and user.ontology_role in ("owner", "editor")
     can_refresh, refresh_reason = await template_capability(session, page)
+    config, hidden = None, False
+    if getattr(page, "workshop", None) and not metadata_only:
+        from app.modules.qa.workshop_config import visible_config
+        config, hidden = await visible_config(session, user, page.workshop, owner=owner and page.source_kind.name != "template")
     return page_full_out(page, deny_cards=True).model_copy(
         update={
             "cards": cards,
             "calibers": calibers_of(cards),
             "lock_version": page.lock_version,
             "can_edit": writable and (owner or member_edit),
+            "workshop": config,
+            "workshop_scope_hidden": True if hidden else None,
             "can_share": writable and owner,
             "can_refresh": writable and (owner or member_edit) and can_refresh,
             "refresh_unavailable_reason": refresh_reason,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { LoadingOutlined, MoreOutlined } from '@ant-design/icons-vue';
+import { ApartmentOutlined, LoadingOutlined, MoreOutlined } from '@ant-design/icons-vue';
 import * as goals from '@/api/goals';
 import * as office from '@/api/office';
 import { currentApiContext } from '@/api/http';
@@ -8,10 +8,12 @@ import { buildFromGoal } from '@/api/autoOntologyPlans';
 import { useAppStore } from '@/stores/app';
 import { useAuthStore } from '@/stores/auth';
 import { cancelReadTask, pauseReadTask, resumeReadTask, type ReadTask, type TaskCandidateChoice } from '@/api/qaTasks';
-import { approvalOperations, goalAnswer, goalReading } from '../goalReply';
+import type { AgentTracePayload, AgentTraceStep } from '@/api/assistantQueue';
+import AgentTracePanel from '@/components/AgentTracePanel.vue';
+import { approvalOperations, goalAnswer, goalReading, goalReadWait } from '../goalReply';
 import QaReplyText from './QaReplyText.vue';
 
-const props = defineProps<{ task: ReadTask; disabled?: boolean; paused?: boolean }>();
+const props = defineProps<{ task: ReadTask; disabled?: boolean; paused?: boolean; liveSteps?: AgentTraceStep[]; liveReasoning?: string }>();
 const emit = defineEmits<{
   update: [task: ReadTask]; details: [task: ReadTask]; edit: [task: ReadTask]; scope: [task: ReadTask];
   choose: [choice: TaskCandidateChoice]; supplement: [text: string]; control: [operation: 'pause' | 'resume' | 'cancel'];
@@ -53,6 +55,7 @@ const answer = computed(() => {
 });
 const operations = computed(() => approvalOperations(props.task));
 const reading = computed(() => goalReading(props.task, answer.value));
+const automaticWait = computed(() => goalReadWait(props.task));
 const blocked = computed(() => props.disabled || props.paused || busy.value);
 const replyLimit = computed(() => runtime.value ? 4000 : officeGoal.value ? 1000 : 500);
 const replyTooLong = computed(() => Array.from(reply.value.trim()).length > replyLimit.value);
@@ -70,16 +73,29 @@ const status = computed(() => {
   if (question.value) return question.value;
   if (legacyApproval.value) return '等待你的审批';
   if (props.task.state === 'completed') return '本次处理已结束。';
-  if (phase.value === 'waiting_data') return '正在等待业务数据变化，收到变化后会继续处理。';
-  if (phase.value === 'waiting_feedback') return '正在等待维修反馈与验收，反馈后会继续处理。';
+  if (automaticWait.value) return automaticWait.value;
+  if (phase.value === 'waiting_data') {
+    if (runtime.value?.dataPollIntervalSeconds) return '正在后台定期检查，满足条件后会更新结果。';
+    return '正在等待业务数据变化，收到变化后会继续处理。';
+  }
+  if (phase.value === 'waiting_feedback') return '已转入后台等待反馈，不阻塞当前对话。';
   if (phase.value === 'waiting_confirmation') return '操作正在等待业务审批。';
-  if (phase.value === 'waiting_function') return '正在等待计算结果。';
-  if (phase.value === 'waiting_workflow') return '流程正在处理中。';
+  if (phase.value === 'waiting_function') return '已转入后台等待计算结果，不阻塞当前对话。';
+  if (phase.value === 'waiting_workflow') return '流程已在后台处理中，不阻塞当前对话。';
+  if (phase.value === 'planning' && runtime.value?.adaptationAttempts) return '正在根据原操作结果调整方案。';
   if (phase.value === 'verifying' || phase.value === 'observing') return '正在核对实际处理结果。';
-  if (phase.value === 'monitoring') return '正在持续观察是否达标。';
+  if (phase.value === 'monitoring') return '已转入后台持续观察，不阻塞当前对话。';
   return '正在处理。';
 });
 const active = computed(() => ['queued', 'running', 'waiting_action', 'waiting_confirmation'].includes(props.task.state));
+const backgroundWaiting = computed(() => props.task.state === 'waiting_action' && !runtime.value?.cancelRequested && !automaticWait.value);
+const goalTrace = computed<AgentTracePayload | null>(() => {
+  const direct = (props.task as ReadTask & { agentTrace?: AgentTracePayload | null }).agentTrace;
+  if (direct?.steps?.length) return direct;
+  const nested = (props.task.goalRuntime as { agentTrace?: AgentTracePayload | null } | null)?.agentTrace;
+  if (nested?.steps?.length) return nested;
+  return null;
+});
 function identity() { return `${currentApiContext().ontologyId}:${props.task.id}:${props.task.goalRevision}`; }
 watch(identity, () => { reply.value = ''; error.value = ''; busy.value = false; });
 watch(question, () => { reply.value = ''; });
@@ -125,52 +141,71 @@ function answerKey(event: KeyboardEvent) {
 
 <template>
   <article class="qa-goal-reply" :aria-busy="busy">
-    <div v-if="answer" class="goal-reply-answer"><QaReplyText v-if="reading.lead" class="goal-reply-lead" :text="reading.lead" /><QaReplyText v-if="reading.body" :text="reading.body" /></div>
-    <p v-else class="goal-reply-status" role="status"><LoadingOutlined v-if="active && !runtime?.cancelRequested" spin />{{ status }}</p>
-    <div v-if="approval" class="goal-reply-approval">
-      <ul class="goal-reply-operations"><li v-for="operation in operations" :key="operation.id"><strong>{{ operation.title }}</strong><span v-if="operation.detail">{{ operation.detail }}</span></li></ul>
-      <div class="goal-reply-actions"><a-button type="primary" :disabled="blocked || !!task.evidenceUnavailable" :loading="busy" @click="control('approve')">批准执行</a-button><a-button :disabled="blocked" @click="emit('edit', task)">调整</a-button><a-button type="text" :disabled="blocked" @click="control('cancel')">取消</a-button></div>
+    <ApartmentOutlined class="goal-reply-av" aria-hidden="true" />
+    <div class="goal-reply-main">
+      <AgentTracePanel
+        v-if="!task.evidenceUnavailable && (goalTrace || liveSteps?.length || liveReasoning)"
+        :key="task.id + ':' + task.goalRevision"
+        task-progress
+        :started-at="task.createdAt"
+        :live-steps="liveSteps"
+        :live-reasoning="liveReasoning"
+        :running="['running', 'queued'].includes(task.state) && !runtime?.cancelRequested"
+        :trace="goalTrace"
+        :turn-id="task.id"
+        :allow-correct="false"
+      />
+      <div v-if="answer" class="goal-reply-answer"><QaReplyText v-if="reading.lead" class="goal-reply-lead" :text="reading.lead" /><QaReplyText v-if="reading.body" :text="reading.body" /></div>
+      <p v-else-if="status !== '正在处理。' || !(goalTrace || liveSteps?.length || liveReasoning)" class="goal-reply-status" role="status"><span v-if="backgroundWaiting" class="goal-bg-dot" aria-hidden="true" /><LoadingOutlined v-else-if="active && !runtime?.cancelRequested && !automaticWait" spin />{{ status }}</p>
+      <div v-if="approval" class="goal-reply-approval">
+        <ul class="goal-reply-operations"><li v-for="operation in operations" :key="operation.id"><strong>{{ operation.title }}</strong><span v-if="operation.detail">{{ operation.detail }}</span></li></ul>
+        <div class="goal-reply-actions"><a-button type="primary" :disabled="blocked || !!task.evidenceUnavailable" :loading="busy" @click="control('approve')">批准执行</a-button><a-button :disabled="blocked" @click="emit('edit', task)">调整</a-button><a-button type="text" :disabled="blocked" @click="control('cancel')">取消</a-button></div>
+      </div>
+      <div v-if="legacyApproval" class="goal-reply-approval"><strong>{{ task.pendingAction?.action?.name || '业务操作' }}</strong><p v-if="task.pendingAction?.reason" class="goal-reply-reason">{{ task.pendingAction.reason }}</p><a-button type="primary" :disabled="blocked" @click="emit('details', task)">核对操作</a-button></div>
+      <div v-if="scopeQuestion" class="goal-reply-question"><a-button type="primary" class="goal-reply-select-scope" :disabled="blocked" @click="emit('scope', task)">选择对象</a-button></div>
+      <div v-else-if="question" class="goal-reply-question">
+        <div v-if="!runtime && candidates.length" class="goal-reply-actions"><a-button v-for="label in candidates" :key="label" :disabled="blocked || !!task.evidenceUnavailable" @click="choose(label)">{{ label }}</a-button></div>
+        <a-textarea v-model:value="reply" aria-label="补充信息" placeholder="补充后继续处理" :auto-size="{ minRows: 2, maxRows: 5 }" :maxlength="runtime ? 4000 : undefined" :disabled="blocked" @keydown="answerKey" />
+        <div class="goal-reply-actions"><a-button type="primary" :disabled="blocked || !reply.trim() || replyTooLong" :loading="busy" @click="control('answer')">继续</a-button></div>
+      </div>
+      <p v-if="issue" class="goal-reply-error" role="alert">{{ issue }}</p>
+      <footer class="goal-reply-footer">
+        <a-button v-if="runtime?.engineeringNeeds?.length && author.canBuildOntology && !task.evidenceUnavailable" type="link" size="small" :disabled="disabled || busy" @click="repairOntology">交给构建助手补齐</a-button>
+        <time v-if="reading.verifiedAt" :datetime="reading.observedAt" class="goal-reply-time">核验于 {{ reading.verifiedAt }}</time>
+        <a-button v-if="['paused', 'blocked', 'failed', 'unknown'].includes(task.state)" type="link" size="small" :disabled="blocked" :loading="busy" @click="task.state === 'unknown' && !runtime ? emit('details', task) : control('resume')">{{ task.state === 'unknown' ? '核对原操作结果' : '继续处理' }}</a-button>
+        <a-button v-if="runtime?.phase === 'waiting_data'" type="link" size="small" :disabled="blocked" @click="control('resume')">立即检查</a-button>
+        <a-dropdown v-if="!terminal" :trigger="['click']"><a-button type="text" size="small" :disabled="blocked" aria-label="处理操作"><MoreOutlined /></a-button><template #overlay><a-menu><a-menu-item v-if="active" key="pause" @click="control('pause')">暂停处理</a-menu-item><a-menu-item v-if="runtime && !approval" key="edit" @click="emit('edit', task)">调整事项</a-menu-item><a-menu-item v-if="runtime" key="scope" @click="emit('scope', task)">更改处理对象</a-menu-item><a-menu-item v-if="!runtime?.cancelRequested && !approval" key="cancel" @click="control('cancel')">取消处理</a-menu-item></a-menu></template></a-dropdown>
+        <a-button type="text" size="small" class="goal-reply-details" @click="emit('details', task)">查看详情</a-button>
+      </footer>
     </div>
-    <div v-if="legacyApproval" class="goal-reply-approval"><strong>{{ task.pendingAction?.action?.name || '业务操作' }}</strong><p v-if="task.pendingAction?.reason" class="goal-reply-reason">{{ task.pendingAction.reason }}</p><a-button type="primary" :disabled="blocked" @click="emit('details', task)">核对操作</a-button></div>
-    <div v-if="scopeQuestion" class="goal-reply-question"><a-button type="primary" class="goal-reply-select-scope" :disabled="blocked" @click="emit('scope', task)">选择对象</a-button></div>
-    <div v-else-if="question" class="goal-reply-question">
-      <div v-if="!runtime && candidates.length" class="goal-reply-actions"><a-button v-for="label in candidates" :key="label" :disabled="blocked || !!task.evidenceUnavailable" @click="choose(label)">{{ label }}</a-button></div>
-      <a-textarea v-model:value="reply" aria-label="补充信息" placeholder="补充后继续处理" :auto-size="{ minRows: 2, maxRows: 5 }" :maxlength="runtime ? 4000 : undefined" :disabled="blocked" @keydown="answerKey" />
-      <div class="goal-reply-actions"><a-button type="primary" :disabled="blocked || !reply.trim() || replyTooLong" :loading="busy" @click="control('answer')">继续</a-button></div>
-    </div>
-    <p v-if="issue" class="goal-reply-error" role="alert">{{ issue }}</p>
-    <footer class="goal-reply-footer">
-      <a-button v-if="runtime?.engineeringNeeds?.length && author.canBuildOntology && !task.evidenceUnavailable" type="link" size="small" :disabled="disabled || busy" @click="repairOntology">交给构建助手补齐</a-button>
-      <time v-if="reading.verifiedAt" :datetime="reading.observedAt" class="goal-reply-time">核验于 {{ reading.verifiedAt }}</time>
-      <a-button v-if="['paused', 'blocked', 'failed', 'unknown'].includes(task.state)" type="link" size="small" :disabled="blocked" :loading="busy" @click="task.state === 'unknown' && !runtime ? emit('details', task) : control('resume')">{{ task.state === 'unknown' ? '核对原操作结果' : '继续处理' }}</a-button>
-      <a-button v-if="runtime?.phase === 'waiting_data'" type="link" size="small" :disabled="blocked" @click="control('resume')">立即检查</a-button>
-      <a-dropdown v-if="!terminal" :trigger="['click']"><a-button type="text" size="small" :disabled="blocked" aria-label="处理操作"><MoreOutlined /></a-button><template #overlay><a-menu><a-menu-item v-if="active" key="pause" @click="control('pause')">暂停处理</a-menu-item><a-menu-item v-if="runtime && !approval" key="edit" @click="emit('edit', task)">调整事项</a-menu-item><a-menu-item v-if="runtime" key="scope" @click="emit('scope', task)">更改处理对象</a-menu-item><a-menu-item v-if="!runtime?.cancelRequested && !approval" key="cancel" @click="control('cancel')">取消处理</a-menu-item></a-menu></template></a-dropdown>
-      <a-button type="text" size="small" class="goal-reply-details" @click="emit('details', task)">查看详情</a-button>
-    </footer>
   </article>
 </template>
 
 <style scoped>
-.qa-goal-reply { min-width: 0; padding: 2px 0 8px; color: var(--text-1); font-size: var(--font-body, 13px); font-weight: 400; }
-.goal-reply-answer { margin: 0; overflow-wrap: anywhere; font-size: var(--font-body, 13px); line-height: 1.7; font-weight: 400; }
-.goal-reply-answer :deep(.qa-reply-text) { color: var(--text-2); }
-.goal-reply-answer :deep(.goal-reply-lead) { color: var(--text-1); font-weight: 500; margin: 0 0 6px; }
-.goal-reply-status { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--font-body, 13px); line-height: 1.7; font-weight: 400; }
-.goal-reply-status :deep(.anticon) { margin-top: 5px; color: var(--brand); }
-.goal-reply-approval { margin-top: 12px; padding: 14px 16px; background: var(--surface-subtle, var(--g2)); border: 1px solid var(--line-subtle, var(--g5)); border-radius: 8px; }
-.goal-reply-operations { display: grid; gap: 12px; margin: 0 0 14px; padding: 0; list-style: none; }
-.goal-reply-operations li { display: grid; gap: 4px; }
-.goal-reply-operations strong { font-size: var(--font-body, 13px); line-height: 1.6; font-weight: 500; overflow-wrap: anywhere; }
+.qa-goal-reply { display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 2px 0 10px; color: var(--text-1); font-size: var(--font-body, 13px); font-weight: 400; }
+.goal-reply-av { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; margin-top: 1px; border-radius: 8px; background: var(--brand-chip-bg); border: 1px solid var(--brand-border-soft); color: var(--brand-chip-text); font-size: 14px; }
+.goal-reply-main { flex: 1; min-width: 0; padding-top: 2px; }
+.goal-reply-answer { margin: 0; overflow-wrap: anywhere; font-size: var(--font-body, 13px); line-height: 1.75; font-weight: 400; }
+.goal-reply-answer :deep(.qa-reply-text) { color: var(--text-1); }
+.goal-reply-answer :deep(.goal-reply-lead) { color: var(--text-1); font-weight: 600; margin: 0 0 6px; }
+.goal-reply-status { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--text-2); font-size: var(--font-body, 13px); line-height: 1.75; font-weight: 400; }
+.goal-reply-status :deep(.anticon) { margin-top: 5px; color: var(--brand-chip-text, var(--brand)); }
+.goal-bg-dot { width: 8px; height: 8px; flex: none; margin-top: 7px; border-radius: 50%; background: var(--brand, #1f5fd1); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand, #1f5fd1) 22%, transparent); animation: goal-bg-pulse 1.8s ease-in-out infinite; }
+@keyframes goal-bg-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.55; transform: scale(0.86); } }
+.goal-reply-approval { margin-top: 12px; padding: 14px 16px; background: var(--surface-subtle, var(--g2)); border: 1px solid var(--divider-subtle, var(--g5)); border-radius: 12px; }
+.goal-reply-operations { display: grid; gap: 10px; margin: 0 0 14px; padding: 0; list-style: none; }
+.goal-reply-operations li { display: grid; gap: 3px; }
+.goal-reply-operations strong { font-size: var(--font-body, 13px); line-height: 1.6; font-weight: 500; color: var(--text-1); overflow-wrap: anywhere; }
 .goal-reply-operations span { font-size: var(--font-caption, 12px); color: var(--text-3); overflow-wrap: anywhere; }
 .goal-reply-reason { font-size: var(--font-body, 13px); line-height: 1.7; color: var(--text-2); }
 .goal-reply-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .goal-reply-question { display: grid; gap: 12px; margin-top: 14px; }
 .goal-reply-select-scope { justify-self: start; }
 .goal-reply-error { margin: 10px 0 0; font-size: var(--font-body, 13px); line-height: 1.7; color: var(--error); overflow-wrap: anywhere; }
-.goal-reply-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 20px; margin-top: 8px; font-size: var(--font-caption, 12px); line-height: 20px; color: var(--text-3); }
-.goal-reply-footer :deep(.ant-btn) { font-size: inherit; height: 22px; line-height: 20px; }
+.goal-reply-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 22px; margin-top: 10px; font-size: var(--font-caption, 12px); line-height: 20px; color: var(--text-3); }
+.goal-reply-footer :deep(.ant-btn) { font-size: inherit; height: 24px; line-height: 22px; }
 .goal-reply-time { font-size: inherit; font-weight: 400; }
-.goal-reply-details { color: var(--text-3); padding: 0; }
-.goal-reply-details:hover { text-decoration: underline; }
+.goal-reply-details { color: var(--text-3); padding: 0 8px; border-radius: 6px; }
+.goal-reply-details:hover { color: var(--text-1); background: var(--soft-chip-bg); }
 @media (max-width: 700px) { .goal-reply-approval { padding: 12px; } }
 </style>

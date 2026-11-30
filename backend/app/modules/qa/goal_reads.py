@@ -1,5 +1,6 @@
 """Goal reads use the existing governed object, interface and metric services."""
 
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -46,11 +47,20 @@ class RelationQuery(Input):
     mode: Literal["integrity", "navigate"] = "integrity"
     object_type: Code | None = None
     object_ids: list[Code] = Field(default_factory=list, max_length=2000)
+    source_filters: dict[str, Any] = Field(
+        default_factory=dict,
+        description="可选：未传 objectIds 时，先对起点对象按此筛选条件形成对象集再沿关系遍历。",
+    )
+    source_kw: str = Field(default="", max_length=100)
+    source_fields: list[Code] = Field(default_factory=list, max_length=64)
     fields: list[Code] = Field(default_factory=list, max_length=64)
     as_of: AwareDatetime | None = None
     direction: str | None = Field(default=None, pattern=r"^(forward|reverse)$")
     page: int = Field(default=1, ge=1, strict=True)
     related_page: int = Field(default=1, ge=1, strict=True)
+    start_time: str | int | None = None
+    end_time: str | int | None = None
+    limit_per_target: int | None = Field(default=None, ge=1, le=200, strict=True)
 
 
 async def relation(session, user, arguments):
@@ -63,6 +73,71 @@ async def _relation(session, user, arguments):
 
     body = RelationQuery.model_validate(arguments)
     definition = await resource_catalog.definition(session, user, "relations", body.id)
+    if definition.get("linkMode") in ("dynamic_es_index", "dynamic_iotdb_path"):
+        from app.common.ontology import require_ontology_id
+        from app.modules.data.dynamic_pointer import DynamicPointerSpec, resolve_dynamic_pointer_link
+        from app.modules.static.models import DefStatus, LinkType
+
+        oid = require_ontology_id(session)
+        link_row = await session.scalar(
+            select(LinkType).where(
+                LinkType.ontology_id == oid,
+                LinkType.code == body.id,
+                LinkType.status == DefStatus.published,
+            )
+        )
+        if link_row is None or not isinstance(getattr(link_row, "pointer_spec_json", None), dict):
+            raise AppError("动态指针关系定义不可用", code="VALIDATION_FAILED", status_code=422)
+        if body.object_type and body.object_type != link_row.from_code:
+            raise AppError(f"动态指针关系须以源对象 {link_row.from_code} 作为起点", code="VALIDATION_FAILED", status_code=422)
+        if not body.object_ids and not body.source_filters and not body.source_kw.strip():
+            raise AppError("动态指针关系遍历需要明确的起点对象范围（objectIds 或 sourceFilters）", code="VALIDATION_FAILED", status_code=422)
+        spec = DynamicPointerSpec.model_validate(link_row.pointer_spec_json)
+        extra_props = [
+            str(b["sourceProp"])
+            for b in (spec.extra_filter_bindings or [])
+            if isinstance(b, dict) and b.get("sourceProp")
+        ]
+        initial = await objects(
+            session,
+            user,
+            {
+                "objectType": link_row.from_code,
+                **({"objectIds": body.object_ids} if body.object_ids else {}),
+                **({"filters": body.source_filters} if body.source_filters else {}),
+                **({"kw": body.source_kw} if body.source_kw.strip() else {}),
+                "fields": list(dict.fromkeys([spec.source_pointer_prop, *extra_props, *body.source_fields])),
+                "asOf": body.as_of,
+                "page": body.page,
+                "size": min(spec.max_targets_per_query * 2, 100),
+            },
+        )
+        resolved = await resolve_dynamic_pointer_link(
+            session,
+            user,
+            spec,
+            initial.get("rows") or [],
+            primary_key_prop=initial.get("primaryKey") or "id",
+            start_time=body.start_time,
+            end_time=body.end_time,
+            limit_per_target=body.limit_per_target or 20,
+        )
+        return {
+            "relationId": body.id,
+            "mode": "navigate",
+            "linkMode": definition["linkMode"],
+            "pointerKind": resolved["pointerKind"],
+            "resolvedTargets": resolved["resolvedTargets"],
+            "root": initial,
+            "rows": resolved["items"],
+            "total": resolved["total"],
+            "truncated": resolved["truncated"],
+            "warnings": [*initial.get("warnings", []), *resolved.get("warnings", [])],
+            "complete": bool(initial.get("complete")) and not resolved["truncated"],
+            "observedAt": initial.get("observedAt"),
+            "sources": initial.get("sources", []),
+            "evidenceTier": f"dynamic_pointer_{spec.pointer_kind}",
+        }
     same_endpoint = definition["from"] == definition["to"]
     if same_endpoint and body.object_type == definition["from"]:
         forward = body.direction != "reverse"
@@ -75,20 +150,67 @@ async def _relation(session, user, arguments):
     target = definition["to"] if forward else definition["from"]
     left = definition["fromProp"] if forward else definition["toProp"]
     right = definition["toProp"] if forward else definition["fromProp"]
-    if not body.object_ids:
-        raise AppError("关系遍历需要明确的起点对象范围", code="VALIDATION_FAILED", status_code=422)
+    if not body.object_ids and not body.source_filters and not body.source_kw.strip():
+        raise AppError("关系遍历需要明确的起点对象范围（objectIds 或 sourceFilters）", code="VALIDATION_FAILED", status_code=422)
     initial = await objects(
         session,
         user,
         {
             "objectType": body.object_type,
-            "objectIds": body.object_ids,
-            "fields": [left],
+            **({"objectIds": body.object_ids} if body.object_ids else {}),
+            **({"filters": body.source_filters} if body.source_filters else {}),
+            **({"kw": body.source_kw} if body.source_kw.strip() else {}),
+            "fields": list(dict.fromkeys([left, *body.source_fields])),
             "asOf": body.as_of,
             "page": body.page,
             "size": 200,
         },
     )
+    if initial.get("nextPage") is not None:
+        # OBDA SQL Pushdown: when root exceeds 200 rows, unfold the relation in SQL without truncation!
+        from app.modules.ontology_algebra.compiler import evaluate_object_set
+
+        pushed = await evaluate_object_set(
+            session,
+            user,
+            {
+                "expression": {
+                    "kind": "traverse",
+                    "source": {
+                        "kind": "filter",
+                        "source": {"kind": "base", "objectType": body.object_type},
+                        "objectIds": body.object_ids,
+                        "filters": body.source_filters,
+                        "kw": body.source_kw,
+                    },
+                    "relationId": body.id,
+                    "direction": "forward" if forward else "reverse",
+                },
+                "fields": list(dict.fromkeys([right, *body.fields])),
+                "page": body.related_page,
+                "size": 200,
+                "asOf": body.as_of,
+            },
+        )
+        if pushed.get("sqlPushdown"):
+            return {
+                **pushed,
+                "relationId": body.id,
+                "mode": "navigate",
+                "root": initial,
+                "traversal": {
+                    "fromType": body.object_type,
+                    "fromField": left,
+                    "relationId": body.id,
+                    "relationVersion": definition["resourceVersion"],
+                    "toType": target,
+                    "toField": right,
+                    **({"via": definition["via"]} if definition.get("via") else {}),
+                },
+                "rootNextPage": initial["nextPage"],
+                "relatedNextPage": pushed["nextPage"],
+            }
+
     values = [row[left] for row in initial["rows"] if row.get(left) is not None]
     if any(type(value) not in (str, int) for value in values) or len({type(value) for value in values}) > 1:
         raise AppError(
@@ -176,26 +298,61 @@ def provenance(session, *, complete=True):
     }
 
 
+_FILTER_OP_ALIASES = {
+    "=": "eq",
+    "==": "eq",
+    "!=": "ne",
+    "<>": "ne",
+    ">": "gt",
+    ">=": "gte",
+    "<": "lt",
+    "<=": "lte",
+    "not_in": "notIn",
+    "is_null": "isNull",
+    "is_not_null": "notNull",
+    "not_null": "notNull",
+}
+
+
 def split_filters(filters):
     from app.modules.qa.interface_query import InterfaceFilter
 
     ordinary, conditions = {}, []
     for field, value in filters.items():
         if isinstance(value, dict) and "op" in value:
-            conditions.append(InterfaceFilter.model_validate({"propertyId": field, **value}))
+            if value.keys() - {"op", "value"}:
+                raise AppError("筛选条件仅接受操作符和比较值", code="VALIDATION_FAILED", status_code=422)
+            norm = dict(value)
+            if isinstance(norm.get("op"), str):
+                norm["op"] = _FILTER_OP_ALIASES.get(norm["op"].strip(), norm["op"].strip())
+            if norm.get("op") in ("in", "notIn") and "value" in norm and not isinstance(norm["value"], list):
+                norm["value"] = [norm["value"]] if norm["value"] is not None else []
+            conditions.append(InterfaceFilter.model_validate({"propertyId": field, **norm}))
+        elif value is None:
+            conditions.append(InterfaceFilter.model_validate({"propertyId": field, "op": "isNull"}))
+        elif isinstance(value, (str, int, float, bool)):
+            conditions.append(InterfaceFilter.model_validate({"propertyId": field, "op": "eq", "value": value}))
         else:
             ordinary[field] = value
     return ordinary, conditions
 
 
+def object_filter_type(kind):
+    from app.modules.interfaces.service import canonical_type
+
+    name = kind.strip().lower()
+    if name in ("ref", "reference", "对象引用", "enumeration", "码表") or name.startswith("对象引用 ·"):
+        return "string"
+    return canonical_type(kind)
+
+
 async def predicates(session, user, bound, conditions):
     from app.modules.governance.policy import enforce
-    from app.modules.interfaces.service import canonical_type
     from app.modules.qa.interface_query import _predicate, validate_filters
     from app.modules.static.lineage import identity
 
     fields = {key: {"type": prop.data_type} for key, prop in bound.props.items()}
-    validate_filters(conditions, fields, canonical_type)
+    validate_filters(conditions, fields, object_filter_type)
     await enforce(
         session,
         user,
@@ -204,7 +361,7 @@ async def predicates(session, user, bound, conditions):
         unmasked=True,
     )
     return [
-        _predicate(bound.cols[c.property_id], c, canonical_type(fields[c.property_id]["type"]))
+        _predicate(bound.cols[c.property_id], c, object_filter_type(fields[c.property_id]["type"]))
         for c in conditions
     ]
 
@@ -286,9 +443,12 @@ async def objects(session, user, arguments, *, include_total=True):
         )
     with source_read.capture(session):
         async with shared_local_reads(session), bound.read(session) as reader:
-            total = (
-                await reader.execute(select(func.count()).select_from(statement.order_by(None).subquery()))
-            ).scalar_one() if include_total else None
+            total = None
+            if body.aggregates and not body.group_by:
+                # An ungrouped aggregate returns one result row even when its input is empty.
+                total = 1
+            elif include_total:
+                total = (await reader.execute(select(func.count()).select_from(statement.order_by(None).subquery()))).scalar_one()
             rows = (
                 (await reader.execute(statement.offset((body.page - 1) * body.size).limit(body.size if include_total else body.size + 1)))
                 .mappings()
@@ -317,12 +477,39 @@ async def objects(session, user, arguments, *, include_total=True):
         }
         for row in rows
     ]
+    from app.modules.qa.service import humanize_prop_label
+
+    _op_cn = {
+        "count": "计数",
+        "countDistinct": "去重数",
+        "sum": "合计",
+        "avg": "均值",
+        "min": "最小值",
+        "max": "最大值",
+    }
+    agg_title_map = {
+        a.name: (
+            a.name
+            if any("\u4e00" <= ch <= "\u9fff" for ch in (a.name or ""))
+            else "记录数"
+            if a.op == "count" and not a.field
+            else f"{humanize_prop_label(a.field, bound.props[a.field].display_name)}（{_op_cn.get(a.op, a.op)}）"
+            if a.field and a.field in bound.props
+            else ("记录数" if a.op == "count" else _op_cn.get(a.op, a.name))
+        )
+        for a in body.aggregates
+    }
     return {
         "objectType": body.object_type,
         "primaryKey": primary,
         "fieldTypes": {key: prop.data_type for key, prop in bound.props.items() if key in selected},
         "columns": [
-            {"key": key, "title": bound.props[key].display_name if key in bound.props else key}
+            {
+                "key": key,
+                "title": humanize_prop_label(key, bound.props[key].display_name)
+                if key in bound.props
+                else agg_title_map.get(key, key),
+            }
             for key in (
                 list(values[0])
                 if values
@@ -384,29 +571,43 @@ async def collection_counts(session, user, object_type, query, match):
     return {"total": total, "matched": count, **proof}
 
 
-async def metric(session, user, code, arguments):
-    from app.modules.qa.metric_query import MetricQueryIn
-    from app.modules.static.metric_trial import evaluate_metric
+async def metric(session, user, code, arguments, *, retain_query=False):
+    from app.modules.qa.metric_query import MetricQueryIn, public_metric_rows
+    from app.modules.static.metric_trial import evaluate_metric, metric_window
 
     body = MetricQueryIn.model_validate(arguments)
     check_func(user, "metrics", "view")
+    at = body.at
+    if retain_query and not body.snapshot and at is None:
+        # Freeze the existing inclusive calendar window for later drilldown.
+        at = metric_window(body.days)[3] - timedelta(microseconds=1)
     previous = session.info.get("metric_read_as_of")
     session.info["metric_read_as_of"] = body.as_of
     try:
         with source_read.capture(session):
-            result = await evaluate_metric(
-                session,
-                user,
-                code,
-                ver=body.release_version,
-                metric_version=body.metric_version,
-                days=body.days,
-                period=body.period,
-                at=body.at,
-                snapshot=body.snapshot,
-                group_by=body.group_by,
-                filters=body.filters,
-            )
+            try:
+                result = await evaluate_metric(
+                    session,
+                    user,
+                    code,
+                    ver=body.release_version,
+                    metric_version=body.metric_version,
+                    days=body.days,
+                    period=body.period,
+                    at=at,
+                    snapshot=body.snapshot,
+                    group_by=body.group_by,
+                    filters=body.filters,
+                )
+            except AppError as error:
+                if (body.group_by or body.filters) and "未声明关系分组合同" in error.message:
+                    raise AppError(
+                        "此指标为普通公式指标，不支持 groupBy/filters 分组或筛选；"
+                        "请去掉 groupBy 和 filters 重新调用 query_metric 获取总体指标值，或改用 query_objects 查明细分组",
+                        code="GOAL_TOOL_ARGUMENTS",
+                        status_code=422,
+                    ) from None
+                raise
             proof = provenance(session)
     finally:
         session.info["metric_read_as_of"] = previous
@@ -415,16 +616,45 @@ async def metric(session, user, code, arguments):
     proof["warnings"] = [*result.get("warnings", []), *proof["warnings"]]
     if not proof["sources"]:
         proof["sources"] = result.get("sources", result.get("dataSources", []))
+    from app.modules.qa.task_checks import _complete
+
+    try:
+        _complete(proof["sources"])
+        source_complete = result.get("sourceComplete") is not False
+    except AppError:
+        source_complete = False
+    page_rows = rows[start : start + body.size]
+    retained = {}
+    if retain_query:
+        query = body.model_dump(mode="json", by_alias=True, exclude_none=True)
+        defaults = [dimension["id"] for dimension in result.get("dimensions", [])]
+        groups = body.group_by if body.group_by is not None else (result.get("execution") or {}).get("groupBy", defaults)
+        query.update(metricVersion=result["definitionVersion"], groupBy=groups, filters=body.filters or {})
+        if body.snapshot:
+            query.pop("days")
+        else:
+            query["at"] = at.isoformat()
+        retained["exactMetricQuery"] = query
+        page_rows = public_metric_rows(page_rows)
     return {
         **result,
-        "rows": rows[start : start + body.size],
+        "rows": page_rows,
         "total": len(rows),
         "page": body.page,
         "size": body.size,
         "nextPage": body.page + 1 if start + body.size < len(rows) else None,
         **proof,
-        "complete": len(rows) <= body.size and body.page == 1,
+        "sourceComplete": source_complete,
+        "complete": source_complete and result.get("complete") is not False and len(rows) <= body.size and body.page == 1,
+        **retained,
     }
+
+
+async def object_set(session, user, arguments):
+    from app.modules.ontology_algebra.compiler import evaluate_object_set
+
+    async with shared_local_reads(session):
+        return await evaluate_object_set(session, user, arguments)
 
 
 async def interface(session, user, code, arguments):

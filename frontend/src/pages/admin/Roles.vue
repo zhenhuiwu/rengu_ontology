@@ -139,10 +139,8 @@ const draft = reactive<{ func: Record<string, FuncLevel>; objs: ObjPerm[] }>({ f
 const snap = ref('');
 /** 角色已有配置 + 本体里新增、角色还没配过的对象类型（默认不可查看），按权限对象清单排序 */
 const blankObj = (o: PermObject): ObjPerm => ({ objType: o.name, api: o.api, view: false, export: false, actions: [] });
-const fullObjs = (objs: ObjPerm[]): ObjPerm[] => [
-  ...permObjects.value.map((o) => objs.find((x) => x.objType === o.name) ?? blankObj(o)),
-  ...objs.filter((x) => !permObjects.value.some((o) => o.name === x.objType)),
-];
+const fullObjs = (objs: ObjPerm[]): ObjPerm[] =>
+  permObjects.value.map((o) => objs.find((x) => x.objType === o.name) ?? blankObj(o));
 const resetDraft = () => {
   draft.func = { ...role.value?.func };
   draft.objs = JSON.parse(JSON.stringify(role.value ? fullObjs(role.value.objs) : []));
@@ -483,7 +481,6 @@ async function saveNewRole() {
         <button v-for="r in visibleRoles" :key="r.id" type="button" class="rl-item side-list-item" :class="{ on: r.id === role.id, active: r.id === role.id }" :aria-pressed="r.id === role.id" @click="select(r.id)">
           <div class="rl-l1" :title="`${r.name}：${r.desc}`">
             <span class="t-14 fw-600 c-1 rl-ellip">{{ r.name }}</span>
-            <a-tag v-if="r.builtIn" class="rl-tag">内置</a-tag>
             <span class="t-12 c-2 rl-n num">{{ members[r.id].length }} 人</span>
           </div>
         </button>
@@ -513,14 +510,13 @@ async function saveNewRole() {
       </a-tabs>
 
       <div v-if="tab === 'func'" class="rl-body">
-        <div class="rl-permission-toolbar"><a-input-search v-model:value="permissionKeyword" placeholder="搜索页面或模块" allow-clear class="rl-permission-search" /><a-select v-model:value="permissionArea" aria-label="筛选功能区域" class="rl-permission-area" :options="['全部', '使用', '构建', '管理'].map(value => ({ value, label: value === '全部' ? '全部区域' : value }))" /><span v-if="lockReason" class="t-12 c-3">{{ lockReason }}</span></div>
+        <div class="rl-permission-toolbar"><a-input-search v-model:value="permissionKeyword" placeholder="搜索页面或模块" allow-clear class="rl-permission-search" /><a-select v-model:value="permissionArea" aria-label="筛选功能区域" class="rl-permission-area" :options="['全部', '使用', '构建', '管理'].map(value => ({ value, label: value === '全部' ? '全部区域' : value }))" /></div>
         <div ref="permissionViewport" class="rl-table-viewport"><a-table size="small" row-key="key" table-layout="fixed" :pagination="false" :columns="permissionColumns" :data-source="permissionPages.slice((permissionPage - 1) * permissionSize, permissionPage * permissionSize)">
           <template #bodyCell="{ column, record }"><div v-if="column.key === 'page'" class="rl-page-name" :title="record.title"><span>{{ record.title }}</span></div><a-radio-group v-else-if="column.key === 'permission'" v-model:value="draft.func[record.key]" size="small" :disabled="locked" class="rl-lv" :options="LEVELS" option-type="button" /></template>
-        </a-table></div><AppPagination v-model:page="permissionPage" :size="permissionSize" :total="permissionPages.length" variant="simple" unit="个页面" :empty="false" />
+        </a-table></div><AppPagination v-model:page="permissionPage" v-model:size="permissionSize" :total="permissionPages.length" variant="full" unit="个页面" :empty="false" />
       </div>
 
       <div v-else-if="tab === 'obj'" class="rl-body">
-        <div class="rl-section-note"><span>为角色授予对象查看、导出及动作权限。</span><a-tooltip title="执行动作需具备对象查看权限，并满足动作自身的提交条件。数据范围在对应页签维护。"><button type="button" class="ui-text-btn">授权说明</button></a-tooltip><span v-if="lockReason" class="c-3">{{ lockReason }}</span></div>
         <div ref="objectViewport" class="rl-table-viewport"><a-table class="rl-object-table" size="small" row-key="objType" table-layout="fixed" :columns="ocols" :data-source="draft.objs.slice((objectPage - 1) * objectSize, objectPage * objectSize)" :pagination="false">
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'obj'" :title="`${record.objType} · ${record.api}`"><span class="c-1">{{ record.objType }}</span></span>
@@ -532,21 +528,20 @@ async function saveNewRole() {
             </template>
             <span v-else-if="column.key === 'scope'" class="t-12 rl-ellip" :title="scopesOf(record.objType).map(scopeText).join('；') || (record.view ? noScopeText : EMPTY)" :class="scopesOf(record.objType).length ? 'c-1' : 'c-3'">{{ scopesOf(record.objType).map(scopeText).join('；') || (record.view ? noScopeText : EMPTY) }}</span>
           </template>
-        </a-table></div><AppPagination v-model:page="objectPage" :size="objectSize" :total="draft.objs.length" variant="simple" unit="个对象类型" :empty="false" />
+        </a-table></div><AppPagination v-model:page="objectPage" v-model:size="objectSize" :total="draft.objs.length" variant="full" unit="个对象类型" :empty="false" />
       </div>
 
       <div v-else-if="tab === 'row'" class="rl-body">
         <div class="rl-rowhead">
-          <span class="t-12 c-2">只能使用已登记为行级依据的可筛选文本或枚举属性。同一对象类型的多条范围取并集；没有范围的对象类型{{ role.defaultDeny ? '默认不可见' : '可见全部行' }}。</span>
+          <span class="t-12 c-3">未配置范围的对象类型{{ role.defaultDeny ? '默认不可见' : '可见全部行' }}</span>
           <a-tooltip :title="lockReason"><a-button :disabled="locked || !scopeMetaReady" @click="openScope">添加范围</a-button></a-tooltip>
         </div>
-        <a-tooltip :trigger="['hover', 'focus']" :title="`同一对象类型的多条范围取并集。未配置范围时${role.defaultDeny ? '默认不可见' : '可见全部行'}；指标同时应用基础对象与所用维度对象的范围。`"><button type="button" class="ui-text-btn rl-scope-help">范围说明</button></a-tooltip>
-        <div ref="scopeViewport" class="rl-table-viewport"><a-table class="rl-scope-table" size="small" row-key="id" table-layout="fixed" :columns="scols" :data-source="role.scopes.slice((scopePage - 1) * scopeSize, scopePage * scopeSize)" :pagination="false" :locale="{ emptyText: role.defaultDeny ? '没有行级范围：所有对象默认不可见' : '没有行级范围：可见对象的全部行' }">
+        <div ref="scopeViewport" class="rl-table-viewport"><a-table class="rl-scope-table" size="small" row-key="id" table-layout="fixed" :columns="scols" :data-source="role.scopes.slice((scopePage - 1) * scopeSize, scopePage * scopeSize)" :pagination="false" :locale="{ emptyText: role.defaultDeny ? '暂无行级范围（默认不可见）' : '暂无行级范围（可见全部行）' }">
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'cond'" class="c-1">{{ record.prop }} <span class="num">{{ record.op }}</span> {{ record.values.join('、') }}</span>
             <a-tooltip v-else-if="column.key === 'op'" :title="lockReason"><span class="rl-tip-wrap"><button type="button" class="ui-text-btn" :disabled="locked || !scopeMetaReady" @click="!locked && scopeMetaReady && removeScope(record)">删除范围</button></span></a-tooltip>
           </template>
-        </a-table></div><AppPagination v-model:page="scopePage" :size="scopeSize" :total="role.scopes.length" variant="simple" unit="项范围" :empty="false" />
+        </a-table></div><AppPagination v-model:page="scopePage" v-model:size="scopeSize" :total="role.scopes.length" variant="full" unit="项范围" :empty="false" />
         <a-alert v-if="scopeMetaError" type="error" show-icon :message="scopeMetaError"><template #action><a-button size="small" @click="loadScopeMeta">重试</a-button></template></a-alert>
         <a-spin v-else-if="!scopeMetaReady" tip="正在加载权限依据属性与取值" />
       </div>
@@ -582,46 +577,43 @@ async function saveNewRole() {
         </a-space>
       </div>
     </div>
-    <div v-else class="rl-detail rl-empty"><a-empty :description="loading ? '正在加载角色…' : loadError ? '角色加载失败，请重试' : '暂无角色，可新建角色'" /></div>
+    <div v-else class="rl-detail rl-empty"><a-empty :description="loading ? '正在加载角色…' : loadError ? '角色加载失败' : '暂无角色'" /></div>
   </div>
 
-  <a-drawer v-if="role" :open="formOpen" :width="'min(520px, 100vw)'" :title="`编辑角色 · ${role.name}`" @close="closeForm">
+  <a-modal v-if="role" :open="formOpen" centered :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :title="`编辑角色 · ${role.name}`" @cancel="closeForm">
     <a-form layout="vertical" :model="form">
       <a-form-item label="角色名" required><a-input v-model:value="form.name" :maxlength="20" show-count /></a-form-item>
       <a-form-item label="说明"><a-textarea v-model:value="form.desc" :rows="3" :maxlength="80" show-count /></a-form-item>
     </a-form>
-    <div class="t-12 c-3">权限在详情页签里修改；角色名变化会同步到动作类型提交条件里的“执行人角色”。</div>
     <template #footer>
       <div class="rl-foot"><a-button @click="closeForm">取消</a-button><a-button type="primary" :disabled="locked || !formDirty" @click="saveForm">保存</a-button></div>
     </template>
-  </a-drawer>
+  </a-modal>
 
-  <a-drawer v-if="role" :open="q('form') === 'scope'" :width="'min(520px, 100vw)'" :title="`添加行级范围 · ${role.name}`" @close="closeScope">
+  <a-modal v-if="role" :open="q('form') === 'scope'" centered :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :title="`添加行级范围 · ${role.name}`" @cancel="closeScope">
     <a-alert v-if="scopeMetaError" type="error" show-icon :message="scopeMetaError"><template #action><a-button size="small" @click="loadScopeMeta">重试</a-button></template></a-alert>
     <a-spin v-else-if="!scopeMetaReady" tip="正在加载权限依据属性与取值" />
     <a-form v-if="scopeMetaReady" layout="vertical">
       <a-form-item label="权限依据属性" required><a-select v-model:value="scopeForm.key" :options="scopeOpts" placeholder="对象类型 · 属性" /></a-form-item>
       <a-form-item label="取值" required>
         <a-select v-model:value="scopeForm.values" mode="multiple" show-search :disabled="!scopeProp || scopeValuesLoading" :loading="scopeValuesLoading" :filter-option="scopeProp?.path ? false : undefined" :options="(scopeProp?.path ? [...new Set([...scopeValues, ...scopeForm.values])] : scopeProp?.values ?? []).map((v) => ({ value: v, label: v }))" placeholder="可多选" @search="(kw: string) => { if (scopeProp?.path) void loadScopeValues(kw); }" />
-        <div v-if="scopeValuesError" class="c-danger">{{ scopeValuesError }}</div><div v-else-if="scopeValuesMore" class="t-12 c-3">仅显示前200个值，请输入关键词缩小范围</div>
+        <div v-if="scopeValuesError" class="c-danger">{{ scopeValuesError }}</div><div v-else-if="scopeValuesMore" class="t-12 c-3">仅显示前 200 项，可输入关键词筛选</div>
       </a-form-item>
     </a-form>
     <div v-if="scopeProp && scopeForm.values.length" class="rl-preview t-14 c-1">{{ scopeProp.objType }}：{{ scopeProp.prop }} {{ scopeForm.values.length > 1 ? '∈' : '=' }} {{ scopeForm.values.join('、') }}</div>
-    <div class="t-12 c-3">只列出已发布对象中可执行行级过滤的可筛选文本、枚举属性；空取值属性暂不可选。</div>
     <template #footer>
       <div class="rl-foot"><a-button @click="closeScope">取消</a-button><a-button type="primary" :disabled="locked || !scopeMetaReady || !scopeProp || !scopeForm.values.length || scopeValuesLoading || !!scopeValuesError" @click="addScope">添加</a-button></div>
     </template>
-  </a-drawer>
+  </a-modal>
 
-  <a-drawer v-if="role" :open="q('form') === 'members'" :width="'min(520px, 100vw)'" :title="`添加成员 · ${role.name}`" @close="closeAdd">
+  <a-modal v-if="role" :open="q('form') === 'members'" centered :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :title="`添加成员 · ${role.name}`" @cancel="closeAdd">
     <a-form layout="vertical">
       <a-form-item label="用户"><a-select v-model:value="addIds" mode="multiple" show-search option-filter-prop="label" :options="addOpts" placeholder="搜索姓名 / 部门 / ID" /></a-form-item>
     </a-form>
-    <div class="t-12 c-3">只能添加“启用”状态的用户。一个用户可以有多个角色，权限取并集。</div>
     <template #footer>
       <div class="rl-foot"><a-button @click="closeAdd">取消</a-button><a-button type="primary" :disabled="readonly || !addIds.length" @click="addMembers">添加 {{ addIds.length || '' }}</a-button></div>
     </template>
-  </a-drawer>
+  </a-modal>
 
 </template>
 
@@ -646,7 +638,7 @@ async function saveNewRole() {
 .rl-tabs { padding: 0 var(--detail-inline-padding); flex: none; }
 .rl-tabs :deep(.ant-tabs-nav) { margin-bottom: 0; }
 .rl-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-4); }
-.rl-table-viewport { flex: 1; min-width: 0; min-height: 0; }
+.rl-table-viewport { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .rl-action-select { width:100%; }
 .rl-page-name span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .rl-section-note { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--text-3); font-size: var(--font-caption); }

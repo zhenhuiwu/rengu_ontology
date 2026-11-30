@@ -60,13 +60,13 @@ class VersioningService:
 
     async def create_formal(self, session: AsyncSession, *, user, note: str, lock_version: int) -> str:
         from app.contracts.versioning import SECTION_OWNERS
+        from app.modules.qa.eval.quality import check_release_quality
         from app.modules.versioning.sections import registered_sections
+        from app.modules.versioning.precheck import enforce_impact, enforce_quality, formal_head, formal_impact
         from app.modules.static.release_readiness import object_structure
 
         await get_adapter(session).xact_lock(session, PUBLISH_LOCK)
-        latest = await ReleaseRepo(session).latest()
-        if (latest.id if latest else 0) != lock_version:
-            raise AppError("本体已在别处变更，请刷新后重新确认", code="VERSION_CONFLICT", status_code=409)
+        latest = await formal_head(session, lock_version)
         builders = registered_sections()
         issues = [{"section": name, "id": "", "message": "快照构建器未登记"} for name in SECTION_OWNERS if name not in builders]
         snapshot = {name: await builder.build_section(session, None, []) for name, builder in builders.items()}
@@ -259,13 +259,15 @@ class VersioningService:
                 issues.append({"section": "eventTypes", "id": code, "message": getattr(error, "message", str(error))})
         if issues:
             raise AppError("正式发布校验未通过", code="FORMAL_RELEASE_BLOCKED", status_code=409, details={"issues": issues})
-        from app.modules.qa.eval.quality import check_release_quality
-
-        quality = await check_release_quality(session, snapshot=snapshot)
-        if quality.get("enabled") and not quality.get("passed"):
-            raise AppError("评测质量门槛未通过", code="FORMAL_RELEASE_QUALITY_BLOCKED", status_code=409, details=quality)
+        enforce_impact(await formal_impact(session, latest, snapshot))
+        quality = await check_release_quality(session, required=True)
+        enforce_quality(quality)
+        from app.modules.versioning import business_gate
+        business = await business_gate.status(session, user, {"headId": lock_version})
+        business_gate.enforce(business)
         release = await self._append(session, latest.ver if latest else None, snapshot, [],
-            {"changeOrders": 0, "snapshot": "complete"}, published_by=user.id, note=note,
+            {"changeOrders": 0, "snapshot": "complete", "qualityRunId": quality["runId"],
+             **({"businessBaselineRunId": business["runId"]} if business["enabled"] else {})}, published_by=user.id, note=note,
             now=None, latest=latest, scope="formal")
         return release.ver
 
@@ -278,10 +280,14 @@ class VersioningService:
         published_by: str,
         note: str,
         now: datetime | None = None,
+        scope: str = "formal",
+        sections: set[str] | None = None,
+        business_run: str | None = None,
     ) -> str:
         """唯一入口。发布与回滚都生成新版本（只追加，不改任何旧行），同事务、不 commit。
 
         - 普通发布（rollback_of=None）：依次调用各模块登记的 section builder 组装快照；
+          工作副本单目标保存（scope="working" 且传入 sections）仅重建受影响 section，其余沿用上一版快照；
         - 回滚（rollback_of=被回滚的版本号，必须是当前最新版）：**不调用** builder，
           快照原样复制它的上一版（restoredFrom），change_order_ids 是那张回滚变更单。
         """
@@ -293,7 +299,12 @@ class VersioningService:
         base_ver = latest.ver if latest else None
         cr_ids = list(change_order_ids)
         if rollback_of is None:
-            snapshot = await self.provider.build_snapshot(session, base_ver, cr_ids)
+            from app.modules.versioning.sections import SectionSnapshotProvider
+
+            if scope == "working" and sections is not None and isinstance(self.provider, SectionSnapshotProvider):
+                snapshot = await self.provider.build_snapshot(session, base_ver, cr_ids, sections=sections)
+            else:
+                snapshot = await self.provider.build_snapshot(session, base_ver, cr_ids)
             summary: dict = {"changeOrders": len(cr_ids)}
         else:
             # 前端规则：「只能回滚最近一次发布」
@@ -315,6 +326,8 @@ class VersioningService:
             target = latest.parent
             snapshot = dict(target.snapshot)
             summary = {"changeOrders": len(cr_ids), "rollbackOf": rollback_of, "restoredFrom": target.ver}
+        if business_run is not None:
+            summary["businessBaselineRunId"] = business_run
         release = await self._append(
             session,
             base_ver,
@@ -326,7 +339,7 @@ class VersioningService:
             now=now,
             latest=latest,
             rollback=rollback_of is not None,
-            scope="formal",
+            scope=scope,
         )
         if rollback_of is not None:
             # 先写新版本行，再让各模块把定义表恢复成被恢复的那一版：钩子拿到这次回滚版本的 id
@@ -347,8 +360,10 @@ class VersioningService:
         now: datetime | None,
         latest: OntologyRelease | None,
         rollback: bool = False,
-        scope: str = "formal",
+        scope: str = "working",
     ) -> OntologyRelease:
+        if scope not in ("legacy", "working", "formal"):
+            raise ValueError(f"无效的发布范围: {scope}")
         now = now or clock.now()
         ver = next_ver(base_ver, now)
         publisher = await session.scalar(select(SysUser).where(SysUser.code == published_by))

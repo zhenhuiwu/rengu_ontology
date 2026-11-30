@@ -3,24 +3,38 @@
 import asyncio
 import hashlib
 import hmac
+import logging
+import os
 import secrets
+from collections import OrderedDict
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy import delete, select
+from sqlalchemy import case, delete, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import AppError, Unauthorized
-from app.db.session import SessionDep
-from app.modules.admin.models import AuthCredential, AuthSession, SysUser, UserStatus
+from app.db.session import SessionDep, get_sessionmaker
+from app.modules.admin.models import (
+    AuthCredential,
+    AuthLoginThrottle,
+    AuthSession,
+    SysUser,
+    UserStatus,
+)
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["登录"])
 COOKIE_NAME = "rengu_session"
 PASSWORD_ROUNDS = 600_000
+_FALLBACK_THROTTLE_MAX_BUCKETS = 4096
+_FALLBACK_THROTTLE: OrderedDict[str, tuple[datetime, int]] = OrderedDict()
 
 
 def security_now() -> datetime:
@@ -144,9 +158,101 @@ async def create_session(session: AsyncSession, user: SysUser, request: Request,
     response.headers["Cache-Control"] = "no-store"
 
 
-async def consume_login_attempt(request: Request) -> None:
-    """真实使用不限制登录次数。保留函数供登录入口调用。"""
-    return None
+def clear_login_throttle_fallback() -> None:
+    """Clear in-memory fallback throttle buckets (used by unit tests)."""
+    _FALLBACK_THROTTLE.clear()
+
+
+def _consume_fallback_throttle(
+    buckets: list[tuple[str, int]], now: datetime, cutoff: datetime
+) -> bool:
+    blocked = False
+    if len(_FALLBACK_THROTTLE) >= _FALLBACK_THROTTLE_MAX_BUCKETS:
+        stale = [k for k, (started, _) in _FALLBACK_THROTTLE.items() if started <= cutoff]
+        for k in stale:
+            _FALLBACK_THROTTLE.pop(k, None)
+        while len(_FALLBACK_THROTTLE) >= _FALLBACK_THROTTLE_MAX_BUCKETS:
+            _FALLBACK_THROTTLE.popitem(last=False)
+    for bucket_key, limit in buckets:
+        entry = _FALLBACK_THROTTLE.get(bucket_key)
+        if entry is None or entry[0] <= cutoff:
+            started, attempts = now, 1
+        else:
+            started, attempts = entry[0], entry[1] + 1
+            _FALLBACK_THROTTLE.move_to_end(bucket_key)
+        _FALLBACK_THROTTLE[bucket_key] = (started, attempts)
+        if attempts > limit:
+            blocked = True
+    return blocked
+
+
+async def consume_login_attempt(
+    request: Request, account: str | None = None, *, force: bool = False
+) -> None:
+    """Persist per-IP and per-account login/password attempts in an autonomous transaction.
+
+    Running in an isolated transaction ensures failed requests (401/422) that roll back
+    their main DB session cannot erase rate-limit increments.
+    """
+    settings = get_settings()
+    if not force:
+        if not getattr(settings, "login_rate_limit_enabled", True):
+            return None
+        if (
+            getattr(settings, "env", "dev") == "test"
+            and os.environ.get("RENGU_FORCE_LOGIN_RATE_LIMIT") != "1"
+        ):
+            return None
+
+    window_s = max(1, int(getattr(settings, "login_rate_limit_window_s", 900) or 900))
+    ip_max = max(1, int(getattr(settings, "login_rate_limit_ip_max", 20) or 20))
+    account_max = max(1, int(getattr(settings, "login_rate_limit_account_max", 10) or 10))
+    now = security_now()
+    cutoff = now - timedelta(seconds=window_s)
+    host = request.client.host if request.client and request.client.host else "unknown"
+
+    raw_buckets: list[tuple[str, int]] = [(token_hash("ip:" + host), ip_max)]
+    norm_account = (account or "").strip().lower()
+    if norm_account:
+        raw_buckets.append((token_hash("acct:" + norm_account), account_max))
+    # Sort buckets deterministically to prevent lock-order deadlocks on concurrent logins.
+    buckets = sorted(raw_buckets, key=lambda item: item[0])
+
+    blocked = False
+    try:
+        async with get_sessionmaker()() as limiter, limiter.begin():
+            await limiter.execute(delete(AuthLoginThrottle).where(AuthLoginThrottle.window_start < cutoff))
+            for bucket_key, limit in buckets:
+                stmt = pg_insert(AuthLoginThrottle).values(
+                    bucket=bucket_key, window_start=now, attempts=1
+                )
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=[AuthLoginThrottle.bucket],
+                    set_={
+                        "window_start": case(
+                            (AuthLoginThrottle.window_start <= cutoff, now),
+                            else_=AuthLoginThrottle.window_start,
+                        ),
+                        "attempts": case(
+                            (AuthLoginThrottle.window_start <= cutoff, 1),
+                            else_=AuthLoginThrottle.attempts + 1,
+                        ),
+                    },
+                ).returning(AuthLoginThrottle.attempts)
+                attempts = await limiter.scalar(stmt)
+                if attempts is not None and attempts > limit:
+                    blocked = True
+    except SQLAlchemyError:
+        logger.warning("auth_login_throttle unavailable; falling back to bounded in-memory throttle")
+        blocked = _consume_fallback_throttle(buckets, now, cutoff)
+
+    if blocked:
+        minutes = max(1, (window_s + 59) // 60)
+        raise AppError(
+            f"登录尝试过于频繁，请{minutes}分钟后重试",
+            code="LOGIN_RATE_LIMITED",
+            status_code=429,
+        )
 
 
 class LoginIn(BaseModel):
@@ -157,17 +263,33 @@ class LoginIn(BaseModel):
 @router.post("/login")
 async def login(body: LoginIn, request: Request, response: Response, session: SessionDep) -> dict:
     require_same_origin(request)
-    await consume_login_attempt(request)
-    user = await session.scalar(
-        select(SysUser).where(SysUser.account == body.username.strip()).with_for_update()
-    )
+    account = body.username.strip()
+    await consume_login_attempt(request, account=account)
+    # Unlocked lookup so CPU-intensive PBKDF2 never holds a FOR UPDATE row lock.
+    user = await session.scalar(select(SysUser).where(SysUser.account == account))
     credential = await session.get(AuthCredential, user.id) if user else None
+    password_hash = credential.password_hash if credential else _DUMMY_HASH
     valid = await asyncio.to_thread(
         verify_password,
         body.password.get_secret_value(),
-        credential.password_hash if credential else _DUMMY_HASH,
+        password_hash,
     )
     if not valid or user is None or user.status != UserStatus.active:
+        raise Unauthorized("账号或密码错误，或账号已停用")
+    # Re-verify user status and credential hash under a brief lock only after password succeeded.
+    user = await session.scalar(
+        select(SysUser)
+        .where(SysUser.id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    fresh_cred = await session.get(AuthCredential, user.id, populate_existing=True) if user else None
+    if (
+        user is None
+        or user.status != UserStatus.active
+        or fresh_cred is None
+        or not hmac.compare_digest(fresh_cred.password_hash, password_hash)
+    ):
         raise Unauthorized("账号或密码错误，或账号已停用")
     now = security_now()
     await session.execute(delete(AuthSession).where(AuthSession.expires_at <= now))
@@ -190,16 +312,13 @@ async def change_password(
 ) -> dict:
     require_same_origin(request)
     user = await session_user(session, request, allow_password_change=True)
-    await consume_login_attempt(request)
-    await session.execute(select(SysUser.id).where(SysUser.id == user.id).with_for_update())
-    # Recheck after obtaining the password-rotation lock; a competing rotation may revoke this session.
-    user = await session_user(session, request, allow_password_change=True)
+    await consume_login_attempt(request, account=user.account or user.code)
+    # Perform unlocked PBKDF2 verification and hashing before acquiring the short rotation lock.
     credential = await session.get(AuthCredential, user.id, populate_existing=True)
+    old_hash = credential.password_hash if credential else _DUMMY_HASH
     current = body.current_password.get_secret_value()
     new = body.new_password.get_secret_value()
-    valid = await asyncio.to_thread(
-        verify_password, current, credential.password_hash if credential else _DUMMY_HASH
-    )
+    valid = await asyncio.to_thread(verify_password, current, old_hash)
     if not valid or credential is None:
         raise Unauthorized("当前密码错误")
     if new == current:
@@ -208,7 +327,14 @@ async def change_password(
             code="VALIDATION_FAILED",
             status_code=422,
         )
-    credential.password_hash = await asyncio.to_thread(hash_password, new)
+    new_hash = await asyncio.to_thread(hash_password, new)
+    await session.execute(select(SysUser.id).where(SysUser.id == user.id).with_for_update())
+    # Recheck after obtaining the brief password-rotation lock; a competing rotation may have won.
+    user = await session_user(session, request, allow_password_change=True)
+    credential = await session.get(AuthCredential, user.id, populate_existing=True)
+    if credential is None or not hmac.compare_digest(credential.password_hash, old_hash):
+        raise Unauthorized("当前密码已变更，请重新登录")
+    credential.password_hash = new_hash
     credential.must_change_password = False
     await session.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     await create_session(session, user, request, response)

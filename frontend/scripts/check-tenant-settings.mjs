@@ -69,13 +69,17 @@ const app = vue.reactive({ tenant: 'hn', ontologyId: '23', workspaceEpoch: 1,
   user: { name: '已认证用户', role: '成员' } });
 const topScope = vue.effectScope();
 topScope.run(() => load('layouts/TopBar.vue', {
-  vue: quietVue, 'vue-router': { useRouter: () => ({ currentRoute: vue.ref({ name: 'settings' }) }) }, 'ant-design-vue': {},
+  vue: quietVue, 'vue-router': { useRouter: () => ({ currentRoute: vue.ref({ name: 'settings' }) }) }, 'ant-design-vue': {}, '@ant-design/icons-vue': {},
   '@/api/workspaces': { workspaceCatalog: async () => ({ items: [{ id: 23, name: '当前本体' }] }) }, '@/api/config': { anyReal: () => real },
   '@/api/notifications': { isNotificationsReal: () => false, notificationContextKey: () => 'settings' },
   '@/stores/app': { useAppStore: () => app }, '@/api/tenants': tenants, '@/nav': {},
   '@/stores/auth': { useAuthStore: () => ({ user: { code: 'SETTINGS-DB-USER' } }) },
   '@/stores/preview': { usePreviewStore: () => ({ canPage: () => false }) },
   '@/composables/useAreaSwitch': { useAreaSwitch: () => ({ areaKey: vue.ref('admin'), areaOptions: vue.ref([]) }) },
+  '@/composables/useDrawer': { useDrawer: () => ({ open() {} }) },
+  '@/pages/objects/objMeta': { listTypes: async () => [] },
+  '@/api/qaObjects': { exploreSearch: async () => ({ items: [], total: 0 }) },
+  '@/api/qa': { qaReal: () => false },
   '@/api/governance': { myGovernanceAccess: async () => ({ purposes: [], configured: false }) },
   '@/theme': { chrome: vue.ref('light'), applyChrome() {} },
   '@/api/admin': { adminApiOn: () => real }, '@/api/profile': profileApi, '@/api/http': http,

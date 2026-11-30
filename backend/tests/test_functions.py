@@ -56,19 +56,15 @@ async def test_functions_cr_publish_test_edit_rollback_and_discard(functions, cl
     assert (await client.get(f"{B}/functions")).json()["items"] == []
     created = await create(client)
     code, cr_id = created["id"], created["crId"]
-    assert await session.scalar(select(func.count()).select_from(Function)) == 0
-    draft = (await client.get(f"{B}/functions/{code}")).json()
-    assert draft["status"] == "草稿" and draft["pending"]["cr"] == cr_id
-    assert draft["inputs"] == [
+    assert created["status"] == "已发布" and cr_id
+    assert await session.scalar(select(func.count()).select_from(Function)) == 1
+    assert await session.scalar(select(func.count()).select_from(FnVersion)) == 1
+    current = (await client.get(f"{B}/functions/{code}")).json()
+    assert current["status"] == "已发布" and current["version"] == "v1.0.0" and "pending" not in current
+    assert current["inputs"] == [
         {"name": "price", "type": "float", "desc": ""},
         {"name": "qty", "type": "int", "desc": ""},
     ]
-    response = await publish(client, session, cr_id)
-    assert response.status_code == 201, response.text
-    assert response.json()["skipped"] == []
-    current = (await client.get(f"{B}/functions/{code}")).json()
-    assert current["status"] == "已发布" and current["version"] == "v1.0.0" and "pending" not in current
-    assert await session.scalar(select(func.count()).select_from(FnVersion)) == 1
     result = await client.post(f"{B}/functions/{code}:test", json={"input": {"price": 3.5, "qty": 4}})
     assert result.status_code == 200 and result.json()["output"] == 14
     assert result.json()["ms"] >= 0
@@ -86,23 +82,16 @@ async def test_functions_cr_publish_test_edit_rollback_and_discard(functions, cl
     }
     saved = await client.put(f"{B}/functions/{code}", json=update)
     assert saved.status_code == 200, saved.text
-    assert (await client.get(f"{B}/functions/{code}")).json()["version"] == "v1.0.0"
-    assert (await publish(client, session, saved.json()["crId"])).status_code == 201
     current = (await client.get(f"{B}/functions/{code}")).json()
     assert current["version"] == "v1.0.1"
     rollback = await client.post(
         f"{B}/functions/{code}:rollback", json={"toVersion": "v1.0.0", "lockVersion": current["lockVersion"]}
     )
     assert rollback.status_code == 200, rollback.text
-    assert (await publish(client, session, rollback.json()["crId"])).status_code == 201
     current = (await client.get(f"{B}/functions/{code}")).json()
     assert current["version"] == "v1.0.2" and current["code"] == SOURCE
     history = (await client.get(f"{B}/functions/{code}/versions")).json()["items"]
     assert [v["status"] for v in history] == ["当前", "历史", "历史"]
-    fresh = await create(client, name="discard_me", code="def discard_me():\n    return 1")
-    response = await client.delete(f"{B}/change-requests/{fresh['crId']}/targets/function/{fresh['id']}")
-    assert response.status_code == 204
-    assert (await client.get(f"{B}/functions/{fresh['id']}")).status_code == 404
 
 
 async def test_functions_readonly_permissions_validation_and_stale(functions, client):
@@ -141,24 +130,40 @@ async def test_functions_readonly_permissions_validation_and_stale(functions, cl
         json={
             "title": "修改",
             "code": SOURCE,
-            "lockVersion": 1,
-            "crId": response["crId"],
-            "crLockVersion": response["crLockVersion"] - 1,
+            "lockVersion": 999,
         },
     )
     assert saved.status_code == 409 and saved.json()["code"] == "VERSION_CONFLICT"
-    assert await functions.scalar(select(func.count()).select_from(Function)) == 0
+    assert await functions.scalar(select(func.count()).select_from(Function)) == 1
 
 
 async def test_functions_bad_cr_publication_is_atomic(functions, client):
-    draft = await create(client)
-    from app.modules.static.models import CrItem
-
-    item = await functions.scalar(
-        select(CrItem).where(CrItem.target_id == draft["id"], CrItem.item_key == "title")
+    cr_resp = await client.post(
+        f"{B}/change-requests",
+        json={"title": "坏函数变更", "target": {"kind": "function", "id": "FN-BAD", "isNew": True, "name": "坏函数"}},
     )
-    item.after = "\n"  # bypass typed route through an otherwise valid CR JSON field
-    cr = await functions.scalar(select(ChangeRequest).where(ChangeRequest.code == draft["crId"]))
+    assert cr_resp.status_code == 201, cr_resp.text
+    cr_id = cr_resp.json()["id"]
+    put_resp = await client.put(
+        f"{B}/change-requests/{cr_id}/items",
+        json={
+            "target": {"kind": "function", "id": "FN-BAD", "isNew": True, "name": "坏函数"},
+            "section": "def",
+            "rows": [
+                {"key": "name", "op": "add", "after": "bad_fn"},
+                {"key": "title", "op": "add", "after": "\n"},
+                {"key": "desc", "op": "add", "after": ""},
+                {"key": "timeoutS", "op": "add", "after": 5},
+                {"key": "code", "op": "add", "after": "def bad_fn():\n    return 1"},
+                {"key": "inputs", "op": "add", "after": []},
+                {"key": "output", "op": "add", "after": {"type": "int", "desc": ""}},
+                {"key": "sampleIn", "op": "add", "after": {}},
+                {"key": "sampleOut", "op": "add", "after": None},
+            ],
+        },
+    )
+    assert put_resp.status_code == 200, put_resp.text
+    cr = await functions.scalar(select(ChangeRequest).where(ChangeRequest.code == cr_id))
     cr.status = CRStatus.approved
     await functions.flush()
     result = await client.post(f"{B}/releases", json={})
@@ -182,8 +187,8 @@ def test_function_runtime_real_result_and_limits():
         ("import os\ndef calc():\n    return 1", {}, "FUNCTION_UNSUPPORTED"),
         ("def calc():\n    return __import__('os')", {}, "FUNCTION_UNSUPPORTED"),
         ("def calc(x):\n    return x.__class__", {"x": 1}, "FUNCTION_UNSUPPORTED"),
-        ("def calc():\n    while True:\n        pass", {}, "FUNCTION_UNSUPPORTED"),
-        ("def calc():\n    return 2 ** 999999", {}, "FUNCTION_UNSUPPORTED"),
+        ("def calc():\n    while True:\n        pass", {}, "FUNCTION_LIMIT"),
+        ("def calc():\n    return 2 ** 999999", {}, "FUNCTION_LIMIT"),
         ("def calc(x):\n    return x * x", {"x": 2**255}, "FUNCTION_LIMIT"),
         ("def calc():\n    return 1 / 0", {}, "FUNCTION_INPUT_INVALID"),
         ("def calc(x):\n    return x", {"x": "\x00"}, "VALIDATION_FAILED"),
@@ -261,5 +266,38 @@ async def test_function_draft_codes_use_transaction_lock_and_rollback(engine):
     async with AsyncSession(engine) as cleanup:
         await set_ontology_scope(cleanup, 1)
         await cleanup.execute(delete(ChangeRequest).where(ChangeRequest.created_by == actor.id))
-        await cleanup.execute(delete(SysUser).where(SysUser.code == actor.id))
         await cleanup.commit()
+    async with engine.begin() as root:
+        actor_db_id = await root.scalar(select(SysUser.id).where(SysUser.code == actor.id))
+        if actor_db_id is not None:
+            fn_ids = list(await root.scalars(select(Function.id).where(Function.owner_id == actor_db_id)))
+            if fn_ids:
+                from app.modules.functions.models import FnParam
+
+                await root.execute(text("ALTER TABLE fn_version DISABLE TRIGGER trg_fn_version_append_only"))
+                try:
+                    await root.execute(delete(FnVersion).where(FnVersion.function_id.in_(fn_ids)))
+                finally:
+                    await root.execute(text("ALTER TABLE fn_version ENABLE TRIGGER trg_fn_version_append_only"))
+                await root.execute(delete(FnParam).where(FnParam.function_id.in_(fn_ids)))
+                await root.execute(delete(Function).where(Function.id.in_(fn_ids)))
+            from app.common.outbox import OutboxEvent
+            from app.modules.versioning.models import OntologyRelease
+
+            vers = list(
+                await root.scalars(
+                    select(OntologyRelease.ver).where(OntologyRelease.published_by_id == actor_db_id)
+                )
+            )
+            if vers:
+                await root.execute(
+                    delete(OutboxEvent).where(
+                        OutboxEvent.event_id.in_([f"ontology_release:{v}:release.published" for v in vers])
+                    )
+                )
+            await root.execute(text("ALTER TABLE ontology_release DISABLE TRIGGER trg_ontology_release_append_only"))
+            try:
+                await root.execute(delete(OntologyRelease).where(OntologyRelease.published_by_id == actor_db_id))
+            finally:
+                await root.execute(text("ALTER TABLE ontology_release ENABLE TRIGGER trg_ontology_release_append_only"))
+            await root.execute(delete(SysUser).where(SysUser.id == actor_db_id))

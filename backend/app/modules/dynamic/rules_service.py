@@ -903,6 +903,8 @@ class RuleService:
             await validate_definition(self.session, self.user, {**cur, **patch})
         from app.modules.automation.rule_binding import validate_binding
         await validate_binding(self.session, self.user, {**cur, **patch})
+        from app.modules.qa.rule_goal_binding import validate_rule_goal_binding
+        await validate_rule_goal_binding(self.session, self.user, {**cur, **patch})
         from app.modules.dynamic.rule_notifications import validate_rule_notification
         await validate_rule_notification(self.session, {**cur, **patch})
         d.patch = patch

@@ -18,10 +18,11 @@ from app.db.dialects import get_adapter
 from app.db.session import get_sessionmaker
 from app.modules.admin.api_keys import security_now as now
 from app.modules.admin.models import SysUser
+from app.modules.qa import goal_read_window as quota
 from app.modules.qa.safe_values import safe_values
 from app.modules.qa.task_models import QaTask, QaTaskStep
 
-# 真实使用不按次数截停任务。这些常量只留给仍比较次数的旧判断。
+# 这些常量供旧任务判断使用。通用目标读取额度由运行配置决定。
 READ_LIMIT = 10**9
 GOAL_READ_LIMIT = 10**9
 MODEL_LIMIT = 10**9
@@ -40,13 +41,15 @@ def contains_credentials(value):
 
 
 def read_limit(row):
-    if (getattr(row,"context",None) or {}).get("goalRuntime"):
-        return 512
+    if (getattr(row, "context", None) or {}).get("goalRuntime"):
+        return quota.limit_for("read")
     return GOAL_READ_LIMIT if row.task_type == "goal-agent-v1" else READ_LIMIT
 
 
 def operation_limit(row, kind):
-    return {"read": READ_LIMIT, "model": MODEL_LIMIT, "tool": TOOL_LIMIT}[kind]
+    if (getattr(row, "context", None) or {}).get("goalRuntime"):
+        return quota.limit_for(kind)
+    return read_limit(row) if kind == "read" else {"model": MODEL_LIMIT, "tool": TOOL_LIMIT}[kind]
 
 
 def duration_minutes(row):
@@ -139,6 +142,7 @@ async def public(session, user, row):
         except AppError as error:
             unavailable = error.message
     is_runtime = bool(row.context.get("goalRuntime"))
+    budget = task_budget(row, is_runtime)
     if is_runtime:
         rows = list(reversed(list(await session.scalars(select(QaTaskStep).where(QaTaskStep.task_id == row.id)
             .order_by(QaTaskStep.id.desc()).limit(31)))))
@@ -223,7 +227,8 @@ async def public(session, user, row):
             "goalRevision": row.goal_revision,
             "qualityGoal": context.get("qualityGoal") if not unavailable else None,
             "officeGoal": context.get("officeGoal") if not unavailable else None,
-            "goalRuntime": context.get("goalRuntime") if not unavailable else None,
+            "goalRuntime": ({key: value for key, value in context["goalRuntime"].items()
+                             if key != "approvedCollectionMembers"} if is_runtime and not unavailable else None),
             "olderStepsCursor": older_cursor,
             "nextWakeAt": row.next_wake_at.isoformat() if getattr(row,"next_wake_at",None) else None,
             "acceptance": context.get("acceptance") if not unavailable else None,
@@ -295,25 +300,34 @@ async def public(session, user, row):
             "conclusion": result
             if (row.state == "completed" or row.task_type == "goal-agent-v1") and not unavailable
             else None,
-            "budget": {
-                "limit": read_limit(row),
-                "used": row.reads_used,
-                "remaining": read_limit(row) - row.reads_used,
-                "expiresAt": _fmt_dt_seconds(row.expires_at) if row.expires_at else None,
-                "durationMinutes": duration_minutes(row),
-                "modelLimit": operation_limit(row,"model"),
-                "modelUsed": row.model_calls_used,
-                "modelRemaining": operation_limit(row,"model") - row.model_calls_used,
-                "toolLimit": operation_limit(row,"tool"),
-                "toolUsed": row.tool_calls_used,
-                "toolRemaining": operation_limit(row,"tool") - row.tool_calls_used,
-            },
+            "budget": budget,
             "error": {"code": row.error_code, "message": row.error_message} if row.error_code else None,
             "evidenceUnavailable": unavailable,
             "createdAt": _fmt_dt_seconds(row.created_at),
             "updatedAt": _fmt_dt_seconds(row.updated_at),
         }
     )
+
+
+def task_budget(row, is_runtime):
+    stamp = now()
+    used = {"read": row.reads_used, "model": row.model_calls_used, "tool": row.tool_calls_used}
+    limits = {kind: operation_limit(row, kind) for kind in used}
+    window = {kind: quota.usage(row, stamp, kind=kind) for kind in used} if is_runtime else {}
+    counts = {kind: window[kind].used if is_runtime else total for kind, total in used.items()}
+    result = {"limit": limits["read"], "used": counts["read"], "remaining": max(0, limits["read"] - counts["read"]),
+              "expiresAt": _fmt_dt_seconds(row.expires_at) if row.expires_at else None,
+              "durationMinutes": duration_minutes(row)}
+    for kind in ("model", "tool"):
+        result.update({f"{kind}Limit": limits[kind], f"{kind}Used": counts[kind],
+                       f"{kind}Remaining": max(0, limits[kind] - counts[kind])})
+    if is_runtime:
+        retry = row.context["goalRuntime"].get("rateWait") or {}
+        result.update(windowSeconds=quota.WINDOW_SECONDS, totalReads=used["read"],
+                      modelTotal=used["model"], toolTotal=used["tool"],
+                      throttleKind=retry.get("kind"), nextAvailableAt=retry.get("retryAt") or
+                      (window["read"].retry_at.isoformat() if window["read"].retry_at else None))
+    return result
 
 
 async def create(
@@ -603,7 +617,31 @@ async def claim(code, ontology_id, *, read_only=False):
                     return None
             if row.state == "waiting_action" and row.next_wake_at and row.next_wake_at <= now():
                 from app.modules.qa.goal_runtime import restore_deadline
-                restore_deadline(row,row.context["goalRuntime"])
+
+                if config.get("rateWait"):
+                    context = deepcopy(row.context)
+                    config = context["goalRuntime"]
+                    waiting = config["rateWait"]
+                    stamp = now()
+                    deadline = datetime.fromisoformat(config["deadline"])
+                    if stamp < deadline:
+                        try:
+                            quota.check(row, stamp, kind=waiting["kind"], needed=waiting.get("needed", 1))
+                        except quota.GoalWindowFull as error:
+                            row.next_wake_at = min(error.retry_at, deadline)
+                            waiting["retryAt"] = error.retry_at.isoformat()
+                            row.context = context
+                            return None
+                        except AppError as error:
+                            config["phase"] = waiting["phase"]
+                            config.pop("rateWait")
+                            row.context = context
+                            await stop(session, row, "blocked", error.code, error.message)
+                            return None
+                    config["phase"] = waiting["phase"]
+                    config.pop("rateWait")
+                    row.context = context
+                restore_deadline(row, config)
                 row.state = "queued"
         if row is None or row.state not in ("queued", "running"):
             return None
@@ -655,7 +693,7 @@ async def claim(code, ontology_id, *, read_only=False):
             row.state = "completed"
             clear_lease(row)
             return None
-        if row.task_type == "goal-agent-v1":
+        if row.task_type == "goal-agent-v1" and not (row.context or {}).get("goalRuntime"):
             used, maximum = (
                 (row.model_calls_used, operation_limit(row,"model"))
                 if step.operation in ("plan", "quality_report", "office_plan", "goal_plan")
@@ -673,6 +711,9 @@ async def claim(code, ontology_id, *, read_only=False):
         stamp = now()
         if row.started_at is None:
             row.started_at, row.expires_at = stamp, stamp + timedelta(minutes=duration_minutes(row))
+        if runtime := (row.context or {}).get("goalRuntime"):
+            deadline = datetime.fromisoformat(runtime["deadline"])
+            row.expires_at = min(row.expires_at, deadline) if row.expires_at else deadline
         row.state, row.lease_token, row.lease_until = "running", uuid4().hex, stamp + LEASE
         row.error_code, row.error_message = None, None
         step.state, step.attempts, step.started_at = "running", step.attempts + 1, stamp
@@ -695,6 +736,7 @@ async def claim(code, ontology_id, *, read_only=False):
             "qualityGoal": bool((row.context or {}).get("qualityGoal")),
             "officeGoal": bool((row.context or {}).get("officeGoal")),
             "goalRuntime": bool((row.context or {}).get("goalRuntime")),
+            "thinkingEnabled": (row.context or {}).get("thinkingEnabled"),
             "durationMinutes": duration_minutes(row),
             "operation": step.operation or step.kind,
             "params": step.params,
@@ -737,16 +779,16 @@ async def reserve_read(code, ontology_id, token):
 
 
 async def reserve_operation(code, ontology_id, token, kind):
-    field, maximum = {
-        "read": ("reads_used", READ_LIMIT),
-        "model": ("model_calls_used", MODEL_LIMIT),
-        "tool": ("tool_calls_used", TOOL_LIMIT),
+    field = {
+        "read": "reads_used",
+        "model": "model_calls_used",
+        "tool": "tool_calls_used",
     }[kind]
     async with sessions(ontology_id, worker=True) as session:
         row = await session.scalar(select(QaTask).where(QaTask.code == code).with_for_update())
         if not leased(row, token):
             raise Conflict("原任务领取已失效，停止读取", code="QA_TASK_LEASE_LOST")
-        maximum = operation_limit(row,kind)
+        windowed = bool((row.context or {}).get("goalRuntime"))
         if row.task_type == "goal-agent-v1":
             try:
                 user = await actor(session, row)
@@ -756,13 +798,37 @@ async def reserve_operation(code, ontology_id, token, kind):
                 await session.commit()
                 raise
         message = budget_error(row)
-        if getattr(row, field) >= maximum:
-            message = f"任务累计{maximum}次{kind}派发预算已用尽；恢复不会重置预算"
+        maximum = operation_limit(row, kind)
+        if not windowed and getattr(row, field) >= maximum:
+            message = (f"任务已用完 {maximum} 次读取额度，原进度和回执已保留" if kind == "read" else
+                       f"任务累计{maximum}次{kind}派发预算已用尽；恢复不会重置预算")
         if message:
             await stop(session, row, "budget_exhausted", "QA_TASK_BUDGET_EXHAUSTED", message)
             await session.commit()
             raise Conflict(message, code="QA_TASK_BUDGET_EXHAUSTED")
-        setattr(row, field, getattr(row, field) + 1)
+        if windowed:
+            quota.reserve(row, now(), kind=kind)
+        else:
+            setattr(row, field, getattr(row, field) + 1)
+
+
+def defer_goal_operation(row, step, error):
+    from app.modules.qa.goal_runtime import wait
+
+    context = deepcopy(row.context)
+    config = context["goalRuntime"]
+    previous_phase = (config.get("rateWait") or {}).get("phase", config.get("phase", "planning"))
+    config["rateWait"] = {"phase": previous_phase, "kind": error.kind, "needed": error.needed,
+                          "retryAt": error.retry_at.isoformat()}
+    wake = min(error.retry_at, datetime.fromisoformat(config["deadline"]))
+    wait(row, config, "read_rate_limited", seconds=max(0, (wake - now()).total_seconds()))
+    row.next_wake_at = wake
+    row.context = context
+    row.error_code, row.error_message = None, None
+    step.state, step.error_code, step.error_message = "pending", None, None
+    step.attempts = max(0, step.attempts - 1)
+    step.finished_at = None
+    clear_lease(row)
 
 
 async def finish(code, ontology_id, work, result=None, error=None):
@@ -784,6 +850,10 @@ async def finish(code, ontology_id, work, result=None, error=None):
         step = await session.scalar(
             select(QaTaskStep).where(QaTaskStep.task_id == row.id, QaTaskStep.kind == work["step"])
         )
+        if isinstance(error, quota.GoalWindowFull) and (row.context or {}).get("goalRuntime"):
+            defer_goal_operation(row, step, error)
+            await session.flush()
+            return True
         if error is None:
             try:
                 user = await actor(session, row)

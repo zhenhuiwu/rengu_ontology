@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { currentApiContext } from '@/api/http';
 import * as api from '@/api/conditions';
 import AppPagination from '@/components/AppPagination.vue';
 import Disclosure from '@/components/Disclosure.vue';
 import StatusDot, { type StatusTone } from '@/components/StatusDot.vue';
 import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
+import { usePolling } from '@/composables/usePolling';
 import { formatDateTime } from '@/utils/dateTime';
 
 const props = defineProps<{ conditionId?: string; disabled: boolean }>();
@@ -20,7 +21,7 @@ const states: Record<string, string> = { current: '有效', pending: '等待重�
 const stateTone = (state: string): StatusTone => (state === 'current' ? 'normal' : ['pending', 'withdrawn'].includes(state) ? 'draft' : 'warning');
 const scope = () => JSON.stringify([currentApiContext(), props.conditionId]);
 const after = computed(() => cursors.value[cursors.value.length - 1]);
-let sequence = 0, alive = true, timer: ReturnType<typeof setInterval> | undefined;
+let sequence = 0, alive = true;
 async function load() {
   const request = ++sequence, key = scope();
   loading.value = true;
@@ -51,8 +52,17 @@ async function toggle() {
 function previous() { if (cursors.value.length > 1) { cursors.value.pop(); void load(); } }
 function following() { if (next.value !== null) { cursors.value.push(next.value); void load(); } }
 watch([scope, size], () => { sequence++; cursors.value = [0]; rows.value = []; detail.value = undefined; void load(); }, { immediate: true });
-onMounted(() => { timer = setInterval(() => { if (!loading.value && !saving.value && status.value?.enabled) void load(); }, 10000); });
-onBeforeUnmount(() => { alive = false; sequence++; clearInterval(timer); });
+usePolling(
+  async () => {
+    if (!loading.value && !saving.value) await load();
+  },
+  {
+    intervalMs: 10_000,
+    enabled: () => Boolean(status.value?.enabled),
+    resetKey: () => `${scope()}:${after.value}:${size.value}`,
+  },
+);
+onBeforeUnmount(() => { alive = false; sequence++; });
 </script>
 
 <template>

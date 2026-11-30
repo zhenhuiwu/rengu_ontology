@@ -266,6 +266,14 @@ async def create_alerts(session, user, rule, run, matches, *, goal_origin=None):
             if goal_origin and receipt.get("automationRunId"):
                 counts.setdefault("resources",[]).append({"kind":"automation","id":receipt["automationRunId"]})
             counts["flows"] = counts.get("flows", 0) + 1
+        if ((rule.trigger or {}).get("aiGoal") or {}).get("enabled"):
+            from app.modules.qa.rule_goal_binding import start_goal_from_rule
+            context = SimpleNamespace(obj_kind=rule.obj_kind, object_id=item["objId"],
+                                      obj_label=item["objLabel"], payload={})
+            receipt = await start_goal_from_rule(session, user, rule, context, alert, item["value"],
+                origin={"kind": "schedule", "scheduleRunId": run.id, **({"goalRuntime":goal_origin} if goal_origin else {})})
+            if receipt.get("goalTaskId"):
+                counts["goals"] = counts.get("goals", 0) + 1
     return counts
 
 

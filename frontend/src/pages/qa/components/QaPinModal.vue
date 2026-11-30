@@ -96,7 +96,6 @@ async function submit() {
       </a-select>
       <a-input v-else v-model:value="newName" :disabled="busy" placeholder="页面名称" class="qa-pin-ctl" />
     </div>
-    <div class="qa-pin-row"><span class="qa-pin-label" /><span class="t-12 c-3">固定后保存当前问答结果及依据；自动重算尚未接入。</span></div>
   </a-modal>
 </template>
 

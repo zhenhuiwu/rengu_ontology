@@ -63,6 +63,12 @@ async def load_guard_cache(session, oid, names):
 
         async with get_qa_readonly_engine().connect() as conn, conn.begin():
             await scope_readonly_conn(conn, oid)
+            ro_user = await conn.scalar(text("SELECT current_user"))
+            visible_rows = (await conn.execute(text("""
+                SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname='public' AND c.relname = ANY(:names)
+            """), {"names": names})).scalars().all()
+            visible_set = set(visible_rows)
             grants = (await conn.execute(text("""
                 SELECT c.relname, a.attname
                 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -75,6 +81,20 @@ async def load_guard_cache(session, oid, names):
             cache["grants"][name] = set()
         for name, column in grants:
             cache["grants"].setdefault(name, set()).add(column)
+        uncommitted_managed = [
+            name for name in (set(cache["status"]) - visible_set) if name.startswith(f"ont_m_{oid}_")
+        ]
+        if uncommitted_managed and ro_user:
+            local_grants = (await session.execute(text("""
+                SELECT c.relname, a.attname
+                FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                JOIN pg_attribute a ON a.attrelid=c.oid
+                WHERE n.nspname='public' AND c.relname = ANY(:names)
+                  AND a.attnum>0 AND NOT a.attisdropped
+                  AND has_column_privilege(:ro, c.oid, a.attname, 'SELECT')
+            """), {"names": uncommitted_managed, "ro": ro_user})).all()
+            for name, column in local_grants:
+                cache["grants"].setdefault(name, set()).add(column)
         cache["grants_loaded"] = True
     except Exception:
         cache["grants_loaded"] = False
@@ -85,7 +105,7 @@ async def inspect_table(session, name, *, inspector=None, guards=None):
     import app.db.models  # noqa: F401
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", name) or name in Base.metadata.tables:
         raise invalid("只能绑定非平台的 public 业务表")
-    if guards is None:
+    if guards is None or "status" not in guards:
         status = (await session.execute(text("""
             SELECT c.relrowsecurity, c.relforcerowsecurity, c.relkind,
                    has_table_privilege(current_user, c.oid, 'SELECT'),
@@ -130,7 +150,13 @@ async def validate_binding(session, obj, name, reads, writes, *, sources=None, d
         source = matches[0] if len(matches) == 1 else None
     if database is None:
         database = await session.scalar(text("SELECT current_database()"))
-    if not source or source.type != DsType.postgresql or source.database != database:
+    is_managed_internal = (
+        source is not None
+        and bool(getattr(source, "internal", False))
+        and (source.host or "").strip().lower() == "platform-managed"
+        and source.code == f"DS-MANAGED-{obj.ontology_id}"
+    )
+    if not source or source.type != DsType.postgresql or (not is_managed_internal and source.database != database):
         raise invalid("仅支持与本应用同库的 PostgreSQL 数据源")
     try:
         settings = get_settings()
@@ -140,7 +166,7 @@ async def validate_binding(session, obj, name, reads, writes, *, sources=None, d
         norm_host = lambda h: "127.0.0.1" if (h or "").strip().lower() in ("localhost", "127.0.0.1", "::1") else (h or "").strip().lower()
         if (norm_host(main.host), main.port or 5432, main.database) != (norm_host(readonly.host), readonly.port or 5432, readonly.database):
             raise ValueError()
-        if (norm_host(source.host), source.port or 5432, source.database) != (norm_host(main.host), main.port or 5432, main.database):
+        if not is_managed_internal and (norm_host(source.host), source.port or 5432, source.database) != (norm_host(main.host), main.port or 5432, main.database):
             raise ValueError()
     except Exception:
         raise invalid("问数只读连接必须指向应用本库") from None
@@ -209,7 +235,7 @@ async def validate_supplementary(session, obj, main, reads, spec, *, inspector=N
     # Hold PostgreSQL ACCESS SHARE locks through validation and the caller's read transaction.
     await session.execute(select(main.c[main_key]).limit(0))
     await session.execute(select(table.c[join_key]).limit(0))
-    if guards is None:
+    if guards is None or "indexes" not in guards:
         indexes = (await session.execute(text("""
             SELECT array_agg(a.attname ORDER BY k.ord)
             FROM pg_index i JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace
@@ -257,14 +283,20 @@ async def validate_supplementary(session, obj, main, reads, spec, *, inspector=N
     return table
 
 
-async def load_bindings(session, oid):
+async def load_bindings(session, oid, *, include_supplementary=True):
     from app.common.sql_guard import GovernedTable, InheritVia
     from sqlalchemy.orm import undefer
-    has_extra = await session.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('public.governed_binding') AND attname='supplementary' AND NOT attisdropped)"))
-    stmt = select(GovernedBinding).where(GovernedBinding.ontology_id == oid)
-    if has_extra:
-        stmt = stmt.options(undefer(GovernedBinding.supplementary))
-    rows = list(await session.scalars(stmt.execution_options(populate_existing=True)))
+    has_extra = include_supplementary and await session.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('public.governed_binding') AND attname='supplementary' AND NOT attisdropped)"))
+    if include_supplementary:
+        stmt = select(GovernedBinding).where(GovernedBinding.ontology_id == oid)
+        if has_extra:
+            stmt = stmt.options(undefer(GovernedBinding.supplementary))
+        rows = list(await session.scalars(stmt.execution_options(populate_existing=True)))
+    else:
+        # Discover physical sources without expiring supplementary JSON already loaded by configuration callers.
+        stmt = select(GovernedBinding.object_code, GovernedBinding.table_name,
+                      GovernedBinding.read_columns, GovernedBinding.write_columns).where(GovernedBinding.ontology_id == oid)
+        rows = list(await session.execute(stmt))
     objects = {obj.code: obj for obj in await session.scalars(
         select(ObjectType).where(ObjectType.ontology_id == oid,
                                  ObjectType.code.in_([row.object_code for row in rows])).execution_options(populate_existing=True)
@@ -293,17 +325,10 @@ async def load_bindings(session, oid):
     blocked = set()
     extras = {}
     invalid_extras = set()
-    session.info["object_compositions"] = {}
-    session.info["composition_templates"] = {}
-    session.info["composition_source_scopes"] = {}
-    session.info["composition_versions"] = {}
     for row in rows:
         blocked.add(row.object_code)
-        spec = row.supplementary if has_extra else None
         obj = objects.get(row.object_code)
         if not obj:
-            if spec:
-                invalid_extras.add(row.object_code)
             continue
         try:
             table = await validate_binding(
@@ -315,21 +340,49 @@ async def load_bindings(session, oid):
             if row.write_columns:
                 allowed |= {'lock_version', 'updated_at'}
             table = await conn.run_sync(lambda sync: Table(row.table_name, MetaData(), autoload_with=inspector, include_columns=allowed, resolve_fks=False))
-            main = GovernedTable(table, row.object_code, {key: table.c[key] for key in row.read_columns}, ontology_id=oid, write_columns=frozenset(row.write_columns), projection=frozenset(row.read_columns))
-            child = None
-            from app.modules.data.object_composition import composition, compose_binding, validate_composition
+            result[row.table_name] = GovernedTable(
+                table, row.object_code, {key: table.c[key] for key in row.read_columns},
+                field_of_prop={p.display_name: p.backing_column or p.source_column
+                               for p in obj.properties if (p.backing_column or p.source_column) in row.read_columns},
+                ontology_id=oid, write_columns=frozenset(row.write_columns), projection=frozenset(row.read_columns),
+            )
+        except (AppError, ValueError, TypeError):
+            continue
+    if not include_supplementary:
+        return result, blocked
+
+    from dataclasses import replace
+    from app.modules.data.object_composition import composition, compose_binding, validate_composition
+
+    local_sources = {g.object_type: g for g in result.values()}
+    session.info["composition_local_sources"] = local_sources
+    session.info["object_compositions"] = {}
+    session.info["composition_templates"] = {}
+    session.info["composition_source_scopes"] = {}
+    session.info["composition_versions"] = {}
+    for row in rows:
+        spec = row.supplementary if has_extra else None
+        if not spec:
+            continue
+        obj = objects.get(row.object_code)
+        main = result.pop(row.table_name, None)
+        if obj is None or main is None:
+            invalid_extras.add(row.object_code)
+            continue
+        table, child = main.table, None
+        try:
             if composition(spec):
                 tables = await validate_composition(
                     session, obj, table, row.read_columns, row.write_columns, spec, inspector=inspector, guards=guards,
+                    local_sources=local_sources,
                 )
                 if any(not source.get("objectType") and (extra.name in main_tables or extra.name in result)
                        for source, extra in zip(spec["sources"], tables)):
                     raise invalid("补充表已绑定其他对象")
-                from dataclasses import replace
                 main = replace(compose_binding(obj, table, row.read_columns, spec, tables), write_columns=frozenset(row.write_columns))
                 session.info.setdefault("object_compositions", {})[row.object_code] = spec
                 session.info["composition_templates"][row.object_code] = (obj, table, row.read_columns, row.write_columns, spec, tables)
-            elif spec:
+            else:
                 extra = await validate_supplementary(
                     session, obj, table, row.read_columns, spec, inspector=inspector, guards=guards,
                 )
@@ -343,9 +396,7 @@ async def load_bindings(session, oid):
             if child is not None:
                 result[child.name] = child
         except (AppError, ValueError, TypeError):
-            if spec:
-                invalid_extras.add(row.object_code)
-            continue
+            invalid_extras.add(row.object_code)
     session.info["supplementary_bindings"] = extras
     session.info["supplementary_invalid"] = invalid_extras
     return result, blocked

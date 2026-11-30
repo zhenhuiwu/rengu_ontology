@@ -8,7 +8,7 @@ export interface RelationMetricPlan {
   schema: 1;
   root: { alias: string; objectType: string };
   joins: { alias: string; parent: string; relation: string; direction: 'forward' | 'reverse'; kind: 'inner' | 'left' }[];
-  measures: { id: string; aggregation: 'sum' | 'count' | 'avg' | 'min' | 'max' | 'count_distinct'; expression?: string | null; grain: string[]; allocation: 'exclusive' | 'per_group' }[];
+  measures: { id: string; aggregation: 'sum' | 'count' | 'avg' | 'min' | 'max' | 'count_distinct'; expression?: string | null; filter?: string | null; grain: string[]; allocation: 'exclusive' | 'per_group' }[];
   dimensions: { id: string; label: string; field: string }[];
 }
 export interface DefinitionProperty { api: string; name: string; type: string; group: string; source: string; desc: string; pk?: boolean; title?: boolean; dim?: boolean; sensitive?: boolean; enumName?: string; visibility?: 'prominent' | 'normal' | 'hidden'; searchable?: boolean; filterable?: boolean; sortable?: boolean; listed?: boolean; order?: number; listWidth?: number | null; format?: string | null; unit?: string | null }
@@ -83,7 +83,10 @@ export function execChanges(values: DefinitionValues, original?: DefinitionValue
       after: after ?? undefined, op: after == null ? 'delete' : original ? 'update' : 'add' });
   }
   const rawPlan = values.relationPlan as RelationMetricPlan | null | undefined;
-  const plan = rawPlan == null ? null : { ...rawPlan, measures: rawPlan.measures.map(measure => ({ ...measure, expression: measure.expression?.trim() ? measure.expression : null })) };
+  const plan = rawPlan == null ? null : { ...rawPlan, measures: rawPlan.measures.map(({ filter, ...measure }) => ({
+    ...measure, expression: measure.expression?.trim() ? measure.expression : null,
+    ...(filter?.trim() ? { filter: filter.trim() } : {}),
+  })) };
   const oldPlan = original?.relationPlan ?? null;
   if (JSON.stringify(plan) !== JSON.stringify(oldPlan) || (!original && resumed)) {
     changes.push({ key: 'relationPlan', type: '指标', field: '关系聚合', before: oldPlan,

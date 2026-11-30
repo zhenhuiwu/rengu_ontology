@@ -172,9 +172,16 @@ def assert_single_select(sql: str) -> exp.Expression:
     tree = stmts[0]
     if not isinstance(tree, exp.Query):
         raise SqlRejected("只允许 SELECT")
+    join_count = 0
     for node in tree.walk():
         if isinstance(node, _FORBIDDEN_NODES):
             raise SqlRejected(f"不允许 {node.key.upper()}")
+        if isinstance(node, exp.With) and node.args.get("recursive"):
+            raise SqlRejected("不允许 WITH RECURSIVE 递归查询")
+        if isinstance(node, exp.Join):
+            join_count += 1
+            if join_count > 8:
+                raise SqlRejected("单次查询关联数量超过上限（最多 8 个 JOIN）")
         if isinstance(node, exp.Dot) and isinstance(node.expression, exp.Func):
             # x.age(now())、public.age(…)、pg_catalog.lower(…)：带 schema 的函数调用一律拒绝
             raise SqlRejected(f"不允许带 schema 的函数调用：{node.sql(dialect=DIALECT)}")
@@ -648,8 +655,9 @@ def _clear_bound_on_end(session, transaction):
         # No derived projection/relations from a completed transaction may be
         # resurrected by the next transaction's after_begin code-only snapshot.
         for key in ("governance_relations", "governance_columns", "supplementary_bindings",
-                    "supplementary_invalid", "object_compositions", "composition_templates",
-                    "composition_source_scopes", "composition_versions", "mirror_gaps", "title_columns"):
+                    "supplementary_invalid", "mirror_composition_issues", "object_compositions", "composition_templates",
+                    "composition_local_sources", "composition_source_scopes", "composition_versions",
+                    "mirror_gaps", "title_columns"):
             session.info.pop(key, None)
 
 

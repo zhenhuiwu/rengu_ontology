@@ -250,14 +250,61 @@ async def test_metric_query_plumbs_to_evaluator(qa, monkeypatch):
     assert len(seen) == 2
 
 
+class SeqLLM(FakeLLM):
+    def __init__(self, *replies: str) -> None:
+        super().__init__(replies[-1])
+        self._replies = list(replies)
+
+    async def generate_sql(self, prompt: list[dict[str, str]]) -> str:
+        self.prompts.append(prompt)
+        return self._replies.pop(0) if len(self._replies) > 1 else self._replies[0]
+
+
 async def test_qa_ask_is_read_only(qa, session):
     before = await session.scalar(select(func.count()).select_from(QaTurn))
-    expected = await session.scalar(select(func.count()).select_from(Store).where(Store.big_region == "华东"))
+    sample_fmt = await session.scalar(select(Store.format).where(Store.format.is_not(None)).limit(1))
+    assert sample_fmt
+    expected = await session.scalar(select(func.count()).select_from(Store).where(Store.format == sample_fmt))
     assert expected > 0
-    fake = use_llm(SQL)
-    out, d = payload(await call(qa, "qa_ask", {"question": "华东大区有多少家门店？"}))
+    fake = SeqLLM(
+        json.dumps(
+            {
+                "kind": "tool",
+                "name": "read_definition",
+                "arguments": {"kind": "objects", "id": "store"},
+            },
+            ensure_ascii=False,
+        ),
+        json.dumps(
+            {
+                "kind": "tool",
+                "name": "query_objects",
+                "arguments": {
+                    "objectType": "store",
+                    "filters": {"format": [sample_fmt]},
+                    "aggregates": [{"op": "count", "name": "store_count"}],
+                    "page": 1,
+                    "size": 10,
+                },
+                "context": {"mode": "new"},
+            },
+            ensure_ascii=False,
+        ),
+        json.dumps(
+            {
+                "kind": "answer",
+                "basis": "data",
+                "evidence": [2],
+                "tableFrom": 2,
+                "text": f"{sample_fmt}业态共有 {expected} 家门店。",
+            },
+            ensure_ascii=False,
+        ),
+    )
+    app.dependency_overrides[mcp_tools.mcp_llm] = lambda: fake
+    out, d = payload(await call(qa, "qa_ask", {"question": f"{sample_fmt}业态有多少家门店？"}))
     assert out["isError"] is False and d["kind"] == "answer" and d["rowCount"] == 1
-    assert d["answer"]["table"]["items"] == [{"c0": expected}] and "select" not in json.dumps(d).lower()
+    assert d["answer"]["table"]["items"] == [{"store_count": expected}] and "select" not in json.dumps(d).lower()
     assert fake.prompts and await session.scalar(select(func.count()).select_from(QaTurn)) == before
     assert (await call(qa, "qa_ask", {"question": " "}))["error"]["code"] == mcp_tools.INVALID_PARAMS
 

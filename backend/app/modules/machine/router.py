@@ -30,10 +30,11 @@ from app.modules.qa.explore_api import (
     ExploreIn,
     _bind,
     _facets,
-    _item,
+    _governance_access,
     _object_order,
     _read_consistency,
     _read_source_metadata,
+    _safe_item,
 )
 from app.modules.qa.object_source import check_object_read
 
@@ -71,6 +72,9 @@ async def objects_query(body: ObjectsQueryIn, session: SessionDep, user: Current
     bd.check(body.filters, "筛选")
     if body.sort:
         bd.check([body.sort.removeprefix("-")], "排序")
+    await _governance_access(session, user, bd, body)
+    if body.include_pending_overlay and body.as_of is None:
+        await bd.use_pending(session, user)
     base = await bd.stmt(user)
     stmt = bd.where(base, body)
     stmt = _object_order(stmt, bd, body.sort)
@@ -81,7 +85,7 @@ async def objects_query(body: ObjectsQueryIn, session: SessionDep, user: Current
         facets = await _facets(reader, bd, base, body) if body.with_facets else []
     return {
         **out,
-        "items": [_item(bd, r) for r in rows],
+        "items": [await _safe_item(session, user, bd, r) for r in rows],
         "total": total,
         "page": page,
         "bound": True,

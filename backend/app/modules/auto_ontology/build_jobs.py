@@ -22,8 +22,9 @@ LEASE_SECONDS = 120
 
 
 async def ready(session):
+    from app.core.schema_probe import relation_exists
     if "build_jobs_ready" not in session.info:
-        session.info["build_jobs_ready"] = bool(await session.scalar(text("SELECT to_regclass('public.ontology_build_job') IS NOT NULL")))
+        session.info["build_jobs_ready"] = await relation_exists(session, "public.ontology_build_job")
     return session.info["build_jobs_ready"]
 
 
@@ -301,6 +302,8 @@ async def submit(code: str, body: plans.VersionIn, session: SessionDep, user: Cu
     session.add(job)
     await session.flush()
     event(session, job, "submitted", "构建已提交后台，关闭页面后继续处理")
+    from app.modules.qa.wakeup import notify_authoring
+    notify_authoring(getattr(user, "ontology_id", getattr(job, "ontology_id", None)))
     return await plan_out(session, user, plan, job)
 
 
@@ -338,6 +341,8 @@ async def cancel(code: str, body: CancelIn, session: SessionDep, user: CurrentUs
         await session.execute(insert(BuildJobEvent).values(ontology_id=require_ontology_id(session), job_id=job.id,
             epoch=job.epoch, kind="cancel_requested", message="已请求取消，等待当前事务结束", created_by=user.id, created_at=now())
             .on_conflict_do_nothing(index_elements=["ontology_id", "job_id", "epoch"], index_where=text("kind = 'cancel_requested'")))
+        from app.modules.qa.wakeup import notify_authoring
+        notify_authoring(getattr(user, "ontology_id", getattr(job, "ontology_id", None)))
     value = await public(session, job)
     if not all(plans.can_author(user, step["target"]) for step in job.snapshot):
         value["error"], value["currentStep"] = None, None
@@ -364,4 +369,6 @@ async def resume(code: str, body: ResumeIn, session: SessionDep, user: CurrentUs
     job.next_run_at = now()
     event(session, job, "resumed", "继续原作业及原已保存回执")
     await session.flush()
+    from app.modules.qa.wakeup import notify_authoring
+    notify_authoring(getattr(user, "ontology_id", getattr(job, "ontology_id", None)))
     return await public(session, job)

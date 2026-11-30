@@ -6,22 +6,28 @@
  * 页面本地筛选 / 分页；按后台 total 逐页取齐，不能只显示前 200 条。
  */
 import { DS_TYPES, type Datasource, type DsTable, type DsTest, type DsType } from '@/mock/datasources';
+import type { IoTDBTsdbConfig } from './connectors';
 import { apiClient, currentApiContext, type PageResult } from './http';
 
 const api = apiClient('data');
 const ALL = 200; // 后台 MAX_PAGE_SIZE
 
+export type SupportedDsType = DsType | 'Apache IoTDB';
+export const SUPPORTED_DS_TYPES: readonly SupportedDsType[] = [...DS_TYPES, 'Apache IoTDB'];
+
 /** 后台 DatasourceOut：mock 里缺省的可选字段输出 null；不含密码 */
 export type DatasourceDto = Omit<Datasource, 'compatMode' | 'databaseMode' | 'erpSystem' | 'appId' | 'note' | 'refOnly'> & {
   compatMode: string | null; databaseMode: string | null; erpSystem: string | null; appId: string | null;
   note: string | null; refOnly: Datasource['refOnly'] | null;
+  tsdbConfig?: IoTDBTsdbConfig | null;
 };
 export type DsTableDto = Omit<DsTable, 'ref'> & { ref: string | null };
 
 /** 写入体（POST / PUT）；PUT 时 password 留空 = 不修改 */
 export interface DatasourceWrite {
-  name: string; type: DsType; host: string; port: number; database: string; user: string; password: string;
+  name: string; type: SupportedDsType; host: string; port: number; database: string; user: string; password: string;
   compatMode?: string; databaseMode?: string; erpSystem?: string; appId?: string;
+  tsdbConfig?: IoTDBTsdbConfig | null;
   ssl: boolean; owner: string; mode: Datasource['sync']['mode']; cron: string;
 }
 
@@ -38,15 +44,15 @@ const path = (id: string) => `/datasources/${encodeURIComponent(id)}`;
 
 export const isDataReal = () => api.isReal();
 export interface DatasourceMeta {
-  types: DsType[];
-  defaultPort: Partial<Record<DsType, number>>;
+  types: SupportedDsType[];
+  defaultPort: Partial<Record<SupportedDsType, number>>;
   dmCompat: string[];
   kbModes: string[];
   erpSystems: string[];
 }
 export async function getDatasourceMeta(): Promise<DatasourceMeta> {
   const value = await api.get<DatasourceMeta>('/datasources/meta');
-  return { ...value, types: value.types.filter(type => DS_TYPES.includes(type)) };
+  return { ...value, types: value.types.filter((type): type is SupportedDsType => SUPPORTED_DS_TYPES.includes(type)) };
 }
 
 async function allPages<T>(path: string): Promise<T[]> {
@@ -78,7 +84,8 @@ export async function listDatasources(): Promise<Datasource[]> {
 }
 export async function listSupportedDatasources(): Promise<Datasource[]> {
   const [sources, metadata] = await Promise.all([listDatasources(), getDatasourceMeta()]);
-  return sources.filter(source => metadata.types.includes(source.type));
+  const allowed = new Set<string>(metadata.types);
+  return sources.filter(source => allowed.has(source.type));
 }
 export async function listDsTables(id: string): Promise<DsTable[]> {
   return (await allPages<DsTableDto>(`${path(id)}/tables`)).map(toDsTable);

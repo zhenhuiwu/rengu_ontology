@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
+
+const source = readFileSync(new URL('../src/pages/ontology/parts/instanceGraphLayout.ts', import.meta.url), 'utf8');
+const exports = {};
+runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, { exports });
+const { instanceDepths, instanceKey } = exports;
+const a = { objectType: 'type:a', objectId: '1' };
+const b = { objectType: 'type', objectId: 'a:1' };
+const c = { objectType: 'type:c', objectId: '1' };
+const isolated = { objectType: 'type:d', objectId: '1' };
+assert.notEqual(instanceKey(a), instanceKey(b));
+assert.notEqual(instanceKey(a), instanceKey(c));
+const levels = instanceDepths([a, b, c, isolated], [{ source: b, target: a }, { source: b, target: c }, { source: b, target: b }], new Set([instanceKey(a)]));
+assert.equal(levels.get(instanceKey(a)), 0);
+assert.equal(levels.get(instanceKey(b)), 1);
+assert.equal(levels.get(instanceKey(c)), 2);
+assert(!levels.has(instanceKey(isolated)));

@@ -1,0 +1,254 @@
+{
+  "format": "rengu.definition-package.v2",
+  "name": "隔离验收 · 交付复核应用",
+  "roots": [
+    "workshop/review_page",
+    "condition/cond_review",
+    "automation/delivery_review_flow",
+    "evalGate/core"
+  ],
+  "nodes": {
+    "object/delivery_review_item": {
+      "target": "object",
+      "id": "delivery_review_item",
+      "draft": {
+        "name": "交付复核条目",
+        "api": "delivery_review_item",
+        "group": "交付验收",
+        "pk": "item_id",
+        "properties": [
+          {
+            "api": "item_id",
+            "name": "条目编号",
+            "type": "string",
+            "pk": true,
+            "required": true,
+            "source": "item_id",
+            "filterable": true,
+            "searchable": true
+          },
+          {
+            "api": "caption",
+            "name": "条目名称",
+            "type": "string",
+            "title": true,
+            "required": true,
+            "source": "caption",
+            "filterable": true,
+            "searchable": true
+          },
+          {
+            "api": "phase",
+            "name": "复核阶段",
+            "type": "string",
+            "source": "phase",
+            "filterable": true,
+            "searchable": true
+          }
+        ]
+      },
+      "version": null,
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "dataBinding",
+          "object": "delivery_review_item",
+          "mode": "managed",
+          "primaryKey": "item_id",
+          "readProperties": [
+            "item_id",
+            "caption",
+            "phase"
+          ],
+          "writeProperties": []
+        }
+      ]
+    },
+    "metric/delivery_review_count": {
+      "target": "metric",
+      "id": "delivery_review_count",
+      "draft": {
+        "name": "交付复核条目数",
+        "api": "delivery_review_count",
+        "group": "交付验收",
+        "unit": "条",
+        "formula": "COUNT(delivery_review_item.item_id)"
+      },
+      "version": "v1",
+      "dependsOn": [
+        "object/delivery_review_item"
+      ],
+      "requirements": []
+    },
+    "collection/set_review": {
+      "target": "collection",
+      "id": "set_review",
+      "draft": {
+        "name": "待复核条目",
+        "objectType": "delivery_review_item",
+        "mode": "dynamic",
+        "query": {
+          "includePendingOverlay": false,
+          "kw": "",
+          "filters": {
+            "phase": [
+              "待复核"
+            ]
+          }
+        }
+      },
+      "version": "1",
+      "dependsOn": [
+        "object/delivery_review_item"
+      ],
+      "requirements": []
+    },
+    "condition/cond_review": {
+      "target": "condition",
+      "id": "cond_review",
+      "draft": {
+        "name": "条目待复核",
+        "objectType": "delivery_review_item",
+        "expression": {
+          "kind": "field",
+          "field": "phase",
+          "value": "待复核"
+        },
+        "description": "",
+        "freshnessSeconds": 300,
+        "enabled": true
+      },
+      "version": "1",
+      "dependsOn": [
+        "object/delivery_review_item"
+      ],
+      "requirements": []
+    },
+    "automation/delivery_review_flow": {
+      "target": "automation",
+      "id": "delivery_review_flow",
+      "draft": {
+        "name": "交付复核审批",
+        "api": "delivery_review_flow",
+        "definition": {
+          "steps": [
+            {
+              "id": "review",
+              "name": "人工复核",
+              "kind": "approval",
+              "approval": {
+                "assigneeId": "target-approver",
+                "timeoutSeconds": 3600
+              }
+            }
+          ]
+        },
+        "enabled": true
+      },
+      "version": "1",
+      "dependsOn": [],
+      "requirements": [
+        {
+          "kind": "assetBinding",
+          "key": "review.assignee",
+          "label": "人工复核 · 审批人",
+          "source": "人工复核",
+          "choicesFrom": "approvers"
+        }
+      ]
+    },
+    "evalQuestion/eq_review": {
+      "target": "evalQuestion",
+      "id": "eq_review",
+      "draft": {
+        "question": "当前有多少交付复核条目？",
+        "group": null,
+        "expectedPlan": {
+          "metric": "delivery_review_count",
+          "schemaVersion": 2,
+          "timeRange": null,
+          "filters": []
+        }
+      },
+      "version": null,
+      "dependsOn": [
+        "metric/delivery_review_count"
+      ],
+      "requirements": []
+    },
+    "evalGate/core": {
+      "target": "evalGate",
+      "id": "core",
+      "draft": {
+        "enabled": false,
+        "questionIds": [
+          "eq_review"
+        ],
+        "minPassRate": 1.0,
+        "maxAgeHours": 24
+      },
+      "version": null,
+      "dependsOn": [
+        "evalQuestion/eq_review"
+      ],
+      "requirements": []
+    },
+    "workshop/review_page": {
+      "target": "workshop",
+      "id": "review_page",
+      "draft": {
+        "name": "交付复核工作台",
+        "workshop": {
+          "objectType": "delivery_review_item",
+          "collectionId": "set_review",
+          "filters": {
+            "phase": [
+              "待复核"
+            ]
+          },
+          "objectIds": [],
+          "kw": "",
+          "widgets": [
+            "object_table",
+            "report_cards",
+            "linked_detail"
+          ],
+          "relationIds": [],
+          "actionIds": []
+        },
+        "cards": [
+          {
+            "title": "条目总数",
+            "kind": "metric-query-v1",
+            "viz": "指标卡",
+            "metricId": "delivery_review_count",
+            "query": {
+              "metricVersion": "v1",
+              "snapshot": true,
+              "period": "none",
+              "groupBy": []
+            }
+          },
+          {
+            "title": "条目指标树",
+            "kind": "metric-system-v1",
+            "viz": "指标树",
+            "query": {
+              "mode": "tree",
+              "rootMetricCode": "delivery_review_count",
+              "filters": {}
+            }
+          }
+        ]
+      },
+      "version": null,
+      "dependsOn": [
+        "object/delivery_review_item",
+        "collection/set_review",
+        "metric/delivery_review_count"
+      ],
+      "requirements": []
+    }
+  },
+  "digest": "f3ddd60db7eac1017ca3c32b5699bc3263c8c8a98634ddf7cd872d53423719b8"
+}

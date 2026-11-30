@@ -33,14 +33,16 @@ async def enrich(proposal: dict[str, Any], llm: LLMClient | None, warnings: list
     if llm is None:
         warnings.append(NO_KEY_WARNING)
         return None
+    fast = getattr(llm, "fast_variant", None)
+    active = fast() if callable(fast) else llm
     try:
-        changed = merge(proposal, parse_reply(await llm.complete(build_messages(proposal))))
+        changed = merge(proposal, parse_reply(await active.complete(build_messages(proposal))))
     except LlmError as e:
         warnings.append(f"{e}，已退回规则生成的名称和说明")
         return None
     if changed == 0:
         warnings.append("大模型没有给出可用的修改，结果与规则生成相同")
-    return llm.model
+    return active.model
 
 
 async def generate(

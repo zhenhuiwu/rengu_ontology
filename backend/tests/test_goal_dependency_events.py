@@ -76,16 +76,25 @@ async def test_exact_read_subject_preserves_observed_identity_without_becoming_a
 
 
 @pytest.mark.asyncio
-async def test_native_alias_wakes_published_object_dependency():
+@pytest.mark.parametrize("source", ["outbox", "events"])
+async def test_only_native_outbox_events_can_match_the_published_object_alias(source):
     task = goal()
     session = SimpleNamespace(
         scalar=AsyncMock(return_value=SimpleNamespace(definition={"nativeObjects": {"assets": "Asset", "tickets": "Ticket"}})),
-        scalars=AsyncMock(return_value=[task]),
+        scalars=AsyncMock(return_value=[task] if source == "outbox" else []),
     )
-    await goal_events.wake_existing(session, event(type="office.ticket.changed", objectType="office.ticket",
+    await goal_events.wake_existing(session, event(source=source, type="office.ticket.changed", objectType="office.ticket",
                                                  payload={"assetId": "fixed-record"}))
-    assert task.context["goalRuntime"]["world"]["invalidated"]
-    assert task.context["goalRuntime"]["events"][0]["type"] == "office.ticket.changed"
+    filters = session.scalars.await_args.args[0].compile().params.values()
+    mapped_asset = [{"objectType": "Asset", "objectIds": ["fixed-record"]}]
+    if source == "outbox":
+        assert mapped_asset in filters
+        assert task.context["goalRuntime"]["world"]["invalidated"]
+        assert task.context["goalRuntime"]["events"][0]["type"] == "office.ticket.changed"
+    else:
+        session.scalar.assert_not_awaited()
+        assert mapped_asset not in filters
+        assert task.context["goalRuntime"]["events"] == []
 
 
 @pytest.mark.asyncio
@@ -116,6 +125,54 @@ def test_watched_types_include_fixed_read_subjects_and_global_sources():
         "observationSubjects": [{"objectType": "Ticket", "objectIds": ["T"]}],
         "observationObjectTypes": ["Reading"],
     }}]) == {"Asset", "Ticket", "Reading"}
+
+
+@pytest.mark.parametrize("read_only,phase,expected", [
+    (True, "waiting_data", {"Reading"}), (False, "waiting_data", set()), (True, "planning", set()),
+])
+def test_passive_subjects_select_event_types_only_during_a_read_only_wait(read_only, phase, expected):
+    context = {"readOnlyConstraint": read_only, "goalRuntime": {
+        "phase": phase, "passiveWaitSubjects": [{"objectType": "Reading", "objectId": "R-1"}],
+    }}
+    assert goal_events.watched_object_types([context]) == expected
+
+
+@pytest.mark.asyncio
+async def test_passive_subject_wakes_verification_without_exposing_identity_or_payload():
+    task = goal()
+    subject = {"objectType": "Reading", "objectId": "R-1"}
+    task.context["readOnlyConstraint"] = True
+    task.context["goalRuntime"].update(phase="waiting_data", passiveWaitSubjects=[subject], scope=[],
+                                       observationObjectTypes=[])
+    session = SimpleNamespace(scalars=AsyncMock(return_value=[task]))
+    await goal_events.wake_existing(session, event(**subject, payload={"value": 17}))
+
+    filters = session.scalars.await_args.args[0].compile().params.values()
+    assert [subject] in filters
+    config = task.context["goalRuntime"]
+    assert config["events"] == [{"id": "event:E-42", "type": "dependency.changed", "objectType": "Reading",
+                                "objectId": None, "at": "2026-11-15T00:00:00+00:00"}]
+    assert config["scope"] == [] and config["eventRevision"] == 1 and task.next_wake_at is not None
+
+
+@pytest.mark.asyncio
+async def test_older_wait_registers_and_wakes_the_pending_read_for_already_consumed_changes(monkeypatch):
+    stamp = datetime(2026, 11, 15, tzinfo=UTC)
+    monkeypatch.setattr(goal_events.task_service, "now", lambda: stamp)
+    monkeypatch.setattr(goal_events.goal_runtime, "streaming_event_objects", AsyncMock(return_value=set()))
+    task = goal()
+    task.context["readOnlyConstraint"] = True
+    task.context["goalRuntime"].update(phase="waiting_data", scope=[], deadline=(stamp + timedelta(hours=1)).isoformat(), acceptance={
+        "kind": "object", "objectType": "Reading", "objectId": "R-1", "field": "ready", "expected": True,
+    })
+    task.next_wake_at = stamp + timedelta(hours=1)
+    session = SimpleNamespace(scalars=AsyncMock(return_value=[task]), flush=AsyncMock())
+    assert await goal_events.recover_passive_waits(session) == {"Reading"}
+    config = task.context["goalRuntime"]
+    assert config["passiveWaitSubjects"] == [{"objectType": "Reading", "objectId": "R-1"}]
+    assert task.next_wake_at == stamp and task.state == "waiting_action"
+    assert config["remainingSeconds"] == 100 and config["scope"] == []
+    assert config["dataPollIntervalSeconds"] == 30
 
 
 @pytest.mark.asyncio
@@ -194,13 +251,15 @@ async def test_relevant_change_reverifies_original_evidence_blocked_goal(monkeyp
     monkeypatch.setattr(goal_events.task_service, "require_workers_enabled", allowed)
     monkeypatch.setattr(goal_events.task_service, "add_agent_step", add_step)
     task = blocked_goal(code)
+    total_reads = goal_events.task_service.operation_limit(task, "read") + 1
+    task.reads_used = total_reads
     original = deepcopy(task.context["goalRuntime"])
     await goal_events.observe("session", task, event())
     config = task.context["goalRuntime"]
     assert task.state == "queued" and config["phase"] == "verifying"
     assert task.error_code is None and task.error_message is None
     assert task.expires_at == at + timedelta(seconds=100)
-    assert (task.reads_used, task.model_calls_used, task.tool_calls_used) == (9, 17, 22)
+    assert (task.reads_used, task.model_calls_used, task.tool_calls_used) == (total_reads, 17, 22)
     for key in ("deadline", "remainingSeconds", "replans", "corrections", "done", "retryKeys", "scope"):
         assert config[key] == original[key]
     assert add_step.await_args.args == ("session", task, "goal_verify", {"eventRecovery": True, "eventRevision": 1})
@@ -225,7 +284,7 @@ async def test_event_recovery_keeps_new_business_writes_under_the_original_autho
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", ["paused", "unknown", "failed", "permission", "effect_unknown", "deadline",
-                                 "time_budget", "read_budget", "pending_resource", "cancel_requested"])
+                                 "active_expiry", "pending_resource", "cancel_requested"])
 async def test_event_cannot_bypass_non_evidence_blockers_or_original_budget(monkeypatch, case):
     at = datetime(2026, 11, 15, tzinfo=UTC)
     monkeypatch.setattr(goal_events.task_service, "now", lambda: at)
@@ -242,10 +301,8 @@ async def test_event_cannot_bypass_non_evidence_blockers_or_original_budget(monk
         task.error_code, config["phase"] = "GOAL_EFFECT_UNVERIFIED", "effect_mismatch"
     elif case == "deadline":
         config["deadline"] = at.isoformat()
-    elif case == "time_budget":
-        config["remainingSeconds"] = 0
-    elif case == "read_budget":
-        task.reads_used = goal_events.task_service.operation_limit(task, "read")
+    elif case == "active_expiry":
+        task.expires_at = at
     elif case == "pending_resource":
         config["waiting"] = {"resources": [{"kind": "action", "id": "original-action"}]}
     else:
@@ -254,6 +311,52 @@ async def test_event_cannot_bypass_non_evidence_blockers_or_original_budget(monk
     await goal_events.observe(None, task, event())
     assert task.state == state and task.error_code == error
     add_step.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_event_recovery_with_no_saved_active_time_never_dispatches_work(monkeypatch):
+    service = goal_events.task_service
+    at = datetime(2026, 11, 15, tzinfo=UTC)
+    monkeypatch.setattr(service, "now", lambda: at)
+    monkeypatch.setattr(service, "require_workers_enabled", AsyncMock())
+    monkeypatch.setattr(service, "add_agent_step", AsyncMock())
+    actor = AsyncMock()
+    monkeypatch.setattr(service, "actor", actor)
+    task = blocked_goal()
+    task.id = 1
+    task.context["goalRuntime"]["remainingSeconds"] = 0
+    session = SimpleNamespace(scalar=AsyncMock(return_value=task), scalars=AsyncMock(return_value=[]))
+
+    @asynccontextmanager
+    async def sessions(*args, **kwargs):
+        yield session
+
+    monkeypatch.setattr(service, "sessions", sessions)
+    await goal_events.observe(session, task, event())
+    assert task.expires_at == at
+    assert await service.claim(task.code, 1) is None
+    assert task.state == "budget_exhausted" and task.error_code == "QA_TASK_BUDGET_EXHAUSTED"
+    actor.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_event_keeps_the_retry_time_and_charges_for_a_full_read_window(monkeypatch):
+    service = goal_events.task_service
+    at = datetime(2026, 11, 15, tzinfo=UTC)
+    monkeypatch.setattr(service, "now", lambda: at)
+    task = blocked_goal()
+    task.state = "waiting_action"
+    limit = service.operation_limit(task, "read")
+    service.quota.reserve(task, at, count=limit)
+    retry_at = service.quota.usage(task, at).retry_at
+    task.next_wake_at = retry_at
+    task.context["goalRuntime"].update(phase="read_rate_limited", rateWait={"kind": "read", "retryAt": retry_at.isoformat()})
+    total_reads = task.reads_used
+
+    await goal_events.observe(None, task, event())
+    assert task.context["goalRuntime"]["eventRevision"] == 1
+    assert task.state == "waiting_action" and task.next_wake_at == retry_at
+    assert task.reads_used == total_reads and service.quota.usage(task, at).remaining == 0
 
 
 @pytest.mark.asyncio

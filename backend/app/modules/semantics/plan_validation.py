@@ -615,6 +615,12 @@ async def validate(session, user, task, proposal, *, reserve_read=None):
                 "op": node.get("op", "eq"),
                 "value": node.get("expected"),
             }
+        elif kind == "connector":
+            raise Unverifiable("外部连接器实时状态需在执行后通过只读连接器实测核验，当前静态模型无法预演")
+        elif kind == "function":
+            raise Unverifiable("纯计算函数实时验收需在执行后实测核验，当前静态模型无法预演")
+        elif kind == "trigger":
+            raise Unverifiable("持续监测触发器状态需在保存后实时核验，当前静态模型无法预演")
         else:
             raise Unverifiable("目标需要实际指标、集合、持续观测或人员反馈，当前模型无法静态证明")
         need(subject, engine.fields(tree))
@@ -793,6 +799,8 @@ async def validate(session, user, task, proposal, *, reserve_read=None):
                     need(scope, scope["fields"])
                 for scope in model["writeSet"]:
                     creation = next((c for c in model.get("creations", []) if c["objectType"] == scope["objectType"] and c["objectId"] == scope["objectId"]), None)
+                    if creation is not None and not creation.get("templateId"):
+                        continue
                     scope_id = creation["templateId"] if creation else scope["objectId"]
                     if not any(
                         s["objectType"] == scope["objectType"] and scope_id in s["objectIds"]
@@ -853,12 +861,29 @@ async def validate(session, user, task, proposal, *, reserve_read=None):
         ]
         if len(json.dumps(evidence, ensure_ascii=False, default=str).encode("utf-8")) > 256000:
             raise Unverifiable("状态证据超过256KB，请减少本次方案的字段或对象范围")
-        from app.modules.semantics.bounded_process import run_bounded
+        goal_spec = {
+            "kind": "goal",
+            "expression": goal,
+            "holdSeconds": hold_seconds,
+            "planningStart": base["observedAt"],
+            "deadline": config.get("deadline"),
+        }
+        is_fast_instantaneous = (
+            not hold_seconds
+            and not any(m.get("simulation") for m in models.values())
+            and len(proposal["steps"]) <= 12
+            and len(observations) <= 32
+        )
+        if is_fast_instantaneous:
+            # Fast in-process symbolic state verifier (<5ms; avoids Windows spawn IPC cold-start)
+            base["engine"] = "fast-symbolic-inproc"
+            result = validate_grounded(proposal["steps"], models, observations, goal_spec)
+        else:
+            from app.modules.semantics.bounded_process import run_bounded
 
-        result = await run_bounded(
-            validate_grounded, (proposal["steps"], models, observations,
-                                {"kind": "goal", "expression": goal, "holdSeconds": hold_seconds,
-                                 "planningStart": base["observedAt"], "deadline": config.get("deadline")}), 15)
+            result = await run_bounded(
+                validate_grounded, (proposal["steps"], models, observations, goal_spec), 15
+            )
         if len(json.dumps({"result": result, "argumentPreview": argument_preview}, ensure_ascii=False, default=str).encode("utf-8")) > 512000:
             raise Unverifiable("情景结果超过512KB，请缩小本次推演范围")
         return {
@@ -870,7 +895,9 @@ async def validate(session, user, task, proposal, *, reserve_read=None):
             "argumentPreview": argument_preview,
         }
     except (Unverifiable, ValueError, AppError) as error:
-        if isinstance(error, AppError) and (error.status_code in (401, 403) or error.code in ("QA_TASK_BUDGET_EXHAUSTED", "QA_TASK_LEASE_LOST")):
+        if isinstance(error, AppError) and (error.status_code in (401, 403) or error.code in (
+            "QA_TASK_BUDGET_EXHAUSTED", "QA_TASK_LEASE_LOST", "QA_GOAL_RATE_LIMITED", "QA_GOAL_WINDOW_TOO_LARGE",
+        )):
             raise
         return {**base, "status": "unverifiable", "issues": [issue(getattr(error, "message", str(error)))], "steps": [], "argumentPreview": argument_preview}
     except TimeoutError:

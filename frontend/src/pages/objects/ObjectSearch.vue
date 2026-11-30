@@ -1,59 +1,53 @@
 <script setup lang="ts">
 /**
- * 对象搜索（/use/objects/search），元数据驱动（backend/docs/backend/generic-object-explorer.md）：
- * 类型下拉按分组列出已发布的对象类型；关键词只查可搜索属性；左侧分面 = 可筛选属性（枚举带计数 / 时间和数值给区间）；
+ * 对象类型的实例数据视图，元数据驱动（backend/docs/backend/generic-object-explorer.md）：
+ * 关键词只查可搜索属性；左侧分面为可筛选属性（枚举带计数 / 时间和数值给区间）。
  * 结果表 = 标题列 + listed 属性列，只有 sortable 属性能排序。页面里不写任何具体对象类型、字段或筛选项。
- * URL：?type=&kw=&f=<筛选 JSON>&sort=&page=&size=&ask=1；行点击进对象详情（?type=&id=）。
+ * 查询状态的 URL 参数统一使用 data 前缀；行点击打开全局对象详情抽屉。
  * 取数见 objMeta.ts 和 objRows.ts；真实数据、分面和计数使用同一查询，失败直接提示。
  * 预览（?previewAs=）：行和计数只含被预览用户范围内的数据，导出只读，提问照常。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
-import { currentApiContext } from '@/api/http';
+import { currentApiContext, isApiError } from '@/api/http';
 import { fitColumns } from '@/tableColumns';
 import { message } from 'ant-design-vue';
 import { DownloadOutlined, MessageOutlined, LockOutlined } from '@ant-design/icons-vue';
 import AppPagination from '@/components/AppPagination.vue';
+import { useDrawer } from '@/composables/useDrawer';
 import { usePreview } from '@/composables/usePreview';
 import { usePagedQuery } from '@/composables/usePagedQuery';
-import { isStaticReal } from '@/api/static';
 import { qaReal } from '@/api/qa';
 import { fmtInt } from '@/mock/format';
 import type { AskScope } from '@/mock/objects-qa';
 import ObjAskModal from './parts/ObjAskModal.vue';
-import InfoTip from '../qa/InfoTip.vue';
+import InfoTip from '@/components/InfoTip.vue';
 import * as objApi from '@/api/qaObjects';
 import { errText } from '../qa/useQaSession';
-import { listTypes, groupTypes, loadMeta, metaContextKey, fmtVal, propLabel, isNumeric, type TypeBrief, type TypeMeta, type Filters, type FacetMeta, type PropMeta } from './objMeta';
+import { loadMeta, metaContextKey, fmtVal, propLabel, isNumeric, type TypeMeta, type Filters, type FacetMeta, type PropMeta } from './objMeta';
 import { searchRows, mockMatched, type RowsResult } from './objRows';
 
+const props = defineProps<{ objectType: string }>();
 const route = useRoute();
 const router = useRouter();
+const drawer = useDrawer();
 const pv = usePreview();
 const qaLive = computed(qaReal);
-const qs = (k: string) => { const v = route.query[k]; return String(Array.isArray(v) ? v[0] ?? '' : v ?? ''); };
-const contextQuery = () => Object.fromEntries(['ontology', 'ver', 'previewAs', 'as'].filter((key) => key in route.query).map((key) => [key, route.query[key]]));
+const qs = (k: string) => { const v = route.query[`data${k}`]; return String(Array.isArray(v) ? v[0] ?? '' : v ?? ''); };
 const patch = (p: Record<string, string | null>) => {
   const q: LocationQueryRaw = { ...route.query };
-  Object.entries(p).forEach(([k, v]) => { if (v == null || v === '') delete q[k]; else q[k] = v; });
+  Object.entries(p).forEach(([name, v]) => {
+    const key = `data${name}`;
+    if (v == null || v === '') delete q[key]; else q[key] = v;
+  });
   router.replace({ query: q });
 };
 
 /* 类型与元数据 */
-const types = ref<TypeBrief[]>([]);
-const typesLoaded = ref(false);
-const typesError = ref(''), metaError = ref(''), searchError = ref('');
-const loadError = computed(() => typesError.value || metaError.value || searchError.value);
+const metaError = ref(''), searchError = ref('');
+const loadError = computed(() => metaError.value || searchError.value);
 const contextKey = computed(metaContextKey);
-let typesSeq = 0;
-watch(contextKey, async () => {
-  const my = ++typesSeq;
-  types.value = []; typesLoaded.value = false; typesError.value = '';
-  try { const t = await listTypes(); if (my === typesSeq) { types.value = t; typesLoaded.value = true; } }
-  catch (e) { if (my === typesSeq) typesError.value = `对象类型加载失败：${errText(e)}`; }
-}, { immediate: true });
-const typeId = computed(() => qs('type') || types.value[0]?.id || '');
-const typeKey = computed({ get: () => typeId.value || undefined, set: (v?: string) => router.replace({ query: { ...contextQuery(), ...(v ? { type: v } : {}) } }) }); // 换类型清空条件，保留本体/版本/预览
+const typeId = computed(() => props.objectType);
 const meta = ref<TypeMeta | null>(null);
 let metaSeq = 0;
 watch([typeId, contextKey], async ([id]) => {
@@ -65,12 +59,22 @@ watch([typeId, contextKey], async ([id]) => {
 }, { immediate: true });
 const pmap = computed(() => new Map((meta.value?.properties ?? []).map((p) => [p.key, p])));
 const prop = (k: string) => pmap.value.get(k);
-const kwPlaceholder = computed(() => meta.value?.kwPlaceholder || meta.value?.properties.filter((p) => p.searchable).slice(0, 3).map((p) => p.name).join(' / ') || '关键词');
+const hasSearchable = computed(() => !meta.value || meta.value.properties.some((p) => p.searchable && !p.sensitive));
+const kwPlaceholder = computed(() =>
+  !hasSearchable.value
+    ? '当前对象未配置可搜索属性'
+    : meta.value?.kwPlaceholder || meta.value?.properties.filter((p) => p.searchable && !p.sensitive).slice(0, 3).map((p) => p.name).join(' / ') || '关键词',
+);
 
 /* 条件：关键词 + 筛选（JSON 放 URL 的 f）+ 排序 */
 const kwInput = ref(qs('kw'));
-watch(() => route.query.kw, () => { kwInput.value = qs('kw'); });
+watch(() => route.query.datakw, () => { kwInput.value = qs('kw'); });
 const kw = computed(() => qs('kw').trim());
+const canShowPendingWrites = computed(() => qaLive.value && !currentApiContext().ver);
+const includePendingOverlay = computed({
+  get: () => canShowPendingWrites.value && qs('pendingWritebacks') === '1',
+  set: (checked: boolean) => patch({ pendingWritebacks: checked ? '1' : null, page: null }),
+});
 const filters = computed<Filters>(() => { try { const f = JSON.parse(qs('f') || '{}'); return f && typeof f === 'object' ? f : {}; } catch { return {}; } });
 const setFilter = (k: string, v: Filters[string] | null) => {
   const f = { ...filters.value };
@@ -79,8 +83,8 @@ const setFilter = (k: string, v: Filters[string] | null) => {
   patch({ f: Object.keys(f).length ? JSON.stringify(f) : null, page: null });
 };
 const sort = computed(() => qs('sort'));
-const filterSig = computed(() => JSON.stringify([typeId.value, kw.value, filters.value, sort.value]));
-const pq = usePagedQuery({ defaultSize: qaReal() ? 10 : 16, filters: filterSig });
+const filterSig = computed(() => JSON.stringify([typeId.value, kw.value, filters.value, sort.value, includePendingOverlay.value]));
+const pq = usePagedQuery({ defaultSize: qaReal() ? 10 : 16, filters: filterSig, prefix: 'data' });
 
 /* 结果 */
 const res = ref<RowsResult | null>(null);
@@ -89,28 +93,48 @@ let seq = 0;
 let searchRequest: AbortController | undefined;
 let facetsKey = '';
 let lastFacets: FacetMeta[] = [];
-async function load() {
+async function load(background = false) {
   const my = ++seq;
   searchRequest?.abort();
+  searchRequest = undefined;
   const ctx = contextKey.value;
   const m = meta.value;
-  searchError.value = '';
+  if (!background) searchError.value = '';
   if (!m) { res.value = null; loading.value = false; return; }
-  loading.value = true;
+  if (!background) loading.value = true;
   searchRequest = new AbortController();
-  const key = JSON.stringify([ctx, m.id, kw.value, filters.value]);
-  const q = { kw: kw.value, filters: filters.value, sort: sort.value, page: pq.page.value, size: pq.size.value, withFacets: key !== facetsKey };
+  const key = JSON.stringify([ctx, m.id, kw.value, filters.value, includePendingOverlay.value]);
+  const q = {
+    kw: kw.value, filters: filters.value, sort: sort.value, page: pq.page.value, size: pq.size.value,
+    withFacets: background || key !== facetsKey, includePendingOverlay: includePendingOverlay.value,
+  };
   try {
     const r = await searchRows(m, q, qaLive.value, pv.scopeOf, searchRequest.signal);
     if (my === seq && ctx === contextKey.value && m === meta.value) {
       if (q.withFacets) { lastFacets = r.facets; facetsKey = key; }
+      searchError.value = '';
       res.value = { ...r, facets: lastFacets };
       if (r.page && r.page !== pq.page.value) pq.page.value = r.page;
     }
-  } catch (e) { if (my === seq && ctx === contextKey.value && m === meta.value && (e as Error)?.name !== 'AbortError') { res.value = null; searchError.value = `对象搜索失败：${errText(e)}`; } } finally { if (my === seq) loading.value = false; }
+  } catch (e) {
+    if (my !== seq || ctx !== contextKey.value || m !== meta.value || (e as Error)?.name === 'AbortError') return;
+    if (!background || (isApiError(e) && [401, 403, 404].includes(e.status))) {
+      res.value = null;
+      searchError.value = `对象搜索失败：${errText(e)}`;
+    }
+  } finally {
+    if (my === seq) { searchRequest = undefined; loading.value = false; }
+  }
 }
-watch([meta, qaLive, filterSig, pq.page, pq.size, () => pv.userName.value], load, { immediate: true });
-onBeforeUnmount(() => { ++seq; ++typesSeq; ++metaSeq; searchRequest?.abort(); });
+watch([meta, qaLive, filterSig, pq.page, pq.size, () => pv.userName.value], () => { void load(); }, { immediate: true });
+watch(includePendingOverlay, (enabled, _, onCleanup) => {
+  if (!enabled) return;
+  const timer = window.setInterval(() => {
+    if (!document.hidden && !searchRequest && meta.value) void load(true);
+  }, 10_000);
+  onCleanup(() => window.clearInterval(timer));
+}, { immediate: true });
+onBeforeUnmount(() => { ++seq; ++metaSeq; searchRequest?.abort(); });
 const total = computed(() => res.value?.total ?? 0);
 const bound = computed(() => res.value?.bound ?? true);
 const facets = computed(() => (res.value?.facets ?? []).filter((f) => prop(f.key)));
@@ -133,8 +157,18 @@ const conds = computed(() => Object.entries(filters.value).filter(([k]) => prop(
   const p = prop(k)!;
   return Array.isArray(f) ? `${p.name} = ${f.join(' / ')}` : `${p.name} ${f.min != null ? fmtVal(p, f.min) : '…'} ~ ${f.max != null ? fmtVal(p, f.max) : '…'}`;
 }).concat(kw.value ? [`关键词“${kw.value}”`] : []));
-function clearAll() { router.replace({ query: { ...contextQuery(), ...(typeId.value ? { type: typeId.value } : {}) } }); }
-function doSearch() { patch({ kw: kwInput.value.trim() || null, page: null }); }
+function clearAll() {
+  patch({ kw: null, f: null, sort: null, page: null, size: null, ask: null });
+}
+function doSearch() {
+  const next = kwInput.value.trim();
+  if (includePendingOverlay.value && next === kw.value && pq.page.value === 1) {
+    facetsKey = '';
+    void load();
+    return;
+  }
+  patch({ kw: next || null, page: null });
+}
 const scopeText = computed(() => (pv.active.value
   ? `${pv.userName.value} 的${pv.scopeLabel(meta.value?.name ?? '')}。范围外的对象结果和计数都不含。`
   : '结果和分面计数只含你有权限看到的数据。'));
@@ -159,7 +193,7 @@ const isUnbound = (k: string) => !!res.value && !res.value.boundProps.includes(k
 
 /* 多选、导出、提问 */
 const selKeys = ref<string[]>([]);
-watch([typeId, contextKey, kw, () => JSON.stringify(filters.value)], () => { selKeys.value = []; }, { flush: 'sync' });
+watch([typeId, contextKey, kw, includePendingOverlay, () => JSON.stringify(filters.value)], () => { selKeys.value = []; }, { flush: 'sync' });
 const query = computed(() => ({ kw: kw.value, filters: filters.value }));
 async function exportCsv() {
   const m = meta.value; if (!m) return;
@@ -186,12 +220,7 @@ const liveAsk = computed<objApi.ScopedAskIn | undefined>(() => (qaLive.value && 
   : undefined));
 const askSuggestions = computed(() => meta.value ? qaLive.value ? meta.value.scopeQuestions ?? [] : meta.value.sampleQuestions : []);
 
-/* 记住当前搜索条件，详情页面包屑用来返回 */
-watch([() => route.fullPath, typeId], () => {
-  const q: LocationQueryRaw = { ...route.query, ...(typeId.value ? { type: typeId.value } : {}) }; delete q.drawer; delete q.drawer2; delete q.ask;
-  try { sessionStorage.setItem(`obj-search:last:${currentApiContext().ontologyId}`, JSON.stringify(q)); } catch { /* private mode */ }
-}, { immediate: true });
-const openDetail = (r: objApi.ExploreRow) => router.push({ path: '/use/objects/detail', query: { ...contextQuery(), type: typeId.value, id: r.id } });
+const openDetail = (r: objApi.ExploreRow) => drawer.open(typeId.value, r.id);
 </script>
 
 <template>
@@ -230,15 +259,15 @@ const openDetail = (r: objApi.ExploreRow) => router.push({ path: '/use/objects/d
     <div class="panel os-main">
       <div class="panel-head">
         <div class="os-q">
-          <a-select v-model:value="typeKey" class="os-type-sel" :options="groupTypes(types)" placeholder="对象类型" show-search option-filter-prop="label" />
-          <a-input-search v-model:value="kwInput" allow-clear :placeholder="kwPlaceholder" class="os-kw-input" @search="doSearch" />
+          <a-input-search v-model:value="kwInput" allow-clear :disabled="!hasSearchable" :placeholder="kwPlaceholder" class="os-kw-input" @search="doSearch" />
+          <a-checkbox v-if="canShowPendingWrites" v-model:checked="includePendingOverlay" class="os-overlay-option">包含在途写回</a-checkbox>
           <span v-if="currentApiContext().ver" class="c-3 t-12" title="按该版本定义查询当前数据">当前实例</span>
           <span v-if="selKeys.length" class="c-2">已选 {{ selKeys.length }} 条 <button type="button" class="ui-text-btn os-unsel" @click="selKeys = []">取消选择</button></span>
           <span v-else-if="conds.length" class="c-3 os-conds">{{ conds.join('、') }}</span>
         </div>
         <a-space :size="8">
-          <a-tooltip :title="pv.reason.value || (qaLive && res?.canExport !== true ? '没有此对象类型的导出权限' : undefined)"><a-button :disabled="pv.active.value || !total || (qaLive && res?.canExport !== true)" @click="exportCsv"><template #icon><DownloadOutlined /></template>{{ selKeys.length ? '导出所选' : '导出' }}</a-button></a-tooltip>
-          <a-button type="primary" :disabled="!total" @click="askOpen = true"><template #icon><MessageOutlined /></template>用这批对象提问</a-button>
+          <a-tooltip :title="pv.reason.value || (qaLive && res?.canExport !== true ? '没有此对象类型的导出权限' : includePendingOverlay ? '按权威数据导出' : undefined)"><a-button :disabled="pv.active.value || !total || (qaLive && res?.canExport !== true)" @click="exportCsv"><template #icon><DownloadOutlined /></template>{{ selKeys.length ? '导出所选' : '导出' }}</a-button></a-tooltip>
+          <a-tooltip :title="includePendingOverlay && !selKeys.length ? '按权威数据重算提问范围' : undefined"><a-button type="primary" :disabled="!total" @click="askOpen = true"><template #icon><MessageOutlined /></template>用这批对象提问</a-button></a-tooltip>
         </a-space>
       </div>
       <div class="os-body">
@@ -254,12 +283,12 @@ const openDetail = (r: objApi.ExploreRow) => router.push({ path: '/use/objects/d
                 <template v-if="column.key === '__title'"><span class="c-1">{{ record.title }}</span></template>
                 <template v-else-if="isUnbound(String(column.key))"><a-tooltip title="这个属性还没接入数据"><span class="c-3">--</span></a-tooltip></template>
                 <template v-else><span :class="{ num: column.align === 'right' }">{{ fmtVal(prop(String(column.key)), record.values[column.key]) }}</span></template>
+                <a-tag v-if="record.pendingFields?.includes(column.key === '__title' ? meta?.titleProp : column.key)" color="blue" class="os-pending-tag">在途</a-tag>
               </template>
             </a-table>
           </div>
           <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="total" :default-size="pq.defaultSize" :unit="'条'" />
         </template>
-        <a-empty v-else-if="(qaLive || isStaticReal()) && typesLoaded && !types.length" class="os-empty" description="当前本体暂无可查询对象" />
         <a-spin v-else-if="loading || !meta" class="os-empty" />
         <a-empty v-else-if="!bound" class="os-empty" :description="`未接入数据：「${meta.name}」还没有绑定数据表，暂时搜不到对象`" />
         <a-empty v-else-if="pv.active.value && pv.scopeOf(meta.name) === '无权限'" class="os-empty" :description="`${pv.userName.value} ${pv.scopeLabel(meta.name)}，预览中不显示任何${meta.name}`" />
@@ -274,7 +303,7 @@ const openDetail = (r: objApi.ExploreRow) => router.push({ path: '/use/objects/d
 </template>
 
 <style scoped>
-.os { display: flex; gap: var(--gap); height: 100%; min-height: 0; }
+.os { display: flex; flex: 1; gap: var(--gap); min-height: 0; }
 .os-side { width: 264px; flex: none; }
 .os-side-body { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; }
 .os-side-title { display: inline-flex; align-items: center; gap: 6px; }
@@ -286,8 +315,9 @@ const openDetail = (r: objApi.ExploreRow) => router.push({ path: '/use/objects/d
 .os-num :deep(.ant-input-number) { flex: 1; min-width: 0; }
 .os-main { flex: 1; min-width: 0; }
 .os-q { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.os-type-sel { width: 128px; }
 .os-kw-input { width: 280px; }
+.os-overlay-option { white-space: nowrap; }
+.os-pending-tag { margin-inline: 6px 0; }
 .os-conds { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 560px; }
 .os-unsel { margin-left: 8px; }
 .os-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 0 12px; }
@@ -295,4 +325,8 @@ const openDetail = (r: objApi.ExploreRow) => router.push({ path: '/use/objects/d
 .os-body :deep(.pg) { padding: 12px 16px 0; }
 .os-body :deep(.os-row) { cursor: pointer; }
 .os-empty { margin: auto; }
+@media (max-width: 1100px) {
+  .os-main > .panel-head, .os-q { flex-wrap: wrap; }
+  .os-kw-input { max-width: 100%; }
+}
 </style>

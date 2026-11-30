@@ -131,14 +131,19 @@ def prepare(conversation, release, ontology_id, owner_id, *, runtime):
             "_args": (conversation, release, ontology_id, owner_id, runtime)}
 
 
-def prompt_lines(ctx):
+def prompt_context(ctx):
     if not ctx:
-        return []
+        return None
     # previousNotes is already the notes field; never serialize ORM objects or duplicate it in the prompt.
     public = {"kind": KIND, "available": True, "eligibleCount": len(ctx["_turns"]), "notes": ctx["notes"]}
     if ctx["compaction"]:
         public["compaction"] = {key: value for key, value in ctx["compaction"].items() if key != "previousNotes"}
-    return [_dump(public)]
+    return public
+
+
+def prompt_lines(ctx):
+    public = prompt_context(ctx)
+    return [_dump(public)] if public else []
 
 
 _INVALID_CONSTANT = object()

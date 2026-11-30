@@ -20,11 +20,10 @@ import { usePagedQuery } from '@/composables/usePagedQuery';
 import { paginate } from '@/mock/paginate';
 import { useAppStore } from '@/stores/app';
 import { releaseByVer } from '@/api/releases';
-import { colors, GRAY, STATUS, chrome } from '@/theme';
+import { colors, GRAY, statusColors, chrome } from '@/theme';
 import { useDraftView } from '../useDraftView';
 import { useReadonly } from '@/composables/useReadonly';
 import LifecycleEditor from './LifecycleEditor.vue';
-import SubPage from '@/components/layout/SubPage.vue';
 import { useConfirmStore } from '@/stores/confirm';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
 import {
@@ -167,7 +166,7 @@ function draw(fit: boolean) {
         body: { width: NW, height: NH, rx: 4, ry: 4, fill: on ? colors.brandBg : GRAY.g1, stroke: on ? colors.brand : s.kind === '初始' ? GRAY.g9 : GRAY.g7,
           strokeWidth: on || s.kind === '初始' ? 2 : 1, strokeDasharray: s.mark ? '4 3' : '', cursor: 'pointer' },
         inner: end ? { x: 3, y: 3, width: NW - 6, height: NH - 6, rx: 3, ry: 3, fill: 'none', stroke: on ? colors.brand : GRAY.g7, strokeWidth: 1, pointerEvents: 'none' } : { display: 'none' },
-        name: { text: s.name, refX: 0.5, refY: 22, textAnchor: 'middle', textVerticalAnchor: 'middle', fontSize: 14, fontWeight: 600, fill: on ? colors.brand : GRAY.g10, pointerEvents: 'none' },
+        name: { text: s.name, refX: 0.5, refY: 22, textAnchor: 'middle', textVerticalAnchor: 'middle', fontSize: 14, fontWeight: 600, fill: on ? colors.brandText : GRAY.g10, pointerEvents: 'none' },
         sub: { text: s.mark ? `${s.mark} · ${s.kind}` : REAL_API ? s.kind : `${s.kind} · ${fmt(s.count)} 条`, refX: 0.5, refY: 41, textAnchor: 'middle', textVerticalAnchor: 'middle', fontSize: 12, fill: GRAY.g8, pointerEvents: 'none' },
       },
     }));
@@ -183,7 +182,7 @@ function draw(fit: boolean) {
     for (const x of illegal.value) {
       if (!sm.has(x.from) || !sm.has(x.to)) continue;
       const on = sel.value === `x:${x.from}→${x.to}`;
-      edges.push({ id: `x:${x.from}→${x.to}`, from: x.from, to: x.to, text: `非法 · 近 7 天 ${x.count} 次`, color: on ? colors.brand : STATUS.warning, dash: '4 4', width: on ? 2 : 1.5 });
+      edges.push({ id: `x:${x.from}→${x.to}`, from: x.from, to: x.to, text: `非法 · 近 7 天 ${x.count} 次`, color: on ? colors.brand : statusColors.warning, dash: '4 4', width: on ? 2 : 1.5 });
     }
   }
   const routes = graphEdgeRoutes(states.value.map((s) => ({ id: `s:${s.key}`, x: s.x, y: s.y, width: NW, height: NH })),
@@ -197,7 +196,7 @@ function draw(fit: boolean) {
         line: { stroke: e.color, strokeWidth: e.width, strokeDasharray: e.dash, targetMarker: { name: 'block', width: 8, height: 6 }, cursor: 'pointer' },
         wrap: { cursor: 'pointer' },
       },
-      labels: [{ position: route.labelPosition, attrs: { label: { text: e.text, fontSize: 12, fill: e.color === GRAY.g8 ? GRAY.g9 : e.color, cursor: 'pointer' },
+      labels: [{ position: route.labelPosition, attrs: { label: { text: e.text, fontSize: 12, fill: e.color === GRAY.g8 ? GRAY.g9 : e.color === colors.brand ? colors.brandText : e.color, cursor: 'pointer' },
         body: { fill: GRAY.g2, stroke: 'none', rx: 2, ry: 2, cursor: 'pointer' } } }],
     }));
   }
@@ -403,18 +402,8 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
 </script>
 
 <template>
-  <SubPage
-    v-if="REAL_API && editorOpen"
-    :readonly="true"
-    :title="remote.lc ? '编辑生命周期' : '新建生命周期'"
-    back-label="生命周期"
-    @back="editorOpen = false"
-  >
-    <div class="lc-sub-wrap">
-      <LifecycleEditor v-model:open="editorOpen" inline :object-id="objectId" :lifecycle="remote.lc" :readonly="!editable" @saved="lifecycleSaved" />
-    </div>
-  </SubPage>
-  <div v-else class="ot-body lc">
+  <LifecycleEditor v-if="REAL_API" v-model:open="editorOpen" :object-id="objectId" :lifecycle="remote.lc" :readonly="!editable" @saved="lifecycleSaved" />
+  <div class="ot-body lc">
     <a-alert v-if="loadError" type="error" show-icon :message="loadError"><template #action><a-button size="small" @click="loadLc">重试</a-button></template></a-alert>
     <a-spin v-if="lcLoading" tip="正在读取生命周期…" />
     <template v-if="base">
@@ -446,7 +435,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
               <span class="lc-sp" />
               <a-checkbox v-if="view === 'changes' && base.ruleId" v-model:checked="onlyIllegal"><span class="t-14">只看非法迁移</span></a-checkbox>
             </div>
-            <a-table v-if="view === 'defs'" class="lc-table" size="small" :columns="defCols" :data-source="trPageRows" row-key="id" :pagination="false"
+            <a-table v-if="view === 'defs'" class="lc-table" size="small" :columns="defCols" :data-source="trPageRows" row-key="id" :pagination="false" :scroll="{ x: 'max-content' }"
               :row-class-name="(r: VTr) => (sel === `t:${r.id}` ? 'lc-row-on' : '')" :custom-row="(r: VTr) => ({ onClick: () => setSel(`t:${r.id}`) })">
               <template #bodyCell="{ column, record }">
                 <template v-if="column.key === 'id'"><span class="num">{{ record.id }}</span></template>
@@ -466,7 +455,7 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
             </a-table>
             <AppPagination v-if="view === 'defs'" v-model:page="trPage" v-model:size="trSize" variant="simple" :total="transitions.length" unit="条迁移" :empty="false" />
             <template v-else>
-              <a-table class="lc-table" size="small" :columns="chgCols" :data-source="changePage.items" row-key="id" :pagination="false"
+              <a-table class="lc-table" size="small" :columns="chgCols" :data-source="changePage.items" row-key="id" :pagination="false" :scroll="{ x: 'max-content' }"
                 :locale="{ emptyText: histAt ? '所选本体发布不显示状态变化记录' : '暂无记录' }">
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'at'"><span class="num">{{ record.at }}</span></template>
@@ -633,17 +622,17 @@ const trsOf = (key: string, dir: 'in' | 'out') => transitions.value.filter((t) =
 .lc-sub-wrap { padding: var(--detail-body-padding); }
 .lc-bar { display: flex; align-items: center; gap: 12px; flex: none; min-width: 0; }
 .lc-sp { flex: 1; }
-.lc-main { flex: 1; min-height: 0; display: flex; gap: 12px; }
-.lc-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.lc-main { flex: 1; min-height: 0; min-width: 0; display: flex; gap: 12px; }
+.lc-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
 .lc-graph { flex: 1; min-height: 200px; border: var(--border); border-radius: var(--radius); overflow: hidden; }
-.lc-list { flex: none; display: flex; flex-direction: column; gap: 8px; }
+.lc-list { flex: none; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
 .lc-list-bar { display: flex; align-items: center; gap: 12px; }
-.lc-list > .lc-table { flex: none; }
+.lc-list > .lc-table { flex: none; min-width: 0; max-width: 100%; overflow-x: auto; }
 .lc-table :deep(.ant-table-row) { cursor: pointer; }
 .lc-table :deep(.lc-row-on > td) { background: var(--brand-bg) !important; }
 .lc-nowrap { white-space: nowrap; }
 .lc-mark { margin: 0 6px; }
-.lc-side { width: 400px; flex: none; border: var(--border); border-radius: var(--radius); padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.lc-side { width: clamp(300px, 28vw, 380px); flex: none; border: var(--border); border-radius: var(--radius); padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
 .lc-side-head { display: flex; align-items: baseline; gap: 8px; }
 .lc-desc :deep(.ant-descriptions-item-label) { width: 96px; }
 .lc-ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

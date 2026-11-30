@@ -1,11 +1,11 @@
-"""Disk-backed global ordering and exact aggregation of authorized interface rows."""
+"""Shared-snapshot PostgreSQL pushdown and DuckDB federation for interfaces."""
 
 import asyncio
-import json
-import sqlite3
+from contextlib import aclosing
 from datetime import date, datetime, timezone
 from decimal import Decimal, localcontext
-from tempfile import TemporaryDirectory
+
+from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Text, cast, func, literal, null, select, union_all
 
 from app.core.errors import AppError
 
@@ -69,130 +69,281 @@ def scalar(value, kind):
     return str(value)
 
 
-def comparison(kind):
-    def compare(left, right):
-        if kind == "number":
-            left, right = Decimal(left), Decimal(right)
-        return (left > right) - (left < right)
-    return compare
 
 
-class ExactSum:
-    def __init__(self):
-        self.total, self.count = Decimal(0), 0
-
-    def step(self, value):
-        if value is not None:
-            number = Decimal(value)
-            with localcontext() as context:
-                context.prec = max(self.total.adjusted(), number.adjusted()) - min(self.total.as_tuple().exponent, number.as_tuple().exponent) + 2
-                self.total += number
-            self.count += 1
-
-    def finalize(self):
-        return str(self.total) if self.count else None
+def _pg_type(kind: str):
+    if kind == "number":
+        return Numeric()
+    if kind == "datetime":
+        return DateTime(timezone=True)
+    if kind == "date":
+        return Date()
+    if kind == "boolean":
+        return Boolean()
+    return Text()
 
 
-class ExactAverage(ExactSum):
-    def finalize(self):
-        if not self.count:
-            return None
-        with localcontext() as context:
-            # Non-terminating decimal averages retain at least 34 significant digits.
-            context.prec = max(34, len(self.total.as_tuple().digits) + 20)
-            return str(self.total / self.count)
+def _can_pushdown_pg(segments, fields, used) -> bool:
+    if not segments:
+        return False
+    from app.modules.qa.readonly import LocalReader
+
+    first_conn = getattr(segments[0][4], "connection", None)
+    if first_conn is None or getattr(getattr(first_conn, "dialect", None), "name", "") != "postgresql":
+        return False
+    for _, mapping, bound, _, reader in segments:
+        if not isinstance(reader, LocalReader) or reader.connection is not first_conn:
+            return False
+        if bound.source is not None and getattr(bound.source, "storage_kind", None) not in ("local", "mirror", "history"):
+            return False
+        for key in used:
+            api = mapping.get(key)
+            if api is not None and fields[key]["type"] == "datetime":
+                if getattr(bound.cols[api].type, "timezone", False) is not True:
+                    return False
+    return True
 
 
-def decoded(value, kind):
+def _decoded_pg(value, kind: str):
     if value is None:
         return None
     if kind == "boolean":
-        return value == "1"
+        return bool(value)
     if kind == "number":
-        number = Decimal(value)
+        number = value if isinstance(value, Decimal) else Decimal(str(value))
+        if not number.is_finite():
+            invalid("来源返回了非有限数值")
         return int(number) if number == number.to_integral_value() else str(number)
-    return value
+    if kind == "datetime":
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                invalid("跨来源时间排序需要带时区的日期时间")
+            return value.astimezone(timezone.utc).isoformat()
+        return scalar(value, "datetime")
+    if kind == "date":
+        return value.isoformat() if isinstance(value, date) else date.fromisoformat(str(value)).isoformat()
+    return str(value)
 
 
-def select_result(db, body, fields, names):
-    columns = [{"key": key, "title": field["name"], "type": field["type"], "filterable": True}
-               for key, field in fields.items()]
-    if body.aggregates:
-        expressions = [names[key] for key in body.group_by]
-        columns = [column for key in body.group_by for column in columns if column["key"] == key]
-        aliases = {key: names[key] for key in body.group_by}
-        for index, item in enumerate(body.aggregates):
-            name = names.get(item.property_id, "*")
-            operation = {"sum": "exact_sum", "avg": "exact_avg"}.get(item.op, item.op)
-            alias = f"a{index}"
-            expressions.append(f"{operation}({name}) AS {alias}")
-            aliases[item.id] = alias
-            kind = fields[item.property_id]["type"] if item.op in ("min", "max") else "number"
-            title = {"count": "数量", "sum": "合计", "avg": "平均值", "min": "最小值", "max": "最大值"}[item.op]
-            columns.append({"key": item.id, "title": f"{fields[item.property_id]['name']} · {title}" if item.property_id else title,
-                            "type": kind, "filterable": False})
-            db.create_collation(alias, comparison(kind))
-        grouped = f"SELECT {','.join(expressions)} FROM rows"
-        if body.group_by:
-            grouped += " GROUP BY " + ",".join(names[key] for key in body.group_by)
-        db.execute(f"CREATE TEMP TABLE result AS {grouped}")
-        order = [f"{aliases[item.property_id]} IS NULL, {aliases[item.property_id]} COLLATE {aliases[item.property_id]} {item.direction}"
-                 for item in body.sort]
-        order.extend(aliases[key] + " COLLATE " + aliases[key] for key in body.group_by)
-        table = "result"
-    else:
-        table = "rows"
-        order = [f"{names[item.property_id]} IS NULL, {names[item.property_id]} COLLATE {names[item.property_id]} {item.direction}"
-                 for item in body.sort]
-        order.extend(["object_type", "object_id", "rowid"])
-    total = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-    page = min(body.page, max(1, -(-total // body.size)))
-    suffix = " ORDER BY " + ",".join(order) if order else ""
-    records = db.execute(f"SELECT * FROM {table}{suffix} LIMIT ? OFFSET ?", (body.size, (page - 1) * body.size)).fetchall()
-    items = []
-    for index, row in enumerate(records):
-        if body.aggregates:
-            values = {column["key"]: decoded(row[pos], column["type"]) for pos, column in enumerate(columns)}
-            items.append({"objectType": "", "id": f"group:{(page-1)*body.size+index}", "values": values})
+def _exact_avg_pg(sum_val, count_val):
+    if not count_val or sum_val is None:
+        return None
+    total = sum_val if isinstance(sum_val, Decimal) else Decimal(str(sum_val))
+    if not total.is_finite():
+        invalid("来源返回了非有限数值")
+    with localcontext() as context:
+        context.prec = max(34, len(total.as_tuple().digits) + 20)
+        avg_val = total / int(count_val)
+        return int(avg_val) if avg_val == avg_val.to_integral_value() else str(avg_val)
+
+
+async def _pushdown_postgres(session, viewer, body, fields, used, segments):
+    from app.common.source_read import record as record_source_read, statement_sources
+    from app.core.clock import now
+    from app.core.schema import _fmt_dt_seconds
+    from app.modules.data.external_mirror import validate_read_snapshot
+    from app.modules.governance.query_guard import check_orm_read
+
+    used_keys = [key for key in fields if key in used]
+    names = {key: f"c{idx}" for idx, key in enumerate(used_keys)}
+    conn = segments[0][4].connection
+    branches = []
+    read_at = _fmt_dt_seconds(now())
+    recorded_sources = []
+
+    for seg_idx, (code, mapping, bound, stmt, reader) in enumerate(segments):
+        proj = [
+            literal(seg_idx, type_=Integer()).label("__seg"),
+            cast(literal(code, type_=Text()), Text()).collate("C").label("__obj_type"),
+            cast(bound.id_col, Text()).collate("C").label("__obj_id"),
+            func.row_number().over(order_by=bound.id_col).label("__seq"),
+        ]
+        for key in used_keys:
+            kind = fields[key]["type"]
+            pg_t = _pg_type(kind)
+            api = mapping.get(key)
+            expr = cast(bound.cols[api], pg_t) if api is not None else cast(null(), pg_t)
+            if kind == "string":
+                expr = expr.collate("C")
+            proj.append(expr.label(names[key]))
+        branch = stmt.order_by(None).with_only_columns(*proj)
+        await check_orm_read(session, branch)
+        if reader.sources:
+            await validate_read_snapshot(session, reader.sources)
+        srcs = reader.actual_sources if reader.actual_sources is not None else statement_sources(session, branch)
+        recorded_sources.extend({**src, "readAt": read_at} for src in srcs)
+        branches.append(branch)
+
+    if recorded_sources:
+        record_source_read(session, recorded_sources)
+
+    union_sub = union_all(*branches).subquery("iface_union")
+    base_cols = [
+        {"key": key, "title": field["name"], "type": field["type"], "filterable": True}
+        for key, field in fields.items()
+    ]
+
+    if not body.aggregates:
+        total = int((await conn.execute(select(func.count()).select_from(union_sub))).scalar_one())
+        page = min(body.page, max(1, -(-total // body.size)))
+        if total == 0:
+            return {"items": [], "total": 0, "page": 1, "size": body.size, "columns": base_cols, "grouped": False}
+        orders = [
+            (
+                union_sub.c[names[item.property_id]].desc()
+                if item.direction == "desc"
+                else union_sub.c[names[item.property_id]].asc()
+            ).nulls_last()
+            for item in body.sort
+        ]
+        orders.extend([union_sub.c.__obj_type.asc(), union_sub.c.__obj_id.asc(), union_sub.c.__seq.asc()])
+        win_stmt = (
+            select(union_sub.c.__seg, union_sub.c.__obj_type, union_sub.c.__obj_id)
+            .order_by(*orders)
+            .limit(body.size)
+            .offset((page - 1) * body.size)
+        )
+        winners = (await conn.execute(win_stmt)).all()
+        items = await _load_page(session, viewer, fields, segments, [(int(index), id_) for index, _, id_ in winners])
+        return {"items": items, "total": total, "page": page, "size": body.size, "columns": base_cols, "grouped": False}
+
+    columns = [col for key in body.group_by for col in base_cols if col["key"] == key]
+    select_exprs = []
+    sort_aliases: dict[str, str] = {}
+    out_specs: list[tuple[str, str, str, str | tuple[str, str]]] = []
+
+    for g_idx, key in enumerate(body.group_by):
+        g_alias = f"g{g_idx}"
+        select_exprs.append(union_sub.c[names[key]].label(g_alias))
+        sort_aliases[key] = g_alias
+        out_specs.append(("group", key, fields[key]["type"], g_alias))
+
+    for a_idx, item in enumerate(body.aggregates):
+        a_alias = f"a{a_idx}"
+        kind = fields[item.property_id]["type"] if item.op in ("min", "max") else "number"
+        title = {"count": "数量", "sum": "合计", "avg": "平均值", "min": "最小值", "max": "最大值"}[item.op]
+        columns.append({
+            "key": item.id,
+            "title": f"{fields[item.property_id]['name']} · {title}" if item.property_id else title,
+            "type": kind,
+            "filterable": False,
+        })
+        src_col = union_sub.c[names[item.property_id]] if item.property_id else None
+        if item.op == "count":
+            expr = func.count() if src_col is None else func.count(src_col)
+            select_exprs.append(expr.label(a_alias))
+            sort_aliases[item.id] = a_alias
+            out_specs.append(("agg", item.id, kind, a_alias))
+        elif item.op in ("sum", "min", "max"):
+            if kind == "boolean" and item.op in ("min", "max"):
+                agg_fn = func.bool_and if item.op == "min" else func.bool_or
+            else:
+                agg_fn = {"sum": func.sum, "min": func.min, "max": func.max}[item.op]
+            select_exprs.append(agg_fn(src_col).label(a_alias))
+            sort_aliases[item.id] = a_alias
+            out_specs.append(("agg", item.id, kind, a_alias))
         else:
-            items.append(json.loads(row[2]))
-    return {"items": items, "total": total, "page": page, "size": body.size, "columns": columns, "grouped": bool(body.aggregates)}
+            sum_alias, cnt_alias = f"{a_alias}_sum", f"{a_alias}_cnt"
+            select_exprs.append(func.sum(src_col).label(sum_alias))
+            select_exprs.append(func.count(src_col).label(cnt_alias))
+            avg_order = (func.sum(src_col) * Decimal("1." + "0" * 40)) / func.nullif(func.count(src_col), 0)
+            select_exprs.append(avg_order.label(a_alias))
+            sort_aliases[item.id] = a_alias
+            out_specs.append(("avg", item.id, kind, (sum_alias, cnt_alias)))
+
+    grouped_stmt = select(*select_exprs).select_from(union_sub)
+    if body.group_by:
+        grouped_stmt = grouped_stmt.group_by(*(union_sub.c[names[key]] for key in body.group_by))
+    grouped_sub = grouped_stmt.subquery("iface_grouped")
+    total = int((await conn.execute(select(func.count()).select_from(grouped_sub))).scalar_one())
+    page = min(body.page, max(1, -(-total // body.size)))
+    orders = [
+        (
+            grouped_sub.c[sort_aliases[item.property_id]].desc()
+            if item.direction == "desc"
+            else grouped_sub.c[sort_aliases[item.property_id]].asc()
+        ).nulls_last()
+        for item in body.sort
+    ]
+    orders.extend(grouped_sub.c[sort_aliases[key]].asc().nulls_last() for key in body.group_by)
+    fetch_stmt = select(grouped_sub)
+    if orders:
+        fetch_stmt = fetch_stmt.order_by(*orders)
+    fetch_stmt = fetch_stmt.limit(body.size).offset((page - 1) * body.size)
+    rows = (await conn.execute(fetch_stmt)).mappings().all()
+    items = []
+    for index, row in enumerate(rows):
+        values = {}
+        for spec_kind, col_key, val_type, ref in out_specs:
+            if spec_kind == "avg":
+                sum_key, cnt_key = ref
+                values[col_key] = _exact_avg_pg(row[sum_key], row[cnt_key])
+            else:
+                values[col_key] = _decoded_pg(row[ref], val_type)
+        items.append({"objectType": "", "id": f"group:{(page - 1) * body.size + index}", "values": values})
+    return {"items": items, "total": total, "page": page, "size": body.size, "columns": columns, "grouped": True}
+
+
+async def _load_page(session, viewer, fields, segments, winners):
+    from app.modules.qa.explore_api import _safe_item
+
+    by_segment: dict[int, list[str]] = {}
+    for index, id_ in winners:
+        by_segment.setdefault(index, []).append(id_)
+    loaded: dict[tuple[int, str], dict] = {}
+    for index, ids in by_segment.items():
+        code, mapping, bound, statement, reader = segments[index]
+        typed_ids = [bound.id_value(id_) for id_ in dict.fromkeys(ids)]
+        page_statement = statement.order_by(None).where(bound.id_col.in_(typed_ids)).limit(len(typed_ids))
+        records = (await reader.execute(page_statement)).mappings().all()
+        for record in records:
+            item = await _safe_item(session, viewer, bound, record)
+            loaded[index, str(item["id"])] = {"objectType": code, "id": item["id"],
+                "values": {key: item["values"].get(mapping.get(key)) for key in fields}}
+    if any(key not in loaded for key in winners):
+        raise AppError("来源数据在分页期间已变化，请刷新后重试", code="INTERFACE_DATA_CHANGED", status_code=409)
+    return [loaded[key] for key in winners]
 
 
 async def materialize(session, viewer, body, fields, segments):
-    from app.modules.qa.explore_api import _safe_item
+    from app.modules.ontology_algebra.duck_runtime import decode, federation, source_batches
 
-    # Sort only projected authorized values; the temporary database is removed on success, error or cancellation.
-    with TemporaryDirectory(prefix="rengu-interface-") as directory:
-        db = sqlite3.connect(f"{directory}/query.sqlite", check_same_thread=False)
-        try:
-            db.execute("PRAGMA temp_store=FILE")
-            db.execute("PRAGMA cache_size=-4096")
-            db.create_aggregate("exact_sum", 1, ExactSum)
-            db.create_aggregate("exact_avg", 1, ExactAverage)
-            keys = [key for key, field in fields.items() if field["type"] not in ("json", "array")]
-            used = validate_query(body, fields)
-            names = {key: f"c{i}" for i, key in enumerate(keys)}
-            for key in keys:
-                db.create_collation(names[key], comparison(fields[key]["type"]))
-            cols = ",".join(f"{name} TEXT COLLATE {name}" for name in names.values())
-            db.execute(f"CREATE TABLE rows(object_type TEXT,object_id TEXT,payload TEXT{','+cols if cols else ''})")
-            insert = "INSERT INTO rows VALUES(" + ",".join("?" for _ in range(3 + len(keys))) + ")"
-            for code, mapping, bound, stmt, _, reader in segments:
-                offset = 0
-                while True:
-                    records = (await reader.execute(stmt.offset(offset).limit(500))).mappings().all()
-                    values = []
-                    for record in records:
-                        item = await _safe_item(session, viewer, bound, record)
-                        data = {"objectType": code, "id": item["id"], "values": {key: item["values"].get(mapping.get(key)) for key in fields}}
-                        values.append((code, str(item["id"]), json.dumps(data, ensure_ascii=False, default=str),
-                                       *(scalar(record.get(mapping.get(key)), fields[key]["type"]) if key in used else None for key in keys)))
-                    if values:
-                        await disk_call(db.executemany, insert, values)
-                    offset += len(records)
-                    if len(records) < 500:
-                        break
-            return await disk_call(select_result, db, body, fields, names)
-        finally:
-            db.close()
+    used = validate_query(body, fields)
+    if _can_pushdown_pg(segments, fields, used):
+        return await _pushdown_postgres(session, viewer, body, fields, used, segments)
+
+    keys = [key for key in fields if key in used]
+    columns = [{"key": key, "title": field["name"], "type": field["type"], "filterable": True}
+               for key, field in fields.items()]
+    kinds = {key: fields[key]["type"] for key in keys}
+    sort = [(item.property_id, item.direction) for item in body.sort]
+    aggregates = [(item.id, item.op, item.property_id) for item in body.aggregates]
+    if not aggregates:
+        kinds.update(__type="string", __identity="string")
+    async with federation() as engine:
+        table = await engine.stage(kinds or {"__identity": "string"})
+        for code, mapping, bound, stmt, reader in segments:
+            selected_apis = list(dict.fromkeys(mapping[key] for key in keys if key in mapping))
+            projection = stmt.with_only_columns(bound.id_col.label("__id"),
+                *[bound.cols[api].label(api) for api in selected_apis], maintain_column_froms=True).order_by(None)
+            async with aclosing(source_batches(reader, projection)) as batches:
+                async for records in batches:
+                    await engine.append(table, ({"__type": code, "__identity": str(record["__id"]),
+                        **{key: record.get(mapping.get(key)) for key in keys}} for record in records))
+        rows, total, page, output_kinds = await engine.select(table, fields=("__type", "__identity"), groups=body.group_by,
+            aggregates=aggregates, sort=sort, ties=("__type", "__identity"), page=body.page, size=body.size, clamp=True)
+    if aggregates:
+        columns = [column for key in body.group_by for column in columns if column["key"] == key]
+        for key, op, prop in aggregates:
+            title = {"count": "数量", "sum": "合计", "avg": "平均值", "min": "最小值", "max": "最大值"}[op]
+            columns.append({"key": key, "title": f"{fields[prop]['name']} · {title}" if prop else title,
+                            "type": output_kinds[key], "filterable": False})
+        items = [{"objectType": "", "id": f"group:{(page - 1) * body.size + index}",
+                  "values": {key: decode(value, output_kinds[key], integral_numbers=True) for key, value in row.items()}}
+                 for index, row in enumerate(rows)]
+    else:
+        indices = {segment[0]: index for index, segment in enumerate(segments)}
+        items = await _load_page(session, viewer, fields, segments,
+                                 [(indices[row["__type"]], row["__identity"]) for row in rows])
+    return {"items": items, "total": total, "page": page, "size": body.size, "columns": columns,
+            "grouped": bool(aggregates), "executionEngine": "duckdb"}

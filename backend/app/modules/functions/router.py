@@ -13,9 +13,9 @@ from app.core.schema import _fmt_dt_seconds
 from app.db.session import SessionDep
 from app.modules.admin.api_keys import require_api_scope
 from app.modules.functions import runtime, service
-from app.modules.functions.executor import authorize, invoke_snapshot
+from app.modules.functions.executor import authorize, invoke_snapshot, test_function as execute_test_function
 from app.modules.functions.remote import targets
-from app.modules.functions.schemas import CreateIn, JobCreateIn, JobLookupIn, JobNotAcceptedReview, RollbackIn, SaveIn, TestIn
+from app.modules.functions.schemas import CreateIn, DryRunEditsIn, JobCreateIn, JobLookupIn, JobNotAcceptedReview, RollbackIn, SaveIn, TestIn
 
 router = APIRouter(tags=["functions"], dependencies=[Depends(require_func("functions", "view"))])
 Manage = Depends(require_func("functions", "manage"))
@@ -74,22 +74,32 @@ async def versions(
     dependencies=[Depends(require_api_scope("functions:invoke", function_type="{code}"))],
 )
 async def test_function(code: str, body: TestIn, session: SessionDep, user: CurrentUserDep) -> dict:
-    session.info["function_origin"] = {"kind": "test", "phase": "test"}
-    fn = await service.detail(session, path_code(code))
-    start = time.perf_counter()
-    if body.version:
-        from app.contracts.functions import invoke_version
-        output = await invoke_version(session, user, code, body.version, body.input, strict_local=False)
-    else:
-        await authorize(session, user, code)
-        output = await invoke_snapshot(fn, body.input, ontology_id=require_ontology_id(session),
-                                       code=code, version=fn["version"], session=session, user=user)
-    return {
-        "output": output,
-        "invocationId": session.info.get("last_function_invocation"),
-        "ms": max(0, round((time.perf_counter() - start) * 1000)),
-        "at": _fmt_dt_seconds(clock.now()),
-    }
+    return await execute_test_function(
+        session,
+        user,
+        path_code(code),
+        body.input,
+        version=body.version,
+        model_key=body.model_key,
+        dry_run_edits=body.dry_run_edits,
+    )
+
+
+@router.post(
+    "/functions/{code}:dry-run-edits",
+    dependencies=[Depends(require_api_scope("functions:invoke", function_type="{code}"))],
+    summary="预演函数编辑方案（收集 ont.edit 变更差异，不落盘）",
+)
+async def dry_run_edits(code: str, body: DryRunEditsIn, session: SessionDep, user: CurrentUserDep) -> dict:
+    return await execute_test_function(
+        session,
+        user,
+        path_code(code),
+        body.input,
+        version=body.version,
+        model_key=body.model_key,
+        dry_run_edits=True,
+    )
 
 
 @router.get("/functions/{code}/invocations", dependencies=[Depends(require_api_scope("functions:invoke", function_type="{code}"))])

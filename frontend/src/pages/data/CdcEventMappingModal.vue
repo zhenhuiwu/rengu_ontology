@@ -12,7 +12,7 @@ interface Options { mapping: Mapping | null; mappingVersion: number; sourcePaths
 const data = ref<Options>(), mapping = ref<Mapping | null>(null), busy = ref(false), error = ref('');
 const selected = computed(() => data.value?.eventTypes.find(t => t.id === mapping.value?.eventTypeId));
 const staleVersion = computed(() => !!mapping.value && (!selected.value || selected.value.version !== mapping.value.eventVersion));
-const eventOptions = computed(() => (data.value?.eventTypes ?? []).map(t => ({ value: t.id, label: t.id === mapping.value?.eventTypeId && staleVersion.value ? `${t.name} · 已配置 ${mapping.value?.eventVersion}（失效，当前 ${t.version}）` : `${t.name} · ${t.id} · ${t.version}` })));
+const eventOptions = computed(() => (data.value?.eventTypes ?? []).map(t => ({ value: t.id, label: t.id === mapping.value?.eventTypeId && staleVersion.value ? `${t.name} · 已配置 ${mapping.value?.eventVersion}（失效，当前 ${t.version}）` : `${t.name}（${t.version}）` })));
 const path = () => `/external-read-bindings/${encodeURIComponent(props.objectId)}/cdc/event-mapping`;
 const context = () => JSON.stringify(currentApiContext());
 let epoch = 0;
@@ -48,7 +48,6 @@ watch([open, () => props.objectId, context], () => { ++epoch; if (open.value) vo
     :keyboard="!busy"
     :body-style="{ maxHeight: '70vh', overflowY: 'auto' }"
   >
-    <p>选择事件并映射需要传递的字段。</p>
     <a-alert v-if="error" type="error" :message="error" show-icon />
     <a-alert v-if="!paused" type="info" message="请先暂停消费后修改映射；保留游标，恢复后继续未提交事实。" show-icon />
     <a-spin :spinning="busy"><a-form v-if="data" layout="vertical" :disabled="busy || readonly || !paused">
@@ -57,7 +56,7 @@ watch([open, () => props.objectId, context], () => { ++epoch; if (open.value) vo
         <a-form-item label="源操作"><a-checkbox-group v-model:value="mapping.operations" :options="[{ label: '新增', value: 'insert' }, { label: '修改', value: 'update' }, { label: '删除', value: 'delete' }]" /></a-form-item>
         <a-form-item label="事件载荷字段 ← 源事实" extra="新增无before，删除无after。小数仅在精度可完整保留时转为事件数值；缺值、类型或精度不符将暂停，修正后恢复。">
           <a-space v-for="(field, i) in mapping.fields" :key="i" wrap class="cdc-field-row">
-            <a-select v-model:value="field.target" show-search option-filter-prop="label" aria-label="事件载荷字段" :options="(selected?.fields ?? []).map(f => ({ value: f.path, label: `${f.name} · ${f.path}` }))" class="cdc-field-target" />
+            <a-select v-model:value="field.target" show-search option-filter-prop="label" aria-label="事件载荷字段" :options="(selected?.fields ?? []).map(f => ({ value: f.path, label: f.name }))" class="cdc-field-target" />
             <a-select v-model:value="field.source" show-search option-filter-prop="label" aria-label="源事实字段" :options="(data?.sourcePaths ?? []).map(p => ({ value: p, label: p }))" class="cdc-field-source" />
             <a-button danger @click="mapping?.fields.splice(i, 1)">移除</a-button>
           </a-space>

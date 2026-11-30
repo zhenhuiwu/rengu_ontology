@@ -93,6 +93,7 @@ async def _cancel_unsent_action(session, actor, service, run, task_code):
 async def _action(user, task_code, ref, cancel):
     from app.modules.automation.runner import action_service
     from app.modules.dynamic.models import ActionStatus
+    from app.modules.dynamic.service import local_effects
     from app.modules.integration.execution import dispatch_run
     from app.modules.qa.task_actions import _receipt
 
@@ -123,6 +124,12 @@ async def _action(user, task_code, ref, cancel):
         receipt = await _receipt(service, run)
         status = receipt["outcome"]
         phase = "waiting_confirmation" if run.status == ActionStatus.staged else "waiting_action"
+        effects_state = local_effects(run).get("state")
+        if status == "succeeded" and effects_state == "pending":
+            status = "waiting_action"
+        if status == "succeeded" and effects_state == "failed":
+            return {"status": "blocked", "resource": ref, "receipt": receipt,
+                    "message": "原动作的本地写回仍需处理，请查看原回执"}
         return {
             "status": "pending"
             if status == "waiting_action"
@@ -132,7 +139,7 @@ async def _action(user, task_code, ref, cancel):
             "resource": ref,
             "receipt": receipt,
             "phase": phase,
-            "message": "原动作结果未知，需人工对账" if status == "unknown" else None,
+            "message": "原动作结果未知，需人工对账" if status == "unknown" else receipt.get("failReason"),
         }
 
 
@@ -230,7 +237,7 @@ async def _automation(user, task_code, ref, cancel, *, recover=False):
                 "resource": ref,
                 "message": error.message,
             }
-    elif state in ACTIVE and state != "waiting_confirmation" and not ref.get("observeOnly"):
+    elif state in ACTIVE and state not in ("waiting_confirmation", "waiting_approval") and not ref.get("observeOnly"):
         await drive(ref["id"], user.ontology_id)
     async with task_service.sessions(user.ontology_id) as session:
         _, actor = await _context(session, user, task_code)
@@ -247,7 +254,7 @@ async def _automation(user, task_code, ref, cancel, *, recover=False):
                 state
                 if state in ("succeeded", "cancelled")
                 else "failed"
-                if state in ("failed", "expired", "compensated")
+                if state in ("failed", "expired", "compensated", "compensation_incomplete")
                 else "pending"
             )
         )
@@ -260,6 +267,7 @@ async def _automation(user, task_code, ref, cancel, *, recover=False):
             "phase": "waiting_confirmation" if state == "waiting_confirmation" else "waiting_workflow",
             "message": "原流程包含结果未知的异步计算，请查询原任务回执"
             if unknown_functions
+            else "原流程正在等待人工审批" if state == "waiting_approval"
             else receipt.get("errorMessage"),
             "unknownFunctions": unknown_functions,
         }
@@ -321,7 +329,7 @@ async def poll(user, task, parameters):
             "phase": "cancel_requested",
             "resources": results,
         }
-    if "failed" in statuses:
+    if "failed" in statuses and "pending" not in statuses:
         bad = next(r for r in results if r["status"] == "failed")
         return {"status": "failed", "resources": results, "message": bad.get("message")}
     if statuses <= {"succeeded", "cancelled"}:

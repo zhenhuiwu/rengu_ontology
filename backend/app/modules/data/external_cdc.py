@@ -11,7 +11,7 @@ import uuid
 import zlib
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, text, update
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.common.auth import resolve_user
@@ -359,16 +359,25 @@ async def _consume(oid, code, owner):
         if not state or state.binding_signature != sub.binding_signature or not state.complete:
             raise AppError('CDC镜像基线不可用，请重新建立基线', code='CDC_STRUCTURE_CHANGED', status_code=409)
         if events:
+            from app.modules.data.mirror_overlay import (
+                apply_mirror_overlays,
+                is_editable_mirror_object,
+                mark_source_absent,
+                mirror_writable_columns,
+            )
+            from app.modules.static.repo import StaticRepo
+
             primary, columns = sub.capture['primaryKey'], binding.read_columns
             keys = {key_json(event[k]) for event in events for k in ('oldKey', 'newKey') if event.get(k) is not None}
             rows = {key_json(row[primary]): row for row in changes['rows']}
             if not rows.keys() <= keys:
                 raise AppError('源变更批包含非订阅主键，已拒绝发布', code='CDC_CAPTURE_INVALID', status_code=409)
+            obj = await StaticRepo(session).object_type(code, refresh=True)
+            editable = is_editable_mirror_object(obj)
+            writable_cols = mirror_writable_columns(obj)
             if sub.capture.get('schemaVersion', 1) == dm_cdc_source.CAPTURE_SCHEMA_VERSION:
                 from app.modules.data import cdc_events
-                from app.modules.static.repo import StaticRepo
 
-                obj = await StaticRepo(session).object_type(code, refresh=True)
                 event_mapping = await cdc_events.prepare(session, user, sub)
                 for event in events:
                     await _retain_row_fact(session, sub, obj, event, event_mapping, by='DM CDC')
@@ -383,15 +392,16 @@ async def _consume(oid, code, owner):
                     'binding_signature': sub.binding_signature, 'payload': payload, 'is_current': True,
                     'last_seen_scan': (state.cursor_value or {}).get('scanId')})
             if values:
+                values = await apply_mirror_overlays(
+                    session, oid, code, values, editable=editable, writable_cols=writable_cols
+                )
                 stmt = insert(ExternalMirrorRow).values(values)
                 await session.execute(stmt.on_conflict_do_update(index_elements=['ontology_id', 'object_code', 'source_key'],
                     set_={'payload': stmt.excluded.payload, 'binding_signature': stmt.excluded.binding_signature,
-                          'is_current': True, 'last_seen_scan': stmt.excluded.last_seen_scan}))
+                          'is_current': stmt.excluded.is_current, 'last_seen_scan': stmt.excluded.last_seen_scan}))
             absent = list(keys - rows.keys())
             if absent:
-                await session.execute(update(ExternalMirrorRow).where(ExternalMirrorRow.object_code == code,
-                    ExternalMirrorRow.binding_signature == sub.binding_signature, ExternalMirrorRow.source_key.in_(absent))
-                    .values(is_current=False, last_seen_scan=None))
+                await mark_source_absent(session, oid, code, absent, binding_signature=sub.binding_signature)
             event_ids = [event['eventId'] for event in events]
             if any(type(v) is not int or v <= 0 for v in event_ids) or len(event_ids) != len(set(event_ids)):
                 raise AppError('源变更事件身份无效，已拒绝发布', code='CDC_CAPTURE_INVALID', status_code=409)
@@ -410,6 +420,8 @@ async def _consume(oid, code, owner):
         await publish_metadata(session, sub, state)
         # Source calls can outlive their lease. A stale owner cannot publish data or ACK.
         if events:
+            if sub.capture.get('schemaVersion') == dm_cdc_source.CAPTURE_SCHEMA_VERSION:
+                await _archive_applied_rows(session, sub, events)
             from app.modules.data.mirror_history import capture
             await capture(session, state, keys=keys)
         if not _lease_valid(sub, owner):
@@ -430,7 +442,6 @@ def _mysql_value(oid, sub, row, scan_id):
 
 async def _retain_row_fact(session, sub, obj, event, event_mapping, *, by):
     from app.modules.data import cdc_events
-    from app.modules.data.models import ExternalCdcChange
     from app.modules.dynamic.lifecycle_runtime import retain_observed_change
 
     before, after = event['before'], event['after']
@@ -450,22 +461,60 @@ async def _retain_row_fact(session, sub, obj, event, event_mapping, *, by):
             {p.api_name: typed_before[p.source_column] for p in obj.properties if p.source_column in typed_before},
             {p.api_name: typed_after[p.source_column] for p in obj.properties if p.source_column in typed_after},
             event_id=event['eventKey'], by=by, at=_source_time(event['at']))
-    record = dict(ontology_id=sub.ontology_id, object_code=sub.object_code, event_key=event['eventKey'],
-                  source_position=event['position'], operation=event['op'], before_image=before,
-                  after_image=after, captured_at=_source_time(event['at']))
-    await session.execute(insert(ExternalCdcChange).values(**record).on_conflict_do_nothing(
-        index_elements=['ontology_id', 'object_code', 'event_key']))
     await cdc_events.emit(session, sub, event_mapping, event)
+
+
+async def _archive_applied_rows(session, sub, events):
+    """Store the row identity and the application checkpoint in the mirror transaction."""
+    from collections import Counter
+    from app.modules.data.models import ExternalCdcChange
+
+    primary = sub.capture['primaryKey']
+    cursor = sub.cursor_value
+    committed = cursor.get('binlogCursor') or {}
+    checkpoint = ({'file': committed['file'], 'position': committed['position']} if committed else
+                  {'eventId': cursor['lastObservedEventId']})
+    keys = [str((e['after'] if e['after'] is not None else e['before'])[primary]) for e in events]
+    # MySQL supplies commit/row order. DM journal IDs do not establish commit order.
+    touches = [{str(image[primary]) for image in (e['before'], e['after']) if image is not None} for e in events]
+    counts = Counter(key for touched in touches for key in touched)
+    last = {key: index for index, touched in enumerate(touches) for key in touched}
+    records = []
+    for index, (event, key) in enumerate(zip(events, keys, strict=True)):
+        application = {'objectId': key, 'at': sub.last_applied_at.isoformat(),
+                       'generation': sub.capture.get('generation'), 'bindingSignature': sub.binding_signature,
+                       'mirrorRunId': cursor.get('snapshotRunId'), 'appliedCount': sub.applied_count,
+                       'cursor': checkpoint, 'visibleAtCheckpoint': last[key] == index if committed else counts[key] == 1}
+        records.append(dict(ontology_id=sub.ontology_id, object_code=sub.object_code, event_key=event['eventKey'],
+                            source_position={**event['position'], 'application': application}, operation=event['op'],
+                            before_image=event['before'], after_image=event['after'], captured_at=_source_time(event['at'])))
+    await session.execute(insert(ExternalCdcChange).on_conflict_do_nothing(
+        index_elements=['ontology_id', 'object_code', 'event_key']), records)
 
 
 async def _consume_mysql(session, sub, source, binding, cfg, owner, user):
     """One lease, complete committed transactions, cursor and mirror atomically published in PG."""
     from app.modules.data import cdc_events
+    from app.modules.data.mirror_overlay import (
+        MAX_MIRROR_PAYLOAD_BYTES,
+        align_scan_visibility,
+        apply_mirror_overlays,
+        is_editable_mirror_object,
+        load_existing_payloads,
+        mark_source_absent,
+        merge_mirror_overlay,
+        mirror_writable_columns,
+    )
+    from app.modules.static.repo import StaticRepo
+
     event_mapping = await cdc_events.prepare(session, user, sub)
     oid, code = sub.ontology_id, sub.object_code
     state = await session.scalar(select(ExternalMirrorState).where(ExternalMirrorState.object_code == code).with_for_update())
     if not state or state.binding_signature != sub.binding_signature:
         raise AppError('CDC镜像绑定已变化', code='CDC_BINDING_CHANGED', status_code=409)
+    obj = await StaticRepo(session).object_type(code, refresh=True)
+    editable = is_editable_mirror_object(obj)
+    writable_cols = mirror_writable_columns(obj)
     if not (sub.cursor_value or {}).get('snapshotComplete'):
         scan_id = uuid.uuid4().int % (2**63 - 1)
         state.complete, state.processed, state.status = False, 0, 'running'
@@ -475,10 +524,13 @@ async def _consume_mysql(session, sub, source, binding, cfg, owner, user):
                 await assert_lease(session, code, owner)
                 values = [_mysql_value(oid, sub, row, scan_id) for row in rows]
                 if values:
+                    values = await apply_mirror_overlays(
+                        session, oid, code, values, editable=editable, writable_cols=writable_cols
+                    )
                     statement = insert(ExternalMirrorRow).values(values)
                     await session.execute(statement.on_conflict_do_update(index_elements=['ontology_id', 'object_code', 'source_key'],
                         set_={'payload': statement.excluded.payload, 'binding_signature': statement.excluded.binding_signature,
-                              'is_current': False, 'last_seen_scan': scan_id}))
+                              'is_current': False, 'last_seen_scan': statement.excluded.last_seen_scan}))
                 state.processed += len(rows)
                 state.cursor_value = {**(state.cursor_value or {}), 'scanId': scan_id}
                 if not _lease_valid(sub, owner):
@@ -498,21 +550,41 @@ async def _consume_mysql(session, sub, source, binding, cfg, owner, user):
     changes = await mysql_cdc_source.read_changes(cfg, sub.capture, cursor)
     await assert_lease(session, code, owner)
     scan_id = state.cursor_value['scanId']
-    from app.modules.static.repo import StaticRepo
-    obj = await StaticRepo(session).object_type(code, refresh=True)
+    after_keys = {
+        key_json(event['after'][sub.capture['primaryKey']])
+        for event in changes['events']
+        if event['after'] is not None
+    }
+    existing_payloads = (
+        await load_existing_payloads(session, oid, code, after_keys)
+        if editable and after_keys
+        else {}
+    )
     for event in changes['events']:
         before, after = event['before'], event['after']
         await _retain_row_fact(session, sub, obj, event, event_mapping, by='MySQL CDC')
         if before is not None and (after is None or before[sub.capture['primaryKey']] != after[sub.capture['primaryKey']]):
-            await session.execute(update(ExternalMirrorRow).where(ExternalMirrorRow.object_code == code,
-                ExternalMirrorRow.source_key == key_json(before[sub.capture['primaryKey']])).values(is_current=False, last_seen_scan=None))
+            old_source_key = key_json(before[sub.capture['primaryKey']])
+            await mark_source_absent(session, oid, code, [old_source_key])
+            existing_payloads.pop(old_source_key, None)
         if after is not None:
             value = _mysql_value(oid, sub, after, scan_id)
-            value['is_current'] = state.complete
+            merged_payload, allow_visible = merge_mirror_overlay(
+                value['payload'],
+                existing_payloads.get(value['source_key']),
+                editable=editable,
+                writable_cols=writable_cols,
+            )
+            if len(json.dumps(merged_payload, ensure_ascii=False).encode()) > MAX_MIRROR_PAYLOAD_BYTES:
+                raise AppError('源数据行超过镜像大小限制', code='CDC_PAYLOAD_INVALID', status_code=409)
+            value['payload'] = merged_payload
+            value['is_current'] = bool(state.complete and allow_visible)
+            value['last_seen_scan'] = scan_id if allow_visible else None
+            existing_payloads[value['source_key']] = merged_payload
             statement = insert(ExternalMirrorRow).values(**value)
             await session.execute(statement.on_conflict_do_update(index_elements=['ontology_id', 'object_code', 'source_key'],
                 set_={'payload': statement.excluded.payload, 'binding_signature': statement.excluded.binding_signature,
-                      'is_current': statement.excluded.is_current, 'last_seen_scan': scan_id}))
+                      'is_current': statement.excluded.is_current, 'last_seen_scan': statement.excluded.last_seen_scan}))
         sub.last_source_event_at = _source_time(event['at'])
     head = changes.get('head') or {}
     observed_head = {key: head[key] for key in ('file', 'position') if key in head}
@@ -522,8 +594,7 @@ async def _consume_mysql(session, sub, source, binding, cfg, owner, user):
     target = sub.cursor_value['catchupTarget']
     published = not state.complete and mysql_cdc_source.position_reached(changes['position'], target)
     if published:
-        await session.execute(update(ExternalMirrorRow).where(ExternalMirrorRow.object_code == code).values(
-            is_current=(ExternalMirrorRow.last_seen_scan == scan_id)))
+        await align_scan_visibility(session, oid, code, sub.binding_signature, scan_id, editable=editable)
         state.complete, state.status = True, 'succeeded'
         state.cursor_value = {**state.cursor_value, 'binlogCatchupPending': False}
         run = await session.get(ExternalMirrorRun, state.active_run_id) if state.active_run_id else None
@@ -537,6 +608,7 @@ async def _consume_mysql(session, sub, source, binding, cfg, owner, user):
     sub.last_observed_at, sub.heartbeat_at, sub.lease_until = now(), now(), now() + timedelta(seconds=LEASE_SECONDS)
     if changes['events']:
         sub.last_applied_at = now()
+        await _archive_applied_rows(session, sub, changes['events'])
     state.cursor_value = {**state.cursor_value, 'dataCheckedAt': now().isoformat(),
                           'deletionsAligned': state.complete}
     # An idle source check is not a data write or a newly published baseline.
@@ -640,11 +712,19 @@ async def loop():
                     await set_ontology_scope(session, oid)
                     if not await schema_ready(session):
                         continue
+                    cutoff = now() - timedelta(seconds=60)
                     codes = list(await session.scalars(select(ExternalCdcSubscription.object_code).where(
-                        ExternalCdcSubscription.enabled.is_(True), ExternalCdcSubscription.installed.is_(True))))
+                        ExternalCdcSubscription.enabled.is_(True),
+                        ExternalCdcSubscription.installed.is_(True),
+                        or_(
+                            ExternalCdcSubscription.phase != 'reconnecting',
+                            ExternalCdcSubscription.updated_at.is_(None),
+                            ExternalCdcSubscription.updated_at <= cutoff,
+                        ),
+                    )))
                     jobs.extend((oid, code) for code in codes)
             # Bounded source concurrency, each consumer keeps one immutable workspace scope.
-            semaphore = asyncio.Semaphore(4)
+            semaphore = asyncio.Semaphore(2)
             async def bounded(oid, code):
                 async with semaphore:
                     return await tick(oid, code)
@@ -657,4 +737,4 @@ async def loop():
         except Exception:
             _last_error = 'CDC调度暂时失败'
             worked = False
-        await asyncio.sleep(0.1 if worked else 0.4 if jobs else 2.0)
+        await asyncio.sleep(0.1 if worked else 2.0)

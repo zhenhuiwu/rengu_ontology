@@ -20,6 +20,8 @@ from app.modules.integration import models as _integration  # noqa: F401
 from app.modules.interfaces import models as _interfaces  # noqa: F401
 from app.modules.notifications import models as _notifications  # noqa: F401
 from app.modules.ontology import models as _ontology  # noqa: F401
+from app.modules.ontology_algebra import overlay_models as _overlay_models  # noqa: F401
+from app.modules.ontology_algebra import scenario_models as _scenario_models  # noqa: F401
 from app.modules.office import models as _office  # noqa: F401
 from app.modules.qa import models as _qa  # noqa: F401
 from app.modules.qa import task_models as _qa_tasks  # noqa: F401
@@ -32,5 +34,9 @@ from app.modules.static import metric_execution_models as _metric_inputs  # noqa
 from app.modules.versioning import models as _versioning  # noqa: F401
 
 from app.modules.qa import queue_models as _assistant_queue  # noqa: F401
+from app.modules.models import models as _ml_models  # noqa: F401
+from app.modules.integration import protocol_transports as _protocol_transports  # noqa: F401
+from app.modules.static import metric_systems as _metric_systems  # noqa: F401
 
 __all__ = ["Base"]
+from app.modules.qa import workshop_batch as _workshop_batch  # noqa: F401

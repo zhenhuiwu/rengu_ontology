@@ -447,11 +447,15 @@ async def scoped_ask(body: ScopedAskIn, session: SessionDep, user: CurrentUserDe
         check_func(user, "object-search", "view")
         check_func(viewer, "object-search", "view")
     kind = sc.single.kind if sc.single else sc.kind
-    from app.modules.qa.explore_api import scoped_summary
+    from app.modules.qa.explore_api import scoped_ai_answer, scoped_summary
 
     summary = await scoped_summary(session, viewer, ctx, sc, body.question.strip())
     if summary is not None:
         return summary
+    if not ctx.ver:
+        ai_answer = await scoped_ai_answer(session, user, viewer, ctx, sc, body.question.strip())
+        if ai_answer is not None:
+            return ai_answer
     from app.modules.qa.explore_api import ExploreIn, _bind, explore_ids
 
     _, legacy = await _bind(session, kind, ctx.ver)

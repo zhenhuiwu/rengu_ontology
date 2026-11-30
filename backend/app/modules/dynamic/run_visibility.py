@@ -101,8 +101,10 @@ async def parameters_visibility(session, user, runs):
                 for edit in definition["writeback"]["edits"]:
                     if declared and declared_text(edit.get("field")):
                         continue  # 外部 Webhook 声明效果：不绑定本地对象
-                    if edit.get("op") == "关联":
+                    if edit.get("op") in ("关联", "解绑"):
                         await relation_binding(session, edit.get("obj"))
+                    elif edit.get("op") == "函数" and edit.get("obj") in ("*", None, ""):
+                        continue
                     else:
                         await binding(edit.get("obj"))
                 objects = await action_operation_objects(session, definition)

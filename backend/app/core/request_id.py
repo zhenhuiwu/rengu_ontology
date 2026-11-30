@@ -9,10 +9,15 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 REQUEST_ID_HEADER = "X-Request-ID"
 _request_id: ContextVar[str] = ContextVar("request_id", default="-")
+_client_ip: ContextVar[str] = ContextVar("client_ip", default="")
 
 
 def get_request_id() -> str:
     return _request_id.get()
+
+
+def get_client_ip() -> str:
+    return _client_ip.get()
 
 
 class RequestIdMiddleware:
@@ -25,9 +30,17 @@ class RequestIdMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        incoming = dict(scope["headers"]).get(REQUEST_ID_HEADER.lower().encode())
+        headers_map = dict(scope["headers"])
+        incoming = headers_map.get(REQUEST_ID_HEADER.lower().encode())
         rid = incoming.decode()[:64] if incoming else uuid.uuid4().hex
+        fwd = headers_map.get(b"x-forwarded-for")
+        if fwd:
+            ip = fwd.decode(errors="ignore").split(",")[0].strip()[:64]
+        else:
+            client = scope.get("client")
+            ip = str(client[0])[:64] if client and client[0] else ""
         token = _request_id.set(rid)
+        ip_token = _client_ip.set(ip)
 
         started = False
 
@@ -63,4 +76,5 @@ class RequestIdMiddleware:
             )
             await send_wrapper({"type": "http.response.body", "body": body})
         finally:
+            _client_ip.reset(ip_token)
             _request_id.reset(token)

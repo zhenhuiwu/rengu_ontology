@@ -39,17 +39,32 @@ from app.modules.data import binding_health as _binding_health  # noqa: F401 -- 
 from app.modules.dynamic.router import router as dynamic_router
 from app.modules.event.ingress import router as internal_event_router
 from app.modules.event.router import router as event_router
+from app.modules.functions.evals import router as function_evals_router
 from app.modules.functions.router import router as functions_router
+from app.modules.integration.protocol_transports import router as connectors_router
 from app.modules.integration.router import router as integration_router
+from app.modules.data.iotdb_source import router as iotdb_router
+from app.modules.data.dynamic_pointer import router as dynamic_pointer_router
+from app.modules.models.router import router as models_router
+from app.modules.static.metric_systems import ontology_router as metric_systems_ontology_router
+from app.modules.static.metric_systems import qa_router as metric_systems_qa_router
 from app.modules.interfaces.router import router as interfaces_router
 from app.modules.interfaces.rules import router as interface_rules_router
 from app.modules.machine.router import router as machine_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.notifications.router import settings_router as notification_settings_router
+from app.modules.ontology_algebra.instance_graph import router as qa_instance_graph_router
+from app.modules.ontology_algebra.instance_graph_actions import router as qa_instance_graph_actions_router
+from app.modules.ontology_algebra.router import ontology_ir_router, qa_algebra_router
+from app.modules.ontology_algebra.scenarios_api import router as qa_scenarios_router
 from app.modules.ontology.router import router as workspace_router
 from app.modules.qa.router import router as qa_router
 from app.modules.qa.task_router import router as qa_task_router
 from app.modules.qa.workbench_router import router as qa_workbench_router
+from app.modules.qa.workshop_actions import router as qa_workshop_actions_router
+from app.modules.qa.metric_drill_actions import router as qa_metric_drill_actions_router
+from app.modules.qa.workshop_origin import router as qa_workshop_origin_router
+from app.modules.qa.workshop_reads import router as qa_workshop_reads_router
 from app.modules.qa.message_queue import router as assistant_queue_router
 from app.modules.qa.eval.router import router as qa_eval_router
 from app.modules.static.router import router as static_router
@@ -66,6 +81,7 @@ MOUNTS: list[tuple[str, APIRouter]] = [
     ("ontology", notifications_router),
     ("ontology", versioning_router),
     ("ontology", static_router),
+    ("ontology", ontology_ir_router),
     ("ontology", semantics_router),
     ("ontology", interfaces_router),
     ("ontology", interface_rules_router),
@@ -74,16 +90,33 @@ MOUNTS: list[tuple[str, APIRouter]] = [
     ("ontology", automation_router),
     ("ontology", event_router),
     ("ontology", functions_router),
+    ("ontology", function_evals_router),
+    ("ontology", models_router),
+    ("ontology", metric_systems_ontology_router),
     ("ontology", machine_router),
     ("qa", qa_router),
+    ("qa", metric_systems_qa_router),
+    ("qa", qa_algebra_router),
+    ("qa", qa_instance_graph_router),
+    ("qa", qa_instance_graph_actions_router),
+    ("qa", qa_scenarios_router),
     ("qa", qa_task_router),
     ("qa", qa_workbench_router),
+    ("qa", qa_workshop_origin_router),
+    ("qa", qa_workshop_reads_router),
+    ("qa", qa_workshop_actions_router),
+    ("qa", qa_metric_drill_actions_router),
     ("qa", assistant_queue_router),
     ("qa", qa_eval_router),
     ("qa", metric_execution_router),
     ("data", data_router),
     ("data", governed_router),
+    # Colon & sub-path connector routes (e.g. /ext-systems/{sys_code}:discover-mcp-tools, :import-mcp-tools)
+    # must precede integration_router's catch-all POST /ext-systems/{sys_id}.
+    ("data", connectors_router),
     ("data", integration_router),  # integration 只挂 data（action-event-api.md:140、:168）
+    ("data", iotdb_router),
+    ("data", dynamic_pointer_router),
     ("biz", biz_router),
     ("biz", dashboard_router),  # 首页看板 /dashboard/kpis、/stores/ranking（PDE）
     ("admin", admin_router),

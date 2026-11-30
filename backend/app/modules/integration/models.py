@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -69,6 +70,11 @@ class ExtSystem(CodeMixin, MutableTableMixin, Base):
     probe_path: Mapped[str | None] = mapped_column(String(255))
     http_endpoints: Mapped[list | None] = mapped_column(JsonType)
     usage: Mapped[dict | None] = mapped_column(JsonType, comment="用途说明 {text, ops, actor?}（mock 原样）")
+    protocol: Mapped[str] = mapped_column(String(32), nullable=False, default="http_rest", server_default="http_rest")
+    protocol_config_json: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
+    auth_cipher: Mapped[str | None] = mapped_column(Text, nullable=True)
+    network_allowlist_json: Mapped[list | None] = mapped_column(JsonType, nullable=True)
+    data_boundary: Mapped[str] = mapped_column(String(24), nullable=False, default="internal_only", server_default="internal_only")
 
 
 class SourceWriteBinding(IdMixin, MutableTableMixin, Base):
@@ -117,6 +123,8 @@ class WritebackCall(CodeMixin, MutableTableMixin, Base):
     __tablename__ = "writeback_call"
     __table_args__ = (
         Index("ix_writeback_call_sys_at", "sys_id", "at"),
+        Index("ix_writeback_call_pending_overlay_at", "ontology_id", "at",
+              postgresql_where=text("pending_overlay IS NOT NULL")),
         {"comment": "外部系统调用记录（integration 模块）"},
     )
 
@@ -139,6 +147,7 @@ class WritebackCall(CodeMixin, MutableTableMixin, Base):
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     actor: Mapped[str] = mapped_column(String(128), nullable=False, comment="发起人原文")
     msg: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    pending_overlay: Mapped[list | None] = mapped_column(JsonType, deferred=True)
 
 
 class ReconcileState(LabelEnum):
@@ -168,4 +177,6 @@ class ReconcileTask(IdMixin, MutableTableMixin, Base):
     last_error: Mapped[str | None] = mapped_column(String(128))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reconciler: Mapped[str | None] = mapped_column(String(64))
+    assignee_code: Mapped[str | None] = mapped_column(String(64))
+    assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reconcile_result: Mapped[str | None] = mapped_column(String(16))

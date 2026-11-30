@@ -105,7 +105,7 @@ const pageModel = computed({ get: () => current.value, set: (p: number) => { pag
 <style scoped>
 .qa-sa { background: var(--g1); border: var(--border); border-radius: var(--radius); padding: 12px 16px; margin: 0 40px 10px 0; }
 .qa-sa-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.qa-sa-av { background: var(--g1); border: 1px solid var(--g6); color: var(--brand); }
+.qa-sa-av { background: var(--g1); border: 1px solid var(--g6); color: var(--brand-text); }
 .qa-sa-text { margin: 0 0 8px; }
 .qa-sa-box { border: var(--border); border-radius: var(--radius); padding: 8px 12px; }
 .qa-sa-box-head { display: flex; justify-content: space-between; align-items: center; height: 24px; margin-bottom: 4px; }

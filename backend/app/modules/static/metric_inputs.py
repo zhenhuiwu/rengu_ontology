@@ -166,7 +166,8 @@ def materialize(context, inputs):
                 required.add(right)
         expressions = [context["temporal"], context["predicate"],
                        *(item["column"] for item in context["dimensions"]),
-                       *(item["value"] for item in context["measures"])]
+                       *(item["value"] for item in context["measures"]),
+                       *(item.get("predicate") for item in context["measures"])]
         required.update(node.name for expression in expressions if expression is not None
                         for node in visitors.iterate(expression) if getattr(node, "table", None) is original)
         if not required <= set(columns):
@@ -213,7 +214,8 @@ def materialize(context, inputs):
               "primary": {alias: aliases[alias].c[value.name] for alias, value in context["primary"].items()},
               "temporal": expression(context["temporal"]), "predicate": expression(context["predicate"]),
               "dimensions": [{**item, "column": expression(item["column"])} for item in context["dimensions"]],
-              "measures": [{**item, "value": expression(item["value"])} for item in context["measures"]]}
+              "measures": [{**item, "value": expression(item["value"]), "predicate": expression(item.get("predicate"))}
+                           for item in context["measures"]]}
     result["mappings"] = {}
     from types import SimpleNamespace
 
@@ -280,7 +282,9 @@ async def single_object_relation(session, metric, user):
         if not isinstance(aggregate, (exp.Sum, exp.Count, exp.Avg, exp.Min, exp.Max)):
             raise unavailable("当前聚合不支持固定输入捕获")
         arg = aggregate.this
-        count_identity = isinstance(aggregate, exp.Count) and isinstance(arg, exp.Column) and not arg.table
+        count_identity = isinstance(aggregate, exp.Count) and (
+            isinstance(arg, exp.Star) or isinstance(arg, exp.Column) and not arg.table
+        )
         distinct = isinstance(arg, exp.Distinct)
         if distinct:
             arg = arg.expressions[0]

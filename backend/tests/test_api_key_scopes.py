@@ -48,32 +48,50 @@ async def test_scope_codes_legacy_label_and_meta_backcompat(client, seeded):
         "actions:execute",
         "events:ingest",
         "dynamic:read",
+        "ontology:build",
     }
     listed = await client.get("/api/admin/v1/api-keys", params={"scope": "元数据读取"}, headers=ADMIN)
     assert listed.json()["total"] >= 1
 
 
 async def test_action_allowlist_and_scope_dependency(client, seeded):
+    from app.modules.action.models import ActionType, TypeStatus
+
+    seeded.add(
+        ActionType(
+            code="AT-OK",
+            name="允许动作",
+            api="at_ok",
+            grp="运营",
+            status=TypeStatus.published,
+            version="v1",
+        )
+    )
+    await seeded.flush()
     key = await create_key(client, scopes=["actions:dry-run"], actionTypes=["AT-OK"], suffix="dry")
     assert key.status_code == 201, key.text
     token = key.json()["secret"]
     blocked = await client.post(DRY.format("AT-OTHER"), json={}, headers=bearer(token))
     assert blocked.status_code == 403 and blocked.json()["details"]["actionType"] == "AT-OTHER"
     allowed = await client.post(DRY.format("AT-OK"), json={}, headers=bearer(token))
-    assert allowed.status_code not in (401, 403), allowed.text  # passes auth; unknown type → 404
+    assert allowed.status_code not in (401, 403), allowed.text  # passes auth; local dry-run reaches handler
     assert (await client.get(META, headers=bearer(token))).status_code == 403
     # Allowlist needs the matching scope.
     assert (await create_key(client, scopes=["meta:read"], eventTypes=["E1"], suffix="ev")).status_code == 422
-    # Narrow-only PATCH.
+    # Narrow-only PATCH: removing an allowlist restriction is forbidden as widening; narrowing passes.
     kid = key.json()["id"]
     widen = await client.patch(
         f"/api/admin/v1/api-keys/{kid}", json={"scopes": ["actions:dry-run", "meta:read"]}, headers=ADMIN
     )
     assert widen.status_code == 403
-    patched = await client.patch(
-        f"/api/admin/v1/api-keys/{kid}", json={"actionTypes": None, "ratePerMinute": 5}, headers=ADMIN
+    widen_list = await client.patch(
+        f"/api/admin/v1/api-keys/{kid}", json={"actionTypes": None}, headers=ADMIN
     )
-    assert patched.status_code == 200 and patched.json()["actionTypes"] is None
+    assert widen_list.status_code == 403
+    patched = await client.patch(
+        f"/api/admin/v1/api-keys/{kid}", json={"actionTypes": [], "ratePerMinute": 5}, headers=ADMIN
+    )
+    assert patched.status_code == 200 and patched.json()["actionTypes"] == []
     assert patched.json()["ratePerMinute"] == 5
 
 

@@ -32,7 +32,7 @@ const MOCK_BINDINGS: Record<string, MockBinding> = {
   },
 };
 
-export interface RowsQuery { kw: string; filters: Filters; sort: string; page: number; size: number; withFacets?: boolean }
+export interface RowsQuery { kw: string; filters: Filters; sort: string; page: number; size: number; withFacets?: boolean; includePendingOverlay?: boolean }
 export interface RowsResult { items: ExploreRow[]; total: number; page?: number; bound: boolean; boundProps: string[]; facets: FacetMeta[]; canExport?: boolean; mirrorCompleteness?: 'partial' | 'full' | null }
 /** 预览的行级范围（mock 用）：null = 不限 */
 export type ScopeFn = (typeName: string) => string | null;
@@ -86,7 +86,10 @@ export async function searchRows(m: TypeMeta, q: RowsQuery, live: boolean, scope
   if (live) {
     const needFacets = q.withFacets !== false;
     // One request uses the same source, version, keyword and row predicate for rows and facets.
-    const result = await exploreSearch(m.id, { kw: q.kw, filters: q.filters, sort: q.sort || undefined, page: q.page, size: q.size, withFacets: needFacets }, signal);
+    const result = await exploreSearch(m.id, {
+      kw: q.kw, filters: q.filters, sort: q.sort || undefined, page: q.page, size: q.size,
+      withFacets: needFacets, includePendingOverlay: q.includePendingOverlay || undefined,
+    }, signal);
     return { items: result.items, total: result.total, page: result.page, bound: result.bound, boundProps: result.boundProps, facets: result.facets, canExport: result.canExport, mirrorCompleteness: result.mirrorCompleteness };
   }
   const all = mockAll(m, scope);

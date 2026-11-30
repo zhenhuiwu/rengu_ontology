@@ -29,6 +29,7 @@ export const NAV: NavArea[] = [
       { key: 'ops', title: '运行', icon: 'ThunderboltOutlined', pages: [
         { key: 'alerts', title: '告警处理', path: '/use/ops/alerts', phase: 2, note: '含状态机违规这类告警；抽屉看对象和触发规则', component: () => import('@/pages/ops/Alerts.vue') },
         { key: 'action-center', title: '动作中心', path: '/use/ops/actions', phase: 3, note: '页签：待确认、执行记录、结果未知与对账（对账第四期）', component: () => import('@/pages/ops/Actions.vue') },
+        { key: 'automation-runs', title: '流程运行', path: '/use/ops/automations', phase: 3, permissionKey: 'rules', component: () => import('@/pages/ops/AutomationRuns.vue') },
       ] },
     ],
   },

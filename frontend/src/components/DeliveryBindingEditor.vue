@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { apiClient, currentApiContext } from "@/api/http";
+import { computed, ref } from "vue";
+import type { DeliveryTargets } from "@/api/delivery";
 
 interface Requirement {
   kind: string;
@@ -35,6 +35,7 @@ interface Binding {
   remote?: { targetKey: string; revision: string };
 }
 const props = defineProps<{
+  targets: DeliveryTargets | undefined;
   requirements: Requirement[];
   runtimeMode?: string;
   targetId: string;
@@ -45,13 +46,10 @@ const emit = defineEmits<{
   "update:modelValue": [value: Binding];
   "update:effectTargets": [value: Record<string, string>];
 }>();
-const api = apiClient("static");
-const systems = ref<System[]>([]);
-const targets = ref<Target[]>([]);
-const error = ref("");
-const loading = ref(false);
+const systems = computed<System[]>(() => props.targets?.systems || []);
+const targets = computed<Target[]>(() => props.targets?.functions || []);
+const loading = computed(() => !props.targets);
 const system = ref<string | undefined>(props.modelValue?.config?.sysId);
-let sequence = 0;
 const needsSystem = computed(() =>
   props.requirements.some(
     (item) => item.kind === "externalSystem" && !item.effectTarget,
@@ -89,31 +87,6 @@ function effectOptions(kind?: string) {
     );
 }
 
-watch(
-  () => JSON.stringify(currentApiContext()),
-  async () => {
-    const current = ++sequence;
-    systems.value = [];
-    targets.value = [];
-    error.value = "";
-    loading.value = true;
-    try {
-      const result = await api.get<{ systems: System[]; functions: Target[] }>(
-        "/delivery/targets",
-      );
-      if (current === sequence) {
-        systems.value = result.systems;
-        targets.value = result.functions;
-      }
-    } catch (e) {
-      if (current === sequence)
-        error.value = e instanceof Error ? e.message : String(e);
-    } finally {
-      if (current === sequence) loading.value = false;
-    }
-  },
-  { immediate: true },
-);
 function selectSystem(value: string) {
   system.value = value;
   emit("update:modelValue", { ...props.modelValue, config: undefined });
@@ -142,12 +115,6 @@ function selectEffect(source: string, value: string) {
 </script>
 <template>
   <div class="bindings">
-    <a-alert
-      v-if="error"
-      type="error"
-      show-icon
-      :message="`无法读取绑定候选：${error}`"
-    />
     <template v-if="needsSystem">
       <label
         >目标外部系统
@@ -166,7 +133,7 @@ function selectEffect(source: string, value: string) {
           @change="selectSystem"
         />
       </label>
-      <p v-if="!loading && !error && !systems.length" class="hint">
+      <p v-if="!loading && !systems.length" class="hint">
         当前本体没有可用外部系统，请先到「数据接入 /
         外部系统」配置并检查查看权限。
       </p>
@@ -199,7 +166,7 @@ function selectEffect(source: string, value: string) {
         />
       </label>
       <p
-        v-if="!loading && !error && !effectOptions(item.effectKind).length"
+        v-if="!loading && !effectOptions(item.effectKind).length"
         class="hint"
       >
         没有授权当前目标动作的通道，请先在外部系统配置通道和动作授权。
@@ -221,7 +188,7 @@ function selectEffect(source: string, value: string) {
           @change="selectTarget"
         />
       </label>
-      <p v-if="!loading && !error && !availableTargets.length" class="hint">
+      <p v-if="!loading && !availableTargets.length" class="hint">
         当前本体没有匹配执行模式的获准远程目标，请联系部署管理员配置后重试。
       </p>
     </template>
@@ -236,9 +203,16 @@ function selectEffect(source: string, value: string) {
 .bindings label {
   display: grid;
   gap: 6px;
+  font-size: var(--font-caption);
+  color: var(--text-3);
+}
+.bindings label :deep(.ant-select) {
+  width: 100%;
 }
 .hint {
   margin: 0;
-  color: var(--g8);
+  font-size: var(--font-caption);
+  line-height: var(--line-caption);
+  color: var(--text-3);
 }
 </style>

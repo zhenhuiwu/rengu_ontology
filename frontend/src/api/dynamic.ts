@@ -13,6 +13,8 @@ import { registerDraft } from './static';
 import type { ActionReview } from '@/pages/ops/actionReview';
 
 export const dynamicApi = apiClient('dynamic');
+export const listReconciliationOwners = (query: { kw?: string; page?: number; size?: number }, signal?: AbortSignal) =>
+  dynamicApi.get<PageResult<{id: string; name: string}>>('/actions/reconciliation-owners', {query, signal});
 export const dynamicContextKey = () => JSON.stringify(currentApiContext());
 const api = dynamicApi;
 const enc = encodeURIComponent;
@@ -41,7 +43,7 @@ export interface AlertDto extends Omit<Alert, 'storeId' | 'storeLabel'> {
 export interface AlertRuleDto { id: string; name: string; version: string; trigger: string | { kind?: string; text?: string; eventId?: string }; condition?: string; expr?: string; conds?: { expr?: string; field?: string; op?: string; value?: unknown }[]; logic?: string; schedule: string; dedupe: string; action?: string; metric?: string; confirmer?: string }
 export interface AlertCan { claim: boolean; transfer: boolean; close: boolean; startAction: boolean; delete?: boolean; reasons: Record<string, string> }
 /** approver：发起动作时的审批人，取规则绑定动作类型的审批人配置（无则 null） */
-export interface AlertDetailDto extends AlertDto { rule: AlertRuleDto | null; approver: string | null; recent7d: number; locked: boolean; log: AlertLogDto[]; can: AlertCan; actionParams: LaunchParam[] }
+export interface AlertDetailDto extends AlertDto { rule: AlertRuleDto | null; approver: string | null; recent7d: number; locked: boolean; log: AlertLogDto[]; can: AlertCan; actionParams: LaunchParam[]; automationRuns?: { id: string; name: string; state: string }[] }
 export interface AlertPageDto extends PageResult<AlertDto> { counts: Record<AlertTab, number> }
 export interface AlertQuery { status: AlertTab; level?: string; ruleId?: string; kw?: string; objKind?: string; dim?: string[]; page: number; size: number }
 /** GET /alerts/facets：每项计数按其余已选条件过滤（不含自身那一项）；dims 每个对象类型取计数最高的若干值 */
@@ -103,8 +105,9 @@ export type ActionRunDto = Omit<ActionRecord, 'log' | 'failReason' | 'unknownRea
   unknownEventState?: 'pending' | 'failed' | 'applied' | null; unknownEventError?: string | null;
   failReason?: string; unknownReason?: string; reconcile?: string; retryOf?: string; retriedAs?: string;
 };
-export interface ActionCan { confirm: boolean; withdraw: boolean; approve: boolean; resubmit: boolean; reconcile: boolean; restoreLocalEffects?: boolean; delete?: boolean; reasons: Record<string, string> }
-export interface ActionRunDetailDto extends ActionRunDto, ActionReview { log: ActionLog[]; can: ActionCan }
+export interface ActionCan { confirm: boolean; withdraw: boolean; approve: boolean; resubmit: boolean; reconcile: boolean; claimReconciliation?: boolean; transferReconciliation?: boolean; queryReconciliation?: boolean; restoreLocalEffects?: boolean; delete?: boolean; reasons: Record<string, string> }
+export interface ReconciliationAssignment { reconciliationOwner?: string | null; reconciliationOwnerName?: string | null; reconciliationAssignedAt?: string | null; reconciledBy?: string | null }
+export interface ActionRunDetailDto extends ActionRunDto, ActionReview, ReconciliationAssignment { log: ActionLog[]; can: ActionCan }
 export interface ActionRunPageDto extends PageResult<ActionRunDto> { counts: Record<ActionTab, number>; statusCounts: Record<string, number> }
 export interface ActionRunQuery { tab: ActionTab; status?: string; action?: string; sysId?: string; kw?: string; page: number; size: number }
 export interface ActionMetaDto {
@@ -148,6 +151,8 @@ export const resubmitActionRun = async (id: string) => {
 };
 export const reconcileActionRun = async (id: string, result: ReconcileResult, note: string) =>
   clean(await inContext(api.post<ActionRunDetailDto>(`/action-runs/${enc(id)}:reconcile`, { result, note })));
+export const assignActionReconciliation = async (id: string, expectedOwner: string | null, to?: string) =>
+  clean(await inContext(api.post<ActionRunDetailDto>(`/action-runs/${enc(id)}:assign-reconciliation`, { expectedOwner, to })));
 export const queryActionRunResult = async (id: string) =>
   clean(await inContext(api.post<ActionRunDetailDto>(`/action-runs/${enc(id)}:query-result`)));
 export const restoreActionLocalEffects = async (id: string) =>
@@ -155,7 +160,7 @@ export const restoreActionLocalEffects = async (id: string) =>
 /** 暂存动作（规则 / 问数 / 推演 / 手动入口用；动作中心、告警页本身没有暂存入口） */
 export const stageActionRun = async (body: Record<string, unknown>) => clean(await inContext(api.post<ActionRunDetailDto>('/action-runs:stage', body)));
 export interface LaunchParam { name: string; api: string; type: string; required: boolean; def?: string; rule?: string }
-export interface LaunchAction { id: string; name: string; version: string; kind: string; available: boolean; reason?: string | null; params: LaunchParam[]; approval: string }
+export interface LaunchAction { id: string; name: string; version: string; kind: string; createOnly?: boolean; available: boolean; reason?: string | null; params: LaunchParam[]; approval: string }
 export const listLaunchActions = () => api.get<LaunchAction[]>('/actions/available');
 export const listActionTargets = (code: string, kw: string, page: number) => api.get<PageResult<{ id: string; label: string }>>(`/actions/${enc(code)}/targets`, { query: { kw, page, size: 10 } });
 export const validateActionLaunch = (code: string, body: { objKind: string; objId: string; params: Record<string, unknown> }) => inContext(api.post<ActionReview & { passed: boolean; message: string }>(`/actions/${enc(code)}:validate`, body));
@@ -185,7 +190,7 @@ export const emptyRuleMeta = (): RuleMetaDto => ({ notificationRecipients: [], c
 export interface RuleScheduleRun {
   id: string; ruleId: string; ruleVersion: number; scheduledAt: string; startedAt: string | null; finishedAt: string | null;
   state: string; error: string | null;
-  result: { candidates?: number; evaluated?: number; unknown?: number; would?: number; alerts?: number; notifications?: number; deduped?: number; actionStatus?: string } | null;
+  result: { candidates?: number; evaluated?: number; unknown?: number; would?: number; alerts?: number; notifications?: number; deduped?: number; goals?: number; actionStatus?: string } | null;
 }
 export const listRuleScheduleRuns = (id: string, page = 1, size = 20) => api.get<PageResult<RuleScheduleRun>>(`/rules/${enc(id)}/runs`, { query: { page, size } });
 export interface RuleVersionDto { ver: number; status: string; by: string; at: string; change: string; cr?: string | null }

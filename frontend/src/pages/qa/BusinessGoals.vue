@@ -68,6 +68,7 @@ function hydrateConfig() {
 }
 
 const configDirty = computed(() => configOriginal.value !== JSON.stringify(config));
+const profileSaved = computed(() => Boolean(state.value?.profile && state.value.profile.version > 0 && state.value.profile.definition?.explicitlyConfigured !== false));
 const guard = useUnsavedGuard(computed(() => configDirty.value || open.value && !pending.value && JSON.stringify(draft.value) !== draftBaseline.value));
 const connectionError = ref('');
 const blocked = computed(() => readonly.value || busy.value || !!connectionError.value);
@@ -208,6 +209,7 @@ async function openGoal(id: string) {
     if (alive && current === epoch && request === refreshSeq) {
       selected.value = value;
       tab.value = 'goals';
+      void refresh();
     }
   } catch (e) {
     if (alive && current === epoch && request === refreshSeq) error.value = fail(e);
@@ -221,7 +223,10 @@ async function saveProfile() {
   error.value = '';
   const current = epoch;
   try {
-    await goals.configure({ ...config, expectedVersion: configVersion.value });
+    await goals.configure({
+      ...config,
+      expectedVersion: configVersion.value && configVersion.value > 0 ? configVersion.value : undefined,
+    });
     if (current === epoch) {
       await refresh();
       hydrateConfig();
@@ -278,7 +283,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <main class="business-goals">
+  <div class="business-goals">
     <a-alert
       v-if="pending"
       type="info"
@@ -370,7 +375,7 @@ onBeforeUnmount(() => {
               @edit="begin"
             />
             <div v-else class="goals-empty">
-              <a-empty description="选择一项查看进度与处理结果" />
+              <a-empty description="未选择事项" />
             </div>
           </section>
         </div>
@@ -393,7 +398,6 @@ onBeforeUnmount(() => {
             <header class="settings-heading">
               <div>
                 <h2>本空间的执行范围</h2>
-                <p class="muted">配置可用能力、可修改对象及执行身份。</p>
               </div>
               <a-button :disabled="blocked" @click="reloadPolicy"
                 >重新读取</a-button
@@ -436,14 +440,14 @@ onBeforeUnmount(() => {
                 <span class="muted">{{
                   configDirty
                     ? "有未保存的更改"
-                    : state?.profile
+                    : profileSaved
                       ? "已保存"
-                      : "尚未配置"
+                      : "默认配置 · 未保存"
                 }}</span
                 ><a-button
                   type="primary"
                   :loading="busy"
-                  :disabled="blocked || (!!state?.profile && !configDirty)"
+                  :disabled="blocked || (profileSaved && !configDirty)"
                   @click="saveProfile"
                   >保存策略</a-button
                 >
@@ -482,6 +486,7 @@ onBeforeUnmount(() => {
           ></template
         ></a-alert
       ><GoalComposer
+        :key="`${editing?.id ?? 'new'}:${key}`"
         v-model="draft"
         :disabled="blocked || !!pending"
         :office="!!draft.officeRequirement"
@@ -490,7 +495,7 @@ onBeforeUnmount(() => {
         type="warning"
         :message="error"
     /></a-modal>
-  </main>
+  </div>
 </template>
 <style scoped>
 .business-goals {

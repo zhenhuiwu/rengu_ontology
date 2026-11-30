@@ -50,6 +50,7 @@ async function pick(n: Notice | Notification) {
     if (key !== notificationContextKey() || seq !== mutationSequence) return;
     if (result) { items.value = items.value.map(item => item.id === n.id ? { ...item, read: true } : item); app.setNotificationUnread(key, result.unread); emit('updated'); }
     if (n.kind === 'rule') await router.push({ name: 'rules', query: { ontology: app.ontologyId, rule: n.objId } });
+    else if (n.kind === 'goal') await router.push({ name: 'business-goals', query: { ontology: app.ontologyId, task: n.objId } });
     else if (n.kind !== 'page') await router.push({ path: '/build/ontology/releases', query: { ontology: app.ontologyId, cr: n.objId } });
     emit('picked');
   } catch (e) { if (key === notificationContextKey() && seq === mutationSequence) error.value = errText(e); }

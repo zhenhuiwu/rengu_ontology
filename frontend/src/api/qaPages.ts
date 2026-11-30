@@ -4,8 +4,43 @@
  */
 import type { PageCard, QaPageFull, QaTemplate, RefreshPlan, ShareSetting, Subscription } from '@/mock/qa-pages';
 import { apiClient, workspaceFetch, currentApiContext, type PageResult } from './http';
+import type { ObjectSetExprPayload } from './overview';
+import type { WorkshopAction } from './workshopActions';
 
 const api = apiClient('qa');
+
+export type WorkshopOrigin = { turnId: string; taskId?: never } | { taskId: string; turnId?: never };
+export const createFromWorkbench = (origin: WorkshopOrigin) =>
+  api.post<QaPageFull>('/pages:from-workbench', origin);
+
+export type WorkshopWidget = 'object_table' | 'linked_detail' | 'action_bar' | 'report_cards';
+export interface WorkshopConfig {
+  objectType: string; collectionId?: string | null; filters: Record<string, unknown>; widgets: WorkshopWidget[];
+  relationIds: string[]; actionIds: string[]; kw?: string; objectIds?: string[]; expression?: ObjectSetExprPayload | null;
+}
+export interface WorkshopProperty { api: string; name: string; type: string; enumName?: string | null; pk?: boolean; title?: boolean; filterable?: boolean; sortable?: boolean; governanceMask?: string }
+export interface WorkshopObject { id: string; name: string; api: string; properties: WorkshopProperty[] }
+export interface WorkshopRelation { id: string; name: string; from: string; to: string }
+export interface WorkshopCatalog {
+  objects: WorkshopObject[]; collections: { id: string; objectType: string; name: string }[];
+  relations: WorkshopRelation[]; actions: (WorkshopAction & { object?: string; objectApi?: string; canExecute: boolean })[];
+}
+export interface WorkshopRows {
+  rows: Record<string, unknown>[]; columns: { key: string; title: string; type?: string }[];
+  rowPendingFields?: string[][];
+  primaryKey: string; total: number; page: number; size: number;
+  historyAsOf?: string; historyCoverage?: 'snapshot' | 'recorded'; historyProperties?: WorkshopProperty[];
+  unavailable?: string;
+}
+export const workshopCatalog = () => api.get<WorkshopCatalog>('/workshop/catalog');
+export const saveWorkshop = (id: string, lockVersion: number, changes: { workshop: WorkshopConfig } | { widgets: WorkshopWidget[] }) =>
+  api.put<PageAccess>(`/pages/${encodeURIComponent(id)}/workshop`, { lockVersion, ...changes });
+export const queryWorkshop = (id: string, query: {
+  kw?: string; filters?: Record<string, unknown>; sort?: string; page: number; size: number; objectId?: string; includePendingOverlay?: boolean;
+}, signal?: AbortSignal) => api.post<WorkshopRows>(`/pages/${encodeURIComponent(id)}/objects:query`, query, { signal });
+export const queryWorkshopCards = (id: string) => api.post<{ cards: PageCard[] }>(`/pages/${encodeURIComponent(id)}/cards:query`, {});
+export const queryWorkshopRelation = (id: string, relation: string, query: { objectId: string; page: number; size: number }) =>
+  api.post<WorkshopRows>(`/pages/${encodeURIComponent(id)}/relations/${encodeURIComponent(relation)}:query`, query);
 
 export interface PageListQ { kw?: string; src?: string; share?: string; status?: string; page: number; size: number }
 export type PageList = PageResult<QaPageFull> & { fromWorkbenchCount: number };
@@ -14,19 +49,37 @@ export const listPages = (q: PageListQ) => api.get<PageList>('/pages', { query: 
 /** P3 页面详情 */
 export const getPage = (id: string) => api.get<QaPageFull>(`/pages/${id}`);
 /** P2 新建（空白 / 用模板）；template.refresh 是模板气泡里选的计划 */
-export interface PageCreate { name: string; scope?: string; sourceSessionId?: string; template?: { id: string; caliber?: string; refresh?: Omit<RefreshPlan, 'onFail'> & { onFail?: RefreshPlan['onFail'] } } }
+export interface PageCreate { name: string; scope?: string; sourceSessionId?: string; pageType?: 'report' | 'workshop'; workshop?: WorkshopConfig; template?: { id: string; caliber?: string; refresh?: Omit<RefreshPlan, 'onFail'> & { onFail?: RefreshPlan['onFail'] } } }
 export const createPage = (b: PageCreate) => api.post<QaPageFull>('/pages', b);
 /** P4 重命名 */
 export const renamePage = (id: string, name: string) => api.patch<QaPageFull>(`/pages/${id}`, { name });
 /** P5 删除 */
 export const deletePage = (id: string) => api.delete<void>(`/pages/${id}`);
 /** P6 立即刷新 */
-export type PageAccess = QaPageFull & { ownerId?: string; ownerDept?: string | null; lockVersion?: number; canEdit?: boolean; canShare?: boolean; canRefresh?: boolean; refreshUnavailableReason?: string; scheduleActive?: boolean; subscriptionActive?: boolean; canSchedule?: boolean; nextRun?: string | null; scheduleTimezone?: string };
+export type PageAccess = QaPageFull & {
+  pageType?: 'report' | 'workshop'; workshop?: WorkshopConfig | null; workshopScopeHidden?: boolean;
+  workshopWidgets?: WorkshopWidget[];
+  workshopComponentCount?: number; workshopReadsOnOpen?: boolean;
+  ownerId?: string; ownerDept?: string | null; lockVersion?: number;
+  canEdit?: boolean; canShare?: boolean; canRefresh?: boolean; refreshUnavailableReason?: string;
+  scheduleActive?: boolean; subscriptionActive?: boolean; canSchedule?: boolean;
+  nextRun?: string | null; scheduleTimezone?: string;
+};
 export const access = (page: QaPageFull) => page as PageAccess;
 export type RefreshResult = PageAccess;
 export const refreshPage = (id: string) => api.post<RefreshResult>(`/pages/${id}:refresh`);
 /** P7 固定到页面（工作台） */
 export const pinToPage = (id: string, b: { turnId: string; title: string; tableId?: string; chartId?: string }) => api.post<QaPageFull>(`/pages/${id}/cards`, b);
+export const pinMetricCard = (
+  id: string,
+  body: {
+    metricId: string;
+    metricVersion: string;
+    period: 'none' | 'day' | 'week' | 'month';
+    viz?: string;
+    title?: string;
+  },
+) => api.post<PageAccess>(`/pages/${encodeURIComponent(id)}/metric-cards`, body);
 /** P7 卡片标题上限（PinIn.title max_length=60，按字符计）：超长截断，末位换成省略号 */
 export const PIN_TITLE_MAX = 60;
 export const pinTitle = (s: string) => { const c = [...s.trim()]; return c.length <= PIN_TITLE_MAX ? c.join('') : `${c.slice(0, PIN_TITLE_MAX - 1).join('')}…`; };
@@ -41,7 +94,7 @@ export const saveShare = (id: string, s: ShareSetting, lockVersion?: number) =>
 export interface ShareCandidate { userId: string; name: string; dept: string | null; canEdit: boolean }
 export const shareOptions = (id: string, page: number, kw: string) => api.get<PageResult<ShareCandidate>>(`/pages/${id}/share-options`, { query: { page, size: 10, kw } });
 export const saveAsTemplate = (id: string, name: string) => api.post<{ id: string; name: string }>(`/pages/${id}:template`, { name });
-export const templateAccess = (template: QaTemplate) => template as QaTemplate & { canCreate?: boolean; unavailableReason?: string; canManage?: boolean; lockVersion?: number };
+export const templateAccess = (template: QaTemplate) => template as QaTemplate & { pageType?: 'report'|'workshop'; canCreate?: boolean; unavailableReason?: string; canManage?: boolean; lockVersion?: number };
 export interface TemplateEdit { name: string; scene: string; desc: string; lockVersion: number; cards?: { key: string; title: string }[] }
 export const updateTemplate = (id: string, body: TemplateEdit) => api.put<QaTemplate>(`/templates/${encodeURIComponent(id)}`, body);
 export const deleteTemplate = (id: string, lockVersion: number) => api.delete<void>(`/templates/${encodeURIComponent(id)}`, { query: { lockVersion } });

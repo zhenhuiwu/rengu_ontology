@@ -19,13 +19,13 @@ import AppPagination from '@/components/AppPagination.vue';
 import { useUnsavedGuard, confirmDiscard } from '@/composables/useUnsavedGuard';
 import { useConfirmStore } from '@/stores/confirm';
 import CardPreview from './CardPreview.vue';
-import InfoTip from '../InfoTip.vue';
+import InfoTip from '@/components/InfoTip.vue';
 import * as pagesApi from '@/api/qaPages';
 import { qaWriteReal, qaWriteFail } from '../qaFallback';
 import { PEOPLE, freqLabel, type QaPageFull, type PageCard, type RefreshPlan, type Subscription, type ShareSetting, type SharePerm } from '@/mock/qa-pages';
 
 const props = defineProps<{ page?: QaPageFull; tab: string; readonly: boolean; reason: string }>();
-const emit = defineEmits<{ close: []; 'update:tab': [string]; refresh: [QaPageFull]; rename: [QaPageFull, string]; remove: [QaPageFull]; changed: [QaPageFull] }>();
+const emit = defineEmits<{ close: []; 'update:tab': [string]; refresh: [QaPageFull]; rename: [QaPageFull, string]; remove: [QaPageFull]; changed: [QaPageFull]; openWorkshop:[id:string]; editWorkshop:[page:QaPageFull] }>();
 const saving = ref(false);
 const editDisabled = computed(() => props.readonly || saving.value || (qaWriteReal.value && (!props.page || !pagesApi.access(props.page).canEdit)));
 const shareDisabled = computed(() => props.readonly || saving.value || (qaWriteReal.value && (!props.page || !pagesApi.access(props.page).canShare)));
@@ -46,7 +46,7 @@ const CSIZE = 6;
 const cpage = ref(1);
 const editing = ref(false);
 const draftCards = ref<PageCard[]>([]);
-watch(() => props.page?.id, () => { cpage.value = 1; editing.value = false; resetDrafts(); });
+watch(() => props.page?.id, () => { cpage.value = 1; editing.value = false; renameOpen.value = false; templateOpen.value = false; resetDrafts(); });
 const shownCards = computed(() => (editing.value ? draftCards.value : props.page?.cards ?? []));
 const pagedCards = computed(() => shownCards.value.slice((cpage.value - 1) * CSIZE, cpage.value * CSIZE));
 const calibers = computed(() => {
@@ -153,12 +153,14 @@ const addPerm = ref<SharePerm>('可查看');
 watch([() => props.page?.id, () => JSON.stringify(currentApiContext())], () => { addWho.value = []; memberCache.clear(); memberPage.value = 1; memberQuery.value = ''; });
 watch(memberQuery, () => { memberPage.value = 1; });
 const candidates = computed(() => people.value.filter((p) => !share.value.members.some((m) => memberKey(m) === p.value)));
-function addMembers() {
-  if (shareDisabled.value) return;
-  if (qaWriteReal.value && addWho.value.some((id) => !memberCache.has(id) || (addPerm.value === '可编辑' && !memberCache.get(id)!.canEdit))) { message.warning('所选成员没有编辑权限，请改为可查看或重新选择'); return; }
+function addMembers(): boolean {
+  if (shareDisabled.value) return false;
+  if (!addWho.value.length) return true;
+  if (qaWriteReal.value && addWho.value.some((id) => !memberCache.has(id) || (addPerm.value === '可编辑' && !memberCache.get(id)!.canEdit))) { message.warning('所选成员没有编辑权限，请改为可查看或重新选择'); return false; }
   const add = addWho.value.map((n) => qaWriteReal.value ? { userId: n, name: memberCache.get(n)!.name, dept: memberCache.get(n)!.dept ?? '', perm: addPerm.value } : { name: n, dept: PEOPLE.find((p) => p.name === n)?.dept ?? '', perm: addPerm.value });
   share.value.members = [...share.value.members, ...add]; addWho.value = [];
   if (share.value.mode === '仅自己') share.value.mode = '指定成员';
+  return true;
 }
 const MSIZE = 10;
 const mpage = ref(1);
@@ -182,6 +184,7 @@ function newGrants(): string[] {
 }
 async function saveShare() {
   if (!props.page || shareDisabled.value) return;
+  if (addWho.value.length && !addMembers()) return;
   if (share.value.mode === '指定成员' && !share.value.members.length) { message.warning('指定成员共享时至少添加一位成员'); return; }
   const add = newViewers();
   const grants = newGrants();
@@ -206,7 +209,7 @@ const json = (x: unknown) => JSON.stringify(x);
 const cardsDirty = computed(() => editing.value && json(draftCards.value.map((c) => c.key)) !== json((props.page?.cards ?? []).map((c) => c.key)));
 const schedDirty = computed(() => !!props.page && (json(plan.value) !== json(props.page.refresh) || json(sub.value) !== json(props.page.sub || EMPTY_SUB)));
 const normShare = (x: ShareSetting) => json({ ...x, members: x.mode === '仅自己' ? [] : x.members });
-const shareDirty = computed(() => !!props.page && normShare(share.value) !== normShare(props.page.share));
+const shareDirty = computed(() => !!props.page && (normShare(share.value) !== normShare(props.page.share) || addWho.value.length > 0));
 const dirty = computed(() => !props.readonly && (cardsDirty.value || schedDirty.value || shareDirty.value));
 const guard = useUnsavedGuard(dirty);
 onBeforeRouteUpdate(async (to, from) => to.query.ontology === from.query.ontology && to.query.page_id !== from.query.page_id && dirty.value ? await confirmDiscard() : true);
@@ -216,7 +219,8 @@ const tabV = computed({ get: () => props.tab || 'preview', set: (v: string) => {
 const close = () => { if (!saving.value) guard(() => { discard(); emit('close'); }); };
 const copyLink = async () => {
   if (!props.page) return;
-  const query = new URLSearchParams({ ontology: currentApiContext().ontologyId || '', page_id: props.page.id });
+  const query = new URLSearchParams({ ontology: currentApiContext().ontologyId || '',
+    [pagesApi.access(props.page).pageType === 'workshop' ? 'workshop' : 'page_id']: props.page.id });
   try { await navigator.clipboard.writeText(`${location.origin}/use/qa/pages?${query}`); message.success('页面链接已复制'); }
   catch { message.error('浏览器未允许复制，请重试'); }
 };
@@ -228,17 +232,49 @@ async function saveTemplate() {
   if (!result) return;
   templateOpen.value = false; templateName.value = ''; emit('changed', page); message.success('已保存不含数据的模板');
 }
-async function download() { if (!props.page || props.readonly) return; try { await pagesApi.exportPage(props.page.id); } catch (error) { message.error(error instanceof Error ? error.message : '导出失败'); } }
+const exportDisabledReason = computed(() => {
+  if (props.readonly) return props.reason;
+  if (!props.page) return '未选择页面';
+  if (qaWriteReal.value && pagesApi.access(props.page).pageType === 'workshop') return '操作页不含卡片快照，请打开操作页后导出对象数据';
+  if (!shownCards.value.length) return '当前页面暂无卡片结果可导出';
+  if (qaWriteReal.value && !pagesApi.access(props.page).canRefresh && !props.page.share.allowExport) return '当前页面未开启导出权限';
+  return '';
+});
+async function download() {
+  if (!props.page || exportDisabledReason.value) return;
+  try {
+    await pagesApi.exportPage(props.page.id);
+    message.success('已导出当前页面结果 CSV');
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '导出失败');
+  }
+}
 
-/* 重命名 */
+/* 重命名与保存模板（抽屉内联面板，零弹窗套弹窗） */
 const renameOpen = ref(false);
 const newName = ref('');
-watch(renameOpen, (o) => { if (o) newName.value = props.page?.name ?? ''; });
+function openRenameInline() {
+  if (!props.page || editDisabled.value) return;
+  templateOpen.value = false;
+  newName.value = props.page.name;
+  renameOpen.value = true;
+}
+function openTemplateInline() {
+  if (!props.page || shareDisabled.value) return;
+  renameOpen.value = false;
+  templateName.value = props.page.name;
+  templateOpen.value = true;
+}
 function doRename() { if (props.page && newName.value.trim() && !editDisabled.value) emit('rename', props.page, newName.value.trim()); }
 async function cancelRename() {
   if (saving.value) return;
   if (newName.value !== (props.page?.name ?? '') && !(await confirmDiscard())) return;
   renameOpen.value = false;
+}
+function cancelTemplate() {
+  if (saving.value) return;
+  templateOpen.value = false;
+  templateName.value = '';
 }
 watch(() => props.page?.name, (name) => { if (name === newName.value.trim()) renameOpen.value = false; });
 </script>
@@ -248,11 +284,27 @@ watch(() => props.page?.name, (name) => { if (name === newName.value.trim()) ren
     <template #extra>
       <a-space v-if="page">
         <a-tooltip :title="reason || pagesApi.access(page).refreshUnavailableReason"><a-button size="small" :disabled="editDisabled || (qaWriteReal && !pagesApi.access(page).canRefresh)" @click="emit('refresh', page)">立即刷新</a-button></a-tooltip>
-        <a-tooltip :title="reason"><a-button size="small" :disabled="editDisabled" @click="renameOpen = true">重命名</a-button></a-tooltip>
+        <a-tooltip :title="reason"><a-button size="small" :type="renameOpen ? 'primary' : 'default'" :disabled="editDisabled" @click="renameOpen ? cancelRename() : openRenameInline()">重命名</a-button></a-tooltip>
         <a-tooltip :title="reason"><a-button size="small" danger :disabled="shareDisabled" @click="emit('remove', page)">删除</a-button></a-tooltip>
       </a-space>
     </template>
     <div v-if="page" class="pd">
+      <!-- 内联重命名条（零嵌套弹窗） -->
+      <div v-if="renameOpen" class="pd-inline-box">
+        <span class="pd-inline-label">重命名页面</span>
+        <a-input
+          v-model:value="newName"
+          size="small"
+          :maxlength="30"
+          show-count
+          :disabled="saving || editDisabled"
+          class="pd-inline-input"
+          @press-enter="doRename"
+          @keydown.esc.stop="cancelRename"
+        />
+        <a-button size="small" :disabled="saving" @click="cancelRename">取消</a-button>
+        <a-button size="small" type="primary" :loading="saving" :disabled="!newName.trim() || editDisabled" @click="doRename">确定</a-button>
+      </div>
       <div class="pd-meta">
         <div><span class="c-3">数据截至</span> <span class="num c-1">{{ page.dataAsOf || '—' }}</span><span v-if="page.status === '刷新失败'" class="tl-failed"> · 刷新失败</span> <InfoTip v-if="page.statusNote" :title="page.statusNote" /></div>
         <div><span class="c-3">范围</span> <span class="c-1">{{ page.scope }}</span></div>
@@ -281,15 +333,32 @@ watch(() => props.page?.name, (name) => { if (name === newName.value.trim()) ren
           <a-tooltip v-else :title="reason"><a-button size="small" :disabled="editDisabled" @click="startEdit">调整卡片</a-button></a-tooltip>
         </div>
         <a-space v-if="qaWriteReal && !editing">
-          <a-button size="small" :disabled="shareDisabled || !pagesApi.access(page).canRefresh" @click="templateOpen = true; templateName = page.name">保存为模板</a-button>
-          <a-button size="small" :disabled="readonly || (qaWriteReal && !pagesApi.access(page).canRefresh && !page.share.allowExport)" @click="download">导出当前结果 CSV</a-button>
+          <a-button v-if="pagesApi.access(page).pageType === 'workshop'" size="small" @click="emit('openWorkshop',page.id)">打开操作页</a-button>
+          <a-button v-else size="small" :disabled="editDisabled" @click="emit('editWorkshop',page)">编排为操作页</a-button>
+          <a-button size="small" :type="templateOpen ? 'primary' : 'default'" :disabled="shareDisabled || (!pagesApi.access(page).canRefresh && pagesApi.access(page).pageType !== 'workshop')" @click="templateOpen ? cancelTemplate() : openTemplateInline()">保存为模板</a-button>
+          <a-tooltip :title="exportDisabledReason"><a-button size="small" :disabled="!!exportDisabledReason" @click="download">导出当前结果 CSV</a-button></a-tooltip>
         </a-space>
-        <div v-if="!shownCards.length" class="c-3 pd-empty">尚无卡片，可从可执行的问数回答固定到此页面</div>
+        <!-- 内联保存模板条（零嵌套弹窗） -->
+        <div v-if="templateOpen && qaWriteReal && !editing" class="pd-inline-box">
+          <span class="pd-inline-label">保存为模板</span>
+          <a-input
+            v-model:value="templateName"
+            size="small"
+            :maxlength="60"
+            placeholder="输入模板名称（不含结果数据）"
+            :disabled="saving || shareDisabled"
+            class="pd-inline-input"
+            @press-enter="saveTemplate"
+            @keydown.esc.stop="cancelTemplate"
+          />
+          <a-button size="small" :disabled="saving" @click="cancelTemplate">取消</a-button>
+          <a-button size="small" type="primary" :loading="saving" :disabled="!templateName.trim() || shareDisabled" @click="saveTemplate">保存模板</a-button>
+        </div>
+        <div v-if="!shownCards.length" class="c-3 pd-empty">暂无卡片</div>
         <div v-if="!editing" class="pd-grid">
-          <CardPreview v-for="(c, i) in pagedCards" :key="c.key" :card="c" :index="(cpage - 1) * CSIZE + i + 1" />
+          <CardPreview v-for="(c, i) in pagedCards" :key="c.key" :card="c" :readonly="readonly" :index="(cpage - 1) * CSIZE + i + 1" />
         </div>
         <div v-else class="pd-edit">
-          <div class="t-12 c-3 pd-ell" title="拖动左侧手柄调整顺序；移除的卡片保存后从页面删除，可在问数工作台重新固定。">拖动左侧手柄调整顺序；移除的卡片保存后从页面删除，可在问数工作台重新固定。</div>
           <div v-for="(c, i) in pagedCards" :key="c.key" class="pd-erow" draggable="true"
             @dragstart="dragFrom = (cpage - 1) * CSIZE + i" @dragover.prevent @drop="onDrop((cpage - 1) * CSIZE + i)">
             <HolderOutlined class="c-3 pd-handle" />
@@ -371,8 +440,7 @@ watch(() => props.page?.name, (name) => { if (name === newName.value.trim()) ren
             <span class="t-12 c-3">链接不扩大共享范围</span>
             <a-button v-if="share.link && share.mode !== '仅自己'" size="small" @click="copyLink">复制链接</a-button>
           </div>
-          <div class="pd-f"><span class="pd-l c-3">允许导出</span><a-switch v-model:checked="share.allowExport" :disabled="shareDisabled" /><span class="t-12 c-3">关闭后被共享人不能导出卡片数据</span></div>
-          <div class="pd-f"><span class="pd-l" /><span class="t-12 c-3">被共享人看到的数据按各自的数据权限裁剪，范围外的卡片显示“无权限”。</span></div>
+          <div class="pd-f"><span class="pd-l c-3">允许导出</span><a-switch v-model:checked="share.allowExport" :disabled="shareDisabled" /></div>
           <div class="pd-f"><span class="pd-l" />
             <a-button @click="resetDrafts">还原</a-button>
             <a-tooltip :title="reason"><a-button type="primary" :disabled="shareDisabled" @click="saveShare">保存共享设置</a-button></a-tooltip>
@@ -381,34 +449,22 @@ watch(() => props.page?.name, (name) => { if (name === newName.value.trim()) ren
       </template>
     </div>
   </a-drawer>
-  <a-modal
-    :open="renameOpen"
-    title="重命名页面"
-    :z-index="1050"
-    :width="'min(480px, 94vw)'"
-    ok-text="确定"
-    cancel-text="取消"
-    :confirm-loading="saving"
-    :closable="!saving"
-    :mask-closable="false"
-    :keyboard="!saving"
-    :cancel-button-props="{ disabled: saving }"
-    :ok-button-props="{ disabled: !newName.trim() || editDisabled }"
-    @ok="doRename"
-    @cancel="cancelRename"
-  >
-    <a-form layout="vertical" :disabled="saving || editDisabled">
-      <a-form-item label="页面名称" required><a-input v-model:value="newName" :maxlength="30" show-count @press-enter="doRename" /></a-form-item>
-    </a-form>
-  </a-modal>
-  <a-modal v-model:open="templateOpen" title="保存为模板" :z-index="1050" :width="'min(520px, 94vw)'" :confirm-loading="saving" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" :ok-button-props="{ disabled: !templateName.trim() || shareDisabled }" @ok="saveTemplate">
-    <a-input v-model:value="templateName" :maxlength="60" placeholder="模板名称" />
-    <p class="t-12 c-3">模板保留原卡片条件和口径，不保存结果数据。</p>
-  </a-modal>
 </template>
 
 <style scoped>
 .pd { display: flex; flex-direction: column; gap: 8px; }
+.pd-inline-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--brand-border-soft);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+.pd-inline-label { font-size: var(--font-caption); font-weight: 600; color: var(--brand-text); flex: none; }
+.pd-inline-input { flex: 1; min-width: 180px; }
 .pd-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 16px; }
 .pd-meta > div { min-width: 0; overflow-wrap: anywhere; }
 .pd-ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

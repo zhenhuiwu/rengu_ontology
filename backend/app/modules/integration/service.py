@@ -175,9 +175,16 @@ class ExtSystemService:
                     code="LOCAL_DEMO_INVALID", status_code=422,
                 )
             values["local_only"] = True
-        for field, column in (("auth", "auth_type"), ("auth_detail", "auth_detail")):
-            if field not in body.model_fields_set:
-                values.pop(column)
+        for field, column in (
+            ("auth", "auth_type"),
+            ("auth_detail", "auth_detail"),
+            ("protocol", "protocol"),
+            ("protocol_config", "protocol_config_json"),
+            ("data_boundary", "data_boundary"),
+            ("network_allowlist", "network_allowlist_json"),
+        ):
+            if field not in body.model_fields_set or getattr(body, field) is None:
+                values.pop(column, None)
         if body.usage is None:
             values.pop("usage")  # 前端表单没有 usage（不做写回的集成的用途说明），编辑时保留原值
         return await self.repo.update(obj, values, actor=actor)
@@ -328,7 +335,7 @@ def retry_text(idempotent: bool, max_retry: int) -> str:
 
 def _values(b: ExtSystemIn) -> dict:
     max_retry = b.max_retry if b.idempotent else 0
-    return {
+    out = {
         "name": b.name,
         "vendor": b.vendor,
         "category": b.category,
@@ -346,3 +353,12 @@ def _values(b: ExtSystemIn) -> dict:
         "env": b.env,
         "usage": b.usage,
     }
+    if b.protocol is not None:
+        out["protocol"] = b.protocol
+    if b.protocol_config is not None:
+        out["protocol_config_json"] = b.protocol_config
+    if b.data_boundary is not None:
+        out["data_boundary"] = b.data_boundary
+    if b.network_allowlist is not None:
+        out["network_allowlist_json"] = b.network_allowlist
+    return out

@@ -83,13 +83,14 @@ function onClose() {
   <a-modal
     v-else
     :open="open"
+    centered
     :title="title"
     :z-index="zIndex"
     :width="width"
     :closable="closable"
     :mask-closable="maskClosable"
     :keyboard="keyboard"
-    :body-style="bodyStyle"
+    :body-style="bodyStyle ?? { maxHeight: 'min(74vh, 760px)', overflowY: 'auto' }"
     :footer="$slots.footer ? undefined : footer"
     :ok-text="okText"
     :cancel-text="cancelText"

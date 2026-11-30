@@ -415,7 +415,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 12px;
   align-items: center;
-  color: var(--color-error, #b42318);
+  color: var(--error);
 }
 .condition-child {
   border-left: 2px solid var(--g5);

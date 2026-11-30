@@ -34,6 +34,7 @@ from app.modules.dynamic.schemas import (
     IdsIn,
     LaunchValidateIn,
     MachineExecuteIn,
+    ReconcileAssignmentIn,
     ReconcileIn,
     ResubmitOut,
     StageIn,
@@ -320,6 +321,13 @@ async def actions_meta(
     }
 
 
+@router.get("/actions/reconciliation-owners")
+async def reconciliation_owners(session: SessionDep, user: CurrentUserDep, page: ActionPageQ,
+                                kw: str = Query(default="", max_length=100)):
+    from app.modules.integration.reconcile_assignment import owners
+    return await owners(session, user, page, kw.strip())
+
+
 @router.get("/actions/available", dependencies=ACTIONS_MANAGE)
 async def available_actions(session: SessionDep, user: CurrentUserDep, catalog: CatalogDep):
     from app.modules.dynamic.action_options import options
@@ -347,7 +355,7 @@ async def action_targets(
     status_code=status.HTTP_201_CREATED,
     dependencies=ACTIONS_MANAGE,
 )
-async def stage_action(body: StageIn, svc: ActionSvc, response: Response) -> ActionRunDetail:
+async def stage_action(body: StageIn, svc: ActionSvc, response: Response, background: BackgroundTasks) -> ActionRunDetail:
     if body.source.model_dump(exclude_none=True) != {"type": "手动"}:
         raise validation_failed("source", "请从对应来源入口发起动作；手动发起不能指定其他来源或确认人")
     run, created = await svc.stage(body)
@@ -355,7 +363,11 @@ async def stage_action(body: StageIn, svc: ActionSvc, response: Response) -> Act
         response.status_code = status.HTTP_200_OK  # 同一幂等键、内容相同：返回已有记录
     else:
         run = await svc.apply_policy(run)  # 执行策略：auto 且在上限内才自动执行，否则保持待确认
-    return await svc.detail(run)
+    detail = await svc.detail(run)
+    if created and detail.dispatch_phase == "queued":
+        await svc.session.commit()
+        background.add_task(_dispatch_confirmed_action, run.code, svc.user.ontology_id)
+    return detail
 
 
 # ---- 机器接口（程序 / AI / 服务账号；API 密钥按 scope + 动作类型白名单放行，人工会话同样可用）----
@@ -501,6 +513,12 @@ async def resubmit_action(code: DynamicPathCode, svc: ActionSvc, background: Bac
     return out
 
 
+@router.post("/action-runs/{code}:assign-reconciliation", response_model=ActionRunDetail, dependencies=ACTIONS_MANAGE)
+async def assign_reconciliation(code: DynamicPathCode, body: ReconcileAssignmentIn, svc: ActionSvc):
+    from app.modules.integration.reconcile_assignment import assign
+    return await svc.detail(await assign(svc, code, body))
+
+
 @router.post("/action-runs/{code}:reconcile", response_model=ActionRunDetail, dependencies=ACTIONS_MANAGE)
 async def reconcile_action(code: DynamicPathCode, body: ReconcileIn, svc: ActionSvc) -> ActionRunDetail:
     return await svc.detail(await svc.reconcile(code, body.result, body.note))
@@ -508,29 +526,17 @@ async def reconcile_action(code: DynamicPathCode, body: ReconcileIn, svc: Action
 
 @router.post('/action-runs/{code}:query-result', response_model=ActionRunDetail, dependencies=ACTIONS_MANAGE)
 async def query_action_result(code: DynamicPathCode, svc: ActionSvc) -> ActionRunDetail:
-    from sqlalchemy import or_, select
     from app.core import clock
     from app.core.errors import Conflict
     from app.modules.dynamic.models import ActionStatus
     from app.modules.dynamic.service import DynamicReconciliationListener
-    from app.modules.integration.execution import CLAIMED, QUEUED
-    from app.modules.integration.models import CallKind, ReconcileState, ReconcileTask, WritebackCall
-    from app.modules.integration.reconcile import DatabaseReconcileScheduler, lock_run, process
-    await svc.get(code)  # Same scoped row visibility as the action detail; never accepts a foreign run.
-    run = await lock_run(svc.session, code)
-    await svc._operation_access(run)
-    if run.is_seed or run.status != ActionStatus.unknown or not run.sys_code:
+    from app.modules.integration.models import ReconcileState
+    from app.modules.integration.reconcile import process
+    from app.modules.integration.reconcile_assignment import accept_manual_work, locked_unknown
+    run = await locked_unknown(svc, code)
+    if run.is_seed or not run.sys_code:
         raise Conflict('只有真实外部结果未知的动作可以查询原幂等回执', code='STATE_INVALID')
-    pending = await svc.session.scalar(select(WritebackCall.id).outerjoin(
-        ReconcileTask, ReconcileTask.action_run_id == WritebackCall.action_run_id,
-    ).where(
-        WritebackCall.action_run_id == run.id, WritebackCall.kind == CallKind.write,
-        WritebackCall.msg.in_((QUEUED, CLAIMED)),
-        or_(WritebackCall.msg == QUEUED, ReconcileTask.manual.is_not(True)),
-    ).limit(1))
-    if pending:
-        raise Conflict('动作仍在排队或调用中，请刷新本平台执行状态', code='ACTION_STILL_QUEUED')
-    task = await DatabaseReconcileScheduler(svc.session).ensure(run)
+    task = await accept_manual_work(svc, run)
     task.state, task.manual, task.next_at = ReconcileState.querying, False, clock.now()
     task = await process(svc.session, code, DynamicReconciliationListener(svc.session, svc.catalog, svc.ports))
     if run.status == ActionStatus.unknown:

@@ -3,7 +3,6 @@
  * 对象类型 → 使用与治理 → 视图：建在这个对象类型上的我的页面卡片、保存的对象列表、工作台视图（src/mock/objectViews.ts）。
  * 草稿里改动的属性如果被视图用到，标橙色“受草稿影响”，发布前提醒负责人。只读列表，没有写操作。
  */
-import InfoTip from '@/components/InfoTip.vue';
 import { computed, ref, watch } from 'vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { paginate } from '@/mock/paginate';
@@ -60,42 +59,48 @@ const cols = [
 
 <template>
   <div class="ot-body">
-    <a-alert v-if="loadError" type="error" :message="loadError" show-icon><template #action><a-button size="small" @click="loadViews">重试</a-button></template></a-alert>
+    <a-alert v-if="loadError" type="error" :message="loadError" show-icon class="vw-alert"><template #action><a-button size="small" @click="loadViews">重试</a-button></template></a-alert>
     <div class="vw-tool">
       <a-segmented v-model:value="kind" :options="['全部', '对象列表', '我的页面', '工作台视图']" />
       <a-input-search v-model:value="kw" placeholder="搜索视图名称或所有者" class="vw-search" allow-clear />
       <a-checkbox v-if="draft" v-model:checked="onlyHit">只看受草稿 {{ draft.id }} 影响的<template v-if="!isStaticReal()">（{{ hitCount }}）</template></a-checkbox>
-      <InfoTip text="历史视图的引用记录，只读保留" />
       <span class="vw-sp" />
     </div>
-    <a-table :loading="loading" :columns="cols" :data-source="pageRows" :pagination="false" size="small" row-key="id">
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'name'">
-          <span class="vw-name">
-            <span class="t-14 c-1 vw-ell">{{ record.name }}</span>
-            <a-tooltip v-if="hit(record).length" :title="`用到了草稿 ${draft?.id} 改动的属性：${hit(record).join('、')}`">
-              <a-tag color="warning" class="vw-tag">受草稿影响</a-tag>
-            </a-tooltip>
-          </span>
+    <div class="vw-table-wrap">
+      <a-table :loading="loading" :columns="cols" :data-source="pageRows" :pagination="false" size="small" row-key="id">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'">
+            <span class="vw-name">
+              <span class="t-14 c-1 vw-ell">{{ record.name }}</span>
+              <a-tooltip v-if="hit(record).length" :title="`用到了草稿 ${draft?.id} 改动的属性：${hit(record).join('、')}`">
+                <a-tag color="warning" class="vw-tag">受草稿影响</a-tag>
+              </a-tooltip>
+            </span>
+          </template>
+          <template v-else-if="column.key === 'kind'"><span class="c-2">{{ record.kind }}</span></template>
+          <template v-else-if="column.key === 'filter'"><span class="c-2">{{ record.filter }}</span></template>
+          <template v-else-if="column.key === 'owner'">{{ record.owner }}</template>
+          <template v-else-if="column.key === 'vis'">
+            {{ record.visibility }}<span v-if="record.visibility !== '仅自己' && record.visibility !== '全员'" class="c-3"> · {{ record.visibleTo }}</span>
+          </template>
+          <template v-else-if="column.key === 'uses'"><span class="num">{{ record.uses30d == null ? '—' : fmtInt(record.uses30d) }}</span></template>
+          <template v-else-if="column.key === 'lastUsed'"><span class="num c-2">{{ record.lastUsed || '—' }}</span></template>
         </template>
-        <template v-else-if="column.key === 'kind'"><span class="c-2">{{ record.kind }}</span></template>
-        <template v-else-if="column.key === 'filter'"><span class="c-2">{{ record.filter }}</span></template>
-        <template v-else-if="column.key === 'owner'">{{ record.owner }}</template>
-        <template v-else-if="column.key === 'vis'">
-          {{ record.visibility }}<span v-if="record.visibility !== '仅自己' && record.visibility !== '全员'" class="c-3"> · {{ record.visibleTo }}</span>
-        </template>
-        <template v-else-if="column.key === 'uses'"><span class="num">{{ record.uses30d == null ? '—' : fmtInt(record.uses30d) }}</span></template>
-        <template v-else-if="column.key === 'lastUsed'"><span class="num c-2">{{ record.lastUsed || '—' }}</span></template>
-      </template>
-      <template #emptyText><span class="t-14 c-3">没有符合条件的视图</span></template>
-    </a-table>
-    <AppPagination v-model:page="page" v-model:size="size" :variant="isStaticReal() ? 'full' : 'simple'" :total="total" unit="个视图" :empty="false" />
+        <template #emptyText><span class="t-14 c-3">没有符合条件的视图</span></template>
+      </a-table>
+    </div>
+    <div class="vw-foot-pager">
+      <AppPagination v-model:page="page" v-model:size="size" :variant="isStaticReal() ? 'full' : 'simple'" :total="total" unit="个视图" :empty="false" />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.ot-body { flex: 1; min-height: 0; min-width: 0; padding: var(--detail-body-padding); display: flex; flex-direction: column; gap: var(--space-3); }
-.vw-tool { display: flex; align-items: center; gap: 12px; flex: none; }
+.ot-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.vw-alert { flex: none; margin: 10px 20px 0; }
+.vw-tool { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--divider-subtle); }
+.vw-table-wrap { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.vw-foot-pager { flex: none; padding: 4px 20px; border-top: 1px solid var(--divider-subtle); }
 .vw-search { width: 240px; }
 .vw-sp { flex: 1; }
 .vw-name { display: flex; align-items: center; gap: 8px; min-width: 0; }

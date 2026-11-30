@@ -4,7 +4,7 @@ import { PAGES } from '@/nav';
 import { PDE_PAGES } from './pdePages';
 import { previewGuard, usePreviewStore } from '@/stores/preview';
 import { invalidateWorkspaceRequests, isApiError } from '@/api/http';
-import { currentWorkspace } from '@/api/workspaces';
+import { currentWorkspace, workspaceCatalog } from '@/api/workspaces';
 import { anyReal } from '@/api/config';
 import { loadReleases, RELEASES } from '@/api/releases';
 import { resetDraftEdits } from '@/pages/ontology/useDraftEdits';
@@ -96,12 +96,40 @@ router.beforeEach(async (to) => {
   }
 });
 
+const VALID_ONTOLOGY_RE = /^[1-9]\d*$/;
+
+async function resolveFallbackOntologyId(app: ReturnType<typeof useAppStore>): Promise<string> {
+  if (VALID_ONTOLOGY_RE.test(app.ontologyId)) return app.ontologyId;
+  if (!anyReal() || typeof workspaceCatalog !== 'function') return app.ontologyId;
+  try {
+    const catalog = await workspaceCatalog();
+    if (catalog.currentOntologyId && VALID_ONTOLOGY_RE.test(String(catalog.currentOntologyId))) {
+      return String(catalog.currentOntologyId);
+    }
+    const preferred = catalog.items?.find((w) => w.isDefault) ?? catalog.items?.[0];
+    return preferred && VALID_ONTOLOGY_RE.test(String(preferred.id)) ? String(preferred.id) : '';
+  } catch {
+    return '';
+  }
+}
+
 /** 本体与区权限：身份只来自已恢复的真实会话。 */
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   if (to.name === 'login') return;
   const app = useAppStore();
-  if (anyReal() && to.name === 'home' && !Object.prototype.hasOwnProperty.call(to.query, 'ontology') && (app.workspaceError || !app.workspace && !app.workspaceSelectionSaved)) return { name: 'workspaces', query: to.query };
-  if (to.name !== 'workspaces' && !Object.prototype.hasOwnProperty.call(to.query, 'ontology')) return { path: to.path, hash: to.hash, query: { ...to.query, ontology: app.ontologyId } };
+  const hasOntology = Object.prototype.hasOwnProperty.call(to.query, 'ontology');
+  const rawOntology = typeof to.query.ontology === 'string' ? to.query.ontology.trim() : '';
+  if (anyReal() && to.name === 'home' && !rawOntology && (app.workspaceError || (!app.workspace && !app.workspaceSelectionSaved))) {
+    return { name: 'workspaces', query: to.query };
+  }
+  if (to.name !== 'workspaces' && (!hasOntology || !rawOntology)) {
+    const fallbackId = await resolveFallbackOntologyId(app);
+    if (VALID_ONTOLOGY_RE.test(fallbackId)) {
+      return { path: to.path, hash: to.hash, query: { ...to.query, ontology: fallbackId }, replace: true };
+    }
+    if (anyReal()) return { name: 'workspaces', replace: true };
+    return { path: to.path, hash: to.hash, query: { ...to.query, ontology: app.ontologyId || '1' }, replace: true };
+  }
 });
 
 let workspaceGuardSeq = 0;
@@ -117,11 +145,27 @@ router.beforeResolve(async (to, from) => {
     app.workspaceLoading = true;
     let workspace;
     let error = '';
+    let notFound = false;
     try {
       if (!/^[1-9]\d*$/.test(id)) throw new Error('本体工作空间编号无效');
       workspace = await currentWorkspace(id);
-    } catch (e) { error = isApiError(e) ? e.message : e instanceof Error ? e.message : '无法加载本体工作空间'; }
+    } catch (e) {
+      notFound = isApiError(e) && e.status === 404;
+      error = isApiError(e) ? e.message : e instanceof Error ? e.message : '无法加载本体工作空间';
+    }
     if (seq !== workspaceGuardSeq) return false;
+    if (notFound) {
+      if (app.ontologyId === id) app.clearWorkspace();
+      if (!from.name || to.name === 'home') {
+        const nextId = await resolveFallbackOntologyId(app);
+        if (seq !== workspaceGuardSeq) return false;
+        app.workspaceLoading = false;
+        if (VALID_ONTOLOGY_RE.test(nextId) && nextId !== id) {
+          return { path: to.path, hash: to.hash, query: { ...to.query, ontology: nextId }, replace: true };
+        }
+        return { name: 'workspaces', replace: true };
+      }
+    }
     invalidateWorkspaceRequests();
     useConfirmStore().settle(false);
     const preview = usePreviewStore();

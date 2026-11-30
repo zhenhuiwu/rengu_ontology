@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import Disclosure from '@/components/Disclosure.vue';
 import StatusDot from '@/components/StatusDot.vue';
@@ -7,10 +6,20 @@ import TypeBadge from '@/components/TypeBadge.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
 import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import SubPage from '@/components/layout/SubPage.vue';
-import { UnorderedListOutlined } from '@ant-design/icons-vue';
+import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  DeleteOutlined,
+  ExperimentOutlined,
+  EyeOutlined,
+  PlayCircleOutlined,
+  PlusOutlined,
+  UnorderedListOutlined,
+} from '@ant-design/icons-vue';
 import { createDefinitionCode, functionCodeName } from '@/utils/definitionCode';
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
@@ -29,7 +38,49 @@ import { confirmDiscard, useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { currentApiContext, isApiError, type RequestOptions } from '@/api/http';
 import { consumeAssistantPrefill, isAssistantPrefillCurrent } from '@/api/assistant';
 import { invalidateStaticAfterWrite } from '@/api/static';
-import { listFunctions, getFunction, createFunction, saveFunction, testFunction, submitFunctionJob, lookupFunctionJob, functionTargets, type FunctionRuntimeMode, type FunctionRow, type FunctionSave, type RemoteFunctionTarget, type FunctionSchema, type LlmFunctionSpec } from '@/api/functions';
+import {
+  functionInvocations,
+  submitFunctionJob,
+  lookupFunctionJob,
+  functionTargets,
+  type FunctionInvocation,
+  type RemoteFunctionTarget,
+  type FunctionSchema,
+} from '@/api/functions';
+import {
+  createExtendedFunction,
+  createFnEvalCase,
+  createFnEvalCaseFromInvocation,
+  deleteFnEvalCase,
+  dryRunFunctionEdits,
+  getExtendedFunction,
+  listExtendedFunctions,
+  listFnEvalCases,
+  listFnEvalRuns,
+  listModels,
+  listOntologyObjectTypesBrief,
+  runFnEval,
+  saveExtendedFunction,
+  testExtendedFunction,
+  type DryRunEditDiffItem,
+  type DryRunEditsResult,
+  type EvalAssertionKind,
+  type ExtendedFunctionRow,
+  type ExtendedFunctionSave,
+  type ExtendedFunctionTestResponse,
+  type ExtendedLlmFunctionSpec,
+  type ExtendedRuntimeMode,
+  type FnCapabilityKind,
+  type FnEvalCase,
+  type FnEvalRun,
+  type FnExecutionProfile,
+  type FunctionAgentTrace,
+  type LogicFlowCondition,
+  type LogicFlowStepKind,
+  type LogicFlowStepPayload,
+  type ModelEndpoint,
+} from '@/api/modelsHub';
+import { listAllFetchOperations, type ExtOperation } from '@/api/connectors';
 
 const route = useRoute(), router = useRouter();
 const { readonly, reason } = useReadonly();
@@ -52,8 +103,8 @@ function captured() {
   return { key, options, current: () => alive && key === context() };
 }
 const fail = (e: unknown) => isApiError(e) ? `${e.message}（${e.code}）` : e instanceof Error ? e.message : String(e);
-const items = ref<FunctionRow[]>([]), total = ref(0), lpage = ref(1), kw = ref(''), statusF = ref('全部');
-const loading = ref(false), loadError = ref(''), fn = ref<FunctionRow>(), detailError = ref('');
+const items = ref<ExtendedFunctionRow[]>([]), total = ref(0), lpage = ref(1), kw = ref(''), statusF = ref('全部');
+const loading = ref(false), loadError = ref(''), fn = ref<ExtendedFunctionRow>(), detailError = ref('');
 const detailContext = ref('');
 const firstId = ref('');
 const extraMounted = ref(false);
@@ -61,13 +112,13 @@ onMounted(() => {
   extraMounted.value = typeof document !== 'undefined' && !!document.getElementById('page-extra');
 });
 const listMode = computed(() => q('mode') === 'list');
-const activeId = computed(() => q('fn') || (!listMode.value && q('form') !== 'new' ? firstId.value : ''));
+const activeId = computed(() => q('fn') || (!listMode.value ? firstId.value : ''));
 const returnId = computed(() => q('fn') || firstId.value);
 const listEl = ref<HTMLElement | null>(null);
 const { size: PAGE_SIZE } = useAdaptivePageSize({ container: listEl, rowHeight: 36, rowSelector: '.fn-item', reserve: 16, min: 5, max: 40, initialSize: 10, onSizeChange: () => { lpage.value = 1; } });
 const listScope = ref('');
 
-const DETAIL_TABS = ['def', 'io', 'references'] as const;
+const DETAIL_TABS = ['def', 'io', 'evals', 'references'] as const;
 const debugSubOpen = computed(() => !!activeId.value && (q('sub') === 'debug' || ['test', 'invocations', 'jobs'].includes(q('tab'))));
 const debugView = computed<'debug' | 'jobs'>({
   get: () => ((q('tab') === 'jobs' || q('dview') === 'jobs') && fn.value?.runtimeMode === 'remote_job' ? 'jobs' : 'debug'),
@@ -91,14 +142,385 @@ const tab = computed({
 
 const inputViewport = ref<HTMLElement | null>(null), schemaViewport = ref<HTMLElement | null>(null), referenceViewport = ref<HTMLElement | null>(null);
 const inputPage = ref(1), schemaPage = ref(1), referencePage = ref(1), schemaSide = ref('input');
-const { size: inputSize } = useAdaptivePageSize({ container: inputViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, onSizeChange: () => { inputPage.value = 1; } });
-const { size: schemaSize } = useAdaptivePageSize({ container: schemaViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, onSizeChange: () => { schemaPage.value = 1; } });
-const { size: referenceSize } = useAdaptivePageSize({ container: referenceViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 50, onSizeChange: () => { referencePage.value = 1; } });
+const { size: inputSize } = useAdaptivePageSize({ container: inputViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 100, onSizeChange: () => { inputPage.value = 1; } });
+const { size: schemaSize } = useAdaptivePageSize({ container: schemaViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 100, onSizeChange: () => { schemaPage.value = 1; } });
+const { size: referenceSize } = useAdaptivePageSize({ container: referenceViewport, rowHeight: 38, rowSelector: '.ant-table-tbody > tr.ant-table-row', reserve: 40, min: 1, max: 100, onSizeChange: () => { referencePage.value = 1; } });
+watch(inputSize, () => { inputPage.value = 1; });
+watch(schemaSize, () => { schemaPage.value = 1; });
+watch(referenceSize, () => { referencePage.value = 1; });
 watch(() => [fn.value?.id, schemaSide.value], () => { inputPage.value = 1; schemaPage.value = 1; referencePage.value = 1; });
 
+type LogicFlowCondOp = LogicFlowCondition['op'];
+
+interface LogicFlowStepUi {
+  id: string;
+  name: string;
+  kind: LogicFlowStepKind;
+  objectType: string;
+  objectId: string;
+  filtersText: string;
+  limit: number;
+  metricCode: string;
+  namespace: string;
+  query: string;
+  topK: number;
+  embeddingModelKey: string;
+  systemCode: string;
+  operationCode: string;
+  inputsText: string;
+  modelKey: string;
+  payloadText: string;
+  functionCode: string;
+  prompt: string;
+  systemPrompt: string;
+  jsonMode: boolean;
+  temperature: number;
+  condLeft: string;
+  condOp: LogicFlowCondOp;
+  condRight: string;
+  thenStep: string;
+  elseStep: string;
+  outputText: string;
+  onFailure: 'fail' | 'continue';
+}
+
+const CAPABILITY_OPTIONS: { value: FnCapabilityKind; label: string }[] = [
+  { value: 'compute', label: '规则计算 (compute)' },
+  { value: 'predict', label: '模型预测 (predict)' },
+  { value: 'optimize', label: '优化调度 (optimize)' },
+  { value: 'extract', label: '信息抽取 (extract)' },
+  { value: 'classify', label: '分类识别 (classify)' },
+  { value: 'action_logic', label: '动作逻辑 (action_logic)' },
+];
+
+const EXECUTION_PROFILE_OPTIONS: { value: FnExecutionProfile; label: string }[] = [
+  { value: 'fast_sync', label: '快速同步 (fast_sync)' },
+  { value: 'llm_sync', label: '大模型同步 (llm_sync)' },
+  { value: 'heavy_async', label: '重型异步 (heavy_async)' },
+];
+
+const FLOW_STEP_KIND_OPTIONS: { value: LogicFlowStepKind; label: string }[] = [
+  { value: 'query_object', label: '读取单对象 (query_object)' },
+  { value: 'query_objects', label: '查询对象列表 (query_objects)' },
+  { value: 'query_metric', label: '查询指标聚合 (query_metric)' },
+  { value: 'semantic_search', label: '语义向量检索 (semantic_search)' },
+  { value: 'fetch_connector', label: '外部连接器取数 (fetch_connector)' },
+  { value: 'call_model', label: '调用模型推理 (call_model)' },
+  { value: 'call_function', label: '编排本体函数 (call_function)' },
+  { value: 'use_llm', label: '大模型生成推理 (use_llm)' },
+  { value: 'branch', label: '条件分支跳转 (branch)' },
+  { value: 'return', label: '组装最终输出 (return)' },
+];
+
+const FLOW_COND_OP_OPTIONS: { value: LogicFlowCondOp; label: string }[] = [
+  { value: 'eq', label: '==' },
+  { value: 'ne', label: '!=' },
+  { value: 'gt', label: '>' },
+  { value: 'gte', label: '>=' },
+  { value: 'lt', label: '<' },
+  { value: 'lte', label: '<=' },
+  { value: 'in', label: 'in' },
+  { value: 'not_null', label: '非空' },
+  { value: 'is_null', label: '为空' },
+];
+
+function createEmptyFlowStep(idx: number, kind: LogicFlowStepKind = 'query_objects', defaultObjType = ''): LogicFlowStepUi {
+  return {
+    id: `step_${idx}`,
+    name: `步骤 ${idx}`,
+    kind,
+    objectType: defaultObjType,
+    objectId: '',
+    filtersText: '{}',
+    limit: 20,
+    metricCode: '',
+    namespace: 'objects',
+    query: '',
+    topK: 5,
+    embeddingModelKey: '',
+    systemCode: '',
+    operationCode: '',
+    inputsText: '{}',
+    modelKey: '',
+    payloadText: '{}',
+    functionCode: '',
+    prompt: '',
+    systemPrompt: '',
+    jsonMode: false,
+    temperature: 0.1,
+    condLeft: '',
+    condOp: 'not_null',
+    condRight: '',
+    thenStep: '',
+    elseStep: '',
+    outputText: '{}',
+    onFailure: 'fail',
+  };
+}
+
+function hydrateFlowStepsFromRow(row?: ExtendedFunctionRow | null): LogicFlowStepPayload[] {
+  if (!row) return [];
+  if (Array.isArray(row.logicSteps) && row.logicSteps.length) return row.logicSteps;
+  if (Array.isArray(row.logicFlow?.steps) && row.logicFlow.steps.length) return row.logicFlow.steps;
+  if (row.runtimeMode === 'logic_flow' && row.code?.trim()) {
+    try {
+      const parsed = JSON.parse(row.code);
+      if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { steps?: unknown }).steps)) {
+        return (parsed as { steps: LogicFlowStepPayload[] }).steps;
+      }
+    } catch { /* ignore */ }
+  }
+  return [];
+}
+
+function payloadToFlowStepUi(raw: LogicFlowStepPayload, idx: number): LogicFlowStepUi {
+  const base = createEmptyFlowStep(idx + 1, raw.kind || 'query_objects');
+  const cond = raw.condition ?? { left: '', op: 'not_null' as LogicFlowCondOp, right: '' };
+  const stringifyJson = (v: unknown, fallback = '{}') => {
+    if (v === undefined || v === null) return fallback;
+    if (typeof v === 'string') return v;
+    try { return JSON.stringify(v, null, 2); } catch { return fallback; }
+  };
+  return {
+    ...base,
+    id: raw.id || `step_${idx + 1}`,
+    name: raw.name || raw.id || `步骤 ${idx + 1}`,
+    kind: raw.kind || 'query_objects',
+    objectType: raw.objectType ?? '',
+    objectId: raw.objectId ?? '',
+    filtersText: stringifyJson(raw.filters, '{}'),
+    limit: typeof raw.limit === 'number' ? raw.limit : 20,
+    metricCode: raw.metricCode ?? '',
+    namespace: raw.namespace ?? 'objects',
+    query: raw.query ?? '',
+    topK: typeof raw.topK === 'number' ? raw.topK : 5,
+    embeddingModelKey: raw.embeddingModelKey ?? '',
+    systemCode: raw.systemCode ?? '',
+    operationCode: raw.operationCode ?? '',
+    inputsText: stringifyJson(raw.inputs, '{}'),
+    modelKey: raw.modelKey ?? '',
+    payloadText: stringifyJson(raw.payload, '{}'),
+    functionCode: raw.functionCode ?? '',
+    prompt: raw.prompt ?? '',
+    systemPrompt: raw.systemPrompt ?? '',
+    jsonMode: !!raw.jsonMode,
+    temperature: typeof raw.temperature === 'number' ? raw.temperature : 0.1,
+    condLeft: cond.left == null ? '' : typeof cond.left === 'string' ? cond.left : JSON.stringify(cond.left),
+    condOp: cond.op ?? 'not_null',
+    condRight: cond.right == null ? '' : typeof cond.right === 'string' ? cond.right : JSON.stringify(cond.right),
+    thenStep: raw.thenStep ?? '',
+    elseStep: raw.elseStep ?? '',
+    outputText: raw.output === undefined ? '{}' : typeof raw.output === 'string' ? raw.output : JSON.stringify(raw.output, null, 2),
+    onFailure: raw.onFailure === 'continue' ? 'continue' : 'fail',
+  };
+}
+
+function parseJsonObjectField(raw: string, label: string): Record<string, unknown> {
+  const trimmed = raw.trim();
+  if (!trimmed) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new Error(`${label}须为合法 JSON 对象`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${label}须为 JSON 对象`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function parseJsonOrTextValue(raw: string): unknown {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
+
+function serializeFlowStep(step: LogicFlowStepUi, idx: number): LogicFlowStepPayload {
+  const id = step.id.trim() || `step_${idx + 1}`;
+  const name = step.name.trim() || id;
+  const stepLabel = `步骤 ${idx + 1}（${name}）`;
+  const common: Pick<LogicFlowStepPayload, 'id' | 'name' | 'kind' | 'onFailure'> = {
+    id,
+    name,
+    kind: step.kind,
+    ...(step.onFailure === 'continue' ? { onFailure: 'continue' } : {}),
+  };
+
+  if (step.kind === 'query_object') {
+    if (!step.objectType.trim()) throw new Error(`${stepLabel}请选择对象类型`);
+    if (!step.objectId.trim()) throw new Error(`${stepLabel}请填写对象主键或模板变量`);
+    return { ...common, objectType: step.objectType.trim(), objectId: step.objectId.trim() };
+  }
+  if (step.kind === 'query_objects') {
+    if (!step.objectType.trim()) throw new Error(`${stepLabel}请选择对象类型`);
+    return {
+      ...common,
+      objectType: step.objectType.trim(),
+      filters: parseJsonObjectField(step.filtersText, `${stepLabel}筛选条件`),
+      limit: Math.max(1, Math.min(200, Number(step.limit) || 20)),
+    };
+  }
+  if (step.kind === 'query_metric') {
+    if (!step.metricCode.trim()) throw new Error(`${stepLabel}请填写指标编码`);
+    return {
+      ...common,
+      metricCode: step.metricCode.trim(),
+      filters: parseJsonObjectField(step.filtersText, `${stepLabel}筛选条件`),
+    };
+  }
+  if (step.kind === 'semantic_search') {
+    if (!step.query.trim()) throw new Error(`${stepLabel}请填写检索词或模板变量`);
+    return {
+      ...common,
+      namespace: step.namespace.trim() || 'objects',
+      query: step.query.trim(),
+      topK: Math.max(1, Math.min(50, Number(step.topK) || 5)),
+      ...(step.embeddingModelKey.trim() ? { embeddingModelKey: step.embeddingModelKey.trim() } : {}),
+    };
+  }
+  if (step.kind === 'fetch_connector') {
+    if (!step.systemCode.trim() || !step.operationCode.trim()) {
+      throw new Error(`${stepLabel}请选择外部连接器与操作`);
+    }
+    return {
+      ...common,
+      systemCode: step.systemCode.trim(),
+      operationCode: step.operationCode.trim(),
+      inputs: parseJsonObjectField(step.inputsText, `${stepLabel}请求入参`),
+    };
+  }
+  if (step.kind === 'call_model') {
+    return {
+      ...common,
+      ...(step.modelKey.trim() ? { modelKey: step.modelKey.trim() } : {}),
+      payload: parseJsonObjectField(step.payloadText, `${stepLabel}模型输入载荷`),
+    };
+  }
+  if (step.kind === 'call_function') {
+    if (!step.functionCode.trim()) throw new Error(`${stepLabel}请选择目标函数`);
+    return {
+      ...common,
+      functionCode: step.functionCode.trim(),
+      inputs: parseJsonObjectField(step.inputsText, `${stepLabel}函数入参`),
+    };
+  }
+  if (step.kind === 'use_llm') {
+    if (!step.prompt.trim()) throw new Error(`${stepLabel}请填写 Prompt 模板`);
+    return {
+      ...common,
+      ...(step.modelKey.trim() ? { modelKey: step.modelKey.trim() } : {}),
+      prompt: step.prompt,
+      ...(step.systemPrompt.trim() ? { systemPrompt: step.systemPrompt } : {}),
+      jsonMode: !!step.jsonMode,
+      temperature: typeof step.temperature === 'number' ? step.temperature : 0.1,
+    };
+  }
+  if (step.kind === 'branch') {
+    const cond: LogicFlowCondition = {
+      left: parseJsonOrTextValue(step.condLeft),
+      op: step.condOp || 'not_null',
+      ...(step.condOp !== 'is_null' && step.condOp !== 'not_null' ? { right: parseJsonOrTextValue(step.condRight) } : {}),
+    };
+    return {
+      ...common,
+      condition: cond,
+      ...(step.thenStep.trim() ? { thenStep: step.thenStep.trim() } : {}),
+      ...(step.elseStep.trim() ? { elseStep: step.elseStep.trim() } : {}),
+    };
+  }
+  return {
+    ...common,
+    output: parseJsonOrTextValue(step.outputText),
+  };
+}
+
+function connectorRefValue(step: LogicFlowStepUi): string | undefined {
+  return step.systemCode && step.operationCode ? `${step.systemCode}.${step.operationCode}` : undefined;
+}
+
+function setStepConnectorRef(step: LogicFlowStepUi, value: unknown) {
+  const str = typeof value === 'string' ? value : '';
+  const dot = str.indexOf('.');
+  if (dot > 0) {
+    step.systemCode = str.slice(0, dot);
+    step.operationCode = str.slice(dot + 1);
+  } else {
+    step.systemCode = '';
+    step.operationCode = '';
+  }
+}
+
+const registeredModels = ref<ModelEndpoint[]>([]);
+const objectTypeOptions = ref<{ value: string; label: string }[]>([]);
+const fetchConnectorOps = ref<ExtOperation[]>([]);
+
+async function loadStudioCatalogs() {
+  const c = captured();
+  const [mRes, oRes, cRes] = await Promise.allSettled([
+    listModels({}, c.options),
+    listOntologyObjectTypesBrief(c.options),
+    listAllFetchOperations(c.options),
+  ]);
+  if (!c.current()) return;
+  if (mRes.status === 'fulfilled') registeredModels.value = mRes.value.items;
+  if (oRes.status === 'fulfilled') {
+    objectTypeOptions.value = (oRes.value.items ?? []).map((item) => ({
+      value: item.id,
+      label: `${item.name}（${item.id}）`,
+    }));
+  }
+  if (cRes.status === 'fulfilled') fetchConnectorOps.value = cRes.value.items;
+}
+watch(context, () => { void loadStudioCatalogs(); }, { immediate: true });
+
+const modelHubSelectOptions = computed(() =>
+  registeredModels.value
+    .filter((m) => m.status === 'active')
+    .map((m) => ({ value: m.modelKey, label: `${m.name}（${m.modelKey} · ${m.modelKind}）` })),
+);
+
+const llmJudgeModelOptions = computed(() =>
+  registeredModels.value
+    .filter((m) => m.status === 'active' && m.modelKind === 'llm')
+    .map((m) => ({ value: m.modelKey, label: `${m.name}（${m.modelKey}）` })),
+);
+
+const embeddingModelOptions = computed(() =>
+  registeredModels.value
+    .filter((m) => m.status === 'active' && m.modelKind === 'embedding')
+    .map((m) => ({ value: m.modelKey, label: `${m.name}（${m.modelKey}）` })),
+);
+
+const connectorOpOptions = computed(() =>
+  fetchConnectorOps.value.map((op) => ({
+    value: `${op.sysCode}.${op.code}`,
+    label: `${op.sysCode}.${op.code} · ${op.name}`,
+  })),
+);
+
+const fnLogicSteps = computed<LogicFlowStepPayload[]>(() => hydrateFlowStepsFromRow(fn.value));
+const isLogicFlowFn = computed(() => fn.value?.runtimeMode === 'logic_flow');
 const remote = computed(() => fn.value?.runtimeMode?.startsWith('remote_') ?? false);
 const isLlm = computed(() => fn.value?.runtimeMode === 'llm');
-const runtimeLabel = (mode?: FunctionRuntimeMode) => mode === 'remote_job' ? '异步任务' : mode === 'remote_http' ? '远程计算' : mode === 'llm' ? 'AI 语义函数' : '本地本体函数';
+const runtimeLabel = (mode?: ExtendedRuntimeMode) => {
+  if (mode === 'logic_flow') return 'AI 逻辑流';
+  return mode === 'remote_job' ? '异步任务' : mode === 'remote_http' ? '远程计算' : mode === 'llm' ? '模型封装函数' : 'Python 本体函数';
+};
+const capabilityLabel = (k?: FnCapabilityKind | null) =>
+  CAPABILITY_OPTIONS.find((o) => o.value === k)?.label ?? '未设置';
+const executionProfileLabel = (p?: FnExecutionProfile | null) =>
+  EXECUTION_PROFILE_OPTIONS.find((o) => o.value === p)?.label ?? '自动推断';
+const boundObjectDisplay = (ids?: string[]) => {
+  if (!ids?.length) return '未限定';
+  const map = new Map(objectTypeOptions.value.map((o) => [o.value, o.label]));
+  return ids.map((id) => map.get(id) ?? id).join('、');
+};
+const fnEffectiveModelKey = computed(() => fn.value?.modelKey || fn.value?.llm?.modelKey || fn.value?.logicFlow?.modelKey || '');
 const formTab = ref('basic');
 watch(() => [fn.value?.id, fn.value?.runtimeMode], () => {
   if (fn.value && fn.value.runtimeMode !== 'remote_job' && q('tab') === 'jobs') void setQuery({ tab: undefined, job: undefined });
@@ -111,7 +533,7 @@ async function loadList() {
   if (listScope.value !== scope) { listScope.value = scope; total.value = 0; }
   loading.value = true; items.value = []; loadError.value = '';
   try {
-    const data = await listFunctions({ kw: kw.value, status: statusF.value, page: lpage.value, size: PAGE_SIZE.value }, c.options);
+    const data = await listExtendedFunctions({ kw: kw.value, status: statusF.value, page: lpage.value, size: PAGE_SIZE.value }, c.options);
     if (!c.current() || seq !== listSeq) return;
     items.value = data.items; total.value = data.total;
     if (!firstId.value && !kw.value && statusF.value === '全部' && data.items[0]?.id) firstId.value = data.items[0].id;
@@ -123,9 +545,11 @@ async function loadList() {
 async function loadDetail() {
   const c = captured(), id = activeId.value, seq = ++detailSeq;
   fn.value = undefined; detailContext.value = ''; detailError.value = ''; testOut.value = null; testError.value = ''; testInput.value = '{}';
+  lastTestInput.value = null; testOverrideModelKey.value = undefined;
+  dryRunResult.value = null; dryRunError.value = '';
   if (!id) return;
   try {
-    const data = await getFunction(id, c.options);
+    const data = await getExtendedFunction(id, c.options);
     if (!c.current() || seq !== detailSeq || id !== activeId.value) return;
     fn.value = data; detailContext.value = c.key; resetTest();
   } catch (e) { if (c.current() && seq === detailSeq) detailError.value = fail(e); }
@@ -135,7 +559,9 @@ watch(() => JSON.stringify([context(), kw.value, statusF.value, lpage.value, PAG
 watch(() => JSON.stringify([context(), activeId.value]), () => { void loadDetail(); });
 watch(() => JSON.stringify([context(), activeId.value]), (_, previous) => { if (previous && q('job')) void setQuery({ job: undefined }); }, { flush: 'sync' });
 
-const testInput = ref('{}'), testOut = ref<{ output: unknown; ms: number; at: string } | null>(null), testError = ref(''), running = ref(false);
+const testInput = ref('{}'), testOut = ref<ExtendedFunctionTestResponse | null>(null), testError = ref(''), running = ref(false);
+const lastTestInput = ref<Record<string, unknown> | null>(null);
+const testOverrideModelKey = shallowRef<string | undefined>(undefined);
 const remoteInput = ref<Record<string, unknown>>({});
 type PendingJob = { requestKey: string; functionId: string; version: string; context: string; submittedAt: string };
 const pendingJobIntent = ref<PendingJob>();
@@ -188,7 +614,7 @@ function resetTest() {
   testInput.value = JSON.stringify(sample, null, 2);
   const activeSchema = fn.value?.llm?.inputSchema ?? fn.value?.remote?.inputSchema;
   remoteInput.value = activeSchema ? { ...(initialInput(activeSchema) as Record<string, unknown>), ...sample } : {};
-  testOut.value = null; testError.value = '';
+  testOut.value = null; lastTestInput.value = null; testError.value = '';
 }
 function setField(name: string, value: unknown) { fieldValues.value = { ...fieldValues.value, [name]: value }; }
 function localPayload() {
@@ -236,8 +662,12 @@ async function runTest() {
       sessionStorage.removeItem(jobStorageKey()); pendingJobIntent.value = undefined;
       await setQuery({ tab: 'jobs', job: result.id });
     } else {
-      const result = await testFunction(id, input, c.options, version === '草稿' ? undefined : version);
-      if (current() && inputText === testState()) testOut.value = result;
+      const overrideMk = testOverrideModelKey.value?.trim() || undefined;
+      const result = await testExtendedFunction(id, input, c.options, version === '草稿' ? undefined : version, overrideMk);
+      if (current() && inputText === testState()) {
+        testOut.value = result;
+        lastTestInput.value = JSON.parse(inputText) as Record<string, unknown>;
+      }
     }
   } catch (e) {
     if (current()) {
@@ -252,8 +682,151 @@ async function runTest() {
   finally { if (current()) running.value = false; }
 }
 
+const dryRunLoading = shallowRef(false);
+const dryRunResult = ref<DryRunEditsResult | null>(null);
+const dryRunError = shallowRef('');
+
+async function runDryRunEdits() {
+  if (dryRunLoading.value || readonly.value || !fn.value || detailContext.value !== context()) return;
+  let input: Record<string, unknown>;
+  try {
+    if (fn.value.runtimeMode?.startsWith('remote_') || fn.value.runtimeMode === 'llm') input = remoteInput.value;
+    else if (fn.value.inputs.length) input = localPayload();
+    else input = JSON.parse(testInput.value);
+    if (!input || Array.isArray(input) || typeof input !== 'object') throw new Error('输入须为合法的 JSON 对象');
+  } catch (e) {
+    message.error(e instanceof Error && e.message.startsWith('参数') ? e.message : '输入须为合法的 JSON 对象');
+    return;
+  }
+  const c = captured(), id = fn.value.id, version = fn.value.version;
+  dryRunLoading.value = true;
+  dryRunResult.value = null;
+  dryRunError.value = '';
+  try {
+    const overrideMk = testOverrideModelKey.value?.trim() || undefined;
+    const res = await dryRunFunctionEdits(id, input, c.options, version === '草稿' ? undefined : version, overrideMk);
+    if (c.current() && id === activeId.value) dryRunResult.value = res;
+  } catch (e) {
+    if (c.current() && id === activeId.value) dryRunError.value = fail(e);
+  } finally {
+    if (c.current()) dryRunLoading.value = false;
+  }
+}
+
+interface DryRunFieldDiffRow {
+  field: string;
+  before: unknown;
+  after: unknown;
+  changed: boolean;
+}
+
+function dryRunFieldDiffs(item: DryRunEditDiffItem): DryRunFieldDiffRow[] {
+  const before = item.before ?? {};
+  const after = item.after ?? item.values ?? {};
+  const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
+  return keys.map((field) => {
+    const bVal = Object.prototype.hasOwnProperty.call(before, field) ? before[field] : undefined;
+    const aVal = Object.prototype.hasOwnProperty.call(after, field) ? after[field] : undefined;
+    return {
+      field,
+      before: bVal,
+      after: aVal,
+      changed: JSON.stringify(bVal) !== JSON.stringify(aVal),
+    };
+  });
+}
+
+function formatDiffVal(v: unknown): string {
+  if (v === undefined) return '—';
+  if (typeof v === 'string') return v;
+  return JSON.stringify(v);
+}
+
+interface TraceStepView {
+  id: string;
+  title: string;
+  kind?: string;
+  status?: string;
+  summary?: string;
+  reasoning?: string;
+  durationMs?: number;
+  data?: unknown;
+}
+
+const parsedTestTrace = computed<TraceStepView[]>(() => {
+  const resp = testOut.value;
+  if (!resp) return [];
+  const outRec = resp.output && typeof resp.output === 'object' && !Array.isArray(resp.output)
+    ? (resp.output as Record<string, unknown>)
+    : null;
+  const traceObj = (resp.agentTrace ?? (outRec?.agentTrace as FunctionAgentTrace | undefined)) ?? undefined;
+  const stepResults = (
+    resp.stepResults
+    ?? resp.stepOutputs
+    ?? (outRec?.stepResults as Record<string, unknown> | undefined)
+    ?? (outRec?.stepOutputs as Record<string, unknown> | undefined)
+    ?? {}
+  ) as Record<string, unknown>;
+
+  if (Array.isArray(traceObj?.steps) && traceObj.steps.length) {
+    const resultKeys = Object.keys(stepResults);
+    const claimedKeys = new Set<string>();
+    for (const s of traceObj.steps) {
+      if (typeof s.id === 'string' && Object.prototype.hasOwnProperty.call(stepResults, s.id)) {
+        claimedKeys.add(s.id);
+      }
+      if (typeof s.stepId === 'string' && Object.prototype.hasOwnProperty.call(stepResults, s.stepId)) {
+        claimedKeys.add(s.stepId);
+      }
+    }
+    return traceObj.steps.map((s, idx) => {
+      const id = String(s.stepId ?? s.id ?? `step_${idx + 1}`);
+      const rawId = typeof s.id === 'string' ? s.id : id;
+      const normalizedId = rawId.replace(/-/g, '_');
+      let stepData: unknown;
+      if (Object.prototype.hasOwnProperty.call(stepResults, id)) {
+        stepData = stepResults[id];
+      } else if (Object.prototype.hasOwnProperty.call(stepResults, rawId)) {
+        stepData = stepResults[rawId];
+      } else if (Object.prototype.hasOwnProperty.call(stepResults, normalizedId)) {
+        stepData = stepResults[normalizedId];
+      } else if (
+        resultKeys.length === traceObj.steps!.length
+        && resultKeys[idx]
+        && !claimedKeys.has(resultKeys[idx])
+      ) {
+        stepData = stepResults[resultKeys[idx]];
+      } else if (s.output !== undefined) {
+        stepData = s.output;
+      } else {
+        stepData = s.observation;
+      }
+      return {
+        id: rawId,
+        title: String(s.title ?? s.name ?? id),
+        kind: typeof s.kind === 'string' ? s.kind : undefined,
+        status: typeof s.status === 'string' ? s.status : 'ok',
+        summary: typeof s.summary === 'string' ? s.summary : '',
+        reasoning: typeof s.reasoning === 'string' ? s.reasoning : '',
+        durationMs: typeof s.durationMs === 'number' ? s.durationMs : undefined,
+        data: stepData,
+      };
+    });
+  }
+  const resultEntries = Object.entries(stepResults);
+  if (resultEntries.length) {
+    return resultEntries.map(([id, data]) => ({
+      id,
+      title: id,
+      status: 'ok',
+      data,
+    }));
+  }
+  return [];
+});
+
 const DEFAULT_LLM_PROMPT = '请结合输入参数与挂载的本体对象上下文完成分析，严格按照结构化输出合同返回结果。';
-const blankLlmSpec = (): LlmFunctionSpec => ({
+const blankLlmSpec = (): ExtendedLlmFunctionSpec => ({
   modelUsage: 'qa',
   temperature: 0,
   systemPrompt: '',
@@ -261,7 +834,32 @@ const blankLlmSpec = (): LlmFunctionSpec => ({
   outputSchema: { type: 'object', properties: { category: { type: 'string', description: '分类结果' }, reason: { type: 'string', description: '判断依据' } }, required: ['category', 'reason'], additionalProperties: false },
   contextBindings: [],
 });
-const blankForm = () => ({ name: createDefinitionCode('fn'), title: '', desc: '', timeoutS: 15, code: '', runtimeMode: 'local' as FunctionRuntimeMode, jobTimeoutS: 3600, target: '', llm: blankLlmSpec(), inputDescriptions: [] as { name: string; desc: string }[], outputDescription: '', sampleIn: '{}', sampleOut: 'null' });
+const blankFlowSteps = (): LogicFlowStepUi[] => [
+  { ...createEmptyFlowStep(1, 'query_objects'), name: '查询对象数据', filtersText: '{}', limit: 20 },
+  { ...createEmptyFlowStep(2, 'use_llm'), name: '大模型分析推理', prompt: '基于对象数据 {{steps.step_1.data}} 输出结构化结论', jsonMode: true },
+  { ...createEmptyFlowStep(3, 'return'), name: '组装最终输出', outputText: '{"result": "{{steps.step_2.data}}"}' },
+];
+const blankForm = () => ({
+  name: createDefinitionCode('fn'),
+  title: '',
+  desc: '',
+  timeoutS: 15,
+  code: '',
+  runtimeMode: 'local' as ExtendedRuntimeMode,
+  jobTimeoutS: 3600,
+  target: '',
+  llm: blankLlmSpec(),
+  modelKey: '',
+  capabilityKind: 'compute' as FnCapabilityKind,
+  executionProfile: undefined as FnExecutionProfile | undefined,
+  boundObjectTypes: [] as string[],
+  aiUsageHint: '',
+  logicFlowSteps: blankFlowSteps(),
+  inputDescriptions: [] as { name: string; desc: string }[],
+  outputDescription: '',
+  sampleIn: '{}',
+  sampleOut: 'null',
+});
 const form = reactive(blankForm());
 const targets = ref<RemoteFunctionTarget[]>([]), targetsError = ref(''), targetsLoading = ref(false);
 const availableTargets = computed(() => targets.value.filter(target => (target.mode ?? 'remote_http') === form.runtimeMode));
@@ -270,6 +868,34 @@ function changeMode() {
   form.target = '';
   if (form.runtimeMode === 'llm' && !form.code.trim()) form.code = DEFAULT_LLM_PROMPT;
   else if (form.runtimeMode === 'local' && form.code === DEFAULT_LLM_PROMPT) form.code = '';
+  else if (form.runtimeMode === 'logic_flow' && !form.logicFlowSteps.length) form.logicFlowSteps = blankFlowSteps();
+}
+function addFlowStep() {
+  if (form.logicFlowSteps.length >= 16) return;
+  const idx = form.logicFlowSteps.length + 1;
+  form.logicFlowSteps.push(createEmptyFlowStep(idx, 'query_objects', objectTypeOptions.value[0]?.value ?? ''));
+}
+function removeFlowStep(index: number) {
+  form.logicFlowSteps.splice(index, 1);
+}
+function moveFlowStep(index: number, delta: -1 | 1) {
+  const next = index + delta;
+  if (next < 0 || next >= form.logicFlowSteps.length) return;
+  const [item] = form.logicFlowSteps.splice(index, 1);
+  form.logicFlowSteps.splice(next, 0, item);
+}
+function prevStepRefs(index: number): string[] {
+  return ['{{input}}', ...form.logicFlowSteps.slice(0, index).map((s) => `{{steps.${s.id}.data}}`)];
+}
+function appendStepRef(step: LogicFlowStepUi, token: string) {
+  if (step.kind === 'query_object') step.objectId = `${step.objectId || ''}${token}`;
+  else if (step.kind === 'query_objects' || step.kind === 'query_metric') step.filtersText = `${step.filtersText || ''}${token}`;
+  else if (step.kind === 'semantic_search') step.query = `${step.query || ''}${token}`;
+  else if (step.kind === 'call_model') step.payloadText = `${step.payloadText || ''}${token}`;
+  else if (step.kind === 'use_llm') step.prompt = `${step.prompt || ''}${token}`;
+  else if (step.kind === 'return') step.outputText = `${step.outputText || ''}${token}`;
+  else if (step.kind === 'branch') step.condLeft = token;
+  else step.inputsText = `${step.inputsText || ''}${token}`;
 }
 let targetsSeq = 0;
 watch(context, async () => {
@@ -280,20 +906,40 @@ watch(context, async () => {
   finally { if (c.current() && seq === targetsSeq) targetsLoading.value = false; }
 }, { immediate: true });
 function chooseTarget(value: string) { form.target = value; if (selectedTarget.value) { form.timeoutS = Math.min(form.timeoutS, selectedTarget.value.timeoutS); form.jobTimeoutS = Math.min(form.jobTimeoutS, selectedTarget.value.jobTimeoutS ?? 3600); } }
-function sourceForm(source: FunctionRow) {
+function sourceForm(source: ExtendedFunctionRow) {
+  const hydratedSteps = hydrateFlowStepsFromRow(source);
+  const llmCopy: ExtendedLlmFunctionSpec = source.llm
+    ? (JSON.parse(JSON.stringify(source.llm)) as ExtendedLlmFunctionSpec)
+    : blankLlmSpec();
+  const effectiveModelKey = source.modelKey || source.llm?.modelKey || source.logicFlow?.modelKey || '';
+  if (source.runtimeMode === 'llm' && effectiveModelKey && !llmCopy.modelKey) {
+    llmCopy.modelKey = effectiveModelKey;
+  }
   return {
     name: source.name, title: source.title, desc: source.desc, timeoutS: source.timeoutS, code: source.code,
-    runtimeMode: source.runtimeMode ?? 'local', jobTimeoutS: source.remote?.jobTimeoutS ?? 3600,
+    runtimeMode: (source.runtimeMode ?? 'local') as ExtendedRuntimeMode, jobTimeoutS: source.remote?.jobTimeoutS ?? 3600,
     target: source.remote ? `${source.remote.targetKey}@${source.remote.revision}` : '',
-    llm: source.llm ? (JSON.parse(JSON.stringify(source.llm)) as LlmFunctionSpec) : blankLlmSpec(),
+    llm: llmCopy,
+    modelKey: effectiveModelKey,
+    capabilityKind: (source.capabilityKind ?? 'compute') as FnCapabilityKind,
+    executionProfile: source.executionProfile ?? undefined,
+    boundObjectTypes: Array.isArray(source.boundObjectTypes) ? [...source.boundObjectTypes] : [],
+    aiUsageHint: source.aiUsageHint ?? '',
+    logicFlowSteps: hydratedSteps.length ? hydratedSteps.map((s, i) => payloadToFlowStepUi(s, i)) : blankFlowSteps(),
     inputDescriptions: source.inputs.map(param => ({ name: param.name, desc: param.desc })),
     outputDescription: source.output.desc,
     sampleIn: JSON.stringify(source.sampleIn, null, 2), sampleOut: JSON.stringify(source.sampleOut, null, 2) ?? 'null',
   };
 }
 function applyMetadataDraft(draft: Record<string, unknown>) {
-  if (typeof draft.runtimeMode === 'string') form.runtimeMode = draft.runtimeMode as FunctionRuntimeMode;
-  if (draft.llm && typeof draft.llm === 'object') form.llm = JSON.parse(JSON.stringify(draft.llm)) as LlmFunctionSpec;
+  if (typeof draft.runtimeMode === 'string') form.runtimeMode = draft.runtimeMode as ExtendedRuntimeMode;
+  if (draft.llm && typeof draft.llm === 'object') form.llm = JSON.parse(JSON.stringify(draft.llm)) as ExtendedLlmFunctionSpec;
+  if (typeof draft.capabilityKind === 'string') form.capabilityKind = draft.capabilityKind as FnCapabilityKind;
+  if (typeof draft.executionProfile === 'string') form.executionProfile = draft.executionProfile as FnExecutionProfile;
+  if (Array.isArray(draft.boundObjectTypes)) form.boundObjectTypes = draft.boundObjectTypes.filter((x): x is string => typeof x === 'string');
+  if (typeof draft.aiUsageHint === 'string') form.aiUsageHint = draft.aiUsageHint;
+  if (typeof draft.modelKey === 'string') form.modelKey = draft.modelKey;
+  if (Array.isArray(draft.logicSteps)) form.logicFlowSteps = (draft.logicSteps as LogicFlowStepPayload[]).map((s, i) => payloadToFlowStepUi(s, i));
   if (Array.isArray(draft.inputDescriptions)) {
     const descriptions = new Map(form.inputDescriptions.map(row => [row.name, row]));
     for (const row of draft.inputDescriptions as { name: string; desc: string }[]) descriptions.set(row.name, row);
@@ -342,7 +988,7 @@ async function receiveAssistantDraft() {
   if (proposal.edit) {
     const edit = proposal.edit;
     try {
-      const fresh = await getFunction(edit.targetId, c.options);
+      const fresh = await getExtendedFunction(edit.targetId, c.options);
       if (!current() || path !== route.fullPath || formText !== JSON.stringify(form) || activeId.value !== edit.targetId || fresh.lockVersion !== edit.lockVersion || fresh.version !== edit.version) { message.error('函数定义或上下文已变化，请重新生成建议'); return; }
       fn.value = fresh; detailContext.value = key;
       await setQuery({ ...(activeId.value ? { fn: activeId.value } : {}), mode: undefined, form: 'edit' }); await nextTick();
@@ -377,7 +1023,7 @@ function assistEdit() {
 onMounted(() => { window.addEventListener('assistant-prefill', receiveAssistantDraft); void receiveAssistantDraft(); });
 onBeforeUnmount(() => window.removeEventListener('assistant-prefill', receiveAssistantDraft));
 const closeForm = async () => { if (saving.value) return; if (formDirty.value && !(await confirmDiscard())) return; await setQuery({ form: undefined }); };
-type Intent = { kind: 'save'; name: string; body: FunctionSave; fresh: boolean; id?: string; formText: string };
+type Intent = { kind: 'save'; name: string; body: ExtendedFunctionSave; fresh: boolean; id?: string; formText: string };
 const intent = ref<Intent>(), intentContext = ref('');
 function currentIntent(value: Intent, key: string) { return alive && key === context() && value.formText === JSON.stringify(form) && (value.fresh || value.id === activeId.value); }
 async function persist(value: Intent) {
@@ -386,8 +1032,8 @@ async function persist(value: Intent) {
   const c = captured();
   saving.value = true; saveError.value = '';
   try {
-    const result = value.fresh ? await createFunction({ ...value.body, name: value.name }, c.options)
-      : await saveFunction(value.id!, value.body, c.options);
+    const result = value.fresh ? await createExtendedFunction({ ...value.body, name: value.name }, c.options)
+      : await saveExtendedFunction(value.id!, value.body, c.options);
     if (!c.current() || !currentIntent(value, intentContext.value)) { saveError.value = '保存请求已返回，但上下文或输入已变化；请刷新核对结果，输入已保留。'; return; }
     if (result.status !== '已发布') throw new Error('函数未发布，请查看当前状态');
     invalidateStaticAfterWrite(result.ver);
@@ -402,8 +1048,19 @@ async function save() {
   if (saving.value) return;
   if (readonly.value || formContext.value !== context()) { saveError.value = '当前身份、本体或定义已变化，输入已保留；请重新打开表单后再保存。'; return; }
   if (!form.title.trim()) { formTab.value = 'basic'; message.warning('请填写函数名称'); return; }
-  if (!form.name.trim() || (form.runtimeMode === 'local' ? !form.code.trim() : form.runtimeMode === 'llm' ? !form.code.trim() : !selectedTarget.value)) { formTab.value = 'execution'; message.warning(form.runtimeMode === 'local' ? '请填写函数代码' : form.runtimeMode === 'llm' ? '请填写 Prompt 模板' : '请选择计算目标'); return; }
-  let metadata: Pick<FunctionSave, 'inputDescriptions' | 'outputDescription' | 'sampleIn' | 'sampleOut'>;
+  if (isNew.value) {
+    if (form.runtimeMode === 'local') {
+      const parsed = functionCodeName(form.code);
+      if (parsed) form.name = parsed;
+    }
+    if (!form.name.trim()) form.name = createDefinitionCode('fn');
+  }
+  if (!form.name.trim() || (form.runtimeMode === 'local' ? !form.code.trim() : form.runtimeMode === 'llm' ? !form.code.trim() : form.runtimeMode === 'logic_flow' ? !form.logicFlowSteps.length : !selectedTarget.value)) {
+    formTab.value = 'execution';
+    message.warning(form.runtimeMode === 'local' ? '请填写函数代码' : form.runtimeMode === 'llm' ? '请填写 Prompt 模板' : form.runtimeMode === 'logic_flow' ? '请至少添加一个逻辑流步骤' : '请选择计算目标');
+    return;
+  }
+  let metadata: Pick<ExtendedFunctionSave, 'inputDescriptions' | 'outputDescription' | 'sampleIn' | 'sampleOut'>;
   try {
     const descriptions = form.inputDescriptions;
     const sampleIn = JSON.parse(form.sampleIn);
@@ -415,9 +1072,68 @@ async function save() {
     const cleared = Object.keys(original).filter(name => !remaining.has(name)).map(name => ({ name, desc: '' }));
     metadata = { inputDescriptions: [...descriptions.filter(row => original[row.name] !== row.desc), ...cleared], outputDescription: form.outputDescription, sampleIn, sampleOut: JSON.parse(form.sampleOut) };
   } catch (error) { formTab.value = 'metadata'; saveError.value = fail(error); return; }
+
   const isRemoteMode = form.runtimeMode === 'remote_http' || form.runtimeMode === 'remote_job';
-  const value: Intent = { kind: 'save', name: form.name.trim(), fresh: isNew.value, id: fn.value?.id,
-    body: { ...metadata, title: form.title.trim(), desc: form.desc, code: isRemoteMode ? '' : form.code, runtimeMode: form.runtimeMode, jobTimeoutS: form.runtimeMode === 'remote_job' ? form.jobTimeoutS : undefined, remote: isRemoteMode && selectedTarget.value ? { targetKey: selectedTarget.value.key, revision: selectedTarget.value.revision } : null, ...(form.runtimeMode === 'llm' ? { llm: JSON.parse(JSON.stringify(form.llm)) as LlmFunctionSpec } : {}), timeoutS: form.timeoutS, lockVersion: isNew.value ? undefined : fn.value?.lockVersion }, formText: JSON.stringify(form) };
+  const isLogicMode = form.runtimeMode === 'logic_flow';
+  const isLlmMode = form.runtimeMode === 'llm';
+
+  let serializedSteps: LogicFlowStepPayload[] | undefined;
+  let logicFlowPayload: { steps: LogicFlowStepPayload[]; modelKey?: string } | undefined;
+  if (isLogicMode) {
+    try {
+      serializedSteps = form.logicFlowSteps.map((step, idx) => serializeFlowStep(step, idx));
+      const trimmedMk = form.modelKey.trim();
+      logicFlowPayload = {
+        steps: serializedSteps,
+        ...(trimmedMk ? { modelKey: trimmedMk } : {}),
+      };
+    } catch (error) {
+      saveError.value = fail(error);
+      message.error(saveError.value);
+      return;
+    }
+  }
+
+  let llmPayload: ExtendedLlmFunctionSpec | undefined;
+  if (isLlmMode) {
+    llmPayload = JSON.parse(JSON.stringify(form.llm)) as ExtendedLlmFunctionSpec;
+    const trimmedMk = (llmPayload.modelKey || form.modelKey || '').trim();
+    if (trimmedMk) llmPayload.modelKey = trimmedMk;
+    else delete llmPayload.modelKey;
+  }
+
+  const effectiveModelKey = (isLlmMode ? (llmPayload?.modelKey || form.modelKey) : form.modelKey).trim();
+  const bodyCode = isRemoteMode
+    ? ''
+    : isLogicMode
+      ? JSON.stringify(logicFlowPayload, null, 2)
+      : form.code;
+
+  const value: Intent = {
+    kind: 'save',
+    name: form.name.trim(),
+    fresh: isNew.value,
+    id: fn.value?.id,
+    body: {
+      ...metadata,
+      title: form.title.trim(),
+      desc: form.desc,
+      code: bodyCode,
+      runtimeMode: form.runtimeMode,
+      capabilityKind: form.capabilityKind || undefined,
+      executionProfile: form.executionProfile || undefined,
+      boundObjectTypes: [...form.boundObjectTypes],
+      aiUsageHint: form.aiUsageHint.trim(),
+      ...(effectiveModelKey ? { modelKey: effectiveModelKey } : {}),
+      jobTimeoutS: form.runtimeMode === 'remote_job' ? form.jobTimeoutS : undefined,
+      remote: isRemoteMode && selectedTarget.value ? { targetKey: selectedTarget.value.key, revision: selectedTarget.value.revision } : null,
+      ...(isLlmMode && llmPayload ? { llm: llmPayload } : {}),
+      ...(isLogicMode && serializedSteps && logicFlowPayload ? { logicSteps: serializedSteps, logicFlow: logicFlowPayload } : {}),
+      timeoutS: form.timeoutS,
+      lockVersion: isNew.value ? undefined : fn.value?.lockVersion,
+    },
+    formText: JSON.stringify(form),
+  };
   intent.value = value; intentContext.value = context();
   await persist(value);
 }
@@ -432,7 +1148,47 @@ const codeDirty = computed(() => !!fn.value && !fn.value.runtimeMode?.startsWith
 async function saveCode() {
   const currentFn = fn.value;
   if (!currentFn || saving.value || readonly.value || !codeDirty.value || currentFn.runtimeMode?.startsWith('remote_')) return;
-  const value: Intent = { kind: 'save', name: currentFn.name, fresh: false, id: currentFn.id, formText: JSON.stringify(form), body: { title: currentFn.title, desc: currentFn.desc, code: codeDraft.value, timeoutS: currentFn.timeoutS, runtimeMode: currentFn.runtimeMode ?? 'local', remote: null, ...(currentFn.runtimeMode === 'llm' ? { llm: currentFn.llm ?? null } : {}), lockVersion: currentFn.lockVersion, inputDescriptions: [], outputDescription: currentFn.output.desc, sampleIn: currentFn.sampleIn, sampleOut: currentFn.sampleOut } };
+  const mode = currentFn.runtimeMode ?? 'local';
+  let logicExtra: Partial<ExtendedFunctionSave> = {};
+  if (mode === 'logic_flow') {
+    try {
+      const parsed = JSON.parse(codeDraft.value);
+      const steps = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.steps) ? parsed.steps : null;
+      if (!steps || !steps.length) throw new Error('Logic Flow JSON 须包含非空 steps 数组');
+      const flowObj = Array.isArray(parsed) ? { steps } : { ...parsed, steps };
+      logicExtra = { logicSteps: steps as LogicFlowStepPayload[], logicFlow: flowObj };
+    } catch (e) {
+      message.error(fail(e));
+      return;
+    }
+  }
+  const value: Intent = {
+    kind: 'save',
+    name: currentFn.name,
+    fresh: false,
+    id: currentFn.id,
+    formText: JSON.stringify(form),
+    body: {
+      title: currentFn.title,
+      desc: currentFn.desc,
+      code: codeDraft.value,
+      timeoutS: currentFn.timeoutS,
+      runtimeMode: mode,
+      capabilityKind: currentFn.capabilityKind ?? undefined,
+      executionProfile: currentFn.executionProfile ?? undefined,
+      boundObjectTypes: currentFn.boundObjectTypes ? [...currentFn.boundObjectTypes] : [],
+      aiUsageHint: currentFn.aiUsageHint ?? '',
+      ...(currentFn.modelKey ? { modelKey: currentFn.modelKey } : {}),
+      remote: null,
+      ...(mode === 'llm' ? { llm: currentFn.llm ?? null } : {}),
+      ...logicExtra,
+      lockVersion: currentFn.lockVersion,
+      inputDescriptions: [],
+      outputDescription: currentFn.output.desc,
+      sampleIn: currentFn.sampleIn,
+      sampleOut: currentFn.sampleOut,
+    },
+  };
   intent.value = value; intentContext.value = context();
   await persist(value);
 }
@@ -456,7 +1212,7 @@ const displayedSchema = computed(() => {
 const statusTone = (s?: string) => (s === '已发布' ? 'normal' : s === '草稿' ? 'draft' : 'warning');
 const shownStatus = computed(() => fn.value?.status || '已发布');
 const activeInputSchema = computed(() => (isLlm.value ? fn.value?.llm?.inputSchema : fn.value?.remote?.inputSchema));
-const customCatalogRow = (record: FunctionRow) => ({
+const customCatalogRow = (record: ExtendedFunctionRow) => ({
   onClick: () => pickFn(record.id),
   class: 'fn-click-row',
 });
@@ -482,16 +1238,369 @@ const switcherItems = computed<EntitySwitcherItem[]>(() => items.value.map((row)
   statusTone: statusTone(row.status),
 })));
 
+// ---------- Evals（批量评测 & k-LLM A/B 对比） ----------
+const evalCases = ref<FnEvalCase[]>([]);
+const evalRuns = ref<FnEvalRun[]>([]);
+const evalLoading = shallowRef(false);
+const evalRunning = shallowRef(false);
+const evalError = shallowRef('');
+const evalModelKeys = ref<string[]>([]);
+const evalSelectedCaseIds = ref<number[]>([]);
+const evalActiveRunIds = ref<number[]>([]);
+const evalCaseModalOpen = shallowRef(false);
+const evalCaseSaving = shallowRef(false);
+const evalCaseForm = reactive({
+  name: '',
+  inputText: '{}',
+  expectedText: '{}',
+  matchMode: 'subset' as EvalAssertionKind,
+  tolerance: 0.05,
+  toleranceField: '',
+  requiredKeysText: '',
+  rubric: '',
+  passThreshold: 0.7,
+  judgeModelKey: '',
+  tagsText: '',
+});
+
+const EVAL_MATCH_OPTIONS: { value: EvalAssertionKind; label: string }[] = [
+  { value: 'exact', label: '精确相等 (exact)' },
+  { value: 'subset', label: '字段子集匹配 (subset)' },
+  { value: 'numeric_tolerance', label: '数值容限 (numeric_tolerance)' },
+  { value: 'required_keys', label: '必填字段齐全 (required_keys)' },
+  { value: 'non_null', label: '非空校验 (non_null)' },
+  { value: 'llm_judge', label: '大模型裁判 (llm_judge)' },
+];
+
+let evalSeq = 0;
+async function loadEvals() {
+  const id = fn.value?.id;
+  if (!id || tab.value !== 'evals') return;
+  const c = captured(), seq = ++evalSeq;
+  evalLoading.value = true;
+  evalError.value = '';
+  try {
+    const [casesRes, runsRes] = await Promise.all([
+      listFnEvalCases(id, c.options),
+      listFnEvalRuns(id, 20, c.options),
+    ]);
+    if (!c.current() || seq !== evalSeq || id !== fn.value?.id) return;
+    evalCases.value = casesRes.items;
+    evalRuns.value = runsRes.items;
+    if (!evalActiveRunIds.value.length && runsRes.items.length) {
+      evalActiveRunIds.value = runsRes.items.slice(0, Math.min(2, runsRes.items.length)).map((r) => r.id);
+    }
+  } catch (e) {
+    if (c.current() && seq === evalSeq) evalError.value = fail(e);
+  } finally {
+    if (c.current() && seq === evalSeq) evalLoading.value = false;
+  }
+}
+
+watch(() => [fn.value?.id, tab.value, context()], () => {
+  evalActiveRunIds.value = [];
+  evalSelectedCaseIds.value = [];
+  void loadEvals();
+});
+
+function openAddEvalCase() {
+  evalCaseForm.name = `用例 ${evalCases.value.length + 1}`;
+  evalCaseForm.inputText = JSON.stringify(fn.value?.sampleIn ?? {}, null, 2);
+  evalCaseForm.expectedText = JSON.stringify(fn.value?.sampleOut ?? {}, null, 2);
+  evalCaseForm.matchMode = 'subset';
+  evalCaseForm.tolerance = 0.05;
+  evalCaseForm.toleranceField = '';
+  evalCaseForm.requiredKeysText = '';
+  evalCaseForm.rubric = '';
+  evalCaseForm.passThreshold = 0.7;
+  evalCaseForm.judgeModelKey = '';
+  evalCaseForm.tagsText = '';
+  evalCaseModalOpen.value = true;
+}
+
+async function submitEvalCase() {
+  const id = fn.value?.id;
+  if (!id || evalCaseSaving.value || readonly.value) return;
+  if (!evalCaseForm.name.trim()) {
+    message.warning('请填写评测用例名称');
+    return;
+  }
+  let parsedInput: Record<string, unknown>;
+  let parsedExpected: unknown = null;
+  try {
+    const rawIn = JSON.parse(evalCaseForm.inputText);
+    if (!rawIn || typeof rawIn !== 'object' || Array.isArray(rawIn)) throw new Error();
+    parsedInput = rawIn as Record<string, unknown>;
+  } catch {
+    message.error('输入 JSON 须为对象');
+    return;
+  }
+  if (evalCaseForm.expectedText.trim()) {
+    try {
+      parsedExpected = JSON.parse(evalCaseForm.expectedText);
+    } catch {
+      message.error('预期输出须为合法 JSON');
+      return;
+    }
+  }
+  const assertionRule: Record<string, unknown> = { kind: evalCaseForm.matchMode };
+  if (evalCaseForm.matchMode === 'numeric_tolerance') {
+    assertionRule.tolerance = evalCaseForm.tolerance;
+    if (evalCaseForm.toleranceField.trim()) assertionRule.field = evalCaseForm.toleranceField.trim();
+  } else if (evalCaseForm.matchMode === 'required_keys') {
+    assertionRule.keys = evalCaseForm.requiredKeysText.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
+  } else if (evalCaseForm.matchMode === 'llm_judge') {
+    if (evalCaseForm.rubric.trim()) assertionRule.rubric = evalCaseForm.rubric.trim();
+    assertionRule.passThreshold = Math.max(0, Math.min(1, Number(evalCaseForm.passThreshold ?? 0.7)));
+    if (evalCaseForm.judgeModelKey.trim()) assertionRule.judgeModelKey = evalCaseForm.judgeModelKey.trim();
+  }
+  const tags = evalCaseForm.tagsText.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
+  const c = captured();
+  evalCaseSaving.value = true;
+  try {
+    await createFnEvalCase(
+      id,
+      { name: evalCaseForm.name.trim(), input: parsedInput, expected: parsedExpected, assertionRule, tags },
+      c.options,
+    );
+    evalCaseModalOpen.value = false;
+    message.success('评测用例已添加');
+    await loadEvals();
+  } catch (e) {
+    message.error(fail(e));
+  } finally {
+    evalCaseSaving.value = false;
+  }
+}
+
+async function removeEvalCase(caseId: number) {
+  const id = fn.value?.id;
+  if (!id || readonly.value) return;
+  const c = captured();
+  try {
+    await deleteFnEvalCase(id, caseId, c.options);
+    evalSelectedCaseIds.value = evalSelectedCaseIds.value.filter((x) => x !== caseId);
+    message.success('评测用例已删除');
+    await loadEvals();
+  } catch (e) {
+    message.error(fail(e));
+  }
+}
+
+async function runBatchEval() {
+  const id = fn.value?.id;
+  if (!id || evalRunning.value || readonly.value) return;
+  if (!evalCases.value.length) {
+    message.warning('请先添加至少一条评测用例');
+    return;
+  }
+  const c = captured();
+  evalRunning.value = true;
+  evalError.value = '';
+  try {
+    const res = await runFnEval(
+      id,
+      {
+        caseIds: evalSelectedCaseIds.value.length ? evalSelectedCaseIds.value : undefined,
+        modelKeys: evalModelKeys.value.slice(0, 4),
+      },
+      c.options,
+    );
+    if (!c.current() || id !== fn.value?.id) return;
+    evalActiveRunIds.value = res.runs.map((r) => r.id);
+    message.success(`已完成 ${res.runs.length} 组模型评测`);
+    await loadEvals();
+  } catch (e) {
+    if (c.current()) evalError.value = fail(e);
+  } finally {
+    if (c.current()) evalRunning.value = false;
+  }
+}
+
+const comparedEvalRuns = computed(() =>
+  evalRuns.value.filter((r) => evalActiveRunIds.value.includes(r.id)),
+);
+
+const evalAvgLatency = (run: FnEvalRun) => {
+  if (!run.results.length) return 0;
+  return Math.round(run.results.reduce((acc, item) => acc + (item.latencyMs || 0), 0) / run.results.length);
+};
+
+const evalSideBySideRows = computed(() => {
+  const runs = comparedEvalRuns.value;
+  if (!runs.length) return [];
+  const caseMap = new Map(evalCases.value.map((c) => [c.id, c]));
+  const ids = new Set<number>();
+  for (const r of runs) for (const item of r.results) ids.add(item.caseId);
+  return [...ids].map((caseId) => {
+    const baseCase = caseMap.get(caseId);
+    const firstHit = runs.flatMap((r) => r.results).find((item) => item.caseId === caseId);
+    return {
+      caseId,
+      caseName: baseCase?.name ?? firstHit?.caseName ?? `#${caseId}`,
+      expected: baseCase?.expected,
+      byRun: Object.fromEntries(runs.map((r) => [r.id, r.results.find((item) => item.caseId === caseId) ?? null])),
+    };
+  });
+});
+
 const detailTabs = computed<DetailTab[]>(() => [
   { key: 'def', label: '定义' },
   { key: 'io', label: '输入输出' },
+  { key: 'evals', label: '批量评测', count: evalCases.value.length || undefined },
   { key: 'references', label: '引用', count: fn.value?.usedBy.length || undefined },
 ]);
+
+const invImportModalOpen = shallowRef(false);
+const invImportLoading = shallowRef(false);
+const invImportSaving = shallowRef(false);
+const invImportList = ref<FunctionInvocation[]>([]);
+const invImportSelectedId = shallowRef('');
+const invImportName = shallowRef('');
+const invImportMatchMode = shallowRef<EvalAssertionKind>('subset');
+const invImportInputText = shallowRef('');
+const invImportExpectedText = shallowRef('');
+const invImportRubric = shallowRef('');
+const invImportThreshold = shallowRef(0.7);
+const invImportJudgeModelKey = shallowRef('');
+const invImportTags = shallowRef('');
+const quickEvalSaving = shallowRef(false);
+
+async function openImportFromInvocation() {
+  const id = fn.value?.id;
+  if (!id || readonly.value) return;
+  invImportModalOpen.value = true;
+  invImportLoading.value = true;
+  invImportList.value = [];
+  invImportSelectedId.value = '';
+  invImportName.value = '';
+  invImportMatchMode.value = 'subset';
+  invImportInputText.value = '';
+  invImportExpectedText.value = '';
+  invImportRubric.value = '';
+  invImportThreshold.value = 0.7;
+  invImportJudgeModelKey.value = '';
+  invImportTags.value = 'from-invocation';
+  const c = captured();
+  try {
+    const res = await functionInvocations(id, { page: 1, size: 25, status: 'succeeded' }, c.options);
+    if (!c.current() || id !== fn.value?.id) return;
+    invImportList.value = res.items;
+    if (res.items[0]) {
+      invImportSelectedId.value = res.items[0].invocationId || res.items[0].id;
+      invImportName.value = `调用样本 ${res.items[0].startedAt || res.items[0].invocationId}`;
+    }
+  } catch (e) {
+    if (c.current()) message.error(fail(e));
+  } finally {
+    if (c.current()) invImportLoading.value = false;
+  }
+}
+
+function selectInvocationForImport(inv: FunctionInvocation) {
+  invImportSelectedId.value = inv.invocationId || inv.id;
+  invImportName.value = `调用样本 ${inv.startedAt || inv.invocationId}`;
+}
+
+async function submitImportFromInvocation() {
+  const id = fn.value?.id;
+  if (!id || !invImportSelectedId.value || invImportSaving.value || readonly.value) return;
+  let overrideInput: Record<string, unknown> | undefined;
+  let overrideExpected: unknown;
+  let hasExpectedOverride = false;
+  if (invImportInputText.value.trim()) {
+    try {
+      const parsed = JSON.parse(invImportInputText.value);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      overrideInput = parsed as Record<string, unknown>;
+    } catch {
+      message.error('覆盖输入 JSON 须为对象');
+      return;
+    }
+  }
+  if (invImportExpectedText.value.trim()) {
+    try {
+      overrideExpected = JSON.parse(invImportExpectedText.value);
+      hasExpectedOverride = true;
+    } catch {
+      message.error('覆盖预期输出须为合法 JSON');
+      return;
+    }
+  }
+  const assertionRule: Record<string, unknown> = { kind: invImportMatchMode.value };
+  if (invImportMatchMode.value === 'llm_judge') {
+    if (invImportRubric.value.trim()) assertionRule.rubric = invImportRubric.value.trim();
+    assertionRule.passThreshold = Math.max(0, Math.min(1, Number(invImportThreshold.value ?? 0.7)));
+    if (invImportJudgeModelKey.value.trim()) assertionRule.judgeModelKey = invImportJudgeModelKey.value.trim();
+  }
+  const c = captured();
+  invImportSaving.value = true;
+  try {
+    const tags = invImportTags.value.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
+    await createFnEvalCaseFromInvocation(
+      id,
+      invImportSelectedId.value,
+      {
+        name: invImportName.value.trim() || undefined,
+        ...(overrideInput ? { input: overrideInput } : {}),
+        ...(hasExpectedOverride ? { expected: overrideExpected } : {}),
+        assertionRule,
+        tags,
+      },
+      c.options,
+    );
+    invImportModalOpen.value = false;
+    message.success('已从历史调用保存为评测用例');
+    await loadEvals();
+  } catch (e) {
+    message.error(fail(e));
+  } finally {
+    invImportSaving.value = false;
+  }
+}
+
+async function saveCurrentTestAsEvalCase() {
+  const id = fn.value?.id;
+  const invId = testOut.value?.invocationId;
+  if (!id || !invId || quickEvalSaving.value || readonly.value) return;
+  const c = captured();
+  quickEvalSaving.value = true;
+  try {
+    const expected = testOut.value?.output;
+    const kind: EvalAssertionKind =
+      expected === null || expected === undefined
+        ? 'non_null'
+        : typeof expected === 'object' && !Array.isArray(expected)
+          ? 'subset'
+          : 'exact';
+    await createFnEvalCaseFromInvocation(
+      id,
+      invId,
+      {
+        name: `调试样本 ${testOut.value?.at || invId}`,
+        ...(lastTestInput.value ? { input: lastTestInput.value } : {}),
+        ...(expected !== undefined ? { expected } : {}),
+        assertionRule: { kind },
+        tags: ['debug'],
+      },
+      c.options,
+    );
+    message.success('已将本次运行保存为评测用例');
+    if (tab.value === 'evals') await loadEvals();
+  } catch (e) {
+    message.error(fail(e));
+  } finally {
+    quickEvalSaving.value = false;
+  }
+}
 
 const headerFacts = computed(() => {
   if (!fn.value) return [];
   return [
     ['执行方式', runtimeLabel(fn.value.runtimeMode)],
+    ['能力类别', capabilityLabel(fn.value.capabilityKind)],
+    ...(fn.value.executionProfile ? [['执行档位', executionProfileLabel(fn.value.executionProfile)]] : []),
+    ...(fnEffectiveModelKey.value ? [['绑定模型', fnEffectiveModelKey.value]] : []),
     ['请求超时', `${fn.value.timeoutS} 秒`],
     ['近 7 天调用', `${fn.value.calls7dIncomplete ? '至少 ' : ''}${fn.value.calls7d} 次`],
     ['平均耗时', fn.value.avgMs ? `${fn.value.avgMs} ms` : '—'],
@@ -503,20 +1612,9 @@ const toCatalog = () => guard(() => pushQuery({ fn: undefined, mode: 'list', sub
 const closeDebugSub = () => guard(() => pushQuery({ sub: undefined, tab: undefined, job: undefined, dview: undefined }));
 const openDebugSub = (mode: 'debug' | 'jobs' = 'debug') => pushQuery({ ...(activeId.value ? { fn: activeId.value } : {}), mode: undefined, sub: 'debug', tab: undefined, dview: mode === 'jobs' ? 'jobs' : undefined });
 
-async function copyIdentifier(text?: string) {
-  const idText = text || fn.value?.name;
-  if (!idText) return;
-  try {
-    await navigator.clipboard?.writeText(idText);
-    message.success('已复制调用标识');
-  } catch {
-    message.info(`调用标识：${idText}`);
-  }
-}
-
 void loadDetail();
 const deletion = useDefinitionDelete('function', {
-  target: () => fn.value ? { id: fn.value.id, name: `${fn.value.title}（${fn.value.name}）` } : undefined,
+  target: () => fn.value ? { id: fn.value.id, name: fn.value.title || fn.value.name } : undefined,
   enabled: () => !readonly.value && !saving.value && !running.value && !formOpen.value,
   context,
   afterDelete: async (id, current) => {
@@ -532,14 +1630,12 @@ const deletion = useDefinitionDelete('function', {
 const moreMenuItems = computed<ActionMenuItem[]>(() => [
   ...(!remote.value ? [{ key: 'assist', label: 'AI 辅助修改', disabled: readonly.value || saving.value || fn.value?.status !== '已发布', tip: reason.value }] : []),
   ...(fn.value?.runtimeMode === 'remote_job' ? [{ key: 'jobs', label: '异步任务列表' }] : []),
-  { key: 'copy', label: '复制调用标识', disabled: !fn.value?.name },
   { key: 'delete', label: '删除函数', danger: true, disabled: !deletion.allowed.value || deletion.busy.value, tip: reason.value },
 ]);
 
 function onMoreSelect(key: string) {
   if (key === 'assist') { assistEdit(); return; }
   if (key === 'jobs') { void openDebugSub('jobs'); return; }
-  if (key === 'copy') { void copyIdentifier(); return; }
   if (key === 'delete') deletion.run();
 }
 
@@ -547,16 +1643,16 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
 </script>
 
 <template>
-  <Teleport v-if="extraMounted && !formOpen && !debugSubOpen" to="#page-extra">
+  <Teleport v-if="extraMounted && !debugSubOpen" to="#page-extra">
     <a-button v-if="!listMode && activeId" @click="toCatalog">
       <template #icon><UnorderedListOutlined /></template>
       全部函数 ({{ total }})
     </a-button>
   </Teleport>
 
-  <!-- 第 3 级 A：新建 / 编辑函数子界面 -->
-  <SubPage v-if="formOpen" :title="isNew ? '新建函数' : `编辑函数 · ${fn?.title || fn?.name || ''}`"
-    :back-label="isNew || !activeId ? '返回函数列表' : '返回函数详情'" :dirty="formDirty" :saving="saving"
+  <!-- 宽档居中弹窗：新建 / 编辑函数 -->
+  <FormModal :open="formOpen" size="wide" :title="isNew ? '新建函数' : `编辑函数 · ${fn?.title || fn?.name || ''}`"
+    :dirty="formDirty" :saving="saving"
     :can-save="!readonly && formDirty && (isNew || !!fn)" :readonly="readonly"
     @back="closeForm" @cancel="closeForm" @save="save">
     <div class="fn-sub-wrap">
@@ -568,16 +1664,44 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
           <h3 class="fn-h3">基本信息</h3>
           <div class="fn-form-grid">
             <a-form-item label="名称" required><a-input v-model:value="form.title" aria-label="函数名称" :disabled="saving" :maxlength="128" placeholder="输入函数的业务名称" /></a-form-item>
-            <a-form-item label="执行模式"><a-select v-model:value="form.runtimeMode" aria-label="执行模式" :disabled="saving" :options="[{ value: 'local', label: '本地本体函数（支持 ont SDK）' }, { value: 'llm', label: 'AI 语义函数（AIP Logic）' }, { value: 'remote_http', label: '远程同步计算' }, { value: 'remote_job', label: '远程异步任务' }]" @change="changeMode" /></a-form-item>
-            <a-form-item label="说明" class="fn-form-wide"><a-textarea v-model:value="form.desc" aria-label="函数说明" :disabled="saving" :rows="3" placeholder="说明函数的用途" /></a-form-item>
-          </div>
-          <Disclosure title="调用标识（高级）">
-            <template #extra><span class="num">{{ isNew && form.runtimeMode === 'local' && !form.code.trim() ? '从代码自动识别' : form.name }}</span></template>
-            <a-form-item label="调用标识" class="fn-code-item">
-              <span v-if="isNew && form.runtimeMode === 'local' && !form.code.trim()" class="c-3">从代码自动识别</span>
-              <DefinitionCodeInput v-else v-model:value="form.name" :disabled="!isNew || saving || form.runtimeMode === 'local'" />
+            <a-form-item label="执行模式">
+              <a-select
+                v-model:value="form.runtimeMode"
+                aria-label="执行模式"
+                :disabled="saving"
+                :options="[
+                  { value: 'local', label: 'Python 本体函数 (python)' },
+                  { value: 'llm', label: '模型封装函数 (llm)' },
+                  { value: 'logic_flow', label: 'AI 逻辑流 (logic_flow)' },
+                  { value: 'remote_http', label: '远程同步服务 (remote)' },
+                  { value: 'remote_job', label: '远程异步任务 (remote_job)' },
+                ]"
+                @change="changeMode"
+              />
             </a-form-item>
-          </Disclosure>
+            <a-form-item label="能力类别">
+              <a-select v-model:value="form.capabilityKind" :disabled="saving" :options="CAPABILITY_OPTIONS" />
+            </a-form-item>
+            <a-form-item label="执行档位">
+              <a-select v-model:value="form.executionProfile" allow-clear :disabled="saving" :options="EXECUTION_PROFILE_OPTIONS" placeholder="自动推断" />
+            </a-form-item>
+            <a-form-item label="绑定对象类型">
+              <a-select
+                v-model:value="form.boundObjectTypes"
+                mode="multiple"
+                allow-clear
+                show-search
+                option-filter-prop="label"
+                :disabled="saving"
+                :options="objectTypeOptions"
+                placeholder="选择关联对象类型"
+              />
+            </a-form-item>
+            <a-form-item label="AI 调用提示">
+              <a-input v-model:value="form.aiUsageHint" :disabled="saving" :maxlength="500" placeholder="说明智能助手在何种场景选用该函数" />
+            </a-form-item>
+            <a-form-item label="说明" class="fn-form-wide"><a-textarea v-model:value="form.desc" aria-label="函数说明" :disabled="saving" :rows="2" placeholder="说明函数的用途" /></a-form-item>
+          </div>
         </section>
 
         <!-- 计算配置 -->
@@ -586,6 +1710,17 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
           <div class="fn-form-grid">
             <a-form-item label="单次请求超时（秒）"><a-input-number v-model:value="form.timeoutS" aria-label="单次请求超时" :disabled="saving" :min="1" :max="form.runtimeMode === 'remote_http' || form.runtimeMode === 'remote_job' ? selectedTarget?.timeoutS ?? 60 : 60" /></a-form-item>
             <a-form-item v-if="form.runtimeMode === 'remote_job'" label="任务期限（秒）" required><a-input-number v-model:value="form.jobTimeoutS" aria-label="任务期限" :disabled="saving" :min="1" :max="selectedTarget?.jobTimeoutS ?? 3600" :precision="0" /></a-form-item>
+            <a-form-item v-if="form.runtimeMode === 'logic_flow'" label="默认模型端点">
+              <a-select
+                v-model:value="form.modelKey"
+                allow-clear
+                show-search
+                option-filter-prop="label"
+                :disabled="saving"
+                :options="modelHubSelectOptions"
+                placeholder="留空走默认模型路由"
+              />
+            </a-form-item>
           </div>
           <template v-if="form.runtimeMode === 'remote_http' || form.runtimeMode === 'remote_job'">
             <a-alert v-if="targetsError" type="error" :message="targetsError" show-icon />
@@ -597,6 +1732,143 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
             </template>
           </template>
           <FunctionLlmEditor v-else-if="form.runtimeMode === 'llm'" v-model:spec="form.llm" v-model:prompt="form.code" :disabled="saving" />
+          <div v-else-if="form.runtimeMode === 'logic_flow'" class="fn-flow-editor">
+            <div class="fn-sub-head">
+              <span class="fw-600 c-1">逻辑流步骤编排 ({{ form.logicFlowSteps.length }}/16)</span>
+              <a-button size="small" :disabled="saving || form.logicFlowSteps.length >= 16" @click="addFlowStep">
+                <template #icon><PlusOutlined /></template>
+                添加步骤
+              </a-button>
+            </div>
+            <div v-for="(step, idx) in form.logicFlowSteps" :key="`${idx}-${step.id}`" class="fn-flow-card">
+              <div class="fn-flow-head">
+                <span class="fn-step-badge num">{{ idx + 1 }}</span>
+                <a-input v-model:value="step.id" :disabled="saving" class="fn-step-id num" placeholder="步骤 ID" />
+                <a-input v-model:value="step.name" :disabled="saving" class="fn-step-name" placeholder="步骤标题" />
+                <a-select v-model:value="step.kind" :disabled="saving" :options="FLOW_STEP_KIND_OPTIONS" class="fn-step-kind" />
+                <a-space :size="4">
+                  <a-button size="small" :disabled="saving || idx === 0" @click="moveFlowStep(idx, -1)"><ArrowUpOutlined /></a-button>
+                  <a-button size="small" :disabled="saving || idx === form.logicFlowSteps.length - 1" @click="moveFlowStep(idx, 1)"><ArrowDownOutlined /></a-button>
+                  <a-button size="small" danger :disabled="saving || form.logicFlowSteps.length <= 1" @click="removeFlowStep(idx)"><DeleteOutlined /></a-button>
+                </a-space>
+              </div>
+              <div class="fn-flow-vars">
+                <span class="t-12 c-3">引用变量：</span>
+                <button
+                  v-for="refTok in prevStepRefs(idx)"
+                  :key="refTok"
+                  type="button"
+                  class="fn-var-chip num"
+                  :disabled="saving"
+                  @click="appendStepRef(step, refTok)"
+                >
+                  {{ refTok }}
+                </button>
+              </div>
+              <div class="fn-flow-body">
+                <template v-if="step.kind === 'query_object'">
+                  <div class="fn-form-grid">
+                    <a-form-item label="对象类型" required><a-select v-model:value="step.objectType" :disabled="saving" show-search option-filter-prop="label" :options="objectTypeOptions" placeholder="选择对象类型" /></a-form-item>
+                    <a-form-item label="对象主键" required><a-input v-model:value="step.objectId" :disabled="saving" class="num" placeholder="如 {{input.objectId}}" /></a-form-item>
+                    <a-form-item label="失败策略"><a-select v-model:value="step.onFailure" :disabled="saving" :options="[{ value: 'fail', label: '中止流程' }, { value: 'continue', label: '降级继续' }]" /></a-form-item>
+                  </div>
+                </template>
+                <template v-else-if="step.kind === 'query_objects'">
+                  <div class="fn-form-grid">
+                    <a-form-item label="对象类型" required><a-select v-model:value="step.objectType" :disabled="saving" show-search option-filter-prop="label" :options="objectTypeOptions" placeholder="选择对象类型" /></a-form-item>
+                    <a-form-item label="条数上限"><a-input-number v-model:value="step.limit" :disabled="saving" :min="1" :max="200" /></a-form-item>
+                    <a-form-item label="筛选条件 (JSON)"><a-input v-model:value="step.filtersText" :disabled="saving" class="num" placeholder='如 {"status": "异常"}' /></a-form-item>
+                    <a-form-item label="失败策略"><a-select v-model:value="step.onFailure" :disabled="saving" :options="[{ value: 'fail', label: '中止流程' }, { value: 'continue', label: '降级继续' }]" /></a-form-item>
+                  </div>
+                </template>
+                <template v-else-if="step.kind === 'query_metric'">
+                  <div class="fn-form-grid">
+                    <a-form-item label="指标编码" required><a-input v-model:value="step.metricCode" :disabled="saving" class="num" placeholder="如 MET-001" /></a-form-item>
+                    <a-form-item label="失败策略"><a-select v-model:value="step.onFailure" :disabled="saving" :options="[{ value: 'fail', label: '中止流程' }, { value: 'continue', label: '降级继续' }]" /></a-form-item>
+                    <a-form-item label="维度筛选 (JSON)" class="fn-form-wide"><a-input v-model:value="step.filtersText" :disabled="saving" class="num" placeholder='如 {"plant": "{{input.plant}}"}' /></a-form-item>
+                  </div>
+                </template>
+                <template v-else-if="step.kind === 'semantic_search'">
+                  <div class="fn-form-grid">
+                    <a-form-item label="向量命名空间"><a-input v-model:value="step.namespace" :disabled="saving" class="num" placeholder="objects" /></a-form-item>
+                    <a-form-item label="TopK"><a-input-number v-model:value="step.topK" :disabled="saving" :min="1" :max="50" /></a-form-item>
+                    <a-form-item label="检索文本" required><a-input v-model:value="step.query" :disabled="saving" placeholder="支持 {{input.query}} 变量" /></a-form-item>
+                    <a-form-item label="Embedding 模型"><a-select v-model:value="step.embeddingModelKey" allow-clear show-search option-filter-prop="label" :disabled="saving" :options="embeddingModelOptions" placeholder="默认 slot:embedding" /></a-form-item>
+                  </div>
+                </template>
+                <template v-else-if="step.kind === 'fetch_connector'">
+                  <div class="fn-form-grid">
+                    <a-form-item label="外部连接器操作" required>
+                      <a-select
+                        :value="connectorRefValue(step)"
+                        show-search
+                        allow-clear
+                        option-filter-prop="label"
+                        :disabled="saving"
+                        :options="connectorOpOptions"
+                        placeholder="选择已注册 fetch/probe 操作"
+                        @change="setStepConnectorRef(step, $event)"
+                      />
+                    </a-form-item>
+                    <a-form-item label="失败策略"><a-select v-model:value="step.onFailure" :disabled="saving" :options="[{ value: 'continue', label: '降级为空继续' }, { value: 'fail', label: '中止流程' }]" /></a-form-item>
+                    <a-form-item label="系统编码 (systemCode)"><a-input v-model:value="step.systemCode" :disabled="saving" class="num" placeholder="sysCode" /></a-form-item>
+                    <a-form-item label="操作编码 (operationCode)"><a-input v-model:value="step.operationCode" :disabled="saving" class="num" placeholder="opCode" /></a-form-item>
+                    <a-form-item label="请求入参模板 (JSON)" class="fn-form-wide"><a-input v-model:value="step.inputsText" :disabled="saving" class="num" placeholder='{"id": "{{input.id}}"}' /></a-form-item>
+                  </div>
+                </template>
+                <template v-else-if="step.kind === 'call_model'">
+                  <div class="fn-form-grid">
+                    <a-form-item label="模型端点 (modelKey)"><a-select v-model:value="step.modelKey" allow-clear show-search option-filter-prop="label" :disabled="saving" :options="modelHubSelectOptions" placeholder="留空使用函数默认模型" /></a-form-item>
+                    <a-form-item label="失败策略"><a-select v-model:value="step.onFailure" :disabled="saving" :options="[{ value: 'fail', label: '中止流程' }, { value: 'continue', label: '降级继续' }]" /></a-form-item>
+                    <a-form-item label="输入载荷模板 (JSON)" class="fn-form-wide"><a-textarea v-model:value="step.payloadText" :disabled="saving" :rows="2" class="num" /></a-form-item>
+                  </div>
+                </template>
+                <template v-else-if="step.kind === 'call_function'">
+                  <div class="fn-form-grid">
+                    <a-form-item label="目标函数" required><a-select v-model:value="step.functionCode" show-search option-filter-prop="label" :disabled="saving" :options="items.filter(x => x.id !== fn?.id).map(x => ({ value: x.id, label: `${x.title || x.name} (${x.id})` }))" placeholder="选择已发布函数" /></a-form-item>
+                    <a-form-item label="失败策略"><a-select v-model:value="step.onFailure" :disabled="saving" :options="[{ value: 'fail', label: '中止流程' }, { value: 'continue', label: '降级继续' }]" /></a-form-item>
+                    <a-form-item label="入参模板 (JSON)" class="fn-form-wide"><a-input v-model:value="step.inputsText" :disabled="saving" class="num" placeholder='{"id": "{{input.id}}"}' /></a-form-item>
+                  </div>
+                </template>
+                <template v-else-if="step.kind === 'use_llm'">
+                  <div class="fn-form-grid">
+                    <a-form-item label="模型端点 (modelKey)"><a-select v-model:value="step.modelKey" allow-clear show-search option-filter-prop="label" :disabled="saving" :options="modelHubSelectOptions" placeholder="默认 slot:qa" /></a-form-item>
+                    <a-form-item label="采样温度"><a-input-number v-model:value="step.temperature" :disabled="saving" :min="0" :max="1" :step="0.1" /></a-form-item>
+                    <a-form-item label="JSON 结构化输出">
+                      <span class="switch-field"><a-switch v-model:checked="step.jsonMode" :disabled="saving" /><span>{{ step.jsonMode ? '强制 JSON' : '自由文本' }}</span></span>
+                    </a-form-item>
+                    <a-form-item label="失败策略"><a-select v-model:value="step.onFailure" :disabled="saving" :options="[{ value: 'fail', label: '中止流程' }, { value: 'continue', label: '降级继续' }]" /></a-form-item>
+                    <a-form-item label="系统提示词 (systemPrompt)" class="fn-form-wide"><a-input v-model:value="step.systemPrompt" :disabled="saving" placeholder="可选系统角色约束" /></a-form-item>
+                    <a-form-item label="用户提示词 (prompt)" required class="fn-form-wide"><a-textarea v-model:value="step.prompt" :disabled="saving" :rows="3" placeholder="支持 {{input.*}} 与 {{steps.step_1.data}}" /></a-form-item>
+                  </div>
+                </template>
+                <template v-else-if="step.kind === 'branch'">
+                  <div class="fn-cond-grid">
+                    <a-input v-model:value="step.condLeft" :disabled="saving" class="num" placeholder="左值如 {{steps.step_1.count}}" />
+                    <a-select v-model:value="step.condOp" :disabled="saving" :options="FLOW_COND_OP_OPTIONS" />
+                    <a-input v-model:value="step.condRight" :disabled="saving || step.condOp === 'is_null' || step.condOp === 'not_null'" class="num" placeholder="右值如 0" />
+                    <a-auto-complete
+                      v-model:value="step.thenStep"
+                      :disabled="saving"
+                      class="num"
+                      :options="[...form.logicFlowSteps.filter(s => s.id !== step.id).map(s => ({ value: s.id })), { value: '__end__' }]"
+                      placeholder="为真跳转步骤 ID"
+                    />
+                    <a-auto-complete
+                      v-model:value="step.elseStep"
+                      :disabled="saving"
+                      class="num"
+                      :options="[...form.logicFlowSteps.filter(s => s.id !== step.id).map(s => ({ value: s.id })), { value: '__end__' }]"
+                      placeholder="为假跳转 / __end__"
+                    />
+                  </div>
+                </template>
+                <template v-else>
+                  <a-form-item label="最终输出模板 (JSON 或变量)"><a-textarea v-model:value="step.outputText" :disabled="saving" :rows="2" class="num" placeholder='{"summary": "{{steps.step_2.data}}"}' /></a-form-item>
+                </template>
+              </div>
+            </div>
+          </div>
           <a-form-item v-else label="代码" required>
             <FunctionSdkHelper :function-name="form.name" :disabled="saving" @insert="form.code = $event" />
             <FunctionCodeEditor v-model="form.code" :disabled="saving" />
@@ -621,10 +1893,10 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
         </section>
       </a-form>
     </div>
-  </SubPage>
+  </FormModal>
 
   <!-- 第 1 级：函数目录（?mode=list 或空库） -->
-  <CatalogPage v-else-if="listMode || !activeId" title="函数">
+  <CatalogPage v-if="listMode || !activeId" title="函数">
     <template #filters>
       <a-select v-model:value="statusF" aria-label="函数状态" class="fn-status-sel" :options="['全部', '已发布', '草稿', '已停用'].map(v => ({ value: v, label: v === '全部' ? '全部状态' : v }))" />
       <a-input-search v-model:value="kw" placeholder="搜索函数名称..." aria-label="搜索函数" allow-clear class="fn-search-input" />
@@ -687,10 +1959,9 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
           <div class="fn-debug-split">
             <section v-if="!remote" class="fn-debug-col">
               <div class="fn-sub-head">
-                <h3 class="fn-h3">{{ isLlm ? 'Prompt 模板' : '函数代码' }}</h3>
-                <span class="fn-muted">{{ isLlm ? 'AI 语义指令' : 'AST 沙箱' }}</span>
+                <h3 class="fn-h3">{{ isLlm ? 'Prompt 模板' : isLogicFlowFn ? '逻辑流 JSON 定义' : '函数代码' }}</h3>
               </div>
-              <FunctionSdkHelper v-if="!isLlm" :function-name="fn.name" :disabled="readonly || saving" @insert="codeDraft = $event" />
+              <FunctionSdkHelper v-if="!isLlm && !isLogicFlowFn" :function-name="fn.name" :disabled="readonly || saving" @insert="codeDraft = $event" />
               <FunctionCodeEditor v-model="codeDraft" :disabled="readonly || saving" />
             </section>
 
@@ -698,7 +1969,30 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
               <div class="fn-sub-head">
                 <h3 class="fn-h3">测试运行</h3>
                 <div class="fn-test-actions">
-                  <a-button type="link" size="small" :disabled="running" @click="resetTest">恢复示例</a-button>
+                  <a-select
+                    v-if="isLlm || isLogicFlowFn"
+                    v-model:value="testOverrideModelKey"
+                    size="small"
+                    allow-clear
+                    show-search
+                    option-filter-prop="label"
+                    :options="modelHubSelectOptions"
+                    placeholder="覆盖模型（默认）"
+                    aria-label="测试覆盖模型"
+                    class="fn-test-model-sel"
+                    :disabled="running || dryRunLoading || readonly"
+                  />
+                  <a-button type="link" size="small" :disabled="running || dryRunLoading" @click="resetTest">恢复示例</a-button>
+                  <a-button
+                    v-if="fn.runtimeMode !== 'remote_job'"
+                    size="small"
+                    :loading="dryRunLoading"
+                    :disabled="readonly || saving || running"
+                    @click="runDryRunEdits"
+                  >
+                    <template #icon><EyeOutlined /></template>
+                    预览变更
+                  </a-button>
                   <a-tooltip :title="reason">
                     <a-popconfirm v-if="fn.runtimeMode === 'remote_job'" title="使用当前输入提交远程计算任务？" @confirm="runTest">
                       <a-button type="primary" :loading="running" :disabled="readonly || saving || !!pendingJobIntent">提交任务</a-button>
@@ -725,12 +2019,75 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
               <div class="fn-result-box">
                 <div class="fn-sub-head">
                   <span class="fn-result-title">{{ testOut ? '运行结果' : '示例输出' }}</span>
-                  <span v-if="testOut" class="fn-muted num">{{ testOut.ms }} ms · {{ testOut.at }}</span>
-                  <span v-else class="fn-muted">尚未运行</span>
+                  <div class="fn-test-actions">
+                    <span v-if="testOut" class="fn-muted num">{{ testOut.ms }} ms · {{ testOut.at }}</span>
+                    <span v-else class="fn-muted">尚未运行</span>
+                    <a-button
+                      v-if="testOut?.invocationId && !readonly"
+                      size="small"
+                      :loading="quickEvalSaving"
+                      @click="saveCurrentTestAsEvalCase"
+                    >
+                      存为评测用例
+                    </a-button>
+                  </div>
                 </div>
                 <a-alert v-if="testError" type="error" :message="testError" show-icon />
                 <a-button v-if="pendingJobIntent" @click="debugView = 'jobs'">核对异步任务</a-button>
+                <div v-if="parsedTestTrace.length" class="fn-trace-panel">
+                  <div class="t-12 fw-600 c-2">AgentTrace 执行轨迹 ({{ parsedTestTrace.length }} 步)</div>
+                  <div v-for="step in parsedTestTrace" :key="step.id" class="fn-trace-item">
+                    <div class="fn-trace-row">
+                      <StatusDot :tone="step.status === 'error' ? 'error' : step.status === 'warning' ? 'warning' : 'normal'" :text="step.title" />
+                      <span v-if="step.kind" class="t-12 num c-3">{{ step.kind }}</span>
+                      <span v-if="step.durationMs != null" class="t-12 num c-3">{{ step.durationMs }} ms</span>
+                      <span v-if="step.summary" class="t-12 c-2">{{ step.summary }}</span>
+                    </div>
+                    <div v-if="step.reasoning" class="t-12 c-3 fn-trace-reason">{{ step.reasoning }}</div>
+                    <pre v-if="step.data !== undefined" class="fn-trace-pre num">{{ JSON.stringify(step.data, null, 2) }}</pre>
+                  </div>
+                </div>
                 <pre class="fn-pre fn-out num">{{ testOut ? JSON.stringify(testOut.output, null, 2) : JSON.stringify(fn.sampleOut, null, 2) }}</pre>
+              </div>
+
+              <!-- Dry-Run Edits Diff 预览 -->
+              <div v-if="dryRunError || dryRunResult" class="fn-dryrun-box">
+                <div class="fn-sub-head">
+                  <span class="fn-result-title">变更预演（未写库）</span>
+                  <span v-if="dryRunResult?.ms != null" class="fn-muted num">{{ dryRunResult.ms }} ms</span>
+                </div>
+                <a-alert v-if="dryRunError" type="error" :message="dryRunError" show-icon />
+                <template v-else-if="dryRunResult">
+                  <div v-if="!dryRunResult.edits.length" class="t-12 c-3">本次预演未产生本体编辑操作（仅返回计算结果）。</div>
+                  <div v-else class="fn-diff-list">
+                    <div v-for="(item, idx) in dryRunResult.edits" :key="idx" class="fn-diff-card">
+                      <div class="fn-diff-head">
+                        <TypeBadge :text="item.operation || item.op" />
+                        <span class="fw-600 c-1">{{ item.objectType || item.obj }}</span>
+                        <span v-if="item.objectId || item.target" class="num c-2">#{{ item.objectId || item.target }}</span>
+                        <span v-if="item.from && item.to" class="num c-2">{{ item.from }} → {{ item.to }}</span>
+                      </div>
+                      <div v-if="dryRunFieldDiffs(item).length" class="fn-diff-table-wrap">
+                        <table class="fn-diff-table">
+                          <thead>
+                            <tr>
+                              <th>字段</th>
+                              <th>变更前</th>
+                              <th>变更后</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr v-for="row in dryRunFieldDiffs(item)" :key="row.field" :class="{ 'fn-diff-changed': row.changed }">
+                              <td class="num c-2">{{ row.field }}</td>
+                              <td class="num fn-diff-before">{{ formatDiffVal(row.before) }}</td>
+                              <td class="num fn-diff-after">{{ formatDiffVal(row.after) }}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                </template>
               </div>
             </section>
           </div>
@@ -817,11 +2174,15 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
           <dl class="fn-facts">
             <div><dt>执行方式</dt><dd>{{ runtimeLabel(fn.runtimeMode) }}</dd></div>
             <div><dt>请求超时</dt><dd>{{ fn.timeoutS }} 秒</dd></div>
-            <div v-if="!remote && !isLlm"><dt>运行环境</dt><dd>受控 AST 沙箱 + ont 本体 SDK</dd></div>
+            <div><dt>能力类别</dt><dd>{{ capabilityLabel(fn.capabilityKind) }}</dd></div>
+            <div><dt>执行档位</dt><dd>{{ executionProfileLabel(fn.executionProfile) }}</dd></div>
+            <div><dt>绑定对象</dt><dd :title="boundObjectDisplay(fn.boundObjectTypes)">{{ boundObjectDisplay(fn.boundObjectTypes) }}</dd></div>
+            <div v-if="fnEffectiveModelKey"><dt>绑定模型</dt><dd class="num">{{ fnEffectiveModelKey }}</dd></div>
+            <div v-if="fn.aiUsageHint"><dt>AI 提示</dt><dd :title="fn.aiUsageHint">{{ fn.aiUsageHint }}</dd></div>
             <template v-if="isLlm">
-              <div><dt>模型通道</dt><dd>{{ fn.llm?.modelUsage === 'ontology' ? '本体建模模型（ontology）' : '智能问答模型（qa）' }}</dd></div>
+              <div><dt>模型通道</dt><dd>{{ fn.llm?.modelUsage === 'ontology' ? '本体建模模型' : '智能问答模型' }}</dd></div>
               <div><dt>采样温度</dt><dd>{{ fn.llm?.temperature ?? 0 }}</dd></div>
-              <div><dt>本体挂载</dt><dd>{{ fn.llm?.contextBindings?.length ? `${fn.llm.contextBindings.length} 项关联对象上下文` : '仅输入参数' }}</dd></div>
+              <div><dt>关联上下文</dt><dd>{{ fn.llm?.contextBindings?.length ? `${fn.llm.contextBindings.length} 项` : '无' }}</dd></div>
             </template>
             <div v-if="fn.runtimeMode === 'remote_job'"><dt>任务期限</dt><dd>{{ fn.remote?.jobTimeoutS }} 秒</dd></div>
             <template v-if="remote">
@@ -832,26 +2193,33 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
           </dl>
         </section>
 
+        <section v-if="isLogicFlowFn && fnLogicSteps.length" class="fn-sub-section">
+          <div class="fn-sub-head">
+            <h3 class="fn-h3">逻辑流步骤 ({{ fnLogicSteps.length }})</h3>
+            <a-button size="small" :disabled="readonly" @click="setQuery({ ...(activeId ? { fn: activeId } : {}), mode: undefined, form: 'edit' })">编辑流程</a-button>
+          </div>
+          <div class="fn-flow-preview">
+            <div v-for="(s, idx) in fnLogicSteps" :key="s.id" class="fn-flow-pill">
+              <span class="fn-step-badge num">{{ idx + 1 }}</span>
+              <span class="fw-600 c-1">{{ s.name || s.id }}</span>
+              <span class="t-12 num c-3">{{ s.kind }}</span>
+              <span v-if="s.modelKey" class="t-12 num c-brand">{{ s.modelKey }}</span>
+              <span v-else-if="s.objectType" class="t-12 c-2">{{ s.objectType }}</span>
+              <span v-else-if="s.metricCode" class="t-12 num c-2">{{ s.metricCode }}</span>
+              <span v-else-if="s.systemCode && s.operationCode" class="t-12 num c-2">{{ s.systemCode }}.{{ s.operationCode }}</span>
+              <span v-else-if="s.functionCode" class="t-12 num c-2">{{ s.functionCode }}</span>
+              <span v-else-if="s.namespace" class="t-12 num c-2">{{ s.namespace }}</span>
+            </div>
+          </div>
+        </section>
+
         <section v-if="!remote" class="fn-sub-section">
           <div class="fn-sub-head">
-            <h3 class="fn-h3">{{ isLlm ? 'Prompt 模板' : '函数代码' }}</h3>
+            <h3 class="fn-h3">{{ isLlm ? 'Prompt 模板' : isLogicFlowFn ? '逻辑流 JSON 定义' : '函数代码' }}</h3>
             <a-button @click="openDebugSub('debug')">在调试台编辑与测试</a-button>
           </div>
           <pre class="fn-pre num">{{ fn.code || '—' }}</pre>
         </section>
-
-        <Disclosure title="开发者信息">
-          <dl class="fn-facts">
-            <div>
-              <dt>调用标识</dt>
-              <dd class="fn-code-cell"><code class="num">{{ fn.name }}</code><button type="button" class="ui-text-btn" @click="copyIdentifier()">复制</button></dd>
-            </div>
-            <div>
-              <dt>调用签名</dt>
-              <dd class="fn-code-cell"><code class="num" :title="signature">{{ signature }}</code></dd>
-            </div>
-          </dl>
-        </Disclosure>
       </div>
 
       <!-- 页签 2：输入输出 -->
@@ -893,7 +2261,135 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
         </template>
       </div>
 
-      <!-- 页签 3：引用 -->
+      <!-- 页签 3：批量评测 (Evals & k-LLM A/B 对比) -->
+      <div v-else-if="tab === 'evals'" class="fn-detail-pane">
+        <a-alert v-if="evalError" type="error" show-icon :message="evalError" />
+
+        <section class="fn-sub-section">
+          <div class="fn-sub-head">
+            <h3 class="fn-h3">多模型批量评测 (k-LLM A/B 对比)</h3>
+            <div class="fn-eval-controls">
+              <a-select
+                v-model:value="evalModelKeys"
+                mode="multiple"
+                :max-tag-count="2"
+                allow-clear
+                show-search
+                option-filter-prop="label"
+                :options="modelHubSelectOptions"
+                placeholder="选择 1~4 个模型对比（留空按默认模型跑）"
+                class="fn-eval-models"
+                :disabled="readonly || evalRunning"
+              />
+              <a-button :disabled="readonly || evalRunning" @click="openImportFromInvocation">
+                从历史调用保存为评测用例
+              </a-button>
+              <a-button :disabled="readonly || evalRunning" @click="openAddEvalCase">
+                <template #icon><PlusOutlined /></template>
+                新增用例
+              </a-button>
+              <a-button
+                type="primary"
+                :loading="evalRunning"
+                :disabled="readonly || !evalCases.length"
+                @click="runBatchEval"
+              >
+                <template #icon><PlayCircleOutlined /></template>
+                运行评测
+              </a-button>
+            </div>
+          </div>
+
+          <a-table
+            size="small"
+            row-key="id"
+            :loading="evalLoading"
+            :pagination="false"
+            :data-source="evalCases"
+            :row-selection="{
+              selectedRowKeys: evalSelectedCaseIds,
+              onChange: (keys: (string | number)[]) => { evalSelectedCaseIds = keys.map(Number); },
+            }"
+            :columns="[
+              { title: '用例名称', dataIndex: 'name', key: 'name', width: 160, ellipsis: true },
+              { title: '输入 JSON', key: 'input', ellipsis: true },
+              { title: '预期输出', key: 'expected', ellipsis: true },
+              { title: '校验模式', key: 'rule', width: 140 },
+              { title: '操作', key: 'op', width: 72 },
+            ]"
+            :locale="{ emptyText: '暂无评测用例，点击「新增用例」创建测试样本' }"
+          >
+            <template #bodyCell="{ column, record }">
+              <span v-if="column.key === 'input'" class="num t-12 c-2">{{ JSON.stringify(record.input) }}</span>
+              <span v-else-if="column.key === 'expected'" class="num t-12 c-2">{{ JSON.stringify(record.expected) }}</span>
+              <TypeBadge v-else-if="column.key === 'rule'" :text="String(record.assertionRule?.kind || record.assertionRule?.mode || record.assertionRule?.type || 'exact')" />
+              <a-popconfirm v-else-if="column.key === 'op'" title="删除该评测用例？" @confirm="removeEvalCase(record.id)">
+                <button type="button" class="ui-text-btn fn-danger-btn" :disabled="readonly">删除</button>
+              </a-popconfirm>
+            </template>
+          </a-table>
+        </section>
+
+        <section v-if="evalRuns.length" class="fn-sub-section">
+          <div class="fn-sub-head">
+            <h3 class="fn-h3"><ExperimentOutlined /> 评测批次与对比</h3>
+            <a-select
+              v-model:value="evalActiveRunIds"
+              mode="multiple"
+              :max-tag-count="3"
+              class="fn-eval-run-picker"
+              placeholder="选择参与对比的批次"
+              :options="evalRuns.map(r => ({ value: r.id, label: `${r.modelKey || '默认模型'} · ${(r.passRate * 100).toFixed(0)}% · ${r.code}` }))"
+            />
+          </div>
+
+          <div v-if="comparedEvalRuns.length" class="fn-eval-cards">
+            <div v-for="run in comparedEvalRuns" :key="run.id" class="fn-eval-card">
+              <div class="fn-eval-card-head">
+                <span class="fw-600 c-1 num">{{ run.modelKey || '默认模型' }}</span>
+                <span class="t-12 num c-3">{{ run.code }}</span>
+              </div>
+              <div class="fn-eval-metrics">
+                <div><span class="t-12 c-3">通过率</span><strong class="num" :class="run.passRate >= 0.9 ? 'c-success' : run.passRate >= 0.6 ? 'c-warning' : 'c-error'">{{ (run.passRate * 100).toFixed(1) }}%</strong></div>
+                <div><span class="t-12 c-3">通过数</span><strong class="num c-1">{{ run.passedCases }} / {{ run.totalCases }}</strong></div>
+                <div><span class="t-12 c-3">平均耗时</span><strong class="num c-1">{{ evalAvgLatency(run) }} ms</strong></div>
+                <div><span class="t-12 c-3">P95 延迟</span><strong class="num c-1">{{ run.p95Ms }} ms</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="evalSideBySideRows.length" class="fn-eval-diff-wrap">
+            <table class="fn-eval-diff-table">
+              <thead>
+                <tr>
+                  <th>用例</th>
+                  <th>预期输出</th>
+                  <th v-for="run in comparedEvalRuns" :key="run.id" class="num">{{ run.modelKey || '默认模型' }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in evalSideBySideRows" :key="row.caseId">
+                  <td class="fw-600 c-1">{{ row.caseName }}</td>
+                  <td class="num t-12 c-2">{{ JSON.stringify(row.expected) }}</td>
+                  <td v-for="run in comparedEvalRuns" :key="run.id">
+                    <template v-if="row.byRun[run.id]">
+                      <div class="fn-eval-cell-head">
+                        <StatusDot :tone="row.byRun[run.id]!.passed ? 'normal' : 'error'" :text="row.byRun[run.id]!.passed ? '通过' : '未通过'" />
+                        <span class="num t-12 c-3">{{ row.byRun[run.id]!.latencyMs }} ms</span>
+                      </div>
+                      <div class="t-12 c-3">{{ row.byRun[run.id]!.reason }}</div>
+                      <pre class="fn-eval-actual num">{{ JSON.stringify(row.byRun[run.id]!.actual) }}</pre>
+                    </template>
+                    <span v-else class="c-3">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- 页签 4：引用 -->
       <div v-else-if="tab === 'references'" class="fn-tab-pane">
         <div ref="referenceViewport" class="fn-table-viewport paged-scroll">
           <a-table size="middle" table-layout="fixed" :row-key="refRowKey" :pagination="false"
@@ -905,11 +2401,135 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
     </template>
 
     <template v-if="fn && !detailError && (tab === 'io' || tab === 'references')" #footer>
-      <AppPagination v-if="tab === 'io' && (remote || isLlm)" v-model:page="schemaPage" :size="schemaSize" :total="displayedSchema.length" unit="个字段" :empty="false" />
-      <AppPagination v-else-if="tab === 'io'" v-model:page="inputPage" :size="inputSize" :total="fn.inputs.length" unit="个参数" :empty="false" />
-      <AppPagination v-else v-model:page="referencePage" :size="referenceSize" :total="fn.usedBy.length" unit="条引用" :empty="false" />
+      <AppPagination v-if="tab === 'io' && (remote || isLlm)" v-model:page="schemaPage" v-model:size="schemaSize" :total="displayedSchema.length" unit="个字段" :empty="false" />
+      <AppPagination v-else-if="tab === 'io'" v-model:page="inputPage" v-model:size="inputSize" :total="fn.inputs.length" unit="个参数" :empty="false" />
+      <AppPagination v-else v-model:page="referencePage" v-model:size="referenceSize" :total="fn.usedBy.length" unit="条引用" :empty="false" />
     </template>
   </DetailPage>
+
+  <!-- 新增评测用例 Modal -->
+  <a-modal
+    :open="evalCaseModalOpen"
+    centered
+    :width="'min(620px, 94vw)'"
+    title="新增评测用例"
+    ok-text="保存用例"
+    :confirm-loading="evalCaseSaving"
+    @cancel="evalCaseModalOpen = false"
+    @ok="submitEvalCase"
+  >
+    <a-form layout="vertical" :disabled="readonly || evalCaseSaving">
+      <div class="fn-form-grid">
+        <a-form-item label="用例名称" required><a-input v-model:value="evalCaseForm.name" :maxlength="128" /></a-form-item>
+        <a-form-item label="断言匹配模式"><a-select v-model:value="evalCaseForm.matchMode" :options="EVAL_MATCH_OPTIONS" /></a-form-item>
+      </div>
+      <div v-if="evalCaseForm.matchMode === 'numeric_tolerance'" class="fn-form-grid">
+        <a-form-item label="允许误差容限"><a-input-number v-model:value="evalCaseForm.tolerance" :min="0" :step="0.01" class="ui-full" /></a-form-item>
+        <a-form-item label="比对字段名（可选）"><a-input v-model:value="evalCaseForm.toleranceField" class="num" placeholder="如 score" /></a-form-item>
+      </div>
+      <a-form-item v-if="evalCaseForm.matchMode === 'required_keys'" label="必填字段（逗号分隔）">
+        <a-input v-model:value="evalCaseForm.requiredKeysText" class="num" placeholder="category, confidence, reason" />
+      </a-form-item>
+      <template v-if="evalCaseForm.matchMode === 'llm_judge'">
+        <a-form-item label="评分标准 (rubric)">
+          <a-textarea v-model:value="evalCaseForm.rubric" :rows="3" placeholder="说明裁判评分准则，如准确性、完整性与结构符合度" />
+        </a-form-item>
+        <div class="fn-form-grid">
+          <a-form-item label="通过阈值 (0~1)">
+            <a-input-number v-model:value="evalCaseForm.passThreshold" :min="0" :max="1" :step="0.05" class="ui-full" />
+          </a-form-item>
+          <a-form-item label="裁判模型（可选）">
+            <a-select
+              v-model:value="evalCaseForm.judgeModelKey"
+              allow-clear
+              show-search
+              option-filter-prop="label"
+              :options="llmJudgeModelOptions"
+              placeholder="默认 slot:qa 问答模型"
+            />
+          </a-form-item>
+        </div>
+      </template>
+      <a-form-item label="输入 JSON" required><a-textarea v-model:value="evalCaseForm.inputText" :rows="4" class="num" /></a-form-item>
+      <a-form-item label="预期输出 JSON"><a-textarea v-model:value="evalCaseForm.expectedText" :rows="4" class="num" /></a-form-item>
+      <a-form-item label="标签（逗号分隔，可选）"><a-input v-model:value="evalCaseForm.tagsText" placeholder="smoke, regression" /></a-form-item>
+    </a-form>
+  </a-modal>
+
+  <!-- 从历史调用保存为评测用例 Modal -->
+  <a-modal
+    :open="invImportModalOpen"
+    centered
+    :width="'min(700px, 94vw)'"
+    title="从历史调用保存为评测用例"
+    ok-text="保存为评测用例"
+    :confirm-loading="invImportSaving"
+    :ok-button-props="{ disabled: !invImportSelectedId || readonly }"
+    @cancel="invImportModalOpen = false"
+    @ok="submitImportFromInvocation"
+  >
+    <div class="fn-inv-import">
+      <a-table
+        size="small"
+        row-key="invocationId"
+        :loading="invImportLoading"
+        :pagination="false"
+        :scroll="{ y: 220 }"
+        :data-source="invImportList"
+        :columns="[
+          { title: '选择', key: 'pick', width: 52 },
+          { title: '调用时间', dataIndex: 'startedAt', width: 156 },
+          { title: '耗时', key: 'ms', width: 76 },
+          { title: '输入摘要', key: 'input', ellipsis: true },
+          { title: '输出摘要', key: 'result', ellipsis: true },
+        ]"
+        :locale="{ emptyText: '暂无成功的历史调用记录，请先运行测试' }"
+        :custom-row="(rec: FunctionInvocation) => ({ onClick: () => selectInvocationForImport(rec), class: 'fn-click-row' })"
+      >
+        <template #bodyCell="{ column, record }">
+          <a-radio v-if="column.key === 'pick'" :checked="(record.invocationId || record.id) === invImportSelectedId" />
+          <span v-else-if="column.key === 'ms'" class="num t-12 c-2">{{ record.elapsedMs != null ? `${record.elapsedMs} ms` : '—' }}</span>
+          <span v-else-if="column.key === 'input'" class="num t-12 c-2">{{ JSON.stringify(record.inputSummary ?? {}) }}</span>
+          <span v-else-if="column.key === 'result'" class="num t-12 c-2">{{ JSON.stringify(record.resultSummary ?? {}) }}</span>
+        </template>
+      </a-table>
+      <a-form layout="vertical" :disabled="readonly || invImportSaving" class="fn-inv-form">
+        <div class="fn-form-grid">
+          <a-form-item label="用例名称"><a-input v-model:value="invImportName" :maxlength="128" placeholder="留空自动生成" /></a-form-item>
+          <a-form-item label="断言匹配模式"><a-select v-model:value="invImportMatchMode" :options="EVAL_MATCH_OPTIONS" /></a-form-item>
+        </div>
+        <template v-if="invImportMatchMode === 'llm_judge'">
+          <a-form-item label="评分标准 (rubric)">
+            <a-textarea v-model:value="invImportRubric" :rows="2" placeholder="说明裁判评分准则（可选）" />
+          </a-form-item>
+          <div class="fn-form-grid">
+            <a-form-item label="通过阈值 (0~1)">
+              <a-input-number v-model:value="invImportThreshold" :min="0" :max="1" :step="0.05" class="ui-full" />
+            </a-form-item>
+            <a-form-item label="裁判模型（可选）">
+              <a-select
+                v-model:value="invImportJudgeModelKey"
+                allow-clear
+                show-search
+                option-filter-prop="label"
+                :options="llmJudgeModelOptions"
+                placeholder="默认 slot:qa 问答模型"
+              />
+            </a-form-item>
+          </div>
+        </template>
+        <div class="fn-form-grid">
+          <a-form-item label="覆盖输入 JSON（可选）">
+            <a-textarea v-model:value="invImportInputText" :rows="3" class="num" placeholder="留空沿用默认输入" />
+          </a-form-item>
+          <a-form-item label="覆盖预期输出 JSON（可选）">
+            <a-textarea v-model:value="invImportExpectedText" :rows="3" class="num" placeholder="留空沿用默认输出" />
+          </a-form-item>
+        </div>
+        <a-form-item label="标签（逗号分隔，可选）"><a-input v-model:value="invImportTags" placeholder="from-invocation, regression" /></a-form-item>
+      </a-form>
+    </div>
+  </a-modal>
 </template>
 
 <style scoped>
@@ -928,7 +2548,8 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
 .fn-wait { display: flex; align-items: center; justify-content: center; min-height: 240px; }
 .fn-tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .fn-tab-pane :deep(.ant-table-wrapper) { padding: 0 12px; }
-.fn-detail-pane, .fn-sub-wrap { max-width: 1120px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 12px; }
+.fn-detail-pane { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 12px; }
+.fn-sub-wrap { padding: 4px 2px 12px; display: flex; flex-direction: column; gap: 12px; }
 .fn-sub-section { padding: 14px 0 18px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
 .fn-sub-section:first-child { padding-top: 4px; }
 .fn-sub-section:last-child { border-bottom: 0; }
@@ -954,10 +2575,11 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
 .fn-sub-switch { display: inline-flex; align-items: center; gap: 6px; }
 .fn-debug-page { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
 .fn-debug-stack { display: flex; flex-direction: column; gap: 24px; }
-.fn-debug-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 24px; align-items: start; }
+.fn-debug-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 24px; align-items: stretch; }
 .fn-debug-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .fn-test-col { gap: 14px; }
-.fn-test-actions { display: flex; align-items: center; gap: 8px; }
+.fn-test-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.fn-test-model-sel { width: 176px; max-width: 100%; }
 .fn-input-box { max-height: 340px; overflow: auto; }
 .fn-fields { display: grid; align-content: start; gap: 14px; }
 .fn-field { display: grid; gap: 6px; min-width: 0; }
@@ -970,9 +2592,58 @@ useAssistantCurrentDefinition('function', () => fn.value?.id ?? '', () => readon
 .fn-result-title { font-weight: 500; color: var(--text-1); }
 .fn-out { max-height: 260px; }
 .fn-invocations-section { padding-top: 20px; border-top: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
+.fn-flow-editor { display: flex; flex-direction: column; gap: 10px; }
+.fn-flow-card { padding: 12px 14px; border: var(--border); border-radius: var(--radius); background: var(--surface-subtle); display: flex; flex-direction: column; gap: 8px; }
+.fn-flow-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fn-step-badge { width: 22px; height: 22px; border-radius: 50%; background: var(--brand-chip-bg); color: var(--brand-text); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; flex: none; }
+.fn-step-id { width: 110px; }
+.fn-step-name { flex: 1; min-width: 120px; }
+.fn-step-kind { width: 220px; }
+.fn-flow-vars { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.fn-var-chip { padding: 1px 7px; border: var(--border); border-radius: 4px; background: var(--surface-panel); color: var(--brand-text); font-size: 12px; cursor: pointer; }
+.fn-var-chip:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-bg); }
+.fn-flow-body :deep(.ant-form-item) { margin-bottom: 10px; }
+.fn-cond-grid { display: grid; grid-template-columns: 1.2fr 90px 1fr 1fr 1fr; gap: 8px; }
+.fn-flow-preview { display: flex; flex-wrap: wrap; gap: 8px; }
+.fn-flow-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.fn-trace-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.fn-trace-item { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--divider-subtle); }
+.fn-trace-item:first-of-type { border-top: 0; padding-top: 0; }
+.fn-trace-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.fn-trace-pre { margin: 0; padding: 6px 8px; border-radius: 4px; background: var(--surface-panel); color: var(--text-2); font-size: 12px; max-height: 120px; overflow: auto; white-space: pre-wrap; }
+.fn-trace-reason { padding: 4px 8px; border-left: 2px solid var(--brand); background: var(--surface-panel); border-radius: 2px; }
+.fn-dryrun-box { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line-subtle, var(--g4)); }
+.fn-diff-list { display: flex; flex-direction: column; gap: 8px; }
+.fn-diff-card { padding: 10px 12px; border: var(--border); border-radius: var(--radius); background: var(--surface-subtle); display: flex; flex-direction: column; gap: 8px; }
+.fn-diff-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fn-diff-table-wrap { overflow-x: auto; border: var(--border); border-radius: 4px; background: var(--surface-panel); }
+.fn-diff-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.fn-diff-table th, .fn-diff-table td { padding: 6px 10px; border-bottom: 1px solid var(--divider-subtle); text-align: left; vertical-align: top; word-break: break-word; }
+.fn-diff-table tbody tr:last-child td { border-bottom: 0; }
+.fn-diff-table th { background: var(--table-head-bg); color: var(--text-3); font-weight: 500; }
+.fn-diff-changed { background: var(--brand-bg); }
+.fn-diff-before { color: var(--text-3); text-decoration: line-through; }
+.fn-diff-after { color: var(--success); font-weight: 500; }
+.fn-inv-import { display: flex; flex-direction: column; gap: 14px; }
+.fn-inv-form { padding-top: 6px; border-top: 1px solid var(--divider-subtle); }
+.fn-eval-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.fn-eval-models { width: 280px; }
+.fn-eval-run-picker { width: 320px; max-width: 100%; }
+.fn-eval-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.fn-eval-card { padding: 12px 14px; border: var(--border); border-radius: var(--radius); background: var(--surface-subtle); display: flex; flex-direction: column; gap: 10px; }
+.fn-eval-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fn-eval-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fn-eval-metrics > div { display: flex; flex-direction: column; gap: 2px; }
+.fn-eval-diff-wrap { overflow-x: auto; border: var(--border); border-radius: var(--radius); }
+.fn-eval-diff-table { width: 100%; border-collapse: collapse; font-size: var(--font-secondary); }
+.fn-eval-diff-table th, .fn-eval-diff-table td { padding: 8px 12px; border-bottom: 1px solid var(--divider-subtle); text-align: left; vertical-align: top; }
+.fn-eval-diff-table th { background: var(--table-head-bg); color: var(--text-3); font-weight: 500; font-size: 12px; }
+.fn-eval-cell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.fn-eval-actual { margin: 4px 0 0; padding: 4px 6px; border-radius: 4px; background: var(--surface-subtle); font-size: var(--font-caption); max-height: 90px; overflow: auto; white-space: pre-wrap; }
+.fn-danger-btn { color: var(--error); }
 @media (max-width: 900px) {
   .fn-title-desc { display: none; }
-  .fn-facts, .fn-form-grid, .fn-debug-split { grid-template-columns: minmax(0, 1fr); }
+  .fn-facts, .fn-form-grid, .fn-debug-split, .fn-cond-grid { grid-template-columns: minmax(0, 1fr); }
   .fn-param-row { grid-template-columns: minmax(0, 1fr) auto; }
   .fn-param-row .ant-form-item:nth-child(2) { grid-column: 1; grid-row: 2; }
   .fn-detail-pane, .fn-sub-wrap, .fn-debug-page { padding: 12px 16px 24px; }

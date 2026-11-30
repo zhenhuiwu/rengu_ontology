@@ -1,0 +1,22 @@
+{
+  "key": "chooseLeg",
+  "target": "action",
+  "dependsOn": ["propose", "verify"],
+  "patch": {
+    "name": "园区虚拟班车分流点实时择路",
+    "api": "ParkSimDecideNow",
+    "targetKind": "ParkSimBus",
+    "group": "客运沙盘",
+    "desc": "在分流点读取当前路况，产生下一站建议并核验后更新虚拟位置。调用方只指定班车。",
+    "runners": "工作空间成员",
+    "approval": "免审",
+    "policy": {"mode": "auto", "callers": ["人", "AI"]},
+    "params": [{"api": "bus_no", "name": "模拟车号", "type": "对象引用 · ParkSimBus", "required": true}],
+    "conds": [{"kind": "上下文对象", "name": "已到达换乘点", "expr": "target.position == 'M'", "fail": "尚未到达换乘点"}],
+    "edits": [{
+      "op": "函数",
+      "obj": "ParkSimBus",
+      "field": "{\"function\":\"${verify}\",\"version\":\"v1.0.0\",\"inputs\":{\"bus_no\":{\"param\":\"bus_no\"},\"proposal\":{\"function\":\"${propose}\",\"version\":\"v1.0.1\",\"inputs\":{\"bus_no\":{\"param\":\"bus_no\"}}}}}"
+    }]
+  }
+}

@@ -23,7 +23,7 @@ defineEmits<{ password: [] }>();
       </dl>
     </section>
     <section class="profile-section profile-security" aria-label="登录安全">
-      <div><h3>登录密码</h3><p>{{ mustChangePassword ? '当前使用初始密码，请设置自己的密码。' : '使用原密码验证身份后设置新密码。' }}</p></div>
+      <div><h3>登录密码</h3><p v-if="mustChangePassword">当前使用初始密码，请设置自己的密码。</p></div>
       <a-button @click="$emit('password')">修改密码</a-button>
     </section>
     <Disclosure class="profile-reference" title="账号标识"><dl class="profile-fields"><div><dt>用户编号</dt><dd class="num">{{ account.id }}</dd></div></dl></Disclosure>
@@ -33,7 +33,7 @@ defineEmits<{ password: [] }>();
 <style scoped>
 .account-profile { min-width: 0; color: var(--text-1); }
 .profile-identity { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding-bottom: var(--space-6); }
-.profile-avatar { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: var(--radius-panel); background: var(--brand-bg); color: var(--brand); font-size: var(--font-page); font-weight: var(--fw-strong); }
+.profile-avatar { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: var(--radius-panel); background: var(--brand-bg); color: var(--brand-text); font-size: var(--font-page); font-weight: var(--fw-strong); }
 .profile-name { flex: 1; min-width: 160px; }
 .profile-name h2 { font-size: var(--font-page); line-height: var(--line-page); overflow-wrap: anywhere; }
 .profile-name p { margin: 2px 0 0; font-size: var(--font-body); color: var(--text-3); overflow-wrap: anywhere; }

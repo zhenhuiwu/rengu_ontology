@@ -6,7 +6,6 @@
  * 列级：敏感属性默认脱敏，个别角色按对象明文。“敏感”是对象类型定义的一部分，改它要进变更草稿，
  *       草稿视图里逐行“设为敏感 / 取消敏感”，经确认卡后留灰色“修改”标记。
  */
-import InfoTip from '@/components/InfoTip.vue';
 import { computed, ref, watch, onScopeDispose } from 'vue';
 import { message } from 'ant-design-vue';
 import AppPagination from '@/components/AppPagination.vue';
@@ -24,7 +23,6 @@ const props = defineProps<{
   objectId: string;
   readonly: boolean;
   governanceFields?: string[][];
-  apiCode?: string;
 }>();
 const { draft, editTip } = useDraftView('object', () => props.objectId);
 const real = rolesApiOn();
@@ -128,7 +126,7 @@ async function toggleSens(p: ObjProp) {
   const to = !isSens(p);
   const ok = await useConfirmStore().ask({
     title: to ? '设为敏感属性' : '取消敏感属性',
-    target: `${name.value}.${p.name}（${p.api}）`,
+    target: `${name.value}.${p.name}`,
     tag: `草稿 ${draft.value.id}`,
     fields: [
       { label: '改动', value: to ? '不敏感 → 敏感' : '敏感 → 不敏感' },
@@ -145,15 +143,6 @@ async function toggleSens(p: ObjProp) {
   else sensEdits.value = { ...sensEdits.value, [p.api]: to };
   message.success(`已写入草稿 ${draft.value.id}`);
 }
-async function copyApiCode() {
-  if (!props.apiCode) return;
-  try {
-    await navigator.clipboard?.writeText(props.apiCode);
-    message.success('已复制调用标识');
-  } catch {
-    message.info(`调用标识：${props.apiCode}`);
-  }
-}
 const rowAccessKey = (r: RowAccess) => r.role.id;
 function matrixCell(p: ObjProp, key: string) {
   const role = rowAll.value.find((r) => r.role.id === key);
@@ -168,14 +157,13 @@ function matrixCell(p: ObjProp, key: string) {
       <div class="pm-subtabs" role="tablist" aria-label="权限与设置视图">
         <button type="button" role="tab" class="pm-subtab" :class="{ active: mode === 'row' }" :aria-selected="mode === 'row'" @click="mode = 'row'">行级权限</button>
         <button type="button" role="tab" class="pm-subtab" :class="{ active: mode === 'col' }" :aria-selected="mode === 'col'" @click="mode = 'col'">列级权限</button>
-        <button v-if="governanceFields?.length || apiCode" type="button" role="tab" class="pm-subtab" :class="{ active: mode === 'gov' }" :aria-selected="mode === 'gov'" @click="mode = 'gov'">治理与设置</button>
+        <button v-if="governanceFields?.length" type="button" role="tab" class="pm-subtab" :class="{ active: mode === 'gov' }" :aria-selected="mode === 'gov'" @click="mode = 'gov'">治理与设置</button>
       </div>
       <template v-if="mode === 'row'">
-        <InfoTip text="行级范围按角色在“角色与权限”里配置，保存即生效，不走本体变更单" />
         <span v-if="!loading && !loadError && !permObj" class="t-12 c-warning">{{ name }}还没纳入角色的对象权限</span>
       </template>
       <template v-else-if="mode === 'col'">
-        <InfoTip :text="real ? `敏感 ${sensCount} 个` : `敏感 ${sensCount} 个 · 敏感属性默认脱敏，橙色“明文”为按对象单独授权${readonly ? '。已发布版本只读，改敏感标记请先发起变更' : ''}`" />
+        <span v-if="sensCount" class="t-12 c-3">敏感 {{ sensCount }} 个</span>
         <span v-if="!readonly && Object.keys(sensEdits).length" class="t-12 c-3">本草稿改了 {{ Object.keys(sensEdits).length }} 处敏感标记</span>
       </template>
       <span class="pm-sp" />
@@ -218,7 +206,7 @@ function matrixCell(p: ObjProp, key: string) {
         <a-table :columns="colCols" :data-source="colItems" :pagination="false" size="small" row-key="api">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'prop'">
-              <span class="t-14 c-1" :title="`${record.name} · ${record.api}`">{{ record.name }}</span>
+              <span class="t-14 c-1" :title="record.name">{{ record.name }}</span>
               <a-tag v-if="sensEdits[record.api] != null" class="pm-tag">修改</a-tag>
             </template>
             <template v-else-if="column.key === 'sens'">
@@ -247,13 +235,6 @@ function matrixCell(p: ObjProp, key: string) {
         <div v-for="[label, value] in governanceFields ?? []" :key="label" class="pm-kv-row">
           <dt>{{ label }}</dt>
           <dd :title="value">{{ value }}</dd>
-        </div>
-        <div v-if="apiCode" class="pm-kv-row">
-          <dt>调用标识</dt>
-          <dd class="pm-code-cell">
-            <code class="num">{{ apiCode }}</code>
-            <button type="button" class="ui-text-btn" @click="copyApiCode">复制</button>
-          </dd>
         </div>
       </dl>
     </div>
@@ -298,7 +279,7 @@ function matrixCell(p: ObjProp, key: string) {
 .pm-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-op { padding: 0; }
 .pm-gov-wrap { padding: 18px 24px 32px; overflow: auto; }
-.pm-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; max-width: 920px; margin: 0; }
+.pm-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; margin: 0; }
 .pm-kv-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; column-gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--divider-subtle); }
 .pm-kv-row dt { margin: 0; color: var(--text-3); font-size: 13px; }
 .pm-kv-row dd { margin: 0; min-width: 0; color: var(--text-1); font-size: 13px; }

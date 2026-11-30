@@ -85,8 +85,7 @@ function remove(index: number) {
 .et-remove:hover { color: var(--error); }
 .et-empty { padding: 20px 6px !important; color: var(--text-3); text-align: center; }
 .et-foot { display: flex; align-items: center; gap: 16px; padding-top: 8px; }
-.et-add { padding: 0; border: 0; background: transparent; color: var(--brand); font: inherit; font-size: var(--font-secondary); cursor: pointer; }
-html[data-chrome="navy"] .et-add { color: #93C5FD; }
+.et-add { padding: 0; border: 0; background: transparent; color: var(--brand-text); font: inherit; font-size: var(--font-secondary); cursor: pointer; }
 .et-add:disabled { color: var(--text-3); cursor: not-allowed; }
 .et-add:focus-visible, .et-remove:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 2px; }
 </style>

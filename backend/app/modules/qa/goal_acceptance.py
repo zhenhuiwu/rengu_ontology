@@ -67,11 +67,26 @@ def success_summary(result, labels=None):
         elif kind == "collection":
             total, matched = evidence.get("total"), evidence.get("matched")
             lines.append(f"已核对{total}条记录，其中{matched}条符合要求，已达到本次要求。")
-        elif kind in ("metric", "object"):
+        elif kind == "trigger":
+            trig = evidence.get("trigger") or {}
+            tname = trig.get("name") or labels.get(path, "持续监测触发器")
+            if node.get("actual") is True:
+                lines.append(f"持续监测触发器「{tname}」已启用并生效。")
+            elif evidence.get("retired"):
+                lines.append(f"持续监测触发器「{tname}」已停用并归档。")
+            else:
+                lines.append(f"持续监测触发器「{tname}」状态已核验，符合要求。")
+        elif kind in ("metric", "object", "connector", "function"):
             name = labels.get(path, "本次检查")
+            actual_text = value(node.get("actual"))
             if kind == "metric":
                 name = name.split("（", 1)[0]
-            lines.append(f"{name}，实际为{value(node.get('actual'))}，已达到要求。")
+                lines.append(f"{name}，实际为{actual_text}，已达到要求。")
+            elif node.get("operator") == "eq" and " 等于 " in name:
+                subject = name.split(" 等于 ", 1)[0].strip()
+                lines.append(f"{subject}为「{actual_text}」，已达到要求。")
+            else:
+                lines.append(f"{name}，实际为{actual_text}，已达到要求。")
 
     visit(result, "root")
     unique = list(dict.fromkeys(lines))
@@ -85,6 +100,144 @@ def success_summary(result, labels=None):
         except (TypeError, ValueError):
             pass
     return text
+
+
+def _match_filter_condition(item_val, cond):
+    if isinstance(cond, dict) and "op" in cond:
+        op = cond["op"]
+        target = cond.get("value")
+        if op == "isNull":
+            return item_val is None
+        if op == "notNull":
+            return item_val is not None
+        if op in ("in", "notIn"):
+            if not isinstance(target, list):
+                return False
+            hit = False
+            for tv in target:
+                if type(item_val) in (int, float, Decimal) and type(tv) in (int, float, Decimal):
+                    if Decimal(str(item_val)) == Decimal(str(tv)):
+                        hit = True
+                        break
+                elif item_val == tv or (
+                    item_val is not None and tv is not None
+                    and type(item_val) is not bool and type(tv) is not bool
+                    and str(item_val) == str(tv)
+                ):
+                    hit = True
+                    break
+            return hit if op == "in" else not hit
+        numeric = type(item_val) in (int, float, Decimal) and not isinstance(item_val, bool)
+        try:
+            return compare(item_val, op, target, numeric=numeric)
+        except (TypeError, ValueError, InvalidOperation):
+            return False
+    if type(item_val) in (int, float, Decimal) and type(cond) in (int, float, Decimal):
+        return Decimal(str(item_val)) == Decimal(str(cond))
+    if item_val is None or cond is None or type(item_val) is bool or type(cond) is bool:
+        return type(item_val) is type(cond) and item_val == cond
+    return item_val == cond or str(item_val) == str(cond)
+
+
+def _walk_connector_path(root, path):
+    cur = root
+    for seg in path:
+        if isinstance(seg, str):
+            if not isinstance(cur, dict) or seg not in cur:
+                raise ValueError(f"外部连接器返回数据缺少字段 {seg}")
+            cur = cur[seg]
+        elif type(seg) is int:
+            if not isinstance(cur, list) or not 0 <= seg < len(cur):
+                raise ValueError(f"外部连接器返回列表下标 {seg} 超出范围")
+            cur = cur[seg]
+        elif isinstance(seg, dict) and set(seg) == {"filter"}:
+            if not isinstance(cur, list):
+                raise ValueError("外部连接器列表筛选器只能作用于列表字段")
+            flt = seg["filter"]
+            cur = [
+                item
+                for item in cur
+                if isinstance(item, dict)
+                and all(_match_filter_condition(item.get(k), cond) for k, cond in flt.items())
+            ]
+        elif isinstance(seg, dict) and set(seg) == {"where"}:
+            if not isinstance(cur, list):
+                raise ValueError("外部连接器路径匹配器只能作用于列表字段")
+            pred = seg["where"]
+
+            def _exact_match(item):
+                if not isinstance(item, dict):
+                    return False
+                for k, v in pred.items():
+                    if k not in item:
+                        return False
+                    iv = item[k]
+                    if type(iv) in (int, float, Decimal) and type(v) in (int, float, Decimal):
+                        if Decimal(str(iv)) != Decimal(str(v)):
+                            return False
+                    elif type(iv) is not type(v) or iv != v:
+                        return False
+                return True
+
+            def _coerced_match(item):
+                if not isinstance(item, dict):
+                    return False
+                for k, v in pred.items():
+                    if k not in item:
+                        return False
+                    iv = item[k]
+                    if iv is None or v is None or type(iv) is bool or type(v) is bool:
+                        if type(iv) is not type(v) or iv != v:
+                            return False
+                    elif str(iv) != str(v):
+                        return False
+                return True
+
+            matches = [item for item in cur if _exact_match(item)]
+            if not matches:
+                matches = [item for item in cur if _coerced_match(item)]
+            if len(matches) == 0:
+                raise ValueError("外部连接器返回数据中未匹配到目标记录")
+            if len(matches) > 1:
+                raise ValueError("外部连接器返回数据中匹配到多条记录，无法唯一核验")
+            cur = matches[0]
+        else:
+            raise ValueError("外部连接器验收路径段无效")
+    return cur
+
+
+def extract_connector_value(payload, path):
+    """Deterministically resolve a declarative extractPath from a connector payload."""
+    try:
+        return _walk_connector_path(payload, path)
+    except ValueError as primary_error:
+        if path and path[0] == "data":
+            try:
+                return _walk_connector_path({"data": payload}, path)
+            except ValueError:
+                pass
+        raise primary_error
+
+
+def format_extract_path(path):
+    parts = []
+    for seg in path or []:
+        if isinstance(seg, str):
+            parts.append(seg)
+        elif type(seg) is int:
+            parts.append(f"[{seg}]")
+        elif isinstance(seg, dict) and isinstance(seg.get("where"), dict):
+            cond = ",".join(f"{k}={v}" for k, v in seg["where"].items())
+            parts.append(f"[{cond}]")
+        elif isinstance(seg, dict) and isinstance(seg.get("filter"), dict):
+            items = []
+            for k, v in seg["filter"].items():
+                if isinstance(v, dict) and "op" in v:
+                    items.append(f"{k} {v['op']} {v.get('value')}")
+                else:
+                    items.append(f"{k}={v}")
+            parts.append(f"[筛选:{','.join(items)}]")
+    return ".".join(parts).replace(".[", "[")
 
 
 def fresh(evidence, spec, now):
@@ -266,6 +419,72 @@ async def evaluate(specification, state, read, now, *, clock=None):
                     else matched == total
                 )
                 numeric = node.measure != "all"
+            elif node.kind == "connector":
+                raw_evidence = await read(
+                    "connector",
+                    {
+                        "sysCode": node.sys_code,
+                        "opCode": node.op_code,
+                        "inputs": node.inputs,
+                        "extractPath": node.extract_path,
+                    },
+                )
+                if not raw_evidence.get("ok") or raw_evidence.get("degraded"):
+                    raise ValueError(raw_evidence.get("error") or "外部连接器实时查询失败或已降级")
+                extracted = extract_connector_value(raw_evidence.get("data"), node.extract_path)
+                c_measure = getattr(node, "connector_measure", "value") or "value"
+                evidence = {
+                    k: v
+                    for k, v in raw_evidence.items()
+                    if k != "data"
+                }
+                evidence["extractPath"] = node.extract_path
+                if c_measure in ("count", "exists"):
+                    if not isinstance(extracted, list):
+                        raise ValueError("外部连接器 count/exists 验收路径必须定位到列表字段")
+                    matched_count = len(extracted)
+                    actual = matched_count if c_measure == "count" else matched_count > 0
+                    numeric = c_measure == "count"
+                    evidence["connectorMeasure"] = c_measure
+                    evidence["matchedCount"] = matched_count
+                    evidence["matchedPreview"] = extracted[:5]
+                else:
+                    actual = extracted
+                    if isinstance(actual, (dict, list)) and node.op not in ("isNull", "notNull"):
+                        raise ValueError("外部连接器验收路径必须定位到具体标量字段")
+                    numeric = type(actual) in (int, float, Decimal)
+                    evidence["extractedValue"] = actual
+            elif node.kind == "function":
+                raw_evidence = await read(
+                    "function",
+                    {
+                        "functionId": node.function_id,
+                        "functionVersion": node.function_version,
+                        "inputs": node.inputs,
+                        "extractPath": node.extract_path,
+                    },
+                )
+                if not raw_evidence.get("ok"):
+                    raise ValueError(raw_evidence.get("error") or "纯计算函数实时核验执行失败")
+                output = raw_evidence.get("output")
+                extracted = extract_connector_value(output, node.extract_path) if node.extract_path else output
+                if isinstance(extracted, (dict, list)) and node.op not in ("isNull", "notNull"):
+                    raise ValueError("函数验收结果须为具体标量值（若函数返回对象请通过 extractPath 指定字段）")
+                actual = extracted
+                numeric = type(actual) in (int, float, Decimal)
+                evidence = {k: v for k, v in raw_evidence.items() if k != "output"}
+                evidence["extractPath"] = node.extract_path
+                evidence["extractedValue"] = actual
+            elif node.kind == "trigger":
+                evidence = await read(
+                    "trigger",
+                    {
+                        "triggerCode": node.trigger_code,
+                        "triggerName": node.trigger_name,
+                    },
+                )
+                actual = bool(evidence.get("enabled"))
+                numeric = False
             else:
                 evidence = await read("office_ticket", node.model_dump(mode="json", by_alias=True))
                 actual, numeric = evidence["satisfied"], False
@@ -273,8 +492,11 @@ async def evaluate(specification, state, read, now, *, clock=None):
                 raise ValueError("证据不完整、过期或来源实时新鲜度无法确认")
             expected = (
                 True
-                if node.kind == "office_ticket" or (node.kind == "condition" and node.expected is None)
+                if node.kind == "office_ticket"
+                or (node.kind == "condition" and node.expected is None)
+                or (node.kind == "trigger" and node.expected is None)
                 or (node.kind == "collection" and node.measure == "all")
+                or (node.kind == "connector" and getattr(node, "connector_measure", "value") == "exists" and node.expected is None)
                 else node.expected
             )
             satisfied = compare(actual, node.op, expected, numeric=numeric)
@@ -299,6 +521,8 @@ async def evaluate(specification, state, read, now, *, clock=None):
             if error.status_code in (401, 403) or error.code in (
                 "QA_TASK_BUDGET_EXHAUSTED",
                 "QA_TASK_LEASE_LOST",
+                "QA_GOAL_RATE_LIMITED",
+                "QA_GOAL_WINDOW_TOO_LARGE",
             ):
                 raise
             return {"kind": node.kind, "status": "unverifiable", "reason": error.message, "code": error.code}

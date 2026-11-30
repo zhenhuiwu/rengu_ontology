@@ -28,7 +28,10 @@ export interface ReadTask {
   question: { id: string; field: 'relationId' | 'text'; text: string; options?: (string | { id: string; label: string })[] } | null;
   steps: { id: string; name: string; operation?: string; params?: Record<string, unknown>; goalRevision?: number; state: string; attempts: number; result: ReadTaskResult | null; errorCode: string | null; errorMessage: string | null }[];
   conclusion: ReadTaskResult | null;
-  budget: { limit: number; used: number; remaining: number; expiresAt: string | null; durationMinutes?: number; modelLimit?: number; modelUsed?: number; modelRemaining?: number; toolLimit?: number; toolUsed?: number; toolRemaining?: number };
+  budget: { limit: number; used: number; remaining: number; expiresAt: string | null; windowSeconds?: number;
+    totalReads?: number; modelTotal?: number; toolTotal?: number; throttleKind?: 'read' | 'model' | 'tool' | null;
+    nextAvailableAt?: string | null; durationMinutes?: number;
+    modelLimit?: number; modelUsed?: number; modelRemaining?: number; toolLimit?: number; toolUsed?: number; toolRemaining?: number };
   pendingAction?: TaskActionProposal | null;
   suggestedAction?: TaskActionProposal | null;
   actionRun?: { runId: string; status: string; receipt?: TaskActionReceipt | null } | null;

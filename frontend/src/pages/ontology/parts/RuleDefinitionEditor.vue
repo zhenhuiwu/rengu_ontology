@@ -10,6 +10,7 @@ import type { RuleCond, RuleDef, RuleTrigger } from '@/mock/rules';
 import { getFunction } from '@/api/functions';
 import { definitionContext } from '@/api/definitionForms';
 import WorkflowRuleBindingEditor from './WorkflowRuleBindingEditor.vue';
+import RuleGoalBindingEditor from './RuleGoalBindingEditor.vue';
 import ConditionReferencePicker from './ConditionReferencePicker.vue';
 import ObjectCollectionSelect from '@/components/ObjectCollectionSelect.vue';
 
@@ -19,6 +20,7 @@ const error = ref('');
 const conditionPage = ref(1);
 const conditionViewport = shallowRef<HTMLElement | null>(null);
 const { size: conditionSize } = useAdaptivePageSize({ container: conditionViewport, rowHeight: 48, rowSelector: '.ant-table-row', min: 1, initialSize: 1 });
+watch(conditionSize, () => { conditionPage.value = 1; });
 const dialog = reactive({
   open: false, index: -1, source: 'object', field: '', metric: '', version: undefined as number | undefined,
   conditionName: '', functionId: '', functionVersion: '', functionArgs: [] as string[], functionPath: '', relationId: '', relationField: '',
@@ -106,6 +108,41 @@ const periods: Record<string, string> = { day: '日', week: '周' };
 const transforms: Record<string, string> = { value: '当前值', prev: '上期值', wow: '周环比' };
 const formatMetricBinding = (record: RuleCond) =>
   `${record.period ? (periods[record.period] ?? '原表达式时间桶') : '原表达式时间桶'} · ${record.transform ? (transforms[record.transform] ?? '原表达式取值') : '原表达式取值'}`;
+function parseConditionRef(raw?: string): { id: string; version: number } | null {
+  if (!raw) return null;
+  try {
+    const data = JSON.parse(raw);
+    if (data?.v === 2 && typeof data.condition?.id === 'string' && Number.isInteger(data.condition?.version)) {
+      return { id: data.condition.id, version: data.condition.version };
+    }
+  } catch { /* Non-JSON expression */ }
+  return null;
+}
+function formatConditionBinding(record: RuleCond): string {
+  const ref = parseConditionRef(record.expression);
+  if (ref) return `已发布业务条件 · ${ref.id} v${ref.version}`;
+  return record.expression ?? '按原始表达式';
+}
+const readableExpr = computed(() => {
+  const raw = props.rule.expr || '';
+  if (!raw) return '';
+  const direct = parseConditionRef(raw.trim());
+  if (direct) {
+    const matched = props.rule.conds.find((c) => {
+      const r = parseConditionRef(c.expression);
+      return r && r.id === direct.id && r.version === direct.version;
+    });
+    const label = matched?.field ? `${matched.field}（${direct.id} v${direct.version}）` : `${direct.id} v${direct.version}`;
+    return `业务条件[${label}]`;
+  }
+  return raw.replace(/\{\s*"v"\s*:\s*2\s*,\s*"condition"\s*:\s*\{\s*"id"\s*:\s*"([^"]+)"\s*,\s*"version"\s*:\s*(\d+)\s*\}\s*\}/g, (_m, id: string, ver: string) => {
+    const matched = props.rule.conds.find((c) => {
+      const r = parseConditionRef(c.expression);
+      return r && r.id === id && String(r.version) === ver;
+    });
+    return matched?.field ? `业务条件[${matched.field} · ${id} v${ver}]` : `业务条件[${id} v${ver}]`;
+  });
+});
 
 function openCondition(index = -1) {
   if (!props.editable) return;
@@ -179,6 +216,34 @@ function applyExpression() {
   emit('update', { expr: exprInput.value.trim() }); exprEditing.value = false; error.value = '';
 }
 const triggerEnabled = computed(() => (props.rule.trigger.kind === '事件' ? props.rule.trigger.enabled !== false : props.rule.trigger.enabled === true));
+const dedupeSummary = computed(() => [props.rule.dedupe, props.rule.cooldown].filter(Boolean).join(' · ') || '默认');
+const triggerAdvSummary = computed(() => {
+  const parts: string[] = [];
+  if (props.rule.trigger.collection?.id) parts.push('已限集合');
+  if (props.rule.trigger.kind === '定时' && props.rule.trigger.catchupMinutes) parts.push(`补偿 ${props.rule.trigger.catchupMinutes}m`);
+  if (props.rule.trigger.kind === '事件' && props.rule.trigger.filter && props.rule.trigger.filter !== '全部') parts.push('已配置过滤');
+  return parts.join(' · ') || '默认';
+});
+const workflowSummary = computed(() => {
+  const parts: string[] = [];
+  if (props.rule.trigger.automation?.enabled) parts.push('自动化流程');
+  if (props.rule.trigger.aiGoal?.enabled) parts.push('持续分析目标');
+  return parts.length ? `已启用：${parts.join('、')}` : '未配置';
+});
+const workflowOpenDefault = computed(() => Boolean(props.rule.trigger.automation?.enabled || props.rule.trigger.aiGoal?.enabled));
+const dedupeOpen = ref(false);
+const exprOpen = ref(false);
+const triggerAdvOpen = ref(false);
+const workflowOpen = ref(workflowOpenDefault.value);
+watch(() => props.rule.id, () => {
+  dedupeOpen.value = false;
+  exprOpen.value = false;
+  triggerAdvOpen.value = false;
+  workflowOpen.value = workflowOpenDefault.value;
+});
+watch(workflowOpenDefault, (v) => {
+  if (v) workflowOpen.value = true;
+});
 
 /* 模板事件处理（保持模板内纯 JS） */
 const onDescInput = (v: unknown) => emit('update', { desc: String(v ?? '') });
@@ -223,17 +288,22 @@ const onFunctionPathChange = (v: unknown) => setFunctionPath(String(v ?? ''));
           <a-select :value="rule.trigger.notification?.recipientUserId" :options="recipientOptions" show-search option-filter-prop="label"
             :placeholder="`未指定时按负责人 ${rule.owner} 唯一匹配`" @change="onRecipientChange" />
         </a-form-item>
-        <a-form-item>
-          <template #label>去重键 <InfoTip text="去重按保存的规则定义隔离；循环业务需将轮次字段纳入去重键并为每次入站事件使用独立 eventId。" /></template>
-          <a-input :value="rule.dedupe" :maxlength="200" placeholder="如：规则 + 订单" @update:value="onDedupeInput" />
-        </a-form-item>
-        <a-form-item label="冷却时间">
-          <a-input :value="rule.cooldown" :maxlength="64" placeholder="如：24 小时 或 不重复" @update:value="onCooldownInput" />
-        </a-form-item>
-        <a-form-item label="规则说明" class="rule-wide">
-          <a-textarea :value="rule.desc" :rows="2" :maxlength="8192" @update:value="onDescInput" />
-        </a-form-item>
       </a-form>
+      <Disclosure v-model:open="dedupeOpen" title="去重、冷却与规则说明" keep-mounted>
+        <template #extra>{{ dedupeSummary }}</template>
+        <a-form layout="vertical" class="rule-basics">
+          <a-form-item>
+            <template #label>去重键 <InfoTip text="去重按保存的规则定义隔离；循环业务需将轮次字段纳入去重键并为每次入站事件使用独立 eventId。" /></template>
+            <a-input :value="rule.dedupe" :maxlength="200" placeholder="如：规则 + 订单" @update:value="onDedupeInput" />
+          </a-form-item>
+          <a-form-item label="冷却时间">
+            <a-input :value="rule.cooldown" :maxlength="64" placeholder="如：24 小时 或 不重复" @update:value="onCooldownInput" />
+          </a-form-item>
+          <a-form-item label="规则说明" class="rule-wide">
+            <a-textarea :value="rule.desc" :rows="2" :maxlength="8192" @update:value="onDescInput" />
+          </a-form-item>
+        </a-form>
+      </Disclosure>
     </section>
 
     <section class="rule-section">
@@ -250,7 +320,7 @@ const onFunctionPathChange = (v: unknown) => setFunctionPath(String(v ?? ''));
             <template v-if="column.key === 'field'"><span class="rule-editor-ellipsis" :title="record.field">{{ record.field }}</span></template>
             <template v-else-if="column.key === 'binding'">
               <span v-if="record.metric" class="t-12">{{ formatMetricBinding(record) }}</span>
-              <span v-else class="t-12 num rule-editor-ellipsis" :title="record.expression">{{ record.expression ?? '按原始表达式' }}</span>
+              <span v-else class="t-12 num rule-editor-ellipsis" :title="formatConditionBinding(record)">{{ formatConditionBinding(record) }}</span>
             </template>
             <template v-else-if="column.key === 'edit'">
               <a-space>
@@ -261,14 +331,14 @@ const onFunctionPathChange = (v: unknown) => setFunctionPath(String(v ?? ''));
           </template>
         </a-table>
       </div>
-      <AppPagination v-model:page="conditionPage" :size="conditionSize" :total="conditionRows.length" unit="条" :empty="false" />
+      <AppPagination v-model:page="conditionPage" v-model:size="conditionSize" :total="conditionRows.length" unit="条" :empty="false" />
     </section>
 
     <a-alert v-if="error && !dialog.open" type="error" :message="error" show-icon />
 
-    <Disclosure :title="conditionChanged ? '原始表达式（保存后更新）' : '原始表达式'">
+    <Disclosure v-model:open="exprOpen" :title="conditionChanged ? '原始表达式（保存后更新）' : '原始表达式'">
       <template v-if="editable && !exprEditing" #extra>
-        <button type="button" class="ui-text-btn" @click.stop="exprInput = rule.expr; exprEditing = true">编辑表达式</button>
+        <button type="button" class="ui-text-btn" @click.stop="exprInput = rule.expr; exprEditing = true; exprOpen = true">编辑表达式</button>
       </template>
       <template v-if="exprEditing">
         <p class="rule-note">函数调用须与保存的合同一致；一跳关系可用 related("关系编号", "目标属性API")，历史事件缺少对象快照时不可读取关联对象。</p>
@@ -278,31 +348,42 @@ const onFunctionPathChange = (v: unknown) => setFunctionPath(String(v ?? ''));
           <a-button type="primary" @click="applyExpression">采用表达式</a-button>
         </div>
       </template>
-      <pre v-else class="rule-expression num" :title="rule.expr">{{ rule.expr || '尚未生成表达式' }}</pre>
+      <pre v-else class="rule-expression num" :title="rule.expr">{{ readableExpr || '尚未生成表达式' }}</pre>
     </Disclosure>
   </div>
 
   <div v-else class="rule-editor">
     <a-form layout="vertical" class="trigger-form">
-      <a-form-item label="目标集合"><ObjectCollectionSelect :model-value="rule.trigger.collection" :object-type="rule.objKind" :disabled="!editable" @update:model-value="updateTrigger({ collection: $event })" /></a-form-item>
       <a-form-item label="触发方式"><a-segmented :value="rule.trigger.kind" :disabled="!editable" :options="['定时', '事件']" @change="onTriggerKindChange" /></a-form-item>
       <a-form-item label="保存后启用"><a-switch :checked="triggerEnabled" :disabled="!editable" @change="onTriggerEnabledChange" /></a-form-item>
-      <template v-if="rule.trigger.kind === '定时'">
-        <a-form-item label="计划表达式" required><a-input :value="rule.trigger.cron" :disabled="!editable" placeholder="五段计划，如：0 8 * * *" :maxlength="100" @update:value="onCronInput" /></a-form-item>
-        <a-form-item label="时区" required><a-select :value="rule.trigger.timezone ?? 'Asia/Shanghai'" :disabled="!editable" :options="[{ value: 'Asia/Shanghai', label: 'Asia/Shanghai（UTC+8）' }, { value: 'UTC', label: 'UTC' }]" @change="onTimezoneChange" /></a-form-item>
-        <a-form-item label="重启后补偿（分钟）"><a-input-number :value="rule.trigger.catchupMinutes ?? 0" :disabled="!editable" :min="0" :max="1440" :precision="0" class="trigger-number" @update:value="onCatchupInput" /></a-form-item>
-      </template>
-      <template v-else>
-        <a-form-item label="订阅事件" required><a-select :value="rule.trigger.eventId" :disabled="!editable" :options="eventSelectOptions" show-search option-filter-prop="label" placeholder="选择与对象绑定的已发布事件" @change="onEventIdChange" /></a-form-item>
-        <a-form-item label="事件过滤"><a-input :value="rule.trigger.filter ?? '全部'" :disabled="!editable" :maxlength="1000" placeholder="全部，或明确载荷字段过滤条件" @update:value="onFilterInput" /></a-form-item>
-      </template>
+      <a-form-item v-if="rule.trigger.kind === '定时'" label="计划表达式" required><a-input :value="rule.trigger.cron" :disabled="!editable" placeholder="五段计划，如：0 8 * * *" :maxlength="100" @update:value="onCronInput" /></a-form-item>
+      <a-form-item v-else label="订阅事件" required><a-select :value="rule.trigger.eventId" :disabled="!editable" :options="eventSelectOptions" show-search option-filter-prop="label" placeholder="选择与对象绑定的已发布事件" @change="onEventIdChange" /></a-form-item>
       <a-form-item label="计划说明"><a-input :value="rule.trigger.text" :disabled="!editable" :maxlength="200" placeholder="填写便于阅读的触发说明" @update:value="onTriggerTextInput" /></a-form-item>
-      <a-form-item label="运行身份"><span class="num">{{ rule.trigger.runAsUserId ?? (editable ? meta.runAsUserId : '尚未绑定') }}</span></a-form-item>
     </a-form>
-    <WorkflowRuleBindingEditor v-if="rule.output === '告警'" :model-value="rule.trigger.automation" :editable="editable" :trigger-kind="rule.trigger.kind" :event-fields="event?.fields ?? []" @update:model-value="updateTrigger({ automation: $event })" />
+
+    <Disclosure v-model:open="triggerAdvOpen" title="高级触发设置" keep-mounted>
+      <template #extra>{{ triggerAdvSummary }}</template>
+      <a-form layout="vertical" class="trigger-form">
+        <a-form-item label="目标集合"><ObjectCollectionSelect :model-value="rule.trigger.collection" :object-type="rule.objKind" :disabled="!editable" @update:model-value="updateTrigger({ collection: $event })" /></a-form-item>
+        <template v-if="rule.trigger.kind === '定时'">
+          <a-form-item label="时区" required><a-select :value="rule.trigger.timezone ?? 'Asia/Shanghai'" :disabled="!editable" :options="[{ value: 'Asia/Shanghai', label: 'Asia/Shanghai（UTC+8）' }, { value: 'UTC', label: 'UTC' }]" @change="onTimezoneChange" /></a-form-item>
+          <a-form-item label="重启后补偿（分钟）"><a-input-number :value="rule.trigger.catchupMinutes ?? 0" :disabled="!editable" :min="0" :max="1440" :precision="0" class="trigger-number" @update:value="onCatchupInput" /></a-form-item>
+        </template>
+        <a-form-item v-else label="事件过滤"><a-input :value="rule.trigger.filter ?? '全部'" :disabled="!editable" :maxlength="1000" placeholder="全部，或明确载荷字段过滤条件" @update:value="onFilterInput" /></a-form-item>
+        <a-form-item label="运行身份"><span class="num">{{ rule.trigger.runAsUserId ?? (editable ? meta.runAsUserId : '尚未绑定') }}</span></a-form-item>
+      </a-form>
+    </Disclosure>
+
+    <Disclosure v-if="rule.output === '告警'" v-model:open="workflowOpen" title="流程与持续目标联动" keep-mounted>
+      <template #extra>{{ workflowSummary }}</template>
+      <div class="rule-binding-stack">
+        <WorkflowRuleBindingEditor :model-value="rule.trigger.automation" :editable="editable" :trigger-kind="rule.trigger.kind" :event-fields="event?.fields ?? []" @update:model-value="updateTrigger({ automation: $event })" />
+        <RuleGoalBindingEditor :model-value="rule.trigger.aiGoal" :editable="editable" :trigger-kind="rule.trigger.kind" :event-fields="event?.fields ?? []" :has-conflict="Boolean(rule.autoStage?.enabled || rule.trigger.automation?.enabled)" @update:model-value="updateTrigger({ aiGoal: $event })" />
+      </div>
+    </Disclosure>
   </div>
 
-  <a-modal v-model:open="dialog.open" :title="dialog.index < 0 ? '添加条件' : '编辑条件'" ok-text="采用条件" cancel-text="取消" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :closable="!functionLoading" :mask-closable="false" :keyboard="!functionLoading" :ok-button-props="{ disabled: functionLoading }" @ok="saveCondition">
+  <a-modal v-model:open="dialog.open" centered :title="dialog.index < 0 ? '添加条件' : '编辑条件'" ok-text="采用条件" cancel-text="取消" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :closable="!functionLoading" :mask-closable="false" :keyboard="!functionLoading" :ok-button-props="{ disabled: functionLoading }" @ok="saveCondition">
     <a-alert v-if="error" type="error" :message="error" show-icon class="condition-error" />
     <a-form layout="vertical">
       <a-form-item>
@@ -351,7 +432,7 @@ const onFunctionPathChange = (v: unknown) => setFunctionPath(String(v ?? ''));
 
 <style scoped>
 .rule-editor { display: flex; flex-direction: column; gap: 16px; flex: 1; min-width: 0; min-height: 0; }
-.rule-section { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
+.rule-section { display: flex; flex-direction: column; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
 .rule-section:last-of-type { border-bottom: 0; padding-bottom: 0; }
 .rule-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }
 .rule-basics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; }
@@ -369,6 +450,7 @@ const onFunctionPathChange = (v: unknown) => setFunctionPath(String(v ?? ''));
 .rule-note { margin: 0 0 8px; color: var(--text-3); font-size: var(--font-secondary); }
 .trigger-form { max-width: 720px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 .trigger-number { width: 100%; }
+.rule-binding-stack { display: flex; flex-direction: column; gap: 16px; }
 .condition-error { margin-bottom: 16px; }
 .condition-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 1000px) { .rule-basics, .trigger-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

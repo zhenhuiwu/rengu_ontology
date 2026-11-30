@@ -34,7 +34,7 @@ assert.equal(declarations(lists, '.side-list').width, 'var(--list-width)');
 const interfaceSource = read('pages/ontology/ObjectInterfaces.vue');
 assert.match(interfaceSource, /<CatalogPage/);
 assert.match(interfaceSource, /<DetailPage/);
-assert.match(interfaceSource, /<SubPage/);
+assert.match(interfaceSource, /<FormModal/);
 const panel = declarations(tokens, '.panel');
 const sidebar = declarations(lists, '.side-list');
 assert.equal(panel.display, 'flex');
@@ -103,7 +103,7 @@ assert.doesNotMatch(read('pages/ontology/GlossaryBody.vue'), /mark\('definition'
 const actionTypes = read('pages/ontology/ActionTypes.vue');
 assert.match(actionTypes, /<CatalogPage/);
 assert.match(actionTypes, /<DetailPage/);
-assert.match(actionTypes, /<SubPage/);
+assert.match(actionTypes, /<FormModal/);
 assert.match(actionTypes, /key:\s*'used',\s*label:\s*'引用'/);
 assert.match(actionTypes, /sub === 'runs'/);
 for (const viewport of ['paramsViewport', 'condViewport', 'usedViewport', 'editViewport', 'effectViewport', 'runsViewport']) {

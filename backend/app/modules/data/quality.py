@@ -420,8 +420,7 @@ async def list_checks(session, owner, page: PageParams, type_key=None, kind=None
 async def evaluate(session: AsyncSession, user: CurrentUser, code: str, kind: str, limit: float, field: str | None = None, format_rule: str | None = None):
     if field:
         from app.common.sql_guard import run_guarded
-        from app.db.session import get_qa_readonly_engine
-        from app.modules.qa.readonly import scope_readonly_conn
+        from app.modules.qa.readonly import local_read
         binding = await quality_binding(session, code, field, kind)
         preparer = session.bind.dialect.identifier_preparer
         table, column = preparer.quote(binding.table.name), preparer.quote(field)
@@ -435,8 +434,7 @@ async def evaluate(session: AsyncSession, user: CurrentUser, code: str, kind: st
         now = clock.now()
         cutoff = (now - timedelta(hours=limit)).isoformat()
         aggregate = f"count({column})" if kind == "空值率" else f"count({column}), count(distinct {column})" if kind == "唯一性" else f"max({column})" if kind == "新鲜度" else f"count(*) FILTER (WHERE {column} < CAST('{cutoff}' AS TIMESTAMPTZ)), count(*) - count({column})" if kind == "记录时效" else f"count(*) FILTER (WHERE {column} IS NOT NULL AND ({formats[format_rule]}))"
-        async with get_qa_readonly_engine().connect() as conn, conn.begin():
-            await scope_readonly_conn(conn, require_ontology_id(session))
+        async with local_read(session) as conn:
             row = (await run_guarded(conn, f"SELECT count(*) AS total, {aggregate} AS bad FROM {table}", user, session=session)).one()
         total, bad = row[:2]
         # 原生来源只需支持基础聚合，同一次读取的计数在本地组合。

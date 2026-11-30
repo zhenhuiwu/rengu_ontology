@@ -24,8 +24,10 @@ import { MY_PAGES, OTHER_PAGES, OWNER_DEPT, PAGE_TEMPLATES, PAGES_CUTOFF, PAGE_S
 import PageDrawer from './pages/PageDrawer.vue';
 import TemplateDrawer from './pages/TemplateDrawer.vue';
 import UseTemplatePop from './pages/UseTemplatePop.vue';
+import WorkshopWorkspace from './pages/WorkshopWorkspace.vue';
+import WorkshopEditor from './pages/WorkshopEditor.vue';
 import * as pagesApi from '@/api/qaPages';
-import { currentApiContext, type PageResult } from '@/api/http';
+import { currentApiContext, isApiError, type PageResult } from '@/api/http';
 import { getSessionOptions } from '@/api/qa';
 import { qaFallBackIfDown, qaWriteReal, qaWriteFail } from './qaFallback';
 import { errText } from './useQaSession';
@@ -87,14 +89,42 @@ async function loadList() {
 }
 watch([qaWriteReal, kw, srcF, shareF, statusF, pq.page, pq.size, pageContextKey], loadList, { immediate: true });
 let cseq = 0;
+const workshopId = computed(() => q('workshop'));
+const detailId = computed(() => workshopId.value || q('page_id'));
+const workshopForm = ref(false), workshopBase = ref<pagesApi.PageAccess>();
+const detailError = ref('');
+let contextOfDetail = '';
 async function loadCur() {
   const my = ++cseq;
-  live.cur = null;
-  const id = q('page_id');
+  const id = detailId.value, key = pageContextKey();
+  if (live.cur?.id !== id || contextOfDetail !== key) live.cur = null;
+  contextOfDetail = key; detailError.value = '';
   if (!qaWriteReal.value || !id) { live.cur = null; return; }
-  try { const r = await pagesApi.getPage(id); if (my === cseq) live.cur = r; } catch (e) { if (my === cseq) { live.cur = null; if (!qaFallBackIfDown(e)) message.error(`页面加载失败：${errText(e)}`); } }
+  try {
+    const r = await pagesApi.getPage(id);
+    if (my !== cseq) return;
+    live.cur = r;
+    if (pagesApi.access(r).pageType === 'workshop' && !workshopId.value && (!q('ptab') || q('ptab') === 'preview')) {
+      await setQuery({workshop:r.id,page_id:undefined,ptab:undefined});
+    } else if (workshopId.value && pagesApi.access(r).pageType !== 'workshop') {
+      await setQuery({workshop:undefined,page_id:r.id});
+    }
+  } catch (e) {
+    if (my === cseq) {
+      live.cur = null;
+      if (isApiError(e) && e.status === 404) {
+        detailError.value = '';
+        message.info('该页面已被删除或不存在，已返回页面列表');
+        await setQuery({ page_id: undefined, workshop: undefined, ptab: undefined });
+        return;
+      }
+      detailError.value = errText(e);
+      if (!qaFallBackIfDown(e)) message.error(`页面加载失败：${detailError.value}`);
+    }
+  }
 }
-watch([qaWriteReal, () => q('page_id'), pageContextKey], loadCur, { immediate: true });
+watch([qaWriteReal, detailId, pageContextKey], loadCur, { immediate: true });
+watch(pageContextKey,()=>{workshopForm.value=false;workshopBase.value=undefined;},{flush:'sync'});
 /** 写操作（开关 qa 为真时，不看后台是否判定未启动）：成功返回结果；失败（含后台未启动）只提示并返回 undefined。
  *  写操作不回退：不改演示数据、不假装成功、不走 qaFallBackIfDown（不把整页切到演示数据） */
 async function call<T>(fn: () => Promise<T>, what: string): Promise<T | undefined> {
@@ -109,24 +139,39 @@ function patchLive(id: string, patch: Partial<QaPageFull>) {
 }
 const mockOf = (p: QaPageFull) => pages.find((x) => x.id === p.id);
 const cols = fitColumns([
-  { title: '页面名称', key: 'name', width: 240, ellipsis: true },
-  { title: '卡片', key: 'cards', width: 64, align: 'right' },
-  { title: '范围', dataIndex: 'scope', key: 'scope', width: 96 },
-  { title: '来源', key: 'source', width: 220, ellipsis: true },
-  { title: '刷新计划', key: 'refresh', width: 130 },
-  { title: '订阅', key: 'sub', width: 110 },
-  { title: '共享', key: 'share', width: 100 },
-  { title: '数据截至', key: 'asof', width: 130 },
-  { title: '状态', key: 'status', width: 100 },
-  { title: '操作', key: 'op', width: 210 },
+  { title: '页面名称', key: 'name', width: 200, ellipsis: true },
+  { title: '卡片 / 组件', key: 'cards', width: 92, align: 'right' },
+  { title: '范围', dataIndex: 'scope', key: 'scope', width: 92 },
+  { title: '来源', key: 'source', width: 170, ellipsis: true },
+  { title: '刷新计划', key: 'refresh', width: 120 },
+  { title: '订阅', key: 'sub', width: 100 },
+  { title: '共享', key: 'share', width: 88 },
+  { title: '数据截至', key: 'asof', width: 112 },
+  { title: '状态', key: 'status', width: 84 },
+  { title: '操作', key: 'op', width: 224, fixed: 'right' as const },
 ]);
 const shareText = (p: QaPageFull) => (p.share.mode === '仅自己' ? '仅自己' : p.share.mode === '所在部门' ? '所在部门' : `${p.share.members.length} 位成员`);
 const stCls = (s: string) => (s === '刷新失败' ? 'tl-failed' : 'c-2');
+function pageItemCount(page: QaPageFull) {
+  const { pageType, workshopComponentCount } = pagesApi.access(page);
+  return pageType === 'workshop' ? workshopComponentCount ?? '—' : page.cards.length;
+}
+function pageCutoff(page: QaPageFull) {
+  if (pagesApi.access(page).workshopReadsOnOpen) return currentApiContext().ver ? '按版本查询' : '打开时查询';
+  return page.dataAsOf?.slice(5) ?? '—';
+}
 
 /* 抽屉 */
 const current = computed(() => (qaWriteReal.value ? live.cur ?? undefined : pages.find((p) => p.id === q('page_id'))));
-const openPage = (p: QaPageFull, ptab?: string) => setQuery({ page_id: p.id, ptab: ptab && ptab !== 'preview' ? ptab : undefined, tpl: undefined });
+function openWorkshop(id:string){return setQuery({workshop:id,page_id:undefined,ptab:undefined,tab:undefined,tpl:undefined});}
+const openPage = (p: QaPageFull, ptab?: string) => pagesApi.access(p).pageType === 'workshop' && !ptab ? openWorkshop(p.id)
+  : setQuery({ page_id: p.id, ptab: ptab && ptab !== 'preview' ? ptab : undefined, tpl: undefined });
 const closePage = () => setQuery({ page_id: undefined, ptab: undefined });
+function openWorkshopEditor(page?:QaPageFull) { if(!qaWriteReal.value || readonly.value)return;workshopBase.value=page?pagesApi.access(page):undefined;workshopForm.value=true; }
+async function workshopSaved(page:pagesApi.PageAccess) {
+  workshopForm.value=false; workshopBase.value=undefined; live.cur=page;
+  await openWorkshop(page.id); void loadList();
+}
 const ptab = computed({ get: () => q('ptab') || 'preview', set: (v: string) => setQuery({ ptab: v === 'preview' ? undefined : v }) });
 
 /* 动作 */
@@ -182,7 +227,7 @@ async function rename(p0: QaPageFull, name: string) {
     try {
       const r = await call(() => pagesApi.renamePage(p0.id, name), '重命名');
       if (r === undefined) return;
-      const old = p0.name; patchLive(p0.id, { name: r.name, updatedAt: r.updatedAt }); renameTarget.value = undefined; message.success(`已将「${old}」重命名为「${r.name}」`);
+      const old = p0.name; patchLive(p0.id, r); renameTarget.value = undefined; message.success(`已将「${old}」重命名为「${r.name}」`);
     } finally { renameBusy.value = false; }
     return;
   }
@@ -192,17 +237,22 @@ async function rename(p0: QaPageFull, name: string) {
 }
 async function remove(p: QaPageFull) {
   const shared = p.share.mode !== '仅自己';
+  const workshop = pagesApi.access(p).pageType === 'workshop';
   const ok = await confirm.ask({
     title: '删除页面', target: `${p.name}（${p.id}）`, danger: true, okText: '删除', tag: '不可恢复',
-    fields: [{ label: '卡片', value: `${p.cards.length} 张` }, { label: '共享', value: shareText(p) }, { label: '订阅', value: p.sub.on ? `${p.sub.channel} · ${p.sub.receivers.length} 人` : '未开启' }],
-    impact: `${shared ? '被共享人将无法再打开此页面，' : ''}${p.sub.on ? '订阅推送随之停止，' : ''}定时刷新停止。问数会话里的原始回答不受影响。`,
+    fields: [
+      { label: workshop ? '组件' : '卡片', value: workshop ? String(pageItemCount(p)) : `${p.cards.length} 张` },
+      { label: '共享', value: shareText(p) },
+      { label: '订阅', value: p.sub?.on ? `${p.sub.channel} · ${p.sub.receivers.length} 人` : '未开启' },
+    ],
+    impact: `${shared ? '被共享人将无法再打开此页面，' : ''}${p.sub?.on ? '订阅推送随之停止，' : ''}定时刷新停止。问数会话里的原始回答不受影响。`,
     irreversible: true,
   });
   if (!ok) return;
   if (qaWriteReal.value) {
     const r = await call(() => pagesApi.deletePage(p.id).then(() => true), '删除');
     if (r === undefined) return;
-    if (q('page_id') === p.id) closePage(); message.success(`已删除「${p.name}」`); await loadList(); return;
+    if (detailId.value === p.id) await setQuery({page_id:undefined,workshop:undefined,ptab:undefined}); message.success(`已删除「${p.name}」`); await loadList(); return;
   }
   const i = pages.findIndex((x) => x.id === p.id); if (i >= 0) pages.splice(i, 1);
   if (q('page_id') === p.id) closePage();
@@ -383,26 +433,43 @@ async function fromTemplate(e: TplCreate) {
 }
 const rowProps = (p: QaPageFull) => ({ class: p.id === q('page_id') ? 'mp-row-on' : '', onClick: () => openPage(p) });
 const trowProps = (t: QaTemplate) => ({ class: t.id === q('tpl') ? 'mp-row-on' : '', onClick: () => openTpl(t) });
-const fromWb = computed(() => (qaWriteReal.value ? live.list?.fromWorkbenchCount ?? 0 : pages.filter((p) => p.sourceKind === '问数工作台').length));
 const pageCount = computed(() => (qaWriteReal.value ? live.count : pages.filter(visible).length));
 const tplCount = computed(() => (qaWriteReal.value ? live.tpls?.total ?? 0 : PAGE_TEMPLATES.length));
 const cutoff = computed(() => {
   if (!qaWriteReal.value) return PAGES_CUTOFF;
-  const dates = (live.list?.items ?? []).map((p) => p.dataAsOf).filter(Boolean).sort();
-  return dates.length && dates.length === live.list?.items.length ? dates[0] : '—';
+  const pagesWithSnapshots = (live.list?.items ?? []).filter(p => pagesApi.access(p).pageType !== 'workshop' || p.cards.length);
+  const dates = pagesWithSnapshots.map(p => p.dataAsOf).filter(Boolean).sort();
+  return dates.length && dates.length === pagesWithSnapshots.length ? dates[0] : '—';
 });
 </script>
 
 <template>
-  <Teleport defer to="#page-extra">
+  <Teleport v-if="!qaWriteReal || (!workshopId && !workshopForm)" defer to="#page-extra">
     <a-space>
       <span class="t-12 c-3">本页卡片数据截至 <span class="num">{{ cutoff }}</span></span>
       <a-button @click="router.push('/use/qa/workbench')">去问数工作台</a-button>
       <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly" @click="openNewModal">新建页面</a-button></a-tooltip>
+      <a-button v-if="qaWriteReal" :disabled="readonly" @click="openWorkshopEditor()">新建操作页</a-button>
     </a-space>
   </Teleport>
 
-  <div class="panel mp">
+  <template v-if="qaWriteReal && workshopForm">
+    <WorkshopEditor
+      :key="pageContextKey() + (workshopBase?.id || 'new')"
+      :page="workshopBase"
+      :readonly="readonly"
+      @close="workshopForm = false; workshopBase = undefined"
+      @saved="workshopSaved"
+    />
+  </template>
+  <template v-else-if="qaWriteReal && workshopId">
+    <WorkshopWorkspace v-if="live.cur" :key="pageContextKey()+workshopId" :page="pagesApi.access(live.cur)" :readonly="readonly" @close="setQuery({workshop:undefined,page_id:undefined,ptab:undefined})" @settings="setQuery({page_id:workshopId,ptab:'preview'})" @changed="workshopSaved" />
+    <div v-else class="panel ws-loading"><a-alert v-if="detailError" type="warning" :message="detailError" show-icon /><a-spin v-else />
+      <a-button type="link" @click="setQuery({workshop:undefined,page_id:undefined,ptab:undefined})">返回我的页面</a-button>
+      <a-button v-if="detailError" @click="loadCur">重新读取</a-button>
+    </div>
+  </template>
+  <div v-else class="panel mp">
     <a-tabs v-model:active-key="tab" class="mp-tabs">
       <a-tab-pane key="pages" :tab="pv.active.value ? `${pv.userName.value} 的页面` : '我的页面'" />
       <a-tab-pane key="templates" tab="模板库" />
@@ -415,21 +482,21 @@ const cutoff = computed(() => {
         <a-select v-model:value="shareF" allow-clear placeholder="共享" class="mp-sel" :options="['已共享', '仅自己'].map((s) => ({ value: s, label: s }))" />
         <a-select v-model:value="statusF" allow-clear placeholder="状态" class="mp-sel" :options="['正常', '口径待更新', '刷新失败'].map((s) => ({ value: s, label: s }))" />
         <span v-if="pv.active.value" class="t-12 c-2 mp-hint">{{ pv.userName.value }} 的数据范围：{{ pvText }}，卡片只显示范围内数据</span>
-        <span v-else class="t-12 c-3 mp-hint">{{ fromWb }} 个页面由问数工作台“固定到页面”生成</span>
       </div>
       <div class="mp-table" :class="{ 'paged-scroll': pq.overflow.value }">
-        <a-table size="small" row-key="id" :columns="cols" :data-source="paged.items" :pagination="false" :custom-row="rowProps">
+        <a-table size="small" row-key="id" :columns="cols" :data-source="paged.items" :pagination="false" :custom-row="rowProps" :scroll="{ x: 1180 }" :locale="{ emptyText: '没有符合条件的页面' }">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'name'">
               <span class="c-1">{{ record.name }}</span>
+              <span v-if="pagesApi.access(record).pageType==='workshop'" class="mp-tag t-12 c-3">操作页</span>
               <a-tag v-if="pv.active.value && record.owner !== pv.userName.value" class="mp-tag">{{ record.owner }} 共享</a-tag>
             </template>
-            <span v-else-if="column.key === 'cards'" class="num">{{ record.cards.length }}</span>
+            <span v-else-if="column.key === 'cards'" class="num">{{ pageItemCount(record) }}</span>
             <span v-else-if="column.key === 'source'" class="c-2" :title="record.source">{{ record.source }}</span>
             <span v-else-if="column.key === 'refresh'" class="c-2">{{ freqLabel(record.refresh) }}{{ qaWriteReal && record.refresh.freq !== '手动' && !pagesApi.access(record).scheduleActive ? '（未排定）' : '' }}</span>
             <span v-else-if="column.key === 'sub'" class="c-2">{{ !record.sub?.on ? '未开启' : qaWriteReal && (record.sub.channel !== '站内信' || !pagesApi.access(record).subscriptionActive) ? `${record.sub.channel}（未启用）` : `${record.sub.channel} · ${record.sub.receivers.length ? `${record.sub.receivers.length} 人` : '页面拥有者'}` }}</span>
             <span v-else-if="column.key === 'share'" class="c-2">{{ shareText(record) }}</span>
-            <span v-else-if="column.key === 'asof'" class="num c-2">{{ record.dataAsOf?.slice(5) ?? '—' }}</span>
+            <span v-else-if="column.key === 'asof'" class="num c-2">{{ pageCutoff(record) }}</span>
             <span v-else-if="column.key === 'status'" :class="stCls(record.status)" :title="record.statusNote">{{ record.status }}</span>
             <span v-else-if="column.key === 'op'" class="mp-ops" @click.stop>
               <a-tooltip :title="reason || (qaWriteReal ? pagesApi.access(record).refreshUnavailableReason : '')"><a-button type="link" size="small" :disabled="readonly || (qaWriteReal && !pagesApi.access(record).canRefresh)" @click="refresh(record)">刷新</a-button></a-tooltip>
@@ -440,17 +507,16 @@ const cutoff = computed(() => {
           </template>
         </a-table>
       </div>
-      <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" unit="个页面" empty-text="没有符合条件的页面" class="mp-pager" />
+      <AppPagination v-model:page="pq.page.value" v-model:size="pq.size.value" variant="full" :total="paged.total" :default-size="pq.defaultSize" unit="个页面" :empty="false" class="mp-pager" />
     </template>
 
     <template v-else>
       <div class="mp-filters">
         <a-input-search v-model:value="tkw" allow-clear placeholder="搜索模板名称" class="mp-kw" />
         <a-select v-model:value="sceneF" allow-clear placeholder="场景" class="mp-sel" :options="SCENES.map((s) => ({ value: s, label: s }))" />
-        <span class="t-12 c-3 mp-hint">模板只含卡片结构和口径；新建后按所选范围取数</span>
       </div>
       <div class="mp-table" :class="{ 'paged-scroll': tq.overflow.value }">
-        <a-table size="small" row-key="id" :columns="tcols" :data-source="tpaged.items" :pagination="false" :custom-row="trowProps">
+        <a-table size="small" row-key="id" :columns="tcols" :data-source="tpaged.items" :pagination="false" :custom-row="trowProps" :locale="{ emptyText: '没有符合条件的模板' }">
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'name'" class="c-1">{{ record.name }}</span>
             <span v-else-if="column.key === 'cards'" class="num">{{ record.cards.length }}</span>
@@ -467,11 +533,11 @@ const cutoff = computed(() => {
           </template>
         </a-table>
       </div>
-      <AppPagination v-model:page="tq.page.value" v-model:size="tq.size.value" variant="full" :total="tpaged.total" :default-size="tq.defaultSize" unit="个模板" empty-text="没有符合条件的模板" class="mp-pager" />
+      <AppPagination v-model:page="tq.page.value" v-model:size="tq.size.value" variant="full" :total="tpaged.total" :default-size="tq.defaultSize" unit="个模板" :empty="false" class="mp-pager" />
     </template>
   </div>
 
-  <PageDrawer :page="current" v-model:tab="ptab" :readonly="readonly" :reason="reason" @close="closePage" @refresh="refresh" @rename="rename" @remove="remove" @changed="() => { loadList(); loadCur(); loadTpls(); }" />
+  <PageDrawer :page="q('page_id') && !workshopForm ? current : undefined" v-model:tab="ptab" :readonly="readonly" :reason="reason" @close="closePage" @refresh="refresh" @rename="rename" @remove="remove" @open-workshop="openWorkshop" @edit-workshop="openWorkshopEditor" @changed="() => { loadList(); loadCur(); loadTpls(); }" />
   <TemplateDrawer :tpl="tplCur" :readonly="readonly" :reason="reason" @close="setQuery({ tpl: undefined })" @create="fromTemplate" @created="templateCreated" />
   <a-modal :open="!!templateEditing" title="编辑模板" ok-text="保存" cancel-text="取消" :width="'min(640px, 94vw)'" :confirm-loading="templateBusy" :closable="!templateBusy" :mask-closable="false" :keyboard="!templateBusy" :cancel-button-props="{ disabled: templateBusy }" :ok-button-props="{ disabled: readonly || templateBusy || !templateForm.name.trim() || !templateForm.scene.trim() || templateForm.cards.some(card => !card.title.trim()) }" @ok="saveTemplate" @cancel="cancelTemplate">
     <a-alert v-if="templateError" type="error" :message="templateError" show-icon />
@@ -535,6 +601,7 @@ const cutoff = computed(() => {
 
 <style scoped>
 .mp-del:not(:disabled) { color: var(--g8); }
+.ws-loading { padding: 24px; }
 .mp-del:not(:disabled):hover { color: var(--g10); }
 .mp { flex: 1; min-height: 0; }
 .mp-tabs { flex: none; padding: 0 16px; }

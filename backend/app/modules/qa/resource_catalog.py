@@ -218,7 +218,31 @@ async def definition(session, user, kind, code, request=None):
                 oid: next((p["api"] for p in o["properties"] if p.get("pk")), None)
                 for oid, o in visible.items()
             }
-            if row.via:
+            link_mode = str(getattr(row, "link_mode", None) or "value_join")
+            pointer_spec = getattr(row, "pointer_spec_json", None)
+            if link_mode in ("dynamic_es_index", "dynamic_iotdb_path") and isinstance(pointer_spec, dict):
+                src_prop = pointer_spec.get("sourcePointerProp") or row.from_prop
+                if src_prop and src_prop in fields.get(row.from_code, set()):
+                    item = {
+                        "id": code,
+                        "name": row.display_name,
+                        "description": row.description or "",
+                        "from": row.from_code,
+                        "to": row.to_code or str(pointer_spec.get("datasourceCode") or ""),
+                        "fromProp": src_prop,
+                        "toProp": str(pointer_spec.get("pointerTemplate") or pointer_spec.get("pointerKind") or ""),
+                        "cardinality": row.cardinality.value,
+                        "nullable": row.nullable,
+                        "linkMode": link_mode,
+                        "pointerSpec": {
+                            "datasourceCode": pointer_spec.get("datasourceCode"),
+                            "pointerKind": pointer_spec.get("pointerKind"),
+                            "pointerTemplate": pointer_spec.get("pointerTemplate"),
+                            "sourcePointerProp": src_prop,
+                            "timeField": pointer_spec.get("timeField"),
+                        },
+                    }
+            elif row.via:
                 via_obj = visible.get(row.via)
                 src_pk = row.from_prop or pks.get(row.from_code)
                 dst_pk = row.to_prop or pks.get(row.to_code)

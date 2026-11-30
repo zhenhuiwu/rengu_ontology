@@ -1,3 +1,4 @@
+import asyncio
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -7,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.common.auth import CurrentUserDep
 from app.common.pagination import PageParams
-from app.core.errors import Conflict, DuplicateKey, Forbidden, NotFound
+from app.core.errors import AppError, Conflict, DuplicateKey, Forbidden, NotFound
 from app.core.schema import ApiModel
 from app.db.session import SessionDep
 from app.modules.admin.api_keys import require_api_scope
@@ -209,19 +210,36 @@ async def update_workspace(
     return workspace_item(workspace, "owner")
 
 
+async def _acquire_lifecycle_lock(session, ontology_id: int, *, attempts: int = 10, interval_s: float = 0.15) -> bool:
+    key = f"ontology-lifecycle:{ontology_id}"
+    for attempt in range(attempts):
+        if await session.scalar(text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}):
+            return True
+        if attempt + 1 < attempts:
+            await asyncio.sleep(interval_s)
+    return False
+
+
+class WorkspacePurgeIn(ApiModel):
+    confirm_code: str = Field(min_length=1, max_length=64)
+
+
 async def change_workspace_deleted(session, user, ontology_id: int, request: Request, *, restore: bool) -> dict:
     from app.common.ontology import set_ontology_scope
+    from app.common.sql_guard import _invalidate_bound
     from app.core import clock
     from app.modules.admin.repo import insert_audit
 
     if user.ontology_ids is not None or user.is_service_account:
         raise Forbidden("只有真实工作空间所有者可以删除或恢复")
-    if not await session.scalar(text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"ontology-lifecycle:{ontology_id}"}):
+    if not await _acquire_lifecycle_lock(session, ontology_id):
         raise Conflict("工作空间有正在执行的任务，请稍后重试", code="WORKSPACE_BUSY")
     workspace = await session.scalar(select(OntologyWorkspace).where(OntologyWorkspace.id == ontology_id).with_for_update())
     if workspace is None:
         raise NotFound("本体工作空间不存在")
     await require_owner(session, ontology_id, user, include_deleted=True)
+    if not restore and workspace.is_default:
+        raise Forbidden("默认工作空间不可删除", code="DEFAULT_WORKSPACE_PROTECTED")
     if restore and workspace.permanently_deleted_at is not None:
         raise Conflict("工作空间已永久删除，无法恢复", code="WORKSPACE_PERMANENTLY_DELETED")
     if restore == (workspace.deleted_at is None):
@@ -229,20 +247,82 @@ async def change_workspace_deleted(session, user, ontology_id: int, request: Req
     if restore:
         workspace.deleted_at = None
         await session.flush()
-    await set_ontology_scope(session, ontology_id)
-    await insert_audit(session, actor=f"{user.name}（{user.id}）", action="恢复工作空间" if restore else "删除工作空间",
-                       target=f"{workspace.code} ({workspace.id})", ip=request.client.host if request.client else "", created_by=user.id)
-    if not restore:
-        # Only workspace-owned cache and credentials are removed; source data and audit remain.
-        await session.execute(text("DELETE FROM external_mirror_row WHERE ontology_id = :id"), {"id": ontology_id})
-        await session.execute(text("DELETE FROM mirror_history_row WHERE ontology_id = :id"), {"id": ontology_id})
-        await session.execute(text("DELETE FROM mirror_history_snapshot WHERE ontology_id = :id"), {"id": ontology_id})
-        await session.execute(text("UPDATE datasource SET password_enc = NULL, sync_next_run = NULL, mirror_schedule_actor = NULL WHERE ontology_id = :id"), {"id": ontology_id})
-        workspace.deleted_at = clock.now()
-        workspace.permanently_deleted_at = workspace.deleted_at
-        workspace.workers_paused = True
+        await set_ontology_scope(session, ontology_id)
+        await insert_audit(session, actor=f"{user.name}（{user.id}）", action="恢复工作空间",
+                           target=f"{workspace.code} ({workspace.id})", ip=request.client.host if request.client else "", created_by=user.id)
+        await session.flush()
+        return {"id": workspace.id, "code": workspace.code, "name": workspace.name, "deleted": False, "workersPaused": workspace.workers_paused}
+
+    # 安全软删除：保留审计日志与可恢复占位，暂停后台任务并拦截外部运行中 CDC。
+    ws_id, ws_code, ws_name = workspace.id, workspace.code, workspace.name
+    await set_ontology_scope(session, ontology_id, load_data_bindings=False)
+    if await session.scalar(text("SELECT to_regclass('public.external_cdc_subscription') IS NOT NULL")):
+        active_cdc = await session.scalar(
+            text("SELECT 1 FROM public.external_cdc_subscription WHERE ontology_id = :id AND enabled IS TRUE LIMIT 1"),
+            {"id": ontology_id},
+        )
+        if active_cdc is not None:
+            raise Conflict("该本体存在运行中的外部 CDC 订阅，请先停用并卸载源端 CDC 后再删除", code="WORKSPACE_CDC_ACTIVE")
+    workspace.deleted_at = clock.now()
+    workspace.workers_paused = True
     await session.flush()
-    return {"id": workspace.id, "code": workspace.code, "name": workspace.name, "deleted": not restore, "workersPaused": workspace.workers_paused}
+    await insert_audit(
+        session,
+        actor=f"{user.name}（{user.id}）",
+        action="软删除工作空间",
+        target=f"{ws_code} ({ws_id})",
+        ip=request.client.host if request.client else "",
+        created_by=user.id,
+    )
+    _invalidate_bound(session, ontology_id)
+    await session.flush()
+    return {"id": ws_id, "code": ws_code, "name": ws_name, "deleted": True, "workersPaused": True}
+
+
+async def purge_deleted_workspace(session, user, ontology_id: int, body: WorkspacePurgeIn, request: Request) -> dict:
+    from app.common.auth import check_func
+    from app.common.ontology import set_ontology_scope
+    from app.common.sql_guard import _invalidate_bound
+    from app.modules.admin.repo import insert_audit
+
+    if user.ontology_ids is not None or user.is_service_account:
+        raise Forbidden("只有平台管理员且为真实工作空间所有者可执行物理清理")
+    check_func(user, "roles", "manage")
+    if not await _acquire_lifecycle_lock(session, ontology_id):
+        raise Conflict("工作空间有正在执行的任务，请稍后重试", code="WORKSPACE_BUSY")
+    workspace = await session.scalar(select(OntologyWorkspace).where(OntologyWorkspace.id == ontology_id).with_for_update())
+    if workspace is None:
+        raise NotFound("本体工作空间不存在")
+    await require_owner(session, ontology_id, user, include_deleted=True)
+    if workspace.is_default:
+        raise Forbidden("默认工作空间不可永久清理", code="DEFAULT_WORKSPACE_PROTECTED")
+    if workspace.deleted_at is None:
+        raise Conflict("请先将工作空间移入回收站（软删除），再执行永久清理", code="WORKSPACE_NOT_SOFT_DELETED")
+    if body.confirm_code.strip() != workspace.code:
+        raise AppError("确认编码与工作空间编码不一致", code="PURGE_CONFIRM_MISMATCH", status_code=422)
+
+    ws_id, ws_code, ws_name = workspace.id, workspace.code, workspace.name
+    await insert_audit(
+        session,
+        actor=f"{user.name}（{user.id}）",
+        action="永久清理工作空间",
+        target=f"{ws_code} ({ws_id})",
+        ip=request.client.host if request.client else "",
+        created_by=user.id,
+    )
+    await set_ontology_scope(session, ontology_id, load_data_bindings=False)
+    if not await session.scalar(text("SELECT to_regprocedure('public.rengu_purge_workspace(bigint)') IS NOT NULL")):
+        raise AppError(
+            "工作空间彻底清理存储过程未安装，请先应用数据库迁移",
+            code="MIGRATION_REQUIRED",
+            status_code=503,
+        )
+    await session.flush()
+    session.expunge(workspace)
+    summary = await session.scalar(text("SELECT public.rengu_purge_workspace(:id)"), {"id": ontology_id})
+    _invalidate_bound(session, ontology_id)
+    session.info.pop("ontology_id", None)
+    return {"id": ws_id, "code": ws_code, "name": ws_name, "deleted": True, "workersPaused": True, "purged": summary}
 
 
 @router.post("/workspaces/{ontology_id}:delete")
@@ -253,6 +333,13 @@ async def delete_workspace(ontology_id: int, session: SessionDep, user: CurrentU
 @router.post("/workspaces/{ontology_id}:restore")
 async def restore_workspace(ontology_id: int, session: SessionDep, user: CurrentUserDep, request: Request) -> dict:
     return await change_workspace_deleted(session, user, ontology_id, request, restore=True)
+
+
+@router.post("/workspaces/{ontology_id}:purge")
+async def purge_workspace(
+    ontology_id: int, body: WorkspacePurgeIn, session: SessionDep, user: CurrentUserDep, request: Request
+) -> dict:
+    return await purge_deleted_workspace(session, user, ontology_id, body, request)
 
 
 @router.post("/workspaces/{ontology_id}:resume-workers")
@@ -271,11 +358,11 @@ async def set_workspace_workers(session, user, ontology_id, request, *, paused):
 
     if user.ontology_ids is not None or user.is_service_account:
         raise Forbidden("只有真实工作空间所有者可以管理后台任务")
-    if not await session.scalar(text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"ontology-lifecycle:{ontology_id}"}):
-        raise Conflict("工作空间有正在执行的任务，请稍后重试", code="WORKSPACE_BUSY")
     workspace = await session.scalar(select(OntologyWorkspace).where(OntologyWorkspace.id == ontology_id).with_for_update())
+    if workspace is None or workspace.deleted_at is not None:
+        raise NotFound("本体工作空间不存在")
     await require_owner(session, ontology_id, user)
-    await set_ontology_scope(session, ontology_id)
+    await set_ontology_scope(session, ontology_id, load_data_bindings=False)
     workspace.workers_paused = paused
     await insert_audit(session, actor=f"{user.name}（{user.id}）", action="暂停工作空间后台任务" if paused else "启用工作空间后台任务", target=f"{workspace.code} ({workspace.id})", ip=request.client.host if request.client else "", created_by=user.id)
     await session.flush()

@@ -354,6 +354,16 @@ def edit_sections(target, base, patch):
                 props.append({"key": api, "op": "delete", "before": before})
                 continue
             after = {**(before or {}), **{key: value for key, value in prop.items() if key != "_delete"}}
+            if before is None:
+                is_hidden = after.get("visibility") == "hidden"
+                is_sensitive = bool(after.get("sensitive"))
+                is_long = after.get("type") in ("long_text", "长文本")
+                if not is_hidden and not is_sensitive and not is_long:
+                    after.setdefault("filterable", True)
+                    after.setdefault("sortable", True)
+                    after.setdefault("listed", True)
+                    if after.get("type") in ("string", "str", "text", "enum", "文本", "枚举") or after.get("pk") or after.get("title"):
+                        after.setdefault("searchable", True)
             if before != after:
                 props.append(
                     {"key": api, "op": "update" if before else "add", "before": before, "after": after}

@@ -21,6 +21,9 @@ from app.modules.action.condition_expr import Unavailable
 from app.modules.qa import catalog, service
 from app.modules.qa.eval.contracts import CreateExpectationIn, ExpectationIn, digest
 from app.modules.qa.eval.quality import GateConfig
+from app.modules.qa.eval.baselines import router as baseline_router
+from app.modules.qa.eval.baseline_evidence import router as evidence_router
+from app.modules.versioning.business_gate import router as business_gate_router
 from app.modules.qa.models import EVAL_GROUPS, EvalKind, EvalLast, QaEvalQuestion, QaEvalRun, RunStatus
 from app.modules.qa.repo import EvalQuestionRepo
 from app.modules.qa.schemas import EvalQListOut, EvalQOut, GroupCountOut
@@ -28,6 +31,9 @@ from app.modules.qa.schemas import EvalQListOut, EvalQOut, GroupCountOut
 router = APIRouter(
     prefix="/tuning/eval", tags=["qa-evaluation"], dependencies=[Depends(require_func("qa-tuning", "view"))]
 )
+router.include_router(baseline_router)
+router.include_router(evidence_router)
+router.include_router(business_gate_router)
 
 
 @router.get("/expectations", response_model=EvalQListOut, response_model_exclude_none=True)
@@ -229,7 +235,7 @@ async def save_gate(body: GateConfig, session: SessionDep, user: CurrentUserDep)
         row = QaEvalGate()
         session.add(row)
     row.enabled = body.enabled
-    row.config = {"questionIds": sorted(body.question_ids), "minPassRate": body.min_pass_rate,
+    row.config = {**(row.config or {}), "questionIds": sorted(body.question_ids), "minPassRate": body.min_pass_rate,
                   "maxAgeHours": body.max_age_hours, "userId": user.id, "tenantId": user.tenant_id,
                   "dataPurpose": session.info.get("data_purpose")}
     await audit(session, user, action="qa.eval.gate.save", target=str(require_ontology_id(session)))
@@ -243,27 +249,9 @@ class GateRunIn(ApiModel):
 
 @router.post("/gate/run", status_code=202, dependencies=[Depends(require_func("qa-tuning", "manage"))])
 async def run_gate(session: SessionDep, user: CurrentUserDep, body: GateRunIn = GateRunIn()):
-    from app.core import clock
-    from app.modules.qa.eval.quality import gate_row, prepare_run
-    from app.modules.qa.eval.queue import defer
+    from app.modules.qa.eval.quality import start_gate_run
 
-    await require_idle(session)
-    gate = await gate_row(session)
-    if not gate or not gate.config.get("questionIds") or gate.config.get("userId") != user.id:
-        raise AppError("请以门槛配置身份选择固定题集后启动", code="QA_EVAL_GATE_INVALID", status_code=422)
-    if gate.config.get("dataPurpose") != session.info.get("data_purpose"):
-        raise AppError("请使用门槛配置时的授权用途启动", code="QA_EVAL_GATE_INVALID", status_code=422)
-    run = QaEvalRun(code="ER-" + uuid4().hex[:20], run_at=clock.now(), trigger_label="发布前回放",
-                    scope=f"固定题集 {len(gate.config['questionIds'])} 题", total=0, passed=0,
-                    status=RunStatus.queued, operator=user.name,
-                    execution_context={"ontologyId": require_ontology_id(session), "userId": user.id,
-                                       "tenantId": user.tenant_id, "questionIds": gate.config["questionIds"],
-                                       "selectedOnly": body.selected_only})
-    await prepare_run(session, user, run)
-    session.add(run)
-    await session.flush()
-    run.queue_job_id = await defer(session, run.code, selected_only=body.selected_only)
-    await audit(session, user, action="qa.eval.gate.run", target=run.code)
+    run = await start_gate_run(session, user, selected_only=body.selected_only)
     return {"id": run.code, "queueJobId": run.queue_job_id, "selectedOnly": body.selected_only}
 
 

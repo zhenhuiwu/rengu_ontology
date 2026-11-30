@@ -52,6 +52,18 @@ class _PinnedHostnameContext(ssl.SSLContext):
             raise ValueError("client TLS context cannot be used as a server")
         return super().wrap_bio(incoming, outgoing, server_side=False, server_hostname=self._expected_hostname, session=session)
 
+    def wrap_socket(self, sock, server_side=False, do_handshake_on_connect=True, suppress_ragged_eofs=True, server_hostname=None, session=None):
+        if server_side:
+            raise ValueError("client TLS context cannot be used as a server")
+        return super().wrap_socket(
+            sock,
+            server_side=False,
+            do_handshake_on_connect=do_handshake_on_connect,
+            suppress_ragged_eofs=suppress_ragged_eofs,
+            server_hostname=self._expected_hostname,
+            session=session,
+        )
+
 # 类型（中文名，DsType.value）→ SQLAlchemy 异步驱动
 DRIVERS: dict[str, str] = {
     "PostgreSQL": "postgresql+asyncpg",
@@ -87,6 +99,8 @@ def _approved_ip(cfg: dict[str, Any]) -> str | None:
 def permitted(kind: str, cfg: dict[str, Any]) -> bool:
     if real_connect_enabled():
         return _approved_ip(cfg) is not None
+    if kind == "Apache IoTDB" and _approved_ip(cfg) is not None:
+        return True
     if os.environ.get("RENGU_DS_LOCAL_CONNECT") != "1" or kind != "PostgreSQL":
         return False
     try:
@@ -103,7 +117,7 @@ def permitted(kind: str, cfg: dict[str, Any]) -> bool:
 
 
 def supports(kind: str) -> bool:
-    return kind in ("PostgreSQL", "MySQL", "达梦 DM8", "Elasticsearch")
+    return kind in ("PostgreSQL", "MySQL", "达梦 DM8", "Elasticsearch", "Apache IoTDB")
 
 
 @dataclass
@@ -146,7 +160,7 @@ def _engine(kind: str, cfg: dict[str, Any], *, pooled: bool = False) -> AsyncEng
     args: dict[str, Any] = (
         {
             "connect_timeout": CONNECT_TIMEOUT_S,
-            "ssl": ssl.create_default_context() if cfg.get("ssl") else None,
+            "ssl": (_PinnedHostnameContext(cfg["_tls_hostname"]) if cfg.get("_tls_hostname") else ssl.create_default_context()) if cfg.get("ssl") else None,
         }
         if kind == "MySQL"
         else {"timeout": CONNECT_TIMEOUT_S, "ssl": (_PinnedHostnameContext(cfg["_tls_hostname"]) if cfg.get("_tls_hostname") else "verify-full") if cfg.get("ssl") else False}
@@ -166,6 +180,8 @@ async def _read(kind: str, cfg: dict[str, Any], operation, *, stage: str = "读�
         raise RuntimeError(f"当前尚未适配 {kind}，未执行连接")
     if kind == "Elasticsearch":
         raise RuntimeError("Elasticsearch 仅支持受控原生 REST 查询，不能执行 SQL 回调")
+    if kind == "Apache IoTDB":
+        raise RuntimeError("Apache IoTDB 仅支持受控原生 REST 时序查询，不能执行 SQL 回调")
     if kind == "达梦 DM8" and cfg.get("ssl"):
         raise RuntimeError("达梦 TLS 服务器身份校验尚不可用；请勿将普通连接作为 TLS 使用")
     if real_connect_enabled():
@@ -176,7 +192,7 @@ async def _read(kind: str, cfg: dict[str, Any], operation, *, stage: str = "读�
             try:
                 ipaddress.ip_address(str(cfg.get("host") or ""))
             except ValueError:
-                if kind not in ("PostgreSQL", "人大金仓 KingbaseES"):
+                if kind not in ("PostgreSQL", "人大金仓 KingbaseES", "MySQL"):
                     raise RuntimeError("当前不支持此数据源的域名 TLS 主机名校验") from None
                 cfg = {**cfg, "_tls_hostname": str(cfg["host"]).strip().rstrip(".")}
         cfg = {**cfg, "host": host}
@@ -268,6 +284,9 @@ async def test_real(kind: str, cfg: dict[str, Any]) -> ConnectionTestResult:
             if kind == "Elasticsearch":
                 from app.modules.data.elasticsearch_source import test
                 await test(cfg)
+            elif kind == "Apache IoTDB":
+                from app.modules.data.iotdb_source import test_iotdb_connection
+                await test_iotdb_connection(cfg)
             else:
                 await _read(
                     kind,
@@ -335,6 +354,10 @@ async def list_tables(kind: str, cfg: dict[str, Any], schemas: list[str] | None 
         from app.modules.data.elasticsearch_source import list_tables as es_tables
         async with asyncio.timeout(CONNECT_TIMEOUT_S * 3):
             return await es_tables(cfg, schemas)
+    if kind == "Apache IoTDB":
+        from app.modules.data.iotdb_source import list_tables as iotdb_tables
+        async with asyncio.timeout(CONNECT_TIMEOUT_S * 3):
+            return await iotdb_tables(cfg, schemas)
     if kind == "达梦 DM8" and not schemas:
         raise ValueError("请先选择需要刷新的 schema")
     require_configured_schema(kind, cfg, schemas or [])
@@ -350,6 +373,9 @@ async def list_schemas(kind: str, cfg: dict[str, Any]) -> list[str]:
     if kind == "Elasticsearch":
         from app.modules.data.elasticsearch_source import list_schemas as es_schemas
         return await es_schemas(cfg)
+    if kind == "Apache IoTDB":
+        from app.modules.data.iotdb_source import list_schemas as iotdb_schemas
+        return await iotdb_schemas(cfg)
     require_configured_schema(kind, cfg, [])
     async with asyncio.timeout(CONNECT_TIMEOUT_S * 3):
         names = await _read(kind, cfg, lambda conn: inspect(conn).get_schema_names(), stage="读取元数据")
@@ -367,6 +393,8 @@ async def list_schemas(kind: str, cfg: dict[str, Any]) -> list[str]:
 def require_configured_schema(kind: str, cfg: dict[str, Any], schemas: list[str]) -> None:
     if kind == "Elasticsearch" and any(schema != "elasticsearch" for schema in schemas):
         raise ValueError("Elasticsearch schema 必须为 elasticsearch")
+    if kind == "Apache IoTDB" and any(schema != "iotdb" for schema in schemas):
+        raise ValueError("Apache IoTDB schema 必须为 iotdb")
     expected = str(cfg.get("database") or "").strip() if kind in ("达梦 DM8", "MySQL") else ""
     if kind == "MySQL":
         if not expected:
@@ -386,6 +414,9 @@ async def inspect_tables(kind: str, cfg: dict[str, Any], schema: str, tables: li
         if kind == "Elasticsearch":
             from app.modules.data.elasticsearch_source import inspect_tables as es_inspect
             return await es_inspect(cfg, schema, tables)
+        if kind == "Apache IoTDB":
+            from app.modules.data.iotdb_source import inspect_tables as iotdb_inspect
+            return await iotdb_inspect(cfg, schema, tables)
         return await _read(kind, cfg, lambda conn: inspect_connection_tables(conn, schema, tables), stage="读取元数据")
 
 

@@ -22,7 +22,6 @@ import { currentApiContext, type PageResult } from '@/api/http';
 import CrTag from './CrTag.vue';
 import MetricRef from './MetricRef.vue';
 import PlanView from './PlanView.vue';
-import InfoTip from '../../qa/InfoTip.vue';
 
 defineProps<{ readonly: boolean; reason?: string }>();
 const route = useRoute();
@@ -193,7 +192,7 @@ async function removeVariant(c: CertQa, v: string) {
         <span class="t-12 c-2 qd-ell qd-grow" :title="cur.note">{{ cur.note }}</span>
       </div>
       <div class="qd-sec">
-        <div class="qd-head"><span class="t-14 fw-600 c-1">语义计划</span><InfoTip title="按当前本体已授权的对象、指标口径和受支持的读取服务执行此计划。" /></div>
+        <div class="qd-head"><span class="t-14 fw-600 c-1">语义计划</span></div>
         <PlanView :plan="cur.plan" />
       </div>
       <div class="qd-sec">

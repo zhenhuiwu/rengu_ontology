@@ -4,11 +4,10 @@ import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import AppPagination from '@/components/AppPagination.vue';
-import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
-import Disclosure from '@/components/Disclosure.vue';
 import StatusDot, { type StatusTone } from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import SubPage from '@/components/layout/SubPage.vue';
 import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
 import { useReadonly } from '@/composables/useReadonly';
@@ -123,7 +122,7 @@ function save() {
   if (readonly.value) return;
   if (!form.title.trim()) { message.warning('请填写中文名'); return; }
   if (isNew.value) {
-    if (!form.name.trim()) { message.warning('请填写调用标识'); return; }
+    if (!form.name.trim()) form.name = createDefinitionCode('fn');
     const newId = `FN-CUSTOM-${Date.now().toString(36).toUpperCase()}`;
     createdFns.value.unshift({
       id: newId,
@@ -194,29 +193,16 @@ const refColumns = [
   { title: '名称', dataIndex: 'name' },
 ];
 
-const moreMenuItems = computed<ActionMenuItem[]>(() => [
-  { key: 'copy', label: '复制调用标识', disabled: !fn.value?.name },
-]);
-async function copyIdentifier() {
-  if (!fn.value?.name) return;
-  try {
-    await navigator.clipboard?.writeText(fn.value.name);
-    message.success('已复制调用标识');
-  } catch {
-    message.info(`调用标识：${fn.value.name}`);
-  }
-}
-function onMoreSelect(key: string) {
-  if (key === 'copy') void copyIdentifier();
-}
+const moreMenuItems = computed<ActionMenuItem[]>(() => []);
+function onMoreSelect(_key: string) {}
 </script>
 
 <template>
   <RealFunctions v-if="realMode" />
   <template v-else>
-    <!-- 第 3 级 A：新建 / 编辑函数子界面 -->
-    <SubPage v-if="formOpen" :title="isNew ? '新建函数' : `编辑函数 · ${fn?.title || fn?.name || selected}`"
-      :back-label="isNew ? '返回函数列表' : '返回函数详情'" :dirty="formDirty" :can-save="!readonly && formDirty"
+    <!-- 宽档居中弹窗：新建 / 编辑函数 -->
+    <FormModal :open="formOpen" size="wide" :title="isNew ? '新建函数' : `编辑函数 · ${fn?.title || fn?.name || selected}`"
+      :dirty="formDirty" :can-save="!readonly && formDirty"
       :readonly="readonly" @back="closeForm" @cancel="closeForm" @save="save">
       <div class="fn-sub-wrap">
         <a-alert v-if="readonly" type="warning" :message="reason" show-icon />
@@ -228,12 +214,6 @@ function onMoreSelect(key: string) {
               <a-form-item label="超时（秒）"><a-input-number v-model:value="form.timeoutS" :min="1" :max="60" /></a-form-item>
               <a-form-item label="说明" class="fn-form-wide"><a-textarea v-model:value="form.desc" :rows="2" /></a-form-item>
             </div>
-            <Disclosure title="调用标识（高级）">
-              <template #extra><span class="num">{{ form.name || '自动生成' }}</span></template>
-              <a-form-item label="调用标识" class="fn-code-item">
-                <DefinitionCodeInput v-model:value="form.name" :disabled="readonly || !isNew" />
-              </a-form-item>
-            </Disclosure>
           </section>
 
           <section class="fn-sub-section">
@@ -243,10 +223,10 @@ function onMoreSelect(key: string) {
           </section>
         </a-form>
       </div>
-    </SubPage>
+    </FormModal>
 
     <!-- 第 1 级：函数目录页 -->
-    <CatalogPage v-else-if="!selected" title="函数">
+    <CatalogPage v-if="!selected" title="函数">
       <template #filters>
         <a-select v-model:value="statusF" class="fn-sel" :options="['全部', '已发布', '草稿', '已停用'].map((v) => ({ value: v, label: v === '全部' ? '全部状态' : v }))" />
         <a-input-search v-model:value="kw" placeholder="搜索函数名称..." allow-clear class="fn-search-input" />
@@ -322,7 +302,7 @@ function onMoreSelect(key: string) {
         <a-tooltip :title="reason">
           <a-button type="primary" :disabled="readonly" @click="setQuery({ form: 'edit' })">编辑函数</a-button>
         </a-tooltip>
-        <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+        <ActionMenu v-if="moreMenuItems.length" :items="moreMenuItems" @select="onMoreSelect" />
       </template>
 
       <template v-if="fn" #meta>
@@ -354,19 +334,6 @@ function onMoreSelect(key: string) {
             </div>
             <pre class="fn-pre num">{{ fn.code || '—' }}</pre>
           </section>
-
-          <Disclosure title="开发者信息">
-            <dl class="fn-facts">
-              <div>
-                <dt>调用标识</dt>
-                <dd class="fn-code-cell"><code class="num">{{ fn.name }}</code><button type="button" class="ui-text-btn" @click="copyIdentifier()">复制</button></dd>
-              </div>
-              <div>
-                <dt>调用签名</dt>
-                <dd class="fn-code-cell"><code class="num">{{ fnSignature(fn) }}</code></dd>
-              </div>
-            </dl>
-          </Disclosure>
         </div>
 
         <div v-else-if="tab === 'io'" class="fn-detail-pane">

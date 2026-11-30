@@ -131,18 +131,56 @@ class NativeSource:
                 self.source_metadata = reader.source_metadata
 
     async def execute(self, statement):
+        result = await execute(self.session, self.governed, self._statement_tree(statement),
+                               snapshot_context=getattr(self, 'snapshot_context', None))
+        self._observe_read()
+        return result
+
+    def _statement_tree(self, statement):
         if not getattr(statement, 'is_select', False):
             raise unsupported('Elasticsearch 原生读取仅接受受控 SELECT')
         # sqlglot consumes literal SQL directly, before any DBAPI percent interpolation.
         dialect = postgresql.dialect(paramstyle='named')
         dialect._backslash_escapes = False  # Match PostgreSQL standard_conforming_strings when parsing literal SQL.
         sql = str(statement.compile(dialect=dialect, compile_kwargs={'literal_binds': True}))
-        tree = sqlglot.parse_one(sql, read='postgres')
-        result = await execute(self.session, self.governed, tree, snapshot_context=getattr(self, 'snapshot_context', None))
+        return sqlglot.parse_one(sql, read='postgres')
+
+    def _observe_read(self):
         sources = getattr(self.session, 'info', {}).get('last_guarded_sources') or []
         if sources:
             self.source_metadata = dict(sources[0])
-        return result
+
+    async def stream_rows(self, statement, size):
+        """Read one authorized projection to EOF using a forward cursor in the existing PIT."""
+        cfg, specs, snapshot = self.snapshot_context
+        plan = Plan(self.governed, specs, self._statement_tree(statement))
+        if any(plan.tree.args.get(key) is not None for key in ('limit', 'offset', 'group')):
+            raise unsupported('联邦来源明细读取的分页和聚合由联邦引擎执行')
+        selected, columns, _, request = _document_projection(plan)
+        request.update(size=size, track_total_hits=False)
+        keys = [label for label, _, _ in selected]
+        budget = max(0.001, get_settings().qa_statement_timeout_ms / 1000)
+        try:
+            async with asyncio.timeout(budget):
+                await _validate_single_values(cfg, snapshot, plan, plan.where)
+            recorded = False
+            while True:
+                async with asyncio.timeout(budget):
+                    page = await _search(cfg, snapshot, request)
+                hits = page['hits']['hits']
+                if not recorded:
+                    _record_snapshot(self.session, self.governed, snapshot)
+                    self._observe_read()
+                    recorded = True
+                if hits:
+                    yield [dict(zip(keys, row, strict=True)) for row in _document_values(hits, plan, selected, columns)]
+                if len(hits) < size:
+                    break
+                request = {**request, 'search_after': hits[-1]['sort']}
+        except TimeoutError:
+            raise AppError('Elasticsearch 来源批次超时，请缩小筛选范围', code='ES_QUERY_TIMEOUT', status_code=504) from None
+        except es.ElasticsearchError as exc:
+            raise AppError(str(exc), code='ES_READ_FAILED', status_code=503) from None
 
 
 async def close_snapshot(cfg, snapshot):
@@ -502,15 +540,21 @@ async def _validate_single_values(cfg, index, plan, query):
     fields = [name for name in plan.operands if name != '_id']
     if not fields:
         return
+    validated = index.setdefault('validatedScalarFields', set()) if isinstance(index, dict) else None
+    unchecked = [name for name in fields if validated is None or name not in validated]
+    if not unchecked:
+        return
     # Source inspection stays inside ES; doc values alone hide empty/duplicate-valued arrays.
     runtime = {'__rengu_array_guard': {'type': 'boolean', 'script': {
         'source': 'for (def f : params.fields) { if (params._source[f] instanceof List) { emit(true); return; } } emit(false);',
-        'params': {'fields': [plan.specs[name]['path'] for name in fields]}}}}
+        'params': {'fields': [plan.specs[name]['path'] for name in unchecked]}}}}
     # Validate the scalar field contract before filtering: NOT/IS NULL can otherwise hide arrays.
     checked = await _search(cfg, index, {'size': 0, 'runtime_mappings': runtime, 'query': {'match_all': {}},
         'aggs': {'invalid_arrays': {'filter': {'term': {'__rengu_array_guard': True}}}}})
     if checked['aggregations']['invalid_arrays']['doc_count']:
         raise unsupported('筛选、排序、分组或聚合字段包含多值数组；不能按 SQL 标量语义计算')
+    if validated is not None:
+        validated.update(unchecked)
 
 
 async def _distinct(cfg, index, plan, name, query):
@@ -529,8 +573,8 @@ async def _distinct(cfg, index, plan, name, query):
         after = group['after_key']
 
 
-async def _rows(cfg, index, plan):
-    selected, keys = [], []
+def _document_projection(plan):
+    selected = []
     for item in plan.tree.selects:
         if isinstance(item, exp.Star):
             selected.extend((name, name, True) for name in sorted(plan.governed.projection))
@@ -543,7 +587,6 @@ async def _rows(cfg, index, plan):
                 selected.append((item.alias_or_name or node.sql(), plan.value(node), False))
             else:
                 raise unsupported('原生明细查询只支持授权字段投影与常量')
-    keys = [label for label, _, _ in selected]
     columns = list(dict.fromkeys(value for _, value, column in selected if column))
     sorts = []
     aliases = {item.alias: item.this for item in plan.tree.selects if isinstance(item, exp.Alias)}
@@ -554,14 +597,26 @@ async def _rows(cfg, index, plan):
             raise unsupported('_id 不支持排序，请使用已映射的可排序字段')
         sorts.append({spec['exact']: {'order': 'desc' if ordered.args.get('desc') else 'asc',
                                      'missing': '_first' if ordered.args.get('nulls_first') else '_last'}})
-    await _validate_single_values(cfg, index, plan, plan.where)
-    if not plan.limit:
-        return keys, []
-    source = es.source_projection(plan.specs, columns)
+    source = es.source_projection(plan.specs, columns) or False
     fields = [{'field': plan.specs[c]['path'], 'format': 'strict_date_optional_time_nanos'} for c in columns if plan.specs[c]['kind'] in ('date', 'timestamp')]
     body = {'query': plan.where, 'size': plan.limit, '_source': source, 'sort': [*sorts, '_shard_doc']}
     if fields:
         body['fields'] = fields
+    return selected, columns, sorts, body
+
+
+def _document_values(hits, plan, selected, columns):
+    for hit in hits:
+        row = es.project_hit(hit, plan.specs, columns)
+        yield tuple(row.get(value) if column else value for _, value, column in selected)
+
+
+async def _rows(cfg, index, plan):
+    selected, columns, sorts, body = _document_projection(plan)
+    keys = [label for label, _, _ in selected]
+    await _validate_single_values(cfg, index, plan, plan.where)
+    if not plan.limit:
+        return keys, []
     import hashlib
     cursor_key = hashlib.sha256(json.dumps({'query': plan.where, 'sort': sorts}, sort_keys=True, default=str).encode()).hexdigest()
     checkpoints = index.setdefault('documentCursors', {})
@@ -598,11 +653,7 @@ async def _rows(cfg, index, plan):
             cursor = batch[-1]['sort']
     if hits:
         checkpoints[cursor_key] = (plan.offset + len(hits), hits[-1]['sort'])
-    output = []
-    for hit in hits:
-        row = es.project_hit(hit, plan.specs, columns)
-        output.append(tuple(row.get(value) if column else value for _, value, column in selected))
-    return keys, output
+    return keys, list(_document_values(hits, plan, selected, columns))
 
 
 async def _latest(cfg, snapshot, plan, latest):
@@ -856,13 +907,17 @@ async def execute(session, governed, tree, predicate=None, *, latest=None, snaps
                        code='ES_QUERY_TIMEOUT', status_code=504) from None
     except es.ElasticsearchError as exc:
         raise AppError(str(exc), code='ES_READ_FAILED', status_code=503) from None
+    _record_snapshot(session, governed, snapshot)
+    return IteratorResult(SimpleResultMetaData(keys), iter(rows))
+
+
+def _record_snapshot(session, governed, snapshot):
     from app.common.source_read import record
     from app.core.clock import now
     from app.core.schema import _fmt_dt_seconds
 
     record(session, [{**governed.source_metadata, 'readAt': _fmt_dt_seconds(now()),
                       'readSnapshotId': snapshot['readSnapshotId'], 'snapshotStartedAt': snapshot['snapshotStartedAt']}])
-    return IteratorResult(SimpleResultMetaData(keys), iter(rows))
 
 
 async def run_guarded(session, user, tree, governed):

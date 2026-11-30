@@ -49,6 +49,7 @@ class BuildMessage(IdMixin, AppendOnlyTableMixin, Base):
     request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     plan_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("ontology_build_plan.id"))
     error: Mapped[dict | None] = mapped_column(JsonType)
+    trace: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
 
 
 class BuildJob(CodeMixin, MutableTableMixin, Base):

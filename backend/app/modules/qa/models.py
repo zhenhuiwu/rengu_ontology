@@ -105,6 +105,10 @@ class CardViz(LabelEnum):
     line = "折线图"
     bar = "柱状图"
     table = "表格"
+    metric_tree = "指标树"
+    metric_network = "指标网络"
+    metric_container_map = "指标容器图"
+    timeseries = "时序图"
 
 
 class SubChannel(LabelEnum):
@@ -318,6 +322,7 @@ class QaPage(CodeMixin, MutableTableMixin, Base):
 
     owner_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sys_user.id"), nullable=False)
     name: Mapped[str] = mapped_column(String(30), nullable=False)
+    workshop: Mapped[dict | None] = mapped_column(JsonType)
     scope: Mapped[str | None] = mapped_column(String(60))
     source_kind: Mapped[PageSourceKind] = mapped_column(enum_column(PageSourceKind, 12), nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String(200), comment="来源原文（mock source）")
@@ -361,7 +366,7 @@ class QaPageCard(IdMixin, MutableTableMixin, Base):
     card_key: Mapped[str] = mapped_column(String(32), nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
     title: Mapped[str] = mapped_column(String(60), nullable=False)
-    viz: Mapped[CardViz] = mapped_column(enum_column(CardViz, 8), nullable=False)
+    viz: Mapped[CardViz] = mapped_column(enum_column(CardViz, 24), nullable=False)
     sem_plan: Mapped[dict | None] = mapped_column(
         JsonType, comment="冻结的语义计划（mock 卡片没有，种子为空）"
     )
@@ -415,6 +420,7 @@ class QaTemplate(CodeMixin, MutableTableMixin, Base):
     )
 
     name: Mapped[str] = mapped_column(String(60), nullable=False)
+    workshop: Mapped[dict | None] = mapped_column(JsonType)
     scene: Mapped[str] = mapped_column(String(32), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     provider: Mapped[str] = mapped_column(String(64), nullable=False, comment="提供方软引用")
@@ -436,7 +442,7 @@ class QaTemplateCard(IdMixin, MutableTableMixin, Base):
     card_key: Mapped[str] = mapped_column(String(32), nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
     title: Mapped[str] = mapped_column(String(60), nullable=False)
-    viz: Mapped[CardViz] = mapped_column(enum_column(CardViz, 8), nullable=False)
+    viz: Mapped[CardViz] = mapped_column(enum_column(CardViz, 24), nullable=False)
     sem_plan: Mapped[dict | None] = mapped_column(JsonType)
     metric_name: Mapped[str | None] = mapped_column(String(64), comment="指标名快照（mock card.metric）")
     metric_code: Mapped[str | None] = mapped_column(String(64))

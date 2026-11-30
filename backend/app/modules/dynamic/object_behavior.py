@@ -1,5 +1,6 @@
 """对象行为页的轻量目录、实际计数和命中SQL分页。"""
 
+import json
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -9,12 +10,12 @@ from sqlalchemy.orm import joinedload, raiseload
 from app.common.pagination import Page
 from app.core import clock
 from app.core.errors import NotFound
-from app.modules.action.models import ActionType, ActionTypeRule
+from app.modules.action.models import ActionType, ActionTypeRule, OntologyEditRule
 from app.modules.action.service import with_system
 from app.modules.dynamic.models import ActionRun, ActionStatus, Alert
 from app.modules.dynamic.repo import recent_rule_hits
 from app.modules.dynamic.row_scope import scoped_instances
-from app.modules.dynamic.rules_models import HitResult, Rule, RuleHit
+from app.modules.dynamic.rules_models import HitResult, Lifecycle, Rule, RuleHit, RuleStatus
 from app.modules.dynamic.rules_service import RuleService
 from app.modules.integration.models import ExtSystem
 from app.modules.static.models import ObjectType
@@ -128,14 +129,71 @@ async def behavior_stats(session, code, ctx, user):
             )
         )
     type_ids = {row.id for row in types}
-    used_by = {}
+    code_to_type_id = {row.code: row.id for row in types}
+    used_by: dict[int, list[str]] = {}
+    state_changes: dict[int, str] = {}
     if type_ids:
         for parent, rule in await session.execute(
             select(ActionTypeRule.action_type_id, ActionTypeRule.rule_code)
             .where(ActionTypeRule.action_type_id.in_(type_ids))
             .order_by(ActionTypeRule.seq, ActionTypeRule.id)
         ):
-            used_by.setdefault(parent, []).append(rule)
+            bucket = used_by.setdefault(parent, [])
+            if rule not in bucket:
+                bucket.append(rule)
+        for rule_code, action_type_id, auto_stage in await session.execute(
+            select(Rule.code, Rule.action_type_id, Rule.auto_stage)
+            .where(Rule.status != RuleStatus.disabled)
+            .order_by(Rule.id)
+        ):
+            matched_tid = action_type_id if action_type_id in type_ids else None
+            if matched_tid is None and isinstance(auto_stage, dict) and auto_stage.get("enabled"):
+                stage_code = auto_stage.get("actionTypeId") or auto_stage.get("actionId")
+                if isinstance(stage_code, str) and stage_code in code_to_type_id:
+                    matched_tid = code_to_type_id[stage_code]
+            if matched_tid is not None:
+                bucket = used_by.setdefault(matched_tid, [])
+                if rule_code not in bucket:
+                    bucket.append(rule_code)
+        obj_row = await session.scalar(select(ObjectType).where(ObjectType.code == code))
+        lc_field: str | None = None
+        if obj_row is not None:
+            lc = await session.scalar(
+                select(Lifecycle).where(Lifecycle.object_type_id == obj_row.id, Lifecycle.version.is_not(None))
+            )
+            if lc is not None and lc.field:
+                from app.modules.dynamic.lifecycle_runtime import property_api
+
+                lc_field = property_api(obj_row, lc.field) or lc.field
+        if lc_field:
+            target_names = {code, obj.api_name, obj.display_name}
+            for edit_tid, edit_op, edit_obj, edit_field in await session.execute(
+                select(
+                    OntologyEditRule.action_type_id,
+                    OntologyEditRule.op,
+                    OntologyEditRule.obj,
+                    OntologyEditRule.field,
+                )
+                .where(OntologyEditRule.action_type_id.in_(type_ids))
+                .order_by(OntologyEditRule.seq, OntologyEditRule.id)
+            ):
+                if edit_tid in state_changes or edit_obj not in target_names:
+                    continue
+                if edit_op.value not in ("修改", "新建"):
+                    continue
+                spec = None
+                if isinstance(edit_field, str) and edit_field.lstrip().startswith("{"):
+                    try:
+                        spec = json.loads(edit_field)
+                    except ValueError:
+                        spec = None
+                vals = spec.get("values") if isinstance(spec, dict) and isinstance(spec.get("values"), dict) else (spec if isinstance(spec, dict) else None)
+                if isinstance(vals, dict) and lc_field in vals:
+                    src = vals[lc_field]
+                    if isinstance(src, dict) and "value" in src and src["value"] not in (None, ""):
+                        state_changes[edit_tid] = f"{edit_op.value} {lc_field} → {src['value']}"
+                    else:
+                        state_changes[edit_tid] = f"{edit_op.value} {lc_field}"
     actions = []
     for row in types:
         head = {
@@ -156,6 +214,7 @@ async def behavior_stats(session, code, ctx, user):
             "endpoint": row.endpoint,
             "idemKey": row.biz_key_template,
             "usedBy": used_by.get(row.id, []),
+            **({"stateChange": state_changes[row.id]} if row.id in state_changes else {}),
         }
         actions.append(with_system(head, {row.system.code: row.system} if row.system else {}))
     if ctx.ver:

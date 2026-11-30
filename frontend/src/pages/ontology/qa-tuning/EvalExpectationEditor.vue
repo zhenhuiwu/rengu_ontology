@@ -110,7 +110,7 @@ async function save() {
 </script>
 
 <template>
-  <OverlayShell kind="drawer" :inline="inline" :open="open" width="min(840px, 100vw)" :title="creating ? '新增人工评测用例' : `${id} · 配置评测期望`" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" @close="close">
+  <OverlayShell kind="modal" :inline="inline" :open="open" width="min(880px, 94vw)" :title="creating ? '新增人工评测用例' : `${id} · 配置评测期望`" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" @close="close">
     <a-spin :spinning="loading">
       <div class="eval-editor">
         <template v-if="creating"><label>题目<a-textarea v-model:value="question" :maxlength="2000" :disabled="blocked" :auto-size="{minRows:2,maxRows:4}" /></label><label>分类（可留空）<a-select v-model:value="group" allow-clear :disabled="blocked" :options="meta.groups.map(value => ({value}))" /></label></template>
@@ -118,7 +118,7 @@ async function save() {
         <p v-if="legacy" class="t-12 c-2">{{ legacy }}。请人工核对下方结构化条件，保存后才采用新评分。</p>
         <a-radio-group v-model:value="form.kind" :disabled="blocked"><a-radio-button value="metric">指标查询</a-radio-button><a-radio-button value="action">动作建议</a-radio-button><a-radio-button value="response">澄清 / 拒答</a-radio-button></a-radio-group>
         <template v-if="form.kind === 'metric'">
-          <label>指标<a-select v-model:value="form.metric" show-search option-filter-prop="label" :disabled="blocked" :options="meta.metrics.map(m => ({ value: m.key, label: `${m.name} · ${m.code}` }))" /></label>
+          <label>指标<a-select v-model:value="form.metric" show-search option-filter-prop="label" :disabled="blocked" :options="meta.metrics.map(m => ({ value: m.key, label: m.name }))" /></label>
           <label>维度<a-select v-model:value="form.dims" mode="tags" :disabled="blocked" :options="meta.dims.map(value => ({ value }))" placeholder="不选为汇总；指标层可用目录维度名" /></label>
           <div class="eval-section"><span class="t-14 fw-600 c-1">时间范围</span><a-radio-group v-model:value="form.timeMode" :disabled="blocked"><a-radio value="all">不限时间</a-radio><a-radio value="range">指定范围</a-radio></a-radio-group></div>
           <div v-if="form.timeMode === 'range'" class="eval-row"><label>起始（含，可留空）<a-input v-model:value="form.start" :disabled="blocked" placeholder="YYYY-MM-DD 或 ISO 时间" /></label><label>结束（不含，可留空）<a-input v-model:value="form.end" :disabled="blocked" placeholder="YYYY-MM-DD 或 ISO 时间" /></label></div>
@@ -128,10 +128,10 @@ async function save() {
           <div class="eval-section"><span v-if="!form.filters.length" class="c-3 t-12">已明确声明无业务过滤条件</span><a-button :disabled="blocked || form.filters.length >= 40" @click="form.filters.push({field:'',op:'=',value:''})">添加过滤</a-button></div>
         </template>
         <template v-else-if="form.kind === 'action'">
-          <label>动作<a-select v-model:value="form.action" show-search option-filter-prop="label" :disabled="blocked" :options="meta.actions.map(a => ({value:a.id,label:`${a.name} · ${a.id}`}))" @change="chooseAction" /></label>
+          <label>动作<a-select v-model:value="form.action" show-search option-filter-prop="label" :disabled="blocked" :options="meta.actions.map(a => ({value:a.id,label:a.name}))" @change="chooseAction" /></label>
           <div class="eval-row"><label>目标对象类型<a-input :value="form.objKind" disabled placeholder="选择动作后按能力目录确定" /></label><label>真实对象编号<a-input v-model:value="form.objId" :disabled="blocked" /></label></div>
           <span class="t-14 fw-600 c-1">完整类型化参数</span>
-          <div v-for="p in action?.params ?? []" :key="p.api" class="eval-param"><a-checkbox :checked="p.api in form.params" :disabled="blocked || p.required" @change="setParam(p.api, $event.target.checked, p.type)">{{ p.name }} · {{ p.api }}{{ p.required ? '（必填）' : '' }}</a-checkbox><AutomationValueEditor v-if="p.api in form.params" v-model="form.params[p.api]" :fixed-type="paramType(p.type)" :disabled="blocked" /></div>
+          <div v-for="p in action?.params ?? []" :key="p.api" class="eval-param"><a-checkbox :checked="p.api in form.params" :disabled="blocked || p.required" @change="setParam(p.api, $event.target.checked, p.type)">{{ p.name }}{{ p.required ? '（必填）' : '' }}</a-checkbox><AutomationValueEditor v-if="p.api in form.params" v-model="form.params[p.api]" :fixed-type="paramType(p.type)" :disabled="blocked" /></div>
           <div v-for="key in Object.keys(form.params).filter(key => !action?.params.some(p => p.api === key))" :key="key" class="eval-param"><span>目录外旧参数：{{ key }}</span><AutomationValueEditor v-model="form.params[key]" :disabled="blocked" /><a-button :disabled="blocked" @click="delete form.params[key]">移除</a-button></div>
           <p v-if="action && !action.params.length" class="t-12 c-3">该动作无参数；以空对象严格核对。</p>
         </template>

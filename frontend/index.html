@@ -10,8 +10,11 @@
       try {
         if (localStorage.getItem('ui-vue:chrome') === 'navy') {
           document.documentElement.dataset.chrome = 'navy';
+          document.documentElement.style.colorScheme = 'dark';
           var m = document.querySelector('meta[name="theme-color"]');
           if (m) m.setAttribute('content', '#19233C');
+        } else {
+          document.documentElement.style.colorScheme = 'light';
         }
       } catch (e) {}
     </script>

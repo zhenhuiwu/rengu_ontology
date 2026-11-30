@@ -15,7 +15,15 @@ import { ACTIONS } from './actions';
 export type RuleStatus = '已发布' | '变更中' | '已停用';
 export type ObjKind = 'store' | 'product' | 'order' | 'region';
 export interface RuleCond { metric?: string; metricVer?: number; field: string; op: string; value: string; expression?: string; period?: 'day' | 'week'; transform?: 'value' | 'prev' | 'wow' }
-export interface RuleTrigger { collection?: { id: string; version: number } | null; notification?: { recipientUserId: string }; automation?: import('@/api/automations').WorkflowRuleBinding; kind: '定时' | '事件'; cron?: string; text: string; eventId?: string; filter?: string; timezone?: string; catchupMinutes?: number; enabled?: boolean; runAsUserId?: string }
+export interface RuleAiGoalBinding {
+  enabled: boolean;
+  goal: string;
+  mode: 'plan' | 'auto';
+  deliverable: 'business' | 'report';
+  deadlineMinutes?: number | null;
+  bindHitObject?: boolean;
+}
+export interface RuleTrigger { collection?: { id: string; version: number } | null; notification?: { recipientUserId: string }; automation?: import('@/api/automations').WorkflowRuleBinding; aiGoal?: RuleAiGoalBinding; kind: '定时' | '事件'; cron?: string; text: string; eventId?: string; filter?: string; timezone?: string; catchupMinutes?: number; enabled?: boolean; runAsUserId?: string }
 export interface RuleMapping { param: string; from: string; value?: string | number | boolean | null }
 export interface AutoStage { enabled: boolean; actionTypeId: string; mapping: RuleMapping[]; confirmer: string; executionMode?: 'confirm' | 'auto'; validitySeconds?: number }
 export interface RuleDef {

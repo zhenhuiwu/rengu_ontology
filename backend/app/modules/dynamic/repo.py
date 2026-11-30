@@ -4,14 +4,14 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.pool import NullPool
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.ontology import require_ontology_id, set_ontology_scope
 from app.common.repository import BaseRepository
 from app.core import clock
 from app.core.enums import TimelineStatus
 from app.db.dialects import get_adapter
+from app.db.session import get_aux_sessionmaker
 from app.modules.dynamic.models import (
     ActionRun,
     ActionRunDailyCounter,
@@ -137,10 +137,24 @@ class ActionRunRepo(BaseRepository[ActionRun]):
         ).all()
         nums = [int(c[len(prefix) :]) for c in codes if c[len(prefix) :].isdigit()]
         floor = max(nums, default=0)
-        # 请求已占主池连接；独立无池连接避免并发请求互等第二条主池连接。
-        engine = create_async_engine(self.session.get_bind().engine.url, poolclass=NullPool)
-        try:
-            async with AsyncSession(engine) as allocation:
+        bind = self.session.get_bind() if hasattr(self.session, "get_bind") else None
+        bind_engine = getattr(bind, "engine", bind)
+        dialect_name = getattr(getattr(bind_engine, "dialect", None), "name", "")
+        if dialect_name == "sqlite":
+            async with self.session.begin_nested():
+                counter = await self.session.scalar(
+                    select(ActionRunDailyCounter).where(ActionRunDailyCounter.day == day)
+                )
+                if counter is None:
+                    counter = ActionRunDailyCounter(day=day, last_value=floor)
+                    self.session.add(counter)
+                counter.last_value = max(counter.last_value, floor) + 1
+                await self.session.flush()
+                number = counter.last_value
+        else:
+            # BE-2: 使用共享轻量辅助连接池（get_aux_sessionmaker），既避免占主池互等，又避免热路径反复建毁 NullPool。
+            aux_sessionmaker = get_aux_sessionmaker()
+            async with aux_sessionmaker() as allocation:
                 await set_ontology_scope(allocation, require_ontology_id(self.session))
                 async with allocation.begin():
                     await get_adapter(allocation).xact_lock(allocation, f"dynamic.action_run.code.{day}")
@@ -153,6 +167,4 @@ class ActionRunRepo(BaseRepository[ActionRun]):
                     counter.last_value = max(counter.last_value, floor) + 1
                     await allocation.flush()
                     number = counter.last_value
-        finally:
-            await engine.dispose()
         return f"{prefix}{number:04d}"

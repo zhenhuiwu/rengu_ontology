@@ -122,6 +122,8 @@ def test_composition_cas_does_not_change_native_generation(monkeypatch):
     monkeypatch.setattr(api, "_invalidate_bound", lambda *args: None)
     monkeypatch.setattr(api, "load_governed_tables", AsyncMock())
     monkeypatch.setattr(composition, "external_composition_available", AsyncMock(return_value=True))
+    withdraw_facts = AsyncMock()
+    monkeypatch.setattr(composition, "withdraw_composition_facts", withdraw_facts)
     monkeypatch.setattr(repo, "insert_audit", AsyncMock())
     user = SimpleNamespace(ontology_id=8, id="owner", name="owner")
     body = api.CompositionIn(compositionVersion=3, supplementary=None)
@@ -134,6 +136,23 @@ def test_composition_cas_does_not_change_native_generation(monkeypatch):
     assert "composition_version" in assignments and "supplementary" in assignments
     assert "lock_version" not in assignments and "read_columns" not in assignments
     assert row.lock_version == 7 and result["compositionVersion"] == 4
+    withdraw_facts.assert_awaited_once_with(session, "Device")
+
+
+def test_unavailable_supplementary_view_keeps_action_binding_blocked_and_retains_reason(monkeypatch):
+    from app.modules.data import object_composition as composition
+
+    main = mirror("Device", "device")
+    spec = {"version": 2, "sources": [{"objectType": "View"}]}
+    session = SimpleNamespace(info={}, execute=AsyncMock(
+        return_value=SimpleNamespace(all=lambda: [("Device", spec, 1)])), scalar=AsyncMock())
+    monkeypatch.setattr(composition, "external_composition_available", AsyncMock(return_value=True))
+    monkeypatch.setattr(composition, "source_write_columns", AsyncMock(return_value=[]))
+    reason = "补充对象「View」未进入当前受控目录、来源表已变化或引用了主对象自身"
+    monkeypatch.setattr(composition, "validate_composition", AsyncMock(side_effect=composition.invalid(reason)))
+    available, blocked = asyncio.run(composition.load_mirror_compositions(session, 8, {"device": main}))
+    assert not available and "Device" in blocked
+    assert session.info["mirror_composition_issues"] == {"Device": reason}
 
 
 def test_source_writer_filters_composed_columns(monkeypatch):

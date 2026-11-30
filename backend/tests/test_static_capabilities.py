@@ -211,7 +211,7 @@ async def test_capabilities_sections_follow_page_permissions(runtime, client):  
     res = await client.get(URL, headers=headers("OPS-LIMIT"))
     assert res.status_code == 200, res.text
     body = res.json()
-    assert {x["section"] for x in body["omitted"]} == {"metrics", "functions", "rules", "events"}
+    assert {x["section"] for x in body["omitted"]} == {"metrics", "functions", "conditions", "rules", "events"}
     assert "metrics" not in body and "rules" not in body and "events" not in body
     assert by_id(body["objects"])["store"]["rowAccess"] == "scoped"  # 角色行级范围：大区 = 华东
     assert by_id(body["actions"])["ops_local"]["rowAccess"] == "scoped"
@@ -222,7 +222,7 @@ async def test_capabilities_api_key_meta_read(runtime, client):  # noqa: F811
     res = await client.get(URL, headers=auth)
     assert res.status_code == 200, res.text
     body = res.json()
-    assert {x["section"] for x in body["omitted"]} == {"functions", "actions", "rules", "events"}
+    assert {x["section"] for x in body["omitted"]} == {"actions", "events"}
     assert by_id(body["objects"])["store"]["rowAccess"] == "none"  # 没有 objects:read 的密钥看不到行
     assert (await client.get(URL + "?readableOnly=true", headers=auth)).json()["objects"] == []
 

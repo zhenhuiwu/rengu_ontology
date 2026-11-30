@@ -42,7 +42,7 @@ const cols = [{ title: '计划时间', dataIndex: 'scheduledAt', key: 'scheduled
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'state'"><StatusDot :tone="stateTone(record.state)" :text="labels[record.state] ?? record.state" /></template>
           <template v-else-if="column.key === 'result'">
-            <span v-if="record.result" class="schedule-result">候选 {{ record.result.candidates ?? '—' }} · 已计算 {{ record.result.evaluated ?? '—' }} · 无法计算 {{ record.result.unknown ?? '—' }} · 告警 {{ record.result.alerts ?? '—' }} · 通知 {{ record.result.notifications ?? '—' }} · 去重 {{ record.result.deduped ?? '—' }}</span>
+            <span v-if="record.result" class="schedule-result">候选 {{ record.result.candidates ?? '—' }} · 已计算 {{ record.result.evaluated ?? '—' }} · 无法计算 {{ record.result.unknown ?? '—' }} · 告警 {{ record.result.alerts ?? '—' }} · 通知 {{ record.result.notifications ?? '—' }} · 去重 {{ record.result.deduped ?? '—' }}<template v-if="record.result.goals"> · AI 目标 {{ record.result.goals }}</template></span>
             <span v-else class="c-3">{{ record.error ?? '待产生结果' }}</span>
           </template>
           <template v-else-if="column.key === 'detail'">

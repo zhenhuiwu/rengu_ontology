@@ -209,15 +209,16 @@ async def test_writes_readonly(client, seeded):
 async def test_writes_require_login_and_releases_manage(client, seeded):
     from app.modules.static.router import router
 
-    posts = {r.path for r in router.routes if "POST" in r.methods}
+    posts = {r.path for r in router.routes if "POST" in getattr(r, "methods", ())}
     assert {
         "/releases:merge-check",
         "/releases",
         "/releases/{ver}:rollback",
     } <= posts  # 变更单写接口见 test_static_cr
     for r in router.routes:
-        if r.path in posts and r.path.startswith("/releases"):
-            assert len(r.dependencies) == 1, r.path
+        path = getattr(r, "path", "")
+        if path in posts and path.startswith("/releases"):
+            assert len(r.dependencies) == 1, path
     for url in ("/releases:merge-check", "/releases", "/releases/v2026.10.3:rollback"):
         r = await client.post(P + url, json={}, headers={"X-Demo-As": "U999999"})
         assert r.status_code == 401 and r.json()["code"] == "UNAUTHORIZED", url

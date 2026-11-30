@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.common.auth import check_func
 from app.core.errors import AppError, Conflict, Forbidden
 from app.modules.qa import goal_reads, resource_catalog, task_service
-from app.modules.qa.goal_contracts import Code, Input, ResourceKind
+from app.modules.qa.goal_contracts import Code, Input, ResourceKind, TriggerInput, discovery_schema
 from app.modules.qa.metric_query import MetricQueryIn
 from app.modules.qa.interface_query import InterfaceSearch
 
@@ -28,14 +28,17 @@ READ_TOOLS = {
     "invoke_function",
     "submit_function",
     "query_relation",
+    "fetch_connector",
     "evaluate_rule",
     "read_office",
     "inspect_state",
     "inspect_operation",
     "evaluate_condition",
     "read_condition_facts",
+    "list_goal_triggers",
+    "list_trigger_receipts",
 }
-WRITE_TOOLS = {"run_rule", "execute_action", "start_automation", "office_operation"}
+WRITE_TOOLS = {"run_rule", "execute_action", "start_automation", "office_operation", "save_goal_trigger", "retire_goal_trigger"}
 
 
 class ResourceCall(Input):
@@ -95,6 +98,34 @@ class InspectOperation(Input):
     arguments: dict
 
 
+class ConnectorFetch(Input):
+    sys_code: Code
+    op_code: Code
+    inputs: dict = Field(default_factory=dict)
+    bypass_cache: bool = Field(default=False, strict=True)
+
+
+class GoalTriggerList(Input):
+    page: int = Field(default=1, ge=1, le=100, strict=True)
+
+
+class TriggerReceiptsList(Input):
+    code: Code = Field(description="触发器编码（GT-...）")
+    page: int = Field(default=1, ge=1, le=100, strict=True)
+
+
+class RetireGoalTriggerCall(Input):
+    code: Code = Field(description="待停用归档的触发器编码（GT-...）")
+    version: int = Field(ge=1, strict=True, description="触发器当前版本号（从 list_goal_triggers 获取）")
+
+
+class SaveGoalTriggerCall(TriggerInput):
+    code: Code | None = Field(
+        default=None,
+        description="可选：更新已有触发器时填其编码（GT-...）并带 expectedVersion；新建时省略。",
+    )
+
+
 async def validate_call(session, user, tool, arguments):
     """Review the same fixed contracts without submitting a job or staging an action."""
     if tool == "inspect_readiness":
@@ -140,6 +171,37 @@ async def validate_call(session, user, tool, arguments):
         Evaluation.model_validate({k: v for k, v in arguments.items() if k != "id"})
     elif tool == "query_relation":
         goal_reads.RelationQuery.model_validate(arguments)
+    elif tool == "fetch_connector":
+        ConnectorFetch.model_validate(arguments)
+    elif tool == "list_goal_triggers":
+        GoalTriggerList.model_validate(arguments)
+    elif tool == "list_trigger_receipts":
+        TriggerReceiptsList.model_validate(arguments)
+    elif tool == "retire_goal_trigger":
+        from app.modules.qa import goal_events
+
+        call = RetireGoalTriggerCall.model_validate(arguments)
+        row = await goal_events.own(session, user, call.code)
+        if row.retired_at is not None:
+            raise Conflict("触发器已停用归档", code="GOAL_TRIGGER_RETIRED")
+        if row.lock_version != call.version:
+            raise Conflict("触发器版本已变化，请先调用 list_goal_triggers 获取最新版本号", code="VERSION_CONFLICT")
+    elif tool == "save_goal_trigger":
+        from app.modules.qa import goal_events
+
+        call = SaveGoalTriggerCall.model_validate(arguments)
+        template_json = json.dumps(call.template.model_dump(mode="json", by_alias=True), ensure_ascii=False)
+        if call.kind == "schedule":
+            if call.interval_seconds is None:
+                goal_events.validate_schedule(call.cron, call.timezone)
+            else:
+                # Still validate timezone for interval schedules.
+                goal_events.validate_schedule("* * * * *", call.timezone)
+            if goal_events.PLACEHOLDER.findall(template_json):
+                raise AppError("定时目标模板不能包含事件字段占位符", code="GOAL_TEMPLATE_INVALID", status_code=422)
+        else:
+            schema = await goal_events.event_schema(session, user, call.event_type)
+            await goal_events.validate_event_trigger(session, user, call, schema)
     elif tool in (
         "invoke_function",
         "submit_function",
@@ -215,8 +277,8 @@ def specs(*, legacy_office=False):
         },
         {
             "name": "read_scope",
-            "description": "按objectType和offset分页读取原目标范围；"
-            "工具参数可用{$scope:对象类型}引用完整固定编号集合。",
+            "description": "按objectType和offset分页读取固定对象编号或已授权集合的当前成员。"
+            "{$scope:对象类型}仍只引用固定编号，动态集合请读取当前成员后指定实际对象编号。",
         },
         {
             "name": "search_members",
@@ -230,7 +292,7 @@ def specs(*, legacy_office=False):
         },
         {
             "name": "query_metric",
-            "description": "{id, version:固定口径版本, input:指标查询参数}",
+            "description": "{id, version:固定口径版本, input:指标查询参数}。仅关系聚合指标支持 groupBy/filters；普通公式指标请传空 groupBy 与 filters 查询总体值。",
             "schema": MetricCall.model_json_schema(by_alias=True),
         },
         {
@@ -246,8 +308,13 @@ def specs(*, legacy_office=False):
         {
             "name": "query_relation",
             "description": "integrity核对全关系完整性；"
-            "navigate从明确对象范围沿已发布关系遍历，保留分页和历史时点。",
+            "navigate从明确对象范围沿已发布关系遍历，支持普通值关联及动态外部索引指针（dynamic_es_index/dynamic_iotdb_path，可带startTime/endTime/limitPerTarget），保留分页和历史时点。",
             "schema": goal_reads.RelationQuery.model_json_schema(by_alias=True),
+        },
+        {
+            "name": "fetch_connector",
+            "description": "调用当前本体已启用的只读外部连接器操作（仅允许 purpose=fetch），获取实时态势、归档帧或其他外部只读数据，不产生写入副作用。",
+            "schema": ConnectorFetch.model_json_schema(by_alias=True),
         },
         {
             "name": "evaluate_rule",
@@ -268,6 +335,29 @@ def specs(*, legacy_office=False):
             "name": "start_automation",
             "description": "启动明确版本的已有流程，复用其分支、并行、循环、函数和补偿。",
             "schema": ResourceCall.model_json_schema(by_alias=True),
+        },
+        {
+            "name": "list_goal_triggers",
+            "description": "查看当前账号已创建的持续监测触发器（事件触发或定时触发）及其编号、版本号与状态，避免重复创建。",
+            "schema": GoalTriggerList.model_json_schema(by_alias=True),
+        },
+        {
+            "name": "list_trigger_receipts",
+            "description": "分页查看指定持续监测触发器的历史触发回执（含事件编号、新建/合并的目标编号、过滤/限流/阻塞原因），用于排查哨兵为何触发或未触发。",
+            "schema": TriggerReceiptsList.model_json_schema(by_alias=True),
+        },
+        {
+            "name": "save_goal_trigger",
+            "description": "创建或更新持续监测触发器（事件触发 kind=event 或定时/周期触发 kind=schedule，支持五段 cron 或 intervalSeconds 秒级周期）。每次匹配已发布业务事件或到达计划时间时，系统自动按 template 启动新目标。须放入 plan 中执行，并配 kind=trigger 验收。",
+            "schema": discovery_schema(
+                SaveGoalTriggerCall.model_json_schema(by_alias=True),
+                legacy_office=legacy_office,
+            ),
+        },
+        {
+            "name": "retire_goal_trigger",
+            "description": "停用并软删除归档指定的持续监测触发器（需先通过 list_goal_triggers 获取准确 code 与 version）。须放入 plan 中执行，并配 kind=trigger（triggerCode=code, op=eq, expected=false）验收。",
+            "schema": RetireGoalTriggerCall.model_json_schema(by_alias=True),
         },
         {"name": "evaluate_condition", "description": "按固定版本核验可复用业务条件，返回真假、未知、冲突及原始事实证据。参数{id,version,objectId}；先读取conditions定义。"},
         {"name": "read_condition_facts", "description": "分页读取当前身份持续维护的条件事实，参数{id,after?,size?}。只有current可作为有效推导，pending/stale/blocked均为未知。验收业务效果继续调用evaluate_condition独立读取。"},
@@ -307,7 +397,7 @@ async def resource(session, user, kind, code, version=None):
     return value
 
 
-async def rule(session, user, arguments, *, execute=False, scope=None, goal_origin=None):
+async def rule(session, user, arguments, *, execute=False, scope=None, goal_origin=None, approved_members=None):
     from app.core import clock
     from app.modules.dynamic.rule_runtime import run_rule
     from app.modules.dynamic.rules_models import Rule, RuleScheduleRun, RuleStatus
@@ -317,7 +407,7 @@ async def rule(session, user, arguments, *, execute=False, scope=None, goal_orig
     check_func(user, "rules", "manage" if execute else "view")
     await resource(session, user, "rules", body.id, body.version)
     row = await session.scalar(select(Rule).where(Rule.code == body.id))
-    release = await ReleaseRepo(session).current()
+    release = await ReleaseRepo(session).latest()
     definition = ((release.snapshot or {}).get("rules") or {}).get(body.id) if release else None
     if not definition or row.status == RuleStatus.disabled or definition.get("version") != body.version:
         raise Conflict("规则没有匹配的正式发布版本", code="GOAL_RESOURCE_CHANGED")
@@ -328,15 +418,11 @@ async def rule(session, user, arguments, *, execute=False, scope=None, goal_orig
         if execute:
             from app.modules.dynamic.event_rule_runtime import dispatch
             from app.modules.event.models import Event
+            from app.modules.qa.goal_runtime import in_scope
 
             event = await session.scalar(select(Event).where(Event.code == body.event_id))
-            allowed = {
-                str(i)
-                for s in scope or []
-                if s["objectType"] == (event.obj_kind if event else None)
-                for i in s["objectIds"]
-            }
-            if event is None or str(event.object_id) not in allowed:
+            if event is None or not await in_scope(session, user, scope or [], event.obj_kind, event.object_id,
+                                                   approved_members=approved_members):
                 raise Forbidden("事件对象超出目标授权范围")
             return await dispatch(
                 session, user, rule_code=row.code, event_id=body.event_id, goal_origin=goal_origin
@@ -344,9 +430,22 @@ async def rule(session, user, arguments, *, execute=False, scope=None, goal_orig
         mode = "events"
     else:
         mode = "snapshot"
-    scope_ids = [
-        str(i) for s in scope or [] if s["objectType"] == definition["objKind"] for i in s["objectIds"]
-    ]
+    scope_ids = []
+    for item in scope or []:
+        if item["objectType"] != definition["objKind"]:
+            continue
+        if item.get("dynamic"):
+            from app.modules.delivery.collections import identities
+
+            if reserve := session.info.get("condition_reserve_read"):
+                await reserve()
+            _, ids = await identities(session, user, item["collection"], item["objectType"])
+            if approved_members is not None:
+                approved = set(approved_members.get(item["collection"]["id"], []))
+                ids = [oid for oid in ids if oid in approved]
+        else:
+            ids = item["objectIds"]
+        scope_ids.extend(str(i) for i in ids)
     evaluation = await run_rule(
         session,
         user,
@@ -363,9 +462,7 @@ async def rule(session, user, arguments, *, execute=False, scope=None, goal_orig
 
     if trigger.get("runAsUserId") != user.id or trigger.get("enabled") is not True:
         raise Forbidden("规则执行身份或启用状态不匹配")
-    allowed = {
-        str(i) for s in scope or [] if s["objectType"] == definition["objKind"] for i in s["objectIds"]
-    }
+    allowed = set(scope_ids)
     matches = [m for m in evaluation.pop("_matches", []) if str(m["objId"]) in allowed]
     at = clock.now()
     run = RuleScheduleRun(
@@ -426,7 +523,7 @@ async def execute(session, user, task, step, tool, arguments, operation_key):
         await validate_call(session, user, tool, arguments)
         criteria = Acceptance.model_validate(arguments["criteria"]).model_dump(mode="json", by_alias=True) if arguments.get("criteria") else None
         from app.modules.qa.goal_world import specification
-        result = await goal_runtime.verify(session, user, task, criteria=criteria,
+        result = await goal_runtime.verify(session, user, task, reserve_read=session.info.get("condition_reserve_read"), criteria=criteria,
             state={} if criteria else config.get("acceptanceState", {}), include_plan=criteria is None)
         return {**result, "hypothesis": criteria is not None, "specification": criteria or specification(config),
                 "eventRevision": config.get("eventRevision", 0)}
@@ -524,18 +621,28 @@ async def execute(session, user, task, step, tool, arguments, operation_key):
             or arguments.get("offset", 0) < 0
         ):
             raise AppError("范围读取参数无效", code="VALIDATION_FAILED", status_code=422)
-        ids = [
-            code
-            for scope in config["scope"]
-            if scope["objectType"] == arguments.get("objectType")
-            for code in scope["objectIds"]
-        ]
-        start = arguments.get("offset", 0)
+        object_type, start = arguments.get("objectType"), arguments.get("offset", 0)
+        total, ids = 0, []
+        for scope in config["scope"]:
+            if scope["objectType"] != object_type:
+                continue
+            offset, size = max(0, start - total), 50 - len(ids)
+            if scope.get("dynamic"):
+                from app.modules.delivery.collections import identity_page
+
+                if reserve := session.info.get("condition_reserve_read"):
+                    await reserve()
+                batch, count = await identity_page(session, user, scope["collection"], object_type, offset=offset, size=size)
+            else:
+                count = len(scope["objectIds"])
+                batch = scope["objectIds"][offset : offset + size]
+            ids.extend(batch)
+            total += count
         return {
-            "objectType": arguments.get("objectType"),
-            "objectIds": ids[start : start + 50],
-            "total": len(ids),
-            "nextOffset": start + 50 if start + 50 < len(ids) else None,
+            "objectType": object_type,
+            "objectIds": ids,
+            "total": total,
+            "nextOffset": start + 50 if start + 50 < total else None,
         }
     if tool == "search_members":
         from app.modules.admin.permissions import workspace_member_query
@@ -573,6 +680,84 @@ async def execute(session, user, task, step, tool, arguments, operation_key):
         return await inspect_relation(
             session, user, {"relationId": arguments["id"]}, reserved, aggregate=True
         )
+    if tool == "fetch_connector":
+        from app.common.ontology import require_ontology_id
+        from app.core.schema_probe import relation_exists
+        from app.modules.integration.models import ExtSystem, ExtSystemStatus
+        from app.modules.integration.protocol_transports import ExtOperation, execute_connector_operation
+
+        check_func(user, "external-systems", "view")
+        call = ConnectorFetch.model_validate(arguments)
+        if not await relation_exists(session, "public.ext_operation"):
+            raise AppError("当前工作空间尚未启用外部连接器操作表", code="CONNECTOR_UNAVAILABLE", status_code=422)
+        oid = require_ontology_id(session)
+        sys_row = await session.scalar(
+            select(ExtSystem).where(
+                ExtSystem.ontology_id == oid,
+                ExtSystem.code == call.sys_code,
+                ExtSystem.status != ExtSystemStatus.disabled,
+            )
+        )
+        if sys_row is None:
+            raise AppError(f"外部连接器不存在或已停用：{call.sys_code}", code="CONNECTOR_NOT_FOUND", status_code=422)
+        op_row = await session.scalar(
+            select(ExtOperation).where(
+                ExtOperation.ontology_id == oid,
+                ExtOperation.sys_id == sys_row.id,
+                ExtOperation.code == call.op_code,
+                ExtOperation.status == "active",
+            )
+        )
+        if op_row is None:
+            raise AppError(f"外部操作不存在或已停用：{call.sys_code}.{call.op_code}", code="CONNECTOR_OP_NOT_FOUND", status_code=422)
+        if op_row.purpose != "fetch":
+            raise Forbidden(
+                f"fetch_connector 仅允许调用只读操作（purpose=fetch），禁止触发 {op_row.purpose}",
+                code="CONNECTOR_WRITE_FORBIDDEN",
+            )
+        res = await execute_connector_operation(
+            session,
+            user,
+            call.sys_code,
+            call.op_code,
+            call.inputs,
+            caller_kind="goal_runtime",
+            bypass_cache=call.bypass_cache,
+        )
+        return {"sysCode": call.sys_code, "opCode": call.op_code, **res}
+    if tool == "list_goal_triggers":
+        from app.modules.qa import goal_events
+
+        body = GoalTriggerList.model_validate(arguments)
+        return await goal_events.listing(session, user, page=body.page)
+    if tool == "list_trigger_receipts":
+        from app.modules.qa import goal_events
+
+        body = TriggerReceiptsList.model_validate(arguments)
+        return await goal_events.receipts(session, user, body.code, page=body.page)
+    if tool == "save_goal_trigger":
+        from app.modules.qa import goal_events
+
+        body = SaveGoalTriggerCall.model_validate(arguments)
+        raw = body.model_dump(mode="json", by_alias=True, exclude={"code"})
+        saved = await goal_events.save(session, user, raw, key=operation_key, code=body.code)
+        return {
+            "status": "succeeded",
+            "trigger": saved,
+            "triggerCode": saved["id"],
+            "observedAt": task_service.now().isoformat(),
+        }
+    if tool == "retire_goal_trigger":
+        from app.modules.qa import goal_events
+
+        body = RetireGoalTriggerCall.model_validate(arguments)
+        res = await goal_events.retire(session, user, body.code, body.version)
+        return {
+            "status": "succeeded",
+            "triggerCode": body.code,
+            **res,
+            "observedAt": task_service.now().isoformat(),
+        }
     if tool in ("query_interface", "query_metric", "invoke_function", "submit_function", "start_automation"):
         call = ResourceCall.model_validate(arguments)
         kind = {
@@ -642,6 +827,8 @@ async def execute(session, user, task, step, tool, arguments, operation_key):
         )
         return {"resource": {"kind": "automation", "id": run.code}, "status": run.state, "waiting": True}
     if tool in ("evaluate_rule", "run_rule"):
+        approved_members = (config.get("approvedCollectionMembers", {})
+                            if tool == "run_rule" and config.get("authorization") == "approved_plan" else None)
         return await rule(
             session,
             user,
@@ -649,6 +836,7 @@ async def execute(session, user, task, step, tool, arguments, operation_key):
             execute=tool == "run_rule",
             scope=config["scope"],
             goal_origin=goal_runtime.origin(task, step),
+            approved_members=approved_members,
         )
     if tool == "execute_action":
         from app.modules.automation.runner import action_service
@@ -663,14 +851,23 @@ async def execute(session, user, task, step, tool, arguments, operation_key):
             raise Conflict("尚未到达本步骤的开始时间", code="GOAL_TIME_WINDOW_PENDING")
         if window.get("deadline") and task_service.now() >= window["deadline"]:
             raise Conflict("本步骤已超过声明的完成时间窗口，停止新派发", code="GOAL_TIME_WINDOW_EXPIRED")
+        from app.modules.action.models import ActionType
+        from app.modules.action.sections import action_def
+        from app.modules.dynamic.models import ActionStatus
+        from app.modules.integration.action_edits import CREATE_PLACEHOLDER_ID, is_create_only_action
+
+        act_row = await session.scalar(select(ActionType).where(ActionType.code == call.id))
+        create_only = bool(act_row is not None and is_create_only_action(action_def(act_row)))
+        stage_obj_id = CREATE_PLACEHOLDER_ID if create_only else call.object_id
+        stage_obj_label = "新建对象" if create_only else call.object_id
         service = await action_service(session, user)
         run, created = await service.stage(
             StageIn(
                 type_id=call.id,
                 source={"type": "手动"},
                 obj_kind=call.object_type,
-                obj_id=call.object_id,
-                obj_label=call.object_id,
+                obj_id=stage_obj_id,
+                obj_label=stage_obj_label,
                 params=json.dumps(call.params, ensure_ascii=False),
                 idempotency_key=operation_key,
             ),
@@ -681,6 +878,15 @@ async def execute(session, user, task, step, tool, arguments, operation_key):
         await session.flush()
         if created:
             run = await service.apply_policy(run)
+            meta = service.catalog.action_meta(call.id) or {}
+            if (
+                run.status == ActionStatus.staged
+                and config.get("authorization") == "approved_plan"
+                and service.policy_mode != "suggest"
+                and run.confirmer == user.id
+                and meta.get("approvalRequired") is False
+            ):
+                run = await service.confirm(run.code)
         receipt = await _receipt(service, run)
         return {
             "resource": {"kind": "action", "id": run.code},

@@ -15,9 +15,13 @@
   是否限制决定：限制（含 DENY_ALL）时一律不返回（宁严勿宽）[推断]。
 """
 
+import asyncio
 import csv
+import inspect
 import io
 import json
+import re
+import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -103,6 +107,7 @@ def flags(p: Property) -> dict[str, bool]:
 class ExploreIn(ApiModel):
     model_config = ConfigDict(extra="forbid")
     as_of: AwareDatetime | None = None
+    include_pending_overlay: bool = False
     kw: str = Field("", max_length=100, pattern=r"^[^\x00]*$")
     # 属性 api 名 → 取值列表（enum / 字符串 / 布尔）或 {min,max}（数值 / 时间，闭区间；只给日期时含当天）
     # 值的形状按属性逐个校验（Bound.cond，同静态 /facets）：不合法一律 422，不让数据库报 500
@@ -186,6 +191,10 @@ class Bound:
         pk = primary.api_name if primary is not None else None
         self.title = next((p.api_name for p in t.properties if p.is_title), pk)
         self.cols = {k: col(v) for k, v in b["columns"].items() if k in self.props}  # 只认静态里有的属性
+        self.authoritative_cols = self.cols
+        self.pending_cols: dict[str, Any] = {}
+        self.pending_loaded = False
+        self.composition_viewer = None
         # 对外给值的属性：敏感 / 隐藏的只在后台用（行级范围、id），不出现在结果、详情、导出里
         self.out = [k for k in self.cols if visible(self.props[k])]
         self.id_col = col(b["id"])
@@ -248,16 +257,33 @@ class Bound:
     def id_value(self, value):
         return scalar_filter(self.id_col, value, "id")
 
-    async def stmt(self, viewer: CurrentUser) -> Select:
-        check_object_read(viewer)
-        stmt: Select = select(self.id_col.label("__id"), *[self.cols[k].label(k) for k in self.out])
+    async def use_pending(self, session, viewer):
+        if not self.pending_loaded:
+            from app.modules.ontology_algebra.pending_overlay import apply
+
+            await apply(session, viewer, self)
+            self.pending_loaded = True
+
+    def pending_projections(self, fields):
+        return [column for field, column in self.pending_cols.items() if field in fields]
+
+    def pending_fields(self, row):
+        return [field for field, column in self.pending_cols.items() if row.get(column.name)]
+
+    async def stmt(self, viewer: CurrentUser, *, metric_read=False) -> Select:
+        if metric_read:
+            check_func(viewer, "metrics", "view")
+        else:
+            check_object_read(viewer)
+        stmt: Select = select(self.id_col.label("__id"), *[self.cols[k].label(k) for k in self.out],
+                              *self.pending_projections(self.out))
         stmt = stmt.execution_options(governance_masked=True)
         stmt = stmt.select_from(self.frm)
         for k, v in (self.b.get("where") or {}).items():
             stmt = stmt.where(self.base.c[k] == v)
         if self.source is not None:
             # Unsupported cross-object predicates are rejected by the shared compiler.
-            physical = {column.name: column for column in self.cols.values()}
+            physical = {column.name: column for column in self.authoritative_cols.values()}
             links = {code: replace(link, local=physical[link.local.name]) for code, link in self.links.items()
                      if link.local.name in physical}
             # Role scopes are compiled to approved physical names; output keys stay property APIs.
@@ -270,11 +296,20 @@ class Bound:
         return stmt
 
     def check(self, keys: Any, what: str) -> None:
-        """筛选键须可筛选（facetable：filterable 且不敏感、不隐藏）；排序键须 sortable 且不敏感、不隐藏。"""
+        """查询字段须为公开已绑定属性；筛选键须可筛选（或主键）；排序键须可排序（或主键）。"""
+        if what == "查询字段":
+            for k in keys:
+                if k not in self.out:
+                    msg = f"属性 {k} 不存在、未接入数据或不可读取"
+                    raise ValidationFailed(
+                        f"{what}属性不合法", details={"fields": [{"field": f"fields.{k}", "message": msg}]}
+                    )
+            return
         flag = "filterable" if what == "筛选" else "sortable"
         field = "filters" if what == "筛选" else "sort"
         for k in keys:
-            if k not in self.cols or not flags(self.props[k])[flag]:
+            is_pk = k in self.cols and self.cols[k].compare(self.id_col)
+            if k not in self.cols or (not is_pk and not flags(self.props[k])[flag]):
                 f_ = f"filters.{k}" if field == "filters" else "sort"
                 msg = f"属性 {k} 不存在、未接入数据或不可{what}"
                 raise ValidationFailed(
@@ -306,11 +341,11 @@ class Bound:
             out.append(c >= val if end == "min" else (c < val if open_hi else c <= val))
         return out
 
-    def where(self, stmt: Select, body: ExploreIn, skip: str | None = None) -> Select:
+    def where(self, stmt: Select, body: ExploreIn, skip: str | None = None, *, keyword_fields=None) -> Select:
         kw = body.kw.strip()
         if kw:
             # 没有可搜索属性就忽略关键词（不拿别的列兜底匹配，免得按敏感 / 隐藏列命中）
-            keys = [k for k in self.out if flags(self.props[k])["searchable"]]
+            keys = keyword_fields if keyword_fields is not None else [k for k in self.out if flags(self.props[k])["searchable"]]
             pat = f"%{_esc(kw)}%"
         if kw and keys:
             stmt = stmt.where(or_(*[
@@ -329,9 +364,34 @@ async def _bind(session: Any, code: str, ver: str | None = None, *, allow_dm: bo
     if ver:
         raise AppError("历史版本的对象绑定尚不支持安全重放，请切换当前版本读取实例", code="HISTORICAL_BINDING_UNAVAILABLE", status_code=422)
     if as_of is not None:
+        from app.common.sql_guard import ensure_governed_tables, governed_tables
+
+        await ensure_governed_tables(session)
+        oid = require_ontology_id(session)
+        local_hist = next(
+            (g for g in governed_tables(oid, session).values() if g.object_type == code and g.projection is not None),
+            None,
+        )
+        if local_hist is not None and local_hist.storage_kind == "local" and not local_hist.source_sql:
+            from app.modules.ontology_algebra.bitemporal import bitemporal_historical_source
+
+            source = await bitemporal_historical_source(session, t, local_hist, as_of)
+            where_scope = {local_hist.scope_column: oid} if local_hist.scope_column else {}
+            return t, Bound(
+                t,
+                {"table": source.table.name, "id": source.id_column, "columns": source.columns, "where": where_scope},
+                source,
+                links=local_hist.links,
+            )
         from app.modules.data.mirror_history import historical_source
+
         source = await historical_source(session, t, as_of)
-        return t, Bound(t, {"table": source.table.name, "id": source.id_column, "columns": source.columns}, source)
+        return t, Bound(
+            t,
+            {"table": source.table.name, "id": source.id_column, "columns": source.columns},
+            source,
+            links=local_hist.links if local_hist is not None else None,
+        )
     if not ver:
         from app.common.sql_guard import ensure_governed_tables, governed_tables
         from app.core.config import get_settings
@@ -413,9 +473,14 @@ async def _facets(session: Any, bd: Bound, base: Select, body: ExploreIn) -> lis
     """过渡分面 [推断]：可筛选属性；枚举类给取值计数，数值 / 时间给 min/max。
     每个分面去掉自己的筛选（联动）。"""
     out: list[dict] = []
+    is_es = getattr(bd.source, "is_elasticsearch", False)
     for k in bd.cols:
         p = bd.props[k]
-        if not flags(p)["filterable"] or k not in getattr(bd, "governance_facets", bd.out):
+        if (
+            not flags(p)["filterable"]
+            or k not in getattr(bd, "governance_facets", bd.out)
+            or (is_es and ((getattr(p, "source_column", None) or k) == "_id" or bd.cols[k].compare(bd.id_col)))
+        ):
             continue
         sub = bd.where(base, body, skip=k).subquery()
         sc = sub.c[k]
@@ -472,7 +537,8 @@ async def _governance_access(session, viewer, bd, body=None, operation="read", *
     from app.modules.governance.policy import enforce
     from app.modules.static.lineage import identity
 
-    if bd.code in session.info.get("object_compositions", {}) and getattr(bd.source, "storage_kind", None) != "history":
+    if (bd.code in session.info.get("object_compositions", {}) and bd.composition_viewer is not viewer
+            and getattr(bd.source, "storage_kind", None) != "history"):
         from app.modules.data.object_composition import scope_compositions
         session.info["composition_viewer"] = viewer
         await scope_compositions(session, viewer)
@@ -480,6 +546,7 @@ async def _governance_access(session, viewer, bd, body=None, operation="read", *
         if refreshed is None:
             raise AppError("对象组合来源已不可用", code="BINDING_UNAVAILABLE", status_code=422)
         bd.__dict__.update(refreshed.__dict__)
+        bd.composition_viewer = viewer
         from app.modules.data.object_composition import enforce_sources
         await enforce_sources(session, viewer, [bd.code])
 
@@ -509,6 +576,30 @@ async def _governance_access(session, viewer, bd, body=None, operation="read", *
                     raise
 
 
+async def keyword_fallback(session, viewer, statement, binding, primary, keyword):
+    """Search identity/title only when the definition has no designated search fields."""
+    from app.modules.governance.policy import enforce
+    from app.modules.static.lineage import identity
+
+    if not keyword.strip() or any(flags(binding.props[k])["searchable"] for k in binding.out):
+        return statement
+    keys = [k for k in dict.fromkeys((primary, binding.title)) if k in binding.out]
+    if not keys:
+        return statement.where(false())
+    await enforce(session, viewer, [identity("property", binding.code, k) for k in keys], "filter", unmasked=True)
+    pattern = f"%{_esc(keyword.strip())}%"
+    native_es = getattr(binding.source, "is_elasticsearch", False)
+    comparisons = []
+    for k in keys:
+        column = binding.cols[k]
+        if native_es and column.compare(binding.id_col):
+            comparisons.append(column == keyword.strip())
+        else:
+            searchable = column if native_es else cast(column, String)
+            comparisons.append(searchable.ilike(pattern, escape="\\"))
+    return statement.where(or_(*comparisons))
+
+
 async def _safe_item(session, viewer, bd, row):
     from app.modules.governance.policy import mask_properties
     item = _item(bd, row)
@@ -517,6 +608,8 @@ async def _safe_item(session, viewer, bd, row):
     if bd.title in original and item["values"][bd.title] != original[bd.title]:
         value = item["values"][bd.title]
         item["title"] = str(value) if value is not None else "已脱敏"
+    if pending := bd.pending_fields(row):
+        item["pendingFields"] = pending
     return item
 
 
@@ -580,7 +673,28 @@ async def explore_meta(code: str, session: SessionDep, user: CurrentUserDep, ctx
 async def explore_search(
     code: str, body: ExploreIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep
 ):
-    t, bd = await _bind(session, code, ctx.ver, allow_dm=True, as_of=body.as_of)
+    _, _, viewer = await svc.effective_viewer(session, user, ctx)
+    check_func(viewer, "object-search", "view")
+    session.info["governance_user"] = viewer
+    history_fields = None
+    if ctx.ver:
+        from app.modules.governance.catalog import filter_catalog
+        from app.modules.qa.workshop_history import WorkshopHistory
+        from app.modules.versioning.repo import ReleaseRepo
+
+        history = WorkshopHistory(await ReleaseRepo(session).by_ver_or_404(ctx.ver))
+        t, bd = await history.bind(session, viewer, code)
+        scoped = await filter_catalog(session, viewer, {"objects": [
+            {"id": code, "properties": [{"api": key} for key in bd.out]},
+        ]})
+        props = [prop for item in scoped["objects"] for prop in item["properties"]]
+        primary = primary_property(t)
+        if not primary or not any(prop["api"] == primary.api_name and prop.get("governanceMask", "none") == "none"
+                                  for prop in props):
+            raise AppError("当前身份无法读取对象主键", code="GOVERNANCE_DENIED", status_code=403)
+        history_fields = [prop["api"] for prop in props]
+    else:
+        t, bd = await _bind(session, code, allow_dm=True, as_of=body.as_of)
     title = next((p.api_name for p in t.properties if p.is_title), t.pk_property)
     empty = {
         "items": [],
@@ -599,10 +713,10 @@ async def explore_search(
     bd.check(body.filters, "筛选")
     if body.sort:
         bd.check([body.sort.removeprefix("-")], "排序")
-    _, _, viewer = await svc.effective_viewer(session, user, ctx)
-    check_func(viewer, "object-search", "view")
-    await _governance_access(session, viewer, bd, body)
-    empty["canExport"] = await can_export_object(session, viewer, code) and not ctx.preview_as
+    await _governance_access(session, viewer, bd, body, property_keys=history_fields)
+    if body.include_pending_overlay and not ctx.ver and body.as_of is None:
+        await bd.use_pending(session, viewer)
+    empty["canExport"] = not ctx.read_only and await can_export_object(session, viewer, code)
     base = await bd.stmt(viewer)
     stmt = bd.where(base, body)
     stmt = _object_order(stmt, bd, body.sort)
@@ -611,6 +725,8 @@ async def explore_search(
         page = min(body.page, max(1, -(-total // body.size)))
         rows = (await reader.execute(stmt.offset((page - 1) * body.size).limit(body.size))).mappings().all()
         facets = await _facets(reader, bd, base, body) if body.with_facets else []
+    data_source = _read_source_metadata(bd)
+    history_version = (data_source.get("historySnapshotId") or data_source.get("historyAsOf")) if data_source else None
     return {
         **empty,
         "items": [await _safe_item(session, viewer, bd, r) for r in rows],
@@ -620,10 +736,270 @@ async def explore_search(
         "boundProps": bd.out,
         "facets": facets,
         "mirrorCompleteness": getattr(bd.source, "mirror_completeness", None),
-        "dataSource": _read_source_metadata(bd),
+        "dataSource": data_source,
         "consistency": _read_consistency(bd),
-        "dataVersion": f"history:{bd.source.source_metadata['historySnapshotId']}" if getattr(bd.source, "storage_kind", None) == "history" else "current",
+        "dataVersion": f"history:{history_version}" if history_version else "current",
     }
+
+
+_TS_PLACEHOLDER_RE = re.compile(r"\{([A-Za-z0-9_]+)\}")
+
+
+def _interpolate_ts_path(template: str, instance_id: str, values: dict[str, Any]) -> str:
+    """Safely substitute `{id}` / `{prop_api}` placeholders into an IoTDB path/table template."""
+    def _sub(match: re.Match[str]) -> str:
+        key = match.group(1)
+        raw = instance_id if key in ("id", "pk") else values.get(key)
+        if raw is None or raw == "":
+            return match.group(0)
+        cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(raw).strip())[:64]
+        return cleaned or match.group(0)
+
+    return _TS_PLACEHOLDER_RE.sub(_sub, str(template or "").strip())
+
+
+_TS_AGG_ALIASES = {
+    "last": "LAST_VALUE",
+    "first": "FIRST_VALUE",
+    "avg": "AVG",
+    "max": "MAX_VALUE",
+    "min": "MIN_VALUE",
+    "sum": "SUM",
+    "count": "COUNT",
+}
+
+
+def _normalize_ts_agg(raw: Any) -> str:
+    val = str(raw or "").strip()
+    if not val:
+        return "AVG"
+    return _TS_AGG_ALIASES.get(val.lower(), val.upper())
+
+
+async def _enrich_derived_and_timeseries(
+    session: Any,
+    viewer: CurrentUser,
+    t: ObjectType,
+    bd: Bound,
+    safe_item: dict[str, Any],
+    *,
+    include_timeseries: bool = False,
+) -> dict[str, Any]:
+    """Enrich object detail with derived property values (computed/cached) and timeseries specs (+ optional latest snapshot)."""
+    from app.core import clock
+    from app.core.errors import Forbidden
+    from app.core.schema_probe import relation_exists
+    from app.modules.functions.derived_props import (
+        _normalize_dt,
+        compute_or_load_derived_values,
+        is_shared_cache_eligible,
+        parse_derivation_spec,
+        unpack_cached_value,
+    )
+    from app.modules.governance.policy import enforce, mask_properties
+    from app.modules.static.lineage import identity
+
+    extra: dict[str, Any] = {}
+    visible_props = [p for p in (t.properties or []) if visible(p)]
+    derived_props = [
+        p for p in visible_props
+        if parse_derivation_spec(getattr(p, "derivation_json", None)) is not None
+    ]
+    ts_props = [
+        p for p in visible_props
+        if isinstance(getattr(p, "timeseries_spec_json", None), dict)
+        and p.timeseries_spec_json
+        and p.timeseries_spec_json.get("enabled") is not False
+    ]
+
+    # 1. Derived properties (G3 compute_or_load_derived_values -> unrestricted-only ObjectDerivedValue cache fallback)
+    if derived_props:
+        allowed_derived: list[Property] = []
+        for prop in derived_props:
+            try:
+                await enforce(session, viewer, [identity("property", bd.code, prop.api_name)], "read")
+                allowed_derived.append(prop)
+            except Forbidden:
+                continue
+        if allowed_derived:
+            derived_raw: dict[str, Any] = {}
+            derived_meta: dict[str, dict[str, Any]] = {}
+            computed_by_g3 = False
+            obj_id_str = str(safe_item["id"])
+            allowed_apis = [p.api_name for p in allowed_derived]
+            try:
+                row_payload = {
+                    **safe_item["values"],
+                    "__id__": obj_id_str,
+                    "id": obj_id_str,
+                    "values": safe_item["values"],
+                }
+                derived_map = await compute_or_load_derived_values(
+                    session,
+                    viewer,
+                    t,
+                    [row_payload],
+                    force_refresh=False,
+                    persist_cache=False,
+                    property_apis=allowed_apis,
+                )
+                obj_values = derived_map.get(obj_id_str) if isinstance(derived_map, dict) else None
+                if isinstance(obj_values, dict):
+                    computed_by_g3 = True
+                    allowed_set = set(allowed_apis)
+                    for k, v in obj_values.items():
+                        if k not in allowed_set:
+                            continue
+                        unpacked_v, _ = unpack_cached_value(v)
+                        if isinstance(unpacked_v, dict) and "__derived_v1__" in unpacked_v:
+                            unpacked_v, _ = unpack_cached_value(unpacked_v)
+                        derived_raw[k] = unpacked_v
+                        derived_meta[k] = {"value": unpacked_v}
+            except Exception:
+                computed_by_g3 = False
+
+            if (
+                not computed_by_g3
+                and is_shared_cache_eligible(session, viewer)
+                and await relation_exists(session, "public.object_derived_value")
+            ):
+                try:
+                    from app.modules.models.models import ObjectDerivedValue
+
+                    oid = require_ontology_id(session)
+                    now_ts = clock.now()
+                    rows = list(
+                        await session.scalars(
+                            select(ObjectDerivedValue).where(
+                                ObjectDerivedValue.ontology_id == oid,
+                                ObjectDerivedValue.object_type_code == t.code,
+                                ObjectDerivedValue.object_pk == obj_id_str,
+                                ObjectDerivedValue.property_api.in_(allowed_apis),
+                            )
+                        )
+                    )
+                    for row in rows:
+                        unpacked_val, _ = unpack_cached_value(row.value_json)
+                        derived_raw[row.property_api] = unpacked_val
+                        exp_dt = _normalize_dt(row.expires_at, now_ts)
+                        stale = bool(exp_dt is not None and exp_dt <= now_ts)
+                        derived_meta[row.property_api] = {
+                            "value": unpacked_val,
+                            "fnCode": row.fn_code,
+                            "fnVersion": row.fn_version,
+                            "computedAt": display_time(row.computed_at, "timestamp"),
+                            "stale": stale,
+                        }
+                except Exception:
+                    pass
+
+            if derived_raw:
+                masked_derived = await mask_properties(session, viewer, bd.code, derived_raw)
+                for k, v in masked_derived.items():
+                    safe_item["values"][k] = v
+                    if k in derived_meta:
+                        derived_meta[k]["value"] = v
+                extra["derivedValues"] = derived_meta
+
+    # 2. Timeseries properties (expose metadata specs always + lazy/eager latest snapshot)
+    if ts_props:
+        specs_out: list[dict[str, Any]] = []
+        latest_out: dict[str, Any] = {}
+        can_read_ts = False
+        for page_key in ("connections", "object-search", "object-detail"):
+            try:
+                check_func(viewer, page_key, "view")
+                can_read_ts = True
+                break
+            except Forbidden:
+                continue
+
+        for prop in ts_props:
+            try:
+                await enforce(session, viewer, [identity("property", bd.code, prop.api_name)], "read")
+            except Forbidden:
+                continue
+            spec = dict(prop.timeseries_spec_json or {})
+            if spec.get("enabled") is False:
+                continue
+            ds_code = str(
+                spec.get("datasourceCode")
+                or spec.get("datasource_code")
+                or spec.get("datasourceId")
+                or spec.get("datasource_id")
+                or ""
+            ).strip()
+            raw_path = str(
+                spec.get("pathOrTable")
+                or spec.get("devicePathTemplate")
+                or spec.get("pathTemplate")
+                or spec.get("table")
+                or spec.get("path")
+                or ""
+            ).strip()
+            resolved_path = _interpolate_ts_path(raw_path, safe_item["id"], safe_item["values"]) if raw_path else ""
+            raw_meas = spec.get("measurements")
+            if isinstance(raw_meas, list):
+                measurements = [str(m).strip() for m in raw_meas if str(m).strip()]
+            elif spec.get("measurement"):
+                measurements = [str(spec["measurement"]).strip()]
+            else:
+                measurements = [prop.api_name]
+            norm_agg = _normalize_ts_agg(spec.get("agg") or spec.get("defaultAgg") or spec.get("default_agg"))
+            spec_entry = {
+                "property": prop.api_name,
+                "label": prop.display_name or prop.api_name,
+                "unit": prop.unit or spec.get("unit") or "",
+                "datasourceCode": ds_code,
+                "pathOrTable": resolved_path,
+                "devicePathTemplate": raw_path,
+                "measurements": measurements,
+                "agg": norm_agg,
+                "defaultAgg": norm_agg,
+                "defaultWindow": str(spec.get("defaultWindow") or spec.get("window") or "24h"),
+                "eagerLatest": bool(spec.get("eagerLatest")),
+            }
+            specs_out.append(spec_entry)
+            if (include_timeseries or spec_entry["eagerLatest"]) and can_read_ts and ds_code and resolved_path and "{" not in resolved_path:
+                try:
+                    from app.modules.data.iotdb_source import query_iotdb_timeseries
+
+                    async with asyncio.timeout(2.0):
+                        # Omit start_time on mode="latest" so IoTDB 2.0 Table model returns the latest point even if >24h old.
+                        ts_res = await query_iotdb_timeseries(
+                            session,
+                            ds_code,
+                            path_or_table=resolved_path,
+                            measurements=measurements,
+                            mode="latest",
+                            agg=norm_agg,
+                            start_time=None,
+                            end_time=None,
+                            limit=10,
+                        )
+                    rows = ts_res.get("rows") or []
+                    latest_out[prop.api_name] = {
+                        "datasourceCode": ds_code,
+                        "pathOrTable": resolved_path,
+                        "unit": spec_entry["unit"],
+                        "latest": rows[0] if rows else None,
+                        "rows": rows[:10],
+                    }
+                except Exception:
+                    latest_out[prop.api_name] = {
+                        "datasourceCode": ds_code,
+                        "pathOrTable": resolved_path,
+                        "unit": spec_entry["unit"],
+                        "latest": None,
+                        "unavailable": True,
+                    }
+
+        if specs_out:
+            extra["timeseriesSpecs"] = specs_out
+        if latest_out:
+            extra["timeseriesLatest"] = latest_out
+
+    return extra
 
 
 @explore.get(
@@ -631,8 +1007,15 @@ async def explore_search(
     summary="通用对象详情：单个对象的属性值（同一套绑定和行级范围）",
     openapi_extra=readonly_extra("history", "preview"),
 )
-async def explore_get(code: str, id: str, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
-    _, bd = await _bind(session, code, ctx.ver, allow_dm=True)
+async def explore_get(
+    code: str,
+    id: str,
+    session: SessionDep,
+    user: CurrentUserDep,
+    ctx: ViewContextDep,
+    include_timeseries: bool = Query(default=False, alias="includeTimeseries"),
+):
+    t, bd = await _bind(session, code, ctx.ver, allow_dm=True)
     if bd is None:
         raise NotFound("该对象类型未接入数据", details={"objectType": code, "id": id})
     _, _, viewer = await svc.effective_viewer(session, user, ctx)
@@ -643,8 +1026,23 @@ async def explore_get(code: str, id: str, session: SessionDep, user: CurrentUser
     if r is None:
         # Do not query outside the authorized predicate merely to distinguish existence.
         raise NotFound("对象不存在", details={"objectType": code, "id": id})
+    safe_item = await _safe_item(session, viewer, bd, r)
+    had_preview = "preview_as" in session.info
+    prev_preview = session.info.get("preview_as")
+    if ctx.preview_as:
+        session.info["preview_as"] = ctx.preview_as
+    try:
+        enrichment = await _enrich_derived_and_timeseries(
+            session, viewer, t, bd, safe_item, include_timeseries=include_timeseries
+        )
+    finally:
+        if had_preview:
+            session.info["preview_as"] = prev_preview
+        else:
+            session.info.pop("preview_as", None)
     return {
-        **await _safe_item(session, viewer, bd, r),
+        **safe_item,
+        **enrichment,
         "titleProp": bd.title,
         "bound": True,
         "boundProps": bd.out,
@@ -804,6 +1202,9 @@ async def explore_related(
                 "linkId": group_link_id,
                 "label": definition["name"] if forward else definition.get("reverse") or definition["name"],
                 "other": other,
+                "thisProp": "" if definition.get("via") else (local_key or ""),
+                "otherProp": "" if definition.get("via") else (remote_key or ""),
+                "otherFilterable": False,
                 "items": [],
                 "total": 0,
                 "page": 1,
@@ -865,6 +1266,9 @@ async def explore_related(
             if local_key not in source.out or remote_key not in target.out:
                 out.append({**group, "state": "unsupported"})
                 continue
+            group["otherFilterable"] = bool(
+                remote_key in target.props and flags(target.props[remote_key])["filterable"]
+            )
             await _governance_access(session, viewer, target)
             from app.modules.governance.policy import enforce
             from app.modules.static.lineage import identity
@@ -901,17 +1305,33 @@ async def explore_related(
 
 def scope_operation(question, properties):
     """Only explicit count/property aggregate labels; this is not a natural-language SQL parser."""
-    if question in ("对象数量", "数量", "有多少个对象", "共多少个对象"):
+    q = (question or "").strip().rstrip("？?。！")
+    if q in ("对象数量", "数量", "有多少个对象", "共多少个对象", "有多少条", "共多少条", "一共多少个", "记录数"):
         return "count", None
-    operations = {"合计": "sum", "平均值": "avg", "最小值": "min", "最大值": "max"}
-    matches = [
-        (operation, prop.api_name)
-        for suffix, operation in operations.items()
-        for prop in properties
-        if visible(prop)
-        and prop.data_type in NUMERIC
-        and question in (f"{prop.display_name}{suffix}", f"{prop.api_name}{suffix}")
-    ]
+    operations = {
+        "合计": "sum",
+        "总和": "sum",
+        "平均值": "avg",
+        "均值": "avg",
+        "最小值": "min",
+        "最大值": "max",
+    }
+    matches = list(
+        dict.fromkeys(
+            (operation, prop.api_name)
+            for suffix, operation in operations.items()
+            for prop in properties
+            if visible(prop)
+            and prop.data_type in NUMERIC
+            and q
+            in (
+                f"{prop.display_name}{suffix}",
+                f"{prop.display_name}的{suffix}",
+                f"{prop.api_name}{suffix}",
+                f"{prop.api_name}的{suffix}",
+            )
+        )
+    )
     return matches[0] if len(matches) == 1 else None
 
 
@@ -985,3 +1405,496 @@ async def scoped_summary(session, viewer, ctx, scope, question):
         + " · 未套用指标口径",
         "rows": [],
     }
+
+
+_SCOPED_AI_PROMPT = """你是仁谷本体原生范围问答助手。请严格基于提供的「当前授权对象范围实测数据」回答用户问题。
+要求：
+1. 只输出一个合法 JSON 对象，格式严格为：
+{"text": "直接清晰的中文回答（引用真实数值、状态或关联对象，严禁编造数据）", "rowsTitle": "重点关联或样本对象", "rows": [{"kind": "对象类型id", "id": "对象主键值", "name": "对象标题", "note": "中文简注", "value": "关键数值或状态"}]}
+2. text 必须使用纯粹自然的业务中文（对象中文名、属性中文名），严禁暴露底层英文 API 编码或 snake_case 字段名（业务单号正常保留）。
+3. rows 最多返回 6 条与回答最相关的真实对象，其 kind 与 id 必须严格来自输入上下文中的 candidateRefs，严禁自造编号；无需列举对象时 rows 传 []。"""
+
+
+async def scoped_ai_answer(session, user, viewer, ctx, scope, question: str) -> dict[str, Any] | None:
+    """Ontology-grounded natural-language scoped Q&A when QA LLM runtime is active."""
+    if not question or ctx.ver:
+        return None
+    from app.modules.admin.model_settings import load_model_runtime
+    from app.modules.qa.llm import DashScopeLLM
+
+    try:
+        runtime = await load_model_runtime(session, "qa")
+    except AppError:
+        return None
+    if (
+        not runtime
+        or not runtime.value.enabled
+        or not runtime.api_key
+        or not runtime.api_key.get_secret_value()
+    ):
+        return None
+
+    code = scope.single.kind if scope.single else scope.kind
+    if scope.single and scope.single.kind != scope.kind:
+        raise ValidationFailed("单个对象与提问范围的对象类型不一致")
+    obj, binding = await _bind(session, code, ctx.ver)
+    if binding is None:
+        return None
+
+    if scope.query is not None:
+        body = ExploreIn(**scope.query)
+    elif scope.filter is not None and not scope.single and scope.ids is None:
+        body = ExploreIn(kw=scope.filter.kw, filters=scope.filter.facets)
+    else:
+        body = ExploreIn()
+
+    binding.check(body.filters, "筛选")
+    await _governance_access(session, viewer, binding, body, operation="read")
+    stmt = binding.where(await binding.stmt(viewer), body)
+    if scope.single:
+        stmt = stmt.where(binding.id_col == binding.id_value(scope.single.id))
+    elif scope.ids is not None:
+        uniq = list(dict.fromkeys(scope.ids))
+        stmt = stmt.where(binding.id_col.in_([binding.id_value(v) for v in uniq]) if uniq else false())
+
+    ordered = stmt if getattr(binding.source, "is_elasticsearch", False) else stmt.order_by(binding.id_col)
+    sub = stmt.order_by(None).subquery()
+
+    numeric_props = [
+        p for k, p in binding.props.items() if k in binding.out and p.data_type in NUMERIC
+    ][:5]
+    enum_props = [
+        p
+        for k, p in binding.props.items()
+        if k in binding.out and p.data_type == "string" and flags(p)["filterable"]
+    ][:4]
+
+    from app.modules.governance.policy import enforce
+    from app.modules.static.lineage import identity
+
+    allowed_num = []
+    for p in numeric_props:
+        try:
+            await enforce(session, viewer, [identity("object", code), identity("property", code, p.api_name)], "aggregate", unmasked=True)
+            allowed_num.append(p)
+        except AppError:
+            continue
+
+    agg_stats: dict[str, dict[str, Any]] = {}
+    enum_dist: dict[str, list[dict[str, Any]]] = {}
+    async with binding.read(session) as reader:
+        total_count = int((await reader.execute(select(func.count()).select_from(sub))).scalar_one())
+        if total_count == 0:
+            return {
+                "text": f"当前筛选与数据权限范围内暂无匹配的「{obj.display_name}」记录。",
+                "basis": f"范围：{scope.label or obj.display_name} · 已按行级权限过滤（0 条可见记录）",
+                "rows": [],
+            }
+        sample_mappings = (await reader.execute(ordered.limit(20))).mappings().all()
+        if total_count > 1 and allowed_num:
+            agg_cols = []
+            for p in allowed_num:
+                c = sub.c[p.api_name]
+                agg_cols.extend([func.sum(c), func.avg(c), func.min(c), func.max(c)])
+            agg_row = (await reader.execute(select(*agg_cols).select_from(sub))).one()
+            for idx, p in enumerate(allowed_num):
+                s_val, a_val, min_v, max_v = agg_row[idx * 4 : (idx + 1) * 4]
+                agg_stats[p.display_name] = {
+                    "合计": _out(s_val, p.data_type),
+                    "均值": _out(a_val, p.data_type),
+                    "最小值": _out(min_v, p.data_type),
+                    "最大值": _out(max_v, p.data_type),
+                }
+        if total_count > 1 and enum_props and not getattr(binding.source, "is_elasticsearch", False):
+            for p in enum_props:
+                c = sub.c[p.api_name]
+                dist_rows = (
+                    await reader.execute(
+                        select(c, func.count().label("cnt"))
+                        .select_from(sub)
+                        .where(c.is_not(None))
+                        .group_by(c)
+                        .order_by(func.count().desc())
+                        .limit(8)
+                    )
+                ).all()
+                if dist_rows:
+                    enum_dist[p.display_name] = [
+                        {"取值": str(_out(val, p.data_type)), "数量": int(cnt)} for val, cnt in dist_rows
+                    ]
+
+    safe_samples = [await _safe_item(session, viewer, binding, r) for r in sample_mappings]
+    valid_refs: dict[tuple[str, str], str] = {}
+    labeled_samples = []
+    for item in safe_samples:
+        valid_refs[(code, str(item["id"]))] = str(item["title"])
+        labeled_samples.append(
+            {
+                "主键": item["id"],
+                "标题": item["title"],
+                "属性": {
+                    svc.humanize_prop_label(k, binding.props[k].display_name) if k in binding.props else k: v
+                    for k, v in (item.get("values") or {}).items()
+                    if v is not None and v != ""
+                },
+            }
+        )
+
+    related_summary = []
+    single_target_id = (
+        scope.single.id
+        if scope.single
+        else (str(safe_samples[0]["id"]) if total_count == 1 and safe_samples else None)
+    )
+    if single_target_id:
+        try:
+            rel_groups = await explore_related(
+                code, single_target_id, session, user, ctx, link=None, page=1, size=6
+            )
+            for g in rel_groups:
+                if g.get("items"):
+                    for ri in g["items"]:
+                        valid_refs[(g["other"], str(ri["id"]))] = str(ri["title"])
+                related_summary.append(
+                    {
+                        "关系名称": g["label"],
+                        "关联对象类型": g["other"],
+                        "关联总数": g["total"],
+                        "状态": g["state"],
+                        "前几项实例": [
+                            {
+                                "kind": g["other"],
+                                "id": ri["id"],
+                                "标题": ri["title"],
+                                "属性": {
+                                    svc.humanize_prop_label(rk, rk): rv
+                                    for rk, rv in (ri.get("values") or {}).items()
+                                    if rv is not None and rv != ""
+                                },
+                            }
+                            for ri in (g.get("items") or [])[:6]
+                        ],
+                    }
+                )
+        except Exception:
+            pass
+
+    import json
+
+    context_payload = {
+        "question": question,
+        "objectType": {"id": code, "name": obj.display_name, "description": obj.description or ""},
+        "scopeLabel": scope.label or obj.display_name,
+        "conditions": list(scope.conds or []),
+        "totalAuthorizedCount": total_count,
+        "numericAggregates": agg_stats,
+        "categoryDistributions": enum_dist,
+        "instances": labeled_samples,
+        "relatedObjects": related_summary,
+        "candidateRefs": [
+            {"kind": rk, "id": rid, "name": rname} for (rk, rid), rname in list(valid_refs.items())[:24]
+        ],
+    }
+
+    llm = DashScopeLLM(
+        runtime.api_key.get_secret_value(),
+        runtime.value.model,
+        runtime.value.base_url,
+        min(float(runtime.value.timeout_sec or 30), 25.0),
+    )
+    try:
+        raw_reply = await llm.generate_json(
+            [
+                {"role": "system", "content": _SCOPED_AI_PROMPT},
+                {"role": "user", "content": json.dumps(context_payload, ensure_ascii=False, default=str)},
+            ]
+        )
+        cleaned = str(raw_reply or "").strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
+            if cleaned.endswith("```"):
+                cleaned = cleaned[:-3].strip()
+        parsed = json.loads(cleaned)
+    except Exception:
+        return None
+    finally:
+        await llm._client.close()
+
+    if not isinstance(parsed, dict) or not str(parsed.get("text") or "").strip():
+        return None
+
+    out_rows = []
+    for r_item in parsed.get("rows") or []:
+        if not isinstance(r_item, dict):
+            continue
+        rk = str(r_item.get("kind") or code).strip()
+        rid = str(r_item.get("id") or "").strip()
+        if (rk, rid) not in valid_refs:
+            continue
+        out_rows.append(
+            {
+                "kind": rk,
+                "id": rid,
+                "name": str(r_item.get("name") or valid_refs[(rk, rid)]),
+                "note": str(r_item.get("note") or ""),
+                "value": str(r_item.get("value") or ""),
+            }
+        )
+        if len(out_rows) >= 6:
+            break
+
+    cond_suffix = f" · {'、'.join(scope.conds)}" if scope.conds else ""
+    basis = (
+        f"范围：{scope.label or obj.display_name}{cond_suffix} · 共 {total_count} 个可见对象"
+        + ("（含已发布关联关系实测）" if related_summary else "")
+        + " · 已按当前账号行级与字段权限核验"
+    )
+    return {
+        "text": str(parsed["text"]).strip(),
+        "basis": basis,
+        "rowsTitle": str(parsed.get("rowsTitle") or "相关对象") if out_rows else None,
+        "rows": out_rows,
+    }
+
+
+@explore.get("/search/global", summary="BE-3 全局语义聚合搜索（1次HTTP覆盖定义与实例）")
+async def global_search(
+    q: str = Query("", max_length=100),
+    limit: int = Query(12, ge=1, le=40),
+    session: SessionDep = None,  # type: ignore[assignment]
+    user: CurrentUserDep = None,  # type: ignore[assignment]
+) -> dict[str, Any]:
+    """Single-request global search across authorized ontology definitions (objects, metrics, actions, functions, relations, pages)."""
+    from app.modules.static.capabilities import capabilities
+
+    term = (q or "").strip().casefold()
+    cap = await capabilities(session, user)
+    hits: list[dict[str, Any]] = []
+
+    def _score(name: str, code: str, desc: str, kind_hints: str = "") -> int:
+        if not term:
+            return 10
+        nl, cl, dl, kl = name.casefold(), code.casefold(), desc.casefold(), kind_hints.casefold()
+        if term == nl or term == cl:
+            return 100
+        if nl.startswith(term) or cl.startswith(term):
+            return 80
+        if term in nl or term in cl:
+            return 60
+        if kl and term in kl:
+            return 45
+        if term in dl:
+            return 30
+        return 0
+
+    for obj in cap.get("objects") or []:
+        sc = _score(
+            obj.get("name", ""),
+            obj.get("id", "") + " " + obj.get("api", ""),
+            obj.get("description", ""),
+            "对象 对象类型 实体 object",
+        )
+        if sc:
+            hits.append({
+                "kind": "object",
+                "kindLabel": "对象类型",
+                "id": obj["id"],
+                "title": obj.get("name") or obj["id"],
+                "subtitle": obj.get("api") or "",
+                "route": {"path": "/build/ontology/object-types", "query": {"type": obj["id"]}},
+                "score": sc,
+            })
+    for m in cap.get("metrics") or []:
+        sc = _score(m.get("name", ""), m.get("id", ""), m.get("description", ""), "指标 业务指标 口径 指标体系 metric kpi")
+        if sc:
+            hits.append({
+                "kind": "metric",
+                "kindLabel": "业务指标",
+                "id": m["id"],
+                "title": m.get("name") or m["id"],
+                "subtitle": m.get("version") or "",
+                "route": {"path": "/build/ontology/metrics", "query": {"metric": m["id"]}},
+                "score": sc,
+            })
+    for a in cap.get("actions") or []:
+        sc = _score(
+            a.get("name", ""),
+            a.get("id", "") + " " + (a.get("api") or ""),
+            a.get("description", ""),
+            "动作 动作类型 操作 action",
+        )
+        if sc:
+            hits.append({
+                "kind": "action",
+                "kindLabel": "动作类型",
+                "id": a["id"],
+                "title": a.get("name") or a["id"],
+                "subtitle": a.get("object") or "",
+                "route": {"path": "/build/ontology/action-types", "query": {"action": a["id"]}},
+                "score": sc,
+            })
+    for fn in cap.get("functions") or []:
+        sc = _score(
+            fn.get("title") or fn.get("name", ""),
+            fn.get("id", ""),
+            fn.get("description", "") + " " + (fn.get("aiUsageHint") or ""),
+            "函数 计算函数 逻辑流 模型函数 function",
+        )
+        if sc:
+            hits.append({
+                "kind": "function",
+                "kindLabel": "计算函数",
+                "id": fn["id"],
+                "title": fn.get("title") or fn.get("name") or fn["id"],
+                "subtitle": fn.get("runtimeMode") or "local",
+                "route": {"path": "/build/ontology/functions", "query": {"fn": fn["id"]}},
+                "score": sc,
+            })
+    for rel in cap.get("relations") or []:
+        sc = _score(rel.get("name", ""), rel.get("id", ""), rel.get("description", ""), "关系 关系类型 关联 指针 relation link")
+        if sc:
+            hits.append({
+                "kind": "relation",
+                "kindLabel": "关系类型",
+                "id": rel["id"],
+                "title": rel.get("name") or rel["id"],
+                "subtitle": f"{rel.get('from', '')} → {rel.get('to', '')}",
+                "route": {"path": "/build/ontology/link-types", "query": {"link": rel["id"]}},
+                "score": sc,
+            })
+    for conn in cap.get("connectors") or []:
+        sc = _score(
+            conn.get("name") or conn.get("operationCode") or "",
+            f"{conn.get('systemCode', '')} {conn.get('operationCode', '')} {conn.get('protocol', '')}",
+            conn.get("aiUsageHint") or conn.get("description") or "",
+            "连接器 外部系统 协议 mcp 知识图谱 消息队列 connector external",
+        )
+        if sc:
+            cid = f"{conn.get('systemCode', '')}:{conn.get('operationCode', '')}"
+            hits.append({
+                "kind": "connector",
+                "kindLabel": "外部连接器",
+                "id": cid,
+                "title": conn.get("name") or cid,
+                "subtitle": f"{conn.get('protocol', 'http_rest')} · {conn.get('systemCode', '')}",
+                "route": {"path": "/build/data/external", "query": {"sys": conn.get("systemCode") or ""}},
+                "score": sc,
+            })
+
+    # Search authorized published/owned QaPage titles (intersection of owner + shared pages)
+    try:
+        from app.core.schema_probe import relation_exists
+        from app.modules.admin.models import SysUser
+        from app.modules.qa.models import QaPage, ShareMode
+        from app.modules.qa.repo import PageRepo
+
+        check_func(user, "qa-pages", "view")
+        if await relation_exists(session, "public.qa_page"):
+            async with session.begin_nested():
+                viewer_row = await session.scalar(select(SysUser).where(SysUser.code == user.id))
+                if viewer_row is not None:
+                    repo = PageRepo(session)
+                    vis = repo.visible_clause(viewer_row.id, getattr(viewer_row, "dept", None), include_shared=True)
+                    page_stmt = select(QaPage).where(vis).order_by(QaPage.updated_at.desc()).limit(50)
+                    for pg in (await session.scalars(page_stmt)).all():
+                        sc = _score(
+                            pg.name or "",
+                            pg.code or "",
+                            f"{pg.scope or ''} {pg.source_ref or ''}",
+                            "页面 报告 看板 操作页 page workshop",
+                        )
+                        if sc:
+                            hits.append({
+                                "kind": "page",
+                                "kindLabel": "分析页面" if not pg.workshop else "操作页面",
+                                "id": pg.code,
+                                "title": pg.name or pg.code,
+                                "subtitle": (
+                                    "共享页面" if pg.share_mode != ShareMode.private and pg.owner_id != viewer_row.id else "我的页面"
+                                ),
+                                "route": {
+                                    "path": "/use/qa/pages",
+                                    "query": {"workshop": pg.code} if pg.workshop else {"page_id": pg.code},
+                                },
+                                "score": sc,
+                            })
+    except Exception:
+        pass
+
+    # Search Top-N matching business object instances when len(term) >= 2 (strictly under RLS + governance masking, fail-soft)
+    raw_q = (q or "").strip()
+    if len(term) >= 2:
+        try:
+            check_func(user, "object-search", "view")
+            can_search_instances = True
+        except AppError:
+            can_search_instances = False
+        if can_search_instances:
+            obj_candidates = list(cap.get("objects") or [])
+            obj_candidates.sort(key=lambda o: (0 if o.get("dataReady") else 1, str(o.get("id") or "")))
+            queried_types = 0
+            search_deadline = time.monotonic() + 2.0
+            for obj_meta in obj_candidates:
+                if queried_types >= 3 or time.monotonic() >= search_deadline:
+                    break
+                obj_code = str(obj_meta.get("id") or "").strip()
+                obj_name = str(obj_meta.get("name") or obj_code)
+                if not obj_code:
+                    continue
+                try:
+                    rem = max(0.15, min(0.8, search_deadline - time.monotonic()))
+                    async with asyncio.timeout(rem):
+                        async with session.begin_nested():
+                            t_obj, bd = await _bind(session, obj_code, allow_dm=True)
+                            if bd is None:
+                                continue
+                            await _governance_access(session, user, bd)
+                            queried_types += 1
+                            mini = ExploreIn(kw=raw_q, size=3, page=1, with_facets=False)
+                            base_stmt = await bd.stmt(user)
+                            if any(flags(bd.props[k])["searchable"] for k in bd.out):
+                                q_stmt = bd.where(base_stmt, mini)
+                            else:
+                                primary = primary_property(t_obj)
+                                q_stmt = await keyword_fallback(
+                                    session,
+                                    user,
+                                    base_stmt,
+                                    bd,
+                                    primary.api_name if primary is not None else "",
+                                    raw_q,
+                                )
+                            async with bd.read(session) as reader:
+                                rows = (await reader.execute(q_stmt.limit(3))).mappings().all()
+                            for row in rows:
+                                safe = await _safe_item(session, user, bd, row)
+                                title_l = str(safe["title"]).casefold()
+                                id_l = str(safe["id"]).casefold()
+                                inst_score = 72 if (term == title_l or term == id_l) else 55
+                                inst_query: dict[str, str] = {"type": obj_code, "id": str(safe["id"])}
+                                oid_val = getattr(user, "ontology_id", None) or (
+                                    session.info.get("ontology_id") if session is not None else None
+                                )
+                                if oid_val:
+                                    inst_query["ontology"] = str(oid_val)
+                                hits.append({
+                                    "kind": "instance",
+                                    "kindLabel": f"实例 · {obj_name}",
+                                    "id": f"{obj_code}:{safe['id']}",
+                                    "objectType": obj_code,
+                                    "instanceId": safe["id"],
+                                    "title": safe["title"],
+                                    "subtitle": f"{obj_name} · {safe['id']}",
+                                    "route": {
+                                        "path": "/use/objects/detail",
+                                        "query": inst_query,
+                                    },
+                                    "score": inst_score,
+                                })
+                except Exception:
+                    continue
+
+    hits.sort(key=lambda item: (-item["score"], item["title"]))
+    for h in hits:
+        h.pop("score", None)
+    return {"query": q, "items": hits[:limit], "total": len(hits)}

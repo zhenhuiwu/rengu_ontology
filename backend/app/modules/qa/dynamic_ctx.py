@@ -123,7 +123,7 @@ async def _identity_access(session, user, bound, *, filter_keys):
                   "filter", unmasked=True)
 
 
-def action_target_source(question, target):
+def action_target_source(question, target, *, filled_inputs=None):
     """Literal provenance only; AI chooses meaning, and the card still requires review."""
     if (not isinstance(question, str) or not isinstance(target, dict)
             or set(target) != {"by", "value", "quote"} or target["by"] not in ("id", "name")
@@ -134,12 +134,32 @@ def action_target_source(question, target):
     if (value != value.strip() or len(value) > (64 if target["by"] == "id" else 200)
             or len(quote) > 500 or quote not in question):
         return False
+    supplemented = {
+        item["value"].strip()
+        for item in (filled_inputs or [])
+        if isinstance(item, dict)
+        and isinstance(item.get("value"), str)
+        and item["value"].strip()
+    }
+
     # Reject a bare value and punctuation-only context without guessing identity cue words.
     def identifier(char):
         return char.isascii() and (char.isalnum() or char in "_-")
 
     offset = question.find(quote)
     while offset >= 0:
+        line_start = question.rfind("\n", 0, offset) + 1
+        line_end = question.find("\n", offset + len(quote))
+        if line_end < 0:
+            line_end = len(question)
+        line = question[line_start:line_end]
+        exact_supplement = (
+            bool(supplemented)
+            and line_start > 0
+            and line.startswith("用户补充：")
+            and line[5:].strip() == quote
+            and quote in supplemented
+        )
         start = quote.find(value)
         while start >= 0:
             end = start + len(value)
@@ -147,14 +167,14 @@ def action_target_source(question, target):
             left = absolute > 0 and identifier(value[0]) and identifier(question[absolute - 1])
             right = absolute + len(value) < len(question) and identifier(value[-1]) and identifier(question[absolute + len(value)])
             context = quote[:start] + quote[end:]
-            if not left and not right and sum(c.isalpha() for c in context) >= 2:
+            if not left and not right and (sum(c.isalpha() for c in context) >= 2 or exact_supplement):
                 return True
             start = quote.find(value, start + 1)
         offset = question.find(quote, offset + 1)
     return False
 
 
-async def resolve_action_target(session, user, question, proposal, catalog):
+async def resolve_action_target(session, user, question, proposal, catalog, *, filled_inputs=None):
     """Resolve one AI-selected target through the same governed, scoped object reader."""
     from copy import deepcopy
     from app.common.ontology import require_ontology_id
@@ -165,7 +185,7 @@ async def resolve_action_target(session, user, question, proposal, catalog):
     problem = "请明确当前动作的单一目标及原句依据；目标须可读取且唯一。未暂存或执行。"
     if (not isinstance(proposal, dict) or not isinstance(catalog, list)
             or "objId" in proposal or "objLabel" in proposal
-            or not action_target_source(question, proposal.get("target"))):
+            or not action_target_source(question, proposal.get("target"), filled_inputs=filled_inputs)):
         return None, problem
     actions = [a for a in catalog if isinstance(a, dict) and a.get("id") == proposal.get("type")]
     if (len(actions) != 1 or not isinstance(proposal.get("typeVersion"), str)
@@ -182,7 +202,7 @@ async def resolve_action_target(session, user, question, proposal, catalog):
             _, bound = await _bind(session, proposal["objKind"], allow_dm=True)
             if bound is None or bound.code != proposal["objKind"]:
                 return None, problem
-            if getattr(bound.source, 'is_elasticsearch', False):
+            if getattr(getattr(bound, 'source', None), 'is_elasticsearch', False):
                 return None, 'Elasticsearch 原生对象目前只支持读取与统计，尚不支持安全解析动作写回目标。未暂存或执行。'
             primary = [key for key in bound.out if bound.cols[key].compare(bound.id_col)]
             names = [key for key in ("name", bound.title) if key and key in bound.out and key not in primary]

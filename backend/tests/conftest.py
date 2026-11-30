@@ -13,9 +13,12 @@ import asyncpg
 import pytest
 from sqlalchemy.engine import make_url
 
-BASE_URL = os.environ.get("RENGU_DATABASE_URL", "postgresql+asyncpg://rengu:rengu@127.0.0.1:5440/rengu")
+from app.core.config import get_settings
+
+BASE_URL = os.environ.get("RENGU_DATABASE_URL") or get_settings().database_url
 TEST_URL = make_url(BASE_URL).set(database=os.environ.get("RENGU_TEST_DB", "rengu_test"))
 os.environ["RENGU_DATABASE_URL"] = TEST_URL.render_as_string(hide_password=False)
+os.environ["RENGU_QA_READONLY_DATABASE_URL"] = TEST_URL.render_as_string(hide_password=False)
 os.environ["RENGU_ENV"] = "test"
 os.environ.setdefault("RENGU_TEST_IDENTITY_ENABLED", "true")
 os.environ.setdefault("RENGU_EMBEDDED_WORKERS_ENABLED", "false")
@@ -29,8 +32,6 @@ from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, create_async_engine  # noqa: E402
-
-from app.core.config import get_settings  # noqa: E402
 
 get_settings.cache_clear()
 

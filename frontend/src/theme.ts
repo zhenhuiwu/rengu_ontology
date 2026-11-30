@@ -21,6 +21,7 @@ export type Chrome = 'light' | 'navy';
 /** 白色界面。g1 是面板，g3 是页面底。 */
 const LIGHT = {
   brand: '#1f5fd1',
+  brandText: '#1f5fd1',
   brandBg: '#e8effb',
   mark: '#212D4B',
   g1: '#ffffff',
@@ -39,6 +40,7 @@ const LIGHT = {
 /** 海军蓝使用项目指定的画布、面板与浮层色板。 */
 const NAVY = {
   brand: '#2563EB',
+  brandText: '#93C5FD',
   brandBg: '#243A66',
   mark: '#ffffff',
   g1: '#212D4B',
@@ -61,7 +63,7 @@ export const colors = reactive({ ...LIGHT });
 export const GRAY = colors;
 
 /** 状态色，只用于状态（标签、圆点、告警），不做装饰 */
-export const STATUS = { success: '#389e0d', warning: '#d46b08', error: '#cf1322', info: BRAND } as const;
+export const STATUS = { success: '#237804', warning: '#b45309', error: '#cf1322', info: BRAND } as const;
 export const NAVY_STATUS = { success: '#4ADE80', warning: '#FBBF24', error: '#FCA5A5', info: '#93C5FD' } as const;
 export const statusColors = reactive({ ...STATUS });
 
@@ -208,7 +210,8 @@ export const navyTheme: ThemeConfig = {
       controlHeightLG: 36,
     } as Record<string, unknown>,
     Table: { ...sharedComponents.Table, headerBg: NAVY.g2, colorBgContainer: NAVY.g1 } as Record<string, unknown>,
-    Tabs: { ...sharedComponents.Tabs, itemColor: NAVY.g8, itemHoverColor: NAVY.g10, itemSelectedColor: NAVY.g10, inkBarColor: '#60A5FA' } as Record<string, unknown>,
+    Pagination: { ...sharedComponents.Pagination, itemActiveBg: NAVY.brandBg } as Record<string, unknown>,
+    Tabs: { ...sharedComponents.Tabs, itemColor: NAVY.g8, itemHoverColor: NAVY.g10, itemSelectedColor: NAVY.g10, inkBarColor: '#93C5FD' } as Record<string, unknown>,
   },
 };
 
@@ -221,12 +224,70 @@ function readChrome(): Chrome {
   try { return localStorage.getItem(CHROME_KEY) === 'navy' ? 'navy' : 'light'; } catch { return 'light'; }
 }
 
+export const CHART_PALETTE_LIGHT = ['#1f5fd1', '#3b82f6', '#0ea5e9', '#14b8a6', '#d97706', '#64748b'] as const;
+export const CHART_PALETTE_NAVY = ['#2563EB', '#60A5FA', '#38BDF8', '#2DD4BF', '#FBBF24', '#94A3B8'] as const;
+
+export interface ChartThemeTokens {
+  color: readonly string[];
+  textStyle: { fontFamily: string; fontSize: number; color: string };
+  tooltip: {
+    backgroundColor: string;
+    borderColor: string;
+    borderWidth: number;
+    textStyle: { color: string; fontFamily: string; fontSize: number };
+    extraCssText: string;
+  };
+  legend: {
+    textStyle: { color: string; fontFamily: string; fontSize: number };
+    pageTextStyle: { color: string };
+    pageIconColor: string;
+    pageIconInactiveColor: string;
+  };
+  axis: {
+    axisLineColor: string;
+    splitLineColor: string;
+    axisLabelColor: string;
+    axisPointerColor: string;
+  };
+}
+
+/** 统一双主题 ECharts 视觉令牌（浅色品牌蓝 #1f5fd1 / 海军蓝 #2563EB · #212D4B · #19233C）。 */
+export function buildChartTheme(isDark: boolean): ChartThemeTokens {
+  const palette = isDark ? NAVY : LIGHT;
+  return {
+    color: isDark ? CHART_PALETTE_NAVY : CHART_PALETTE_LIGHT,
+    textStyle: { fontFamily: FONT_FAMILY, fontSize: FONT_SIZES.aux, color: palette.g9 },
+    tooltip: {
+      backgroundColor: isDark ? NAVY.g4 : LIGHT.g1,
+      borderColor: palette.g5,
+      borderWidth: 1,
+      textStyle: { color: palette.g10, fontFamily: FONT_FAMILY, fontSize: FONT_SIZES.aux },
+      extraCssText: isDark
+        ? 'box-shadow: 0 10px 28px rgba(4, 10, 26, 0.48); border-radius: 8px; font-variant-numeric: tabular-nums;'
+        : 'box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); border-radius: 8px; font-variant-numeric: tabular-nums;',
+    },
+    legend: {
+      textStyle: { color: palette.g9, fontFamily: FONT_FAMILY, fontSize: FONT_SIZES.aux },
+      pageTextStyle: { color: palette.g8 },
+      pageIconColor: palette.g9,
+      pageIconInactiveColor: palette.g6,
+    },
+    axis: {
+      axisLineColor: palette.g5,
+      splitLineColor: isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)',
+      axisLabelColor: palette.g8,
+      axisPointerColor: palette.brand,
+    },
+  };
+}
+
 export function applyChrome(next: Chrome) {
   const palette = next === 'navy' ? NAVY : LIGHT;
   Object.assign(colors, palette);
   Object.assign(statusColors, next === 'navy' ? NAVY_STATUS : STATUS);
   chrome.value = next;
   if (typeof document !== 'undefined') {
+    document.documentElement.style.colorScheme = next === 'navy' ? 'dark' : 'light';
     if (next === 'navy') document.documentElement.dataset.chrome = 'navy';
     else delete document.documentElement.dataset.chrome;
     const meta = document.querySelector('meta[name="theme-color"]');

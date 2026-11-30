@@ -4,10 +4,10 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import Column, Integer, MetaData, Numeric, String, Table, and_, create_engine, literal, select, union
+from sqlalchemy import Column, Integer, MetaData, Numeric, String, Table, and_, create_engine, literal, or_, select, union
 
 from app.core.errors import AppError
-from app.modules.static.metric_relation import Plan, RowFormula, _aligned_measures, _checks, _field, _measure_query, _requested_fields, parse_relation_plan
+from app.modules.static.metric_relation import Plan, RowFormula, _aligned_measures, _checks, _field, _measure_grain, _measure_query, _requested_fields, parse_relation_plan
 
 
 PLAN = {
@@ -90,6 +90,33 @@ def test_sibling_branches_do_not_multiply_equal_valued_facts():
                                        constant_bucket=True)
         assert sorted(conn.execute(select(query.c.sales)).scalars()) == [20, 20]
         assert all(not conn.execute(select(check)).scalar_one() for _, check in checks)
+    engine.dispose()
+
+
+def test_two_hop_measure_filter_counts_each_qualifying_line_once():
+    engine, context, orders, lines, discounts = _fixture()
+    context["joins"]["d"] = ({"alias": "d", "parent": "l", "kind": "left"}, "id", "order_id", ["1", "N"])
+    discount = context["aliases"]["d"].c
+    denominator = {**_measure(context, aggregation="count"), "value": literal(1)}
+    numerator = {**denominator, "predicate": discount.category == "late"}
+    group = [literal("当前")]
+    conditions = [or_(discount.category.is_(None), discount.category != "cancelled")]
+    with engine.begin() as conn:
+        conn.execute(orders.insert(), [{"id": 1, "ontology_id": 1}])
+        conn.execute(lines.insert(), [
+            {"id": 11, "ontology_id": 1, "order_id": 1, "amount": 10},
+            {"id": 12, "ontology_id": 1, "order_id": 1, "amount": 10},
+        ])
+        conn.execute(discounts.insert(), [
+            {"id": 21, "ontology_id": 1, "order_id": 11, "amount": 3, "category": "late"},
+            {"id": 22, "ontology_id": 1, "order_id": 11, "amount": 3, "category": "late"},
+        ])
+        total, _ = _measure_query(context, denominator, group, conditions, None, constant_bucket=True)
+        late, _ = _measure_query(context, numerator, group, conditions, None, constant_bucket=True)
+        cohort, _ = _measure_grain(context, numerator, group, conditions, None)
+        assert conn.execute(select(total.c.sales)).scalar_one() == 2
+        assert conn.execute(select(late.c.sales)).scalar_one() == 1
+        assert conn.execute(select(cohort.c.k0)).scalars().all() == [11]
     engine.dispose()
 
 

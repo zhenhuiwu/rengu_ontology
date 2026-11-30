@@ -47,7 +47,7 @@ const cdcNotice = (source: QaQuerySource) => {
 </template>
 
 <style scoped>
-.qa-query-sources { margin: 0 40px 10px 0; color: var(--g9); border-top: 0; }
+.qa-query-sources { margin: 0 40px 12px 0; color: var(--g9); border-top: 0; }
 .qa-source-version { margin-left: 12px; color: var(--g8); }
 .qa-consistency { margin: 8px 0; color: var(--g8); }
 .qa-source-names { color: var(--g9); overflow-wrap: anywhere; }
@@ -55,9 +55,9 @@ const cdcNotice = (source: QaQuerySource) => {
 .qa-source-list { margin: 0; padding: 0; list-style: none; }
 .qa-source-times { display: grid; gap: 4px; }
 .qa-source-freshness { flex-basis: 100%; }
-.qa-source-list li, .qa-query-steps li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 20px; padding: 6px 0; overflow-wrap: anywhere; }
+.qa-source-list li, .qa-query-steps li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding: 8px 0; overflow-wrap: anywhere; }
 time, .qa-step-result { color: var(--g9); font-variant-numeric: tabular-nums; }
-.qa-query-steps { margin: 6px 0 0; padding: 6px 0 0; list-style: none; border-top: var(--border); counter-reset: steps; }
+.qa-query-steps { margin: 8px 0 0; padding: 8px 0 0; list-style: none; border-top: var(--border); counter-reset: steps; }
 .qa-query-steps li > span:first-child::before { counter-increment: steps; content: counter(steps) '. '; color: var(--g8); }
 .qa-step-result { display: inline-flex; gap: 12px; }
 </style>

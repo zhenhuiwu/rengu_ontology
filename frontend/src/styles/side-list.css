@@ -2,14 +2,14 @@
 .side-list { width: var(--list-width); flex: none; align-self: stretch; min-height: 0; max-height: 100%; border-radius: var(--radius-panel); }
 .side-list-wide { width: 304px; }
 
-.side-list-items { list-style: none; margin: 0; padding: 6px 8px 8px; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.side-list-items { list-style: none; margin: 0; padding: var(--space-2); flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .side-list-li { list-style: none; }
 
 .side-list-item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 36px;
   padding: var(--list-row-padding);
   font-size: var(--font-body);
@@ -48,7 +48,7 @@ button.side-list-item.active::before, .side-list-item.active::before {
   background: var(--brand);
 }
 
-.side-list-row { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; }
+.side-list-row { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .side-list-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-list-meta { flex: none; max-width: 50%; overflow: hidden; color: var(--g9); font-size: var(--fs-12); line-height: 18px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .side-list-item.active .side-list-meta { font-weight: var(--fw-regular); }
@@ -56,7 +56,7 @@ button.side-list-item.active::before, .side-list-item.active::before {
 .side-list-meta.c-success { color: var(--success); }
 .side-list-meta.c-error { color: var(--error); }
 
-.side-list-foot { flex: none; display: flex; align-items: center; min-height: 42px; padding: 6px 10px; border-top: 1px solid var(--line-subtle); }
+.side-list-foot { flex: none; display: flex; align-items: center; min-height: 42px; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line-subtle); }
 .side-list-foot .pg { min-height: 30px; gap: 2px; }
 .side-list-foot .pg > .t-12 { color: var(--g9); }
 

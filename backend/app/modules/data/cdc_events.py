@@ -131,6 +131,11 @@ def typed_images(event, columns):
     return images['before'], images['after']
 
 
+def event_identity(ontology_id, object_code, event_key):
+    digest = hashlib.sha256(f"{ontology_id}:{object_code}:{event_key}".encode()).hexdigest()
+    return "CDC-" + digest[:60]
+
+
 def envelope(mapping, event, *, ontology_id, object_code, primary):
     """Only source-typed decimals get a precision-checked JSON number; strings are never guessed."""
     if event["op"] not in mapping.operations:
@@ -153,16 +158,16 @@ def envelope(mapping, event, *, ontology_id, object_code, primary):
             target = target.setdefault(part, {})
         target[parts[-1]] = value
     image = event["after"] if event["after"] is not None else event["before"]
-    digest = hashlib.sha256(f"{ontology_id}:{object_code}:{event['eventKey']}".encode()).hexdigest()
+    event_id = event_identity(ontology_id, object_code, event['eventKey'])
     return IngressIn(
-        eventId="CDC-" + digest[:60],
+        eventId=event_id,
         eventType=mapping.event_type_id,
         occurredAt=datetime.fromisoformat(event["at"]),
         source=event.get('source', 'mysql-binlog'),
         objectType=object_code,
         objectId=str(image[primary]),
         payload=payload,
-        dedupKey="CDC-" + digest[:60],
+        dedupKey=event_id,
     )
 
 

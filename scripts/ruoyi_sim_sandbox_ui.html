@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RuoYi 仿真推演沙盘 · 本体联调视图</title>
+  <style>
+    :root {
+      --bg-canvas: #19233C;
+      --bg-panel: #212D4B;
+      --bg-elevated: #28365A;
+      --border: rgba(148, 163, 184, 0.18);
+      --brand: #2563EB;
+      --brand-hover: #3B82F6;
+      --text-1: #F1F5F9;
+      --text-2: #94A3B8;
+      --red: #EF4444;
+      --blue: #38BDF8;
+      --green: #10B981;
+      --amber: #F59E0B;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%; overflow: hidden;
+      background: var(--bg-canvas); color: var(--text-1);
+      font-family: var(--font); font-size: 13px; line-height: 1.45;
+    }
+    .app { display: grid; grid-template-rows: 52px 1fr; height: 100vh; }
+
+    /* Top Command Bar */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 16px; background: var(--bg-panel);
+      border-bottom: 1px solid var(--border); gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; white-space: nowrap; }
+    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 10px var(--brand); }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+    select, button, input {
+      font-family: inherit; font-size: 12px; color: var(--text-1);
+      background: var(--bg-elevated); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 10px; outline: none;
+    }
+    select:focus, input:focus { border-color: var(--brand); }
+    button { cursor: pointer; transition: background 0.15s, border-color 0.15s; white-space: nowrap; }
+    button:hover { background: #324470; }
+    button.primary { background: var(--brand); border-color: var(--brand); font-weight: 500; }
+    button.primary:hover { background: var(--brand-hover); }
+    button.danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); color: #FCA5A5; }
+    button.active { background: var(--brand); border-color: var(--brand); }
+
+    .metrics-strip { display: flex; align-items: center; gap: 14px; font-family: var(--mono); font-size: 12px; color: var(--text-2); }
+    .metric-val { color: var(--text-1); font-weight: 600; }
+    .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 999px; background: rgba(16, 185, 129, 0.14); color: #6EE7B7; font-size: 12px; }
+    .status-pill.paused { background: rgba(245, 158, 11, 0.14); color: #FCD34D; }
+    .status-pill.stopped { background: rgba(148, 163, 184, 0.16); color: #CBD5E1; }
+    .link-btn { text-decoration: none; color: #93C5FD; font-size: 12px; padding: 5px 10px; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; }
+    .link-btn:hover { background: rgba(37, 99, 235, 0.2); }
+
+    /* Main 3-Column Workspace */
+    .main { display: grid; grid-template-columns: 300px 1fr 350px; min-height: 0; }
+    .panel { display: flex; flex-direction: column; min-height: 0; background: var(--bg-panel); }
+    .panel.left { border-right: 1px solid var(--border); }
+    .panel.right { border-left: 1px solid var(--border); }
+
+    .tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 8px; gap: 4px; }
+    .tab {
+      background: transparent; border: none; border-bottom: 2px solid transparent;
+      border-radius: 0; padding: 10px 10px; color: var(--text-2); font-weight: 500;
+    }
+    .tab:hover { background: transparent; color: var(--text-1); }
+    .tab.active { color: var(--text-1); border-bottom-color: var(--brand); }
+
+    .scroll-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .scroll-body::-webkit-scrollbar { width: 6px; }
+    .scroll-body::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 3px; }
+
+    /* Force / Plan / Log Cards */
+    .card {
+      background: var(--bg-elevated); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px; transition: border-color 0.15s;
+    }
+    .card.clickable { cursor: pointer; }
+    .card.selected { border-color: var(--brand); box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.5); }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+    .card-title { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .camp-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .camp-1 { background: var(--red); }
+    .camp-2 { background: var(--blue); }
+    .badge { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 4px; background: rgba(15, 23, 42, 0.45); color: var(--text-2); }
+    .badge.ok { color: #6EE7B7; background: rgba(16, 185, 129, 0.15); }
+    .badge.err { color: #FCA5A5; background: rgba(239, 68, 68, 0.18); }
+    .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
+    .kv-grid b { color: var(--text-1); font-weight: 500; }
+    .sub-line { margin-top: 6px; font-size: 11.5px; color: var(--text-2); word-break: break-all; }
+    .cmd-flash { margin-top: 5px; font-size: 11.5px; color: #93C5FD; }
+
+    /* Center Tactical Map */
+    .stage { position: relative; background: var(--bg-canvas); overflow: hidden; display: flex; flex-direction: column; }
+    canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    .map-overlay-tl {
+      position: absolute; top: 12px; left: 12px; pointer-events: none;
+      display: flex; gap: 8px; flex-wrap: wrap;
+    }
+    .overlay-chip {
+      background: rgba(33, 45, 75, 0.88); backdrop-filter: blur(6px);
+      border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px;
+      font-size: 12px; color: var(--text-1); display: flex; align-items: center; gap: 8px;
+    }
+    .map-overlay-br {
+      position: absolute; right: 12px; bottom: 12px;
+      display: flex; gap: 6px;
+    }
+    .legend { display: flex; align-items: center; gap: 12px; font-size: 11.5px; color: var(--text-2); }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+    /* Right panel filters & JSON */
+    .filter-row { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    pre.json {
+      margin-top: 6px; padding: 8px; border-radius: 6px;
+      background: rgba(15, 23, 42, 0.55); color: #CBD5E1;
+      font-family: var(--mono); font-size: 11px; overflow-x: auto; max-height: 150px;
+      white-space: pre-wrap; word-break: break-all;
+    }
+    .empty { text-align: center; color: var(--text-2); padding: 28px 12px; font-size: 12px; }
+    .section-hdr { font-size: 11.5px; color: var(--text-2); font-weight: 600; padding: 4px 2px 2px; display: flex; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>RuoYi 仿真推演沙盘</span>
+      </div>
+      <div class="controls">
+        <select id="roomSelect" title="切换推演房间"></select>
+        <button id="btnPlay" class="primary">开始/继续</button>
+        <button id="btnPause">暂停</button>
+        <button id="btnReset">重置</button>
+        <select id="speedSelect" title="推演倍速">
+          <option value="1">1x</option>
+          <option value="2" selected>2x</option>
+          <option value="5">5x</option>
+          <option value="10">10x</option>
+        </select>
+        <button id="btnReloadDb">刷新达梦</button>
+      </div>
+      <div class="metrics-strip">
+        <span id="roomStatusPill" class="status-pill">运行中</span>
+        <span>步长 <span id="simClock" class="metric-val">T+00:00</span></span>
+        <span>ES帧 <span id="esCount" class="metric-val">0</span></span>
+        <a class="link-btn" href="http://localhost:5280/" target="_blank">打开本体平台 ↗</a>
+      </div>
+    </header>
+
+    <div class="main">
+      <!-- Left Rail -->
+      <aside class="panel left">
+        <div class="tabs">
+          <button class="tab active" data-left="forces">实时兵力</button>
+          <button class="tab" data-left="plans">想定库</button>
+          <button class="tab" data-left="catalog">装备/平台库</button>
+        </div>
+        <div id="leftBody" class="scroll-body"></div>
+      </aside>
+
+      <!-- Center Map -->
+      <main class="stage">
+        <canvas id="mapCanvas"></canvas>
+        <div class="map-overlay-tl">
+          <div class="overlay-chip">
+            <strong id="overlayScenario">--</strong>
+            <span id="overlayRoomMeta" class="badge">sim-88001</span>
+          </div>
+          <div class="overlay-chip legend">
+            <span><i class="camp-dot camp-1"></i>红方</span>
+            <span><i class="camp-dot camp-2"></i>蓝方</span>
+            <span style="color:#F59E0B">● 探测锁定</span>
+          </div>
+        </div>
+        <div class="map-overlay-br">
+          <button id="btnZoomIn">+</button>
+          <button id="btnZoomOut">-</button>
+          <button id="btnFit">自适应视图</button>
+        </div>
+      </main>
+
+      <!-- Right Rail -->
+      <aside class="panel right">
+        <div class="tabs">
+          <button class="tab active" data-right="actions">本体指令流</button>
+          <button class="tab" data-right="es">ES 过程帧</button>
+        </div>
+        <div id="esFilterBar" class="filter-row" style="display:none;">
+          <select id="esTypeFilter" style="flex:1">
+            <option value="">全部帧类型</option>
+            <option value="platform_info">platform_info（态势）</option>
+            <option value="event_info">event_info（战术事件）</option>
+            <option value="platform_track">platform_track（目标情报）</option>
+          </select>
+        </div>
+        <div id="rightBody" class="scroll-body"></div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      data: null,
+      esFrames: [],
+      selectedRoomId: 88001,
+      selectedEntityId: null,
+      leftTab: 'forces',
+      rightTab: 'actions',
+      cam: { cx: 114.52, cy: 16.41, scale: 950, autoFit: true },
+      dragging: false,
+      dragStart: null,
+    };
+
+    const canvas = document.getElementById('mapCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function fmtClock(ms) {
+      const s = Math.max(0, Math.floor((ms || 0) / 1000));
+      const m = Math.floor(s / 60);
+      const sec = s % 60;
+      return `T+${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+    }
+
+    function fitCamera() {
+      const room = state.data?.activeRoom;
+      if (!room || !room.entities?.length) return;
+      const alive = room.entities.filter(e => !e.isDel);
+      if (!alive.length) return;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const e of alive) {
+        minX = Math.min(minX, e.lon); maxX = Math.max(maxX, e.lon);
+        minY = Math.min(minY, e.lat); maxY = Math.max(maxY, e.lat);
+      }
+      state.cam.cx = (minX + maxX) / 2;
+      state.cam.cy = (minY + maxY) / 2;
+      const dx = Math.max(0.45, (maxX - minX) * 1.9);
+      const dy = Math.max(0.32, (maxY - minY) * 1.9);
+      const rect = canvas.getBoundingClientRect();
+      state.cam.scale = Math.min(rect.width / dx, rect.height / dy);
+      state.cam.autoFit = false;
+    }
+
+    function geoToScreen(lon, lat) {
+      const rect = canvas.getBoundingClientRect();
+      const x = rect.width / 2 + (lon - state.cam.cx) * state.cam.scale;
+      const y = rect.height / 2 - (lat - state.cam.cy) * state.cam.scale;
+      return [x, y];
+    }
+
+    function kmToPx(km) {
+      return (km / 111.32) * state.cam.scale;
+    }
+
+    function drawMap() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#19233C';
+      ctx.fillRect(0, 0, rect.width, rect.height);
+
+      // Nautical grid
+      const degStep = state.cam.scale > 1200 ? 0.1 : state.cam.scale > 450 ? 0.25 : 0.5;
+      const lonLeft = state.cam.cx - rect.width / (2 * state.cam.scale);
+      const lonRight = state.cam.cx + rect.width / (2 * state.cam.scale);
+      const latBottom = state.cam.cy - rect.height / (2 * state.cam.scale);
+      const latTop = state.cam.cy + rect.height / (2 * state.cam.scale);
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)';
+      ctx.lineWidth = 1;
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.font = '11px ui-monospace, monospace';
+
+      for (let lon = Math.floor(lonLeft / degStep) * degStep; lon <= lonRight; lon += degStep) {
+        const [x] = geoToScreen(lon, state.cam.cy);
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, rect.height); ctx.stroke();
+        ctx.fillText(`${lon.toFixed(2)}°E`, x + 4, rect.height - 8);
+      }
+      for (let lat = Math.floor(latBottom / degStep) * degStep; lat <= latTop; lat += degStep) {
+        const [, y] = geoToScreen(state.cam.cx, lat);
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(rect.width, y); ctx.stroke();
+        ctx.fillText(`${lat.toFixed(2)}°N`, 8, y - 4);
+      }
+
+      const room = state.data?.activeRoom;
+      if (!room) return;
+      const nowSec = room.now || Date.now() / 1000;
+
+      // Detection contact lines
+      const byId = Object.fromEntries(room.entities.map(e => [e.entityId, e]));
+      for (const det of (room.detections || [])) {
+        const s = byId[det.srcEntityId], t = byId[det.targetEntityId];
+        if (!s || !t || s.isDel || t.isDel) continue;
+        const [x1, y1] = geoToScreen(s.lon, s.lat);
+        const [x2, y2] = geoToScreen(t.lon, t.lat);
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.78)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        ctx.fillStyle = '#FCD34D';
+        ctx.font = '11px ui-monospace, monospace';
+        ctx.fillText(`${det.distanceKm} km`, (x1 + x2) / 2 + 6, (y1 + y2) / 2 - 4);
+        ctx.restore();
+      }
+
+      // Draw trails, sensor circles, entities
+      for (const e of room.entities) {
+        if (e.isDel) continue;
+        const color = e.camp === 1 ? '#EF4444' : '#38BDF8';
+        const [x, y] = geoToScreen(e.lon, e.lat);
+
+        // Trail
+        if (e.trail && e.trail.length > 1) {
+          ctx.save();
+          ctx.strokeStyle = e.camp === 1 ? 'rgba(239, 68, 68, 0.35)' : 'rgba(56, 189, 248, 0.35)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          e.trail.forEach(([tlon, tlat], idx) => {
+            const [tx, ty] = geoToScreen(tlon, tlat);
+            if (idx === 0) ctx.moveTo(tx, ty); else ctx.lineTo(tx, ty);
+          });
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Sensor circle
+        if (e.sensorRangeKm > 0) {
+          const rpx = kmToPx(e.sensorRangeKm);
+          ctx.save();
+          ctx.setLineDash([4, 6]);
+          ctx.strokeStyle = e.camp === 1 ? 'rgba(239, 68, 68, 0.22)' : 'rgba(56, 189, 248, 0.22)';
+          ctx.fillStyle = e.camp === 1 ? 'rgba(239, 68, 68, 0.04)' : 'rgba(56, 189, 248, 0.04)';
+          ctx.beginPath(); ctx.arc(x, y, rpx, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.restore();
+        }
+
+        // Action pulse ring
+        if (e.pulseUntil && e.pulseUntil > nowSec) {
+          const p = 1 - (e.pulseUntil - nowSec) / 5;
+          ctx.save();
+          ctx.strokeStyle = `rgba(37, 99, 235, ${Math.max(0.15, 1 - p)})`;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(x, y, 14 + (Date.now() % 900) / 35, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+
+        // Heading vector
+        const rad = (e.angle * Math.PI) / 180;
+        const vecLen = e.kind === 'buoy' ? 0 : Math.min(36, 14 + e.speed * 0.25);
+        if (vecLen > 0) {
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + Math.sin(rad) * vecLen, y - Math.cos(rad) * vecLen);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Entity Glyph
+        ctx.save();
+        ctx.translate(x, y);
+        if (state.selectedEntityId === e.entityId) {
+          ctx.strokeStyle = '#F8FAFC';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.fillStyle = color;
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 1.5;
+        if (e.kind === 'submarine') {
+          ctx.beginPath(); ctx.ellipse(0, 0, 9, 5, rad - Math.PI / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        } else if (e.kind === 'aircraft' || e.kind === 'uav') {
+          ctx.rotate(rad);
+          ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(7, 7); ctx.lineTo(0, 3); ctx.lineTo(-7, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+        } else if (e.kind === 'buoy') {
+          ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        } else if (e.kind === 'torpedo') {
+          ctx.fillStyle = '#F59E0B';
+          ctx.rotate(rad);
+          ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(3, 5); ctx.lineTo(-3, 5); ctx.closePath(); ctx.fill();
+        } else {
+          ctx.rotate(rad);
+          ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(6, 7); ctx.lineTo(-6, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
+        ctx.restore();
+
+        // Label
+        ctx.fillStyle = '#F1F5F9';
+        ctx.font = '600 11.5px -apple-system, sans-serif';
+        ctx.fillText(`[${e.entityId}] ${e.name}`, x + 12, y - 4);
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '10.5px ui-monospace, monospace';
+        ctx.fillText(`${Math.round(e.angle)}° · ${e.speed.toFixed(0)}kn${e.alt ? ' · ' + Math.round(e.alt) + 'm' : ''}`, x + 12, y + 10);
+      }
+    }
+
+    function renderLeft() {
+      const el = document.getElementById('leftBody');
+      if (!state.data) return;
+      if (state.leftTab === 'forces') {
+        const room = state.data.activeRoom;
+        if (!room) { el.innerHTML = '<div class="empty">当前无运行中房间</div>'; return; }
+        el.innerHTML = room.entities.map(e => `
+          <div class="card clickable ${state.selectedEntityId === e.entityId ? 'selected' : ''}" onclick="selectEntity('${e.entityId}')">
+            <div class="card-head">
+              <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+                <span class="camp-dot camp-${e.camp}"></span>
+                <span class="card-title">${e.name}</span>
+              </div>
+              <span class="badge ${e.isDel ? 'err' : ''}">${e.isDel ? '已损毁' : '#' + e.entityId}</span>
+            </div>
+            <div class="kv-grid">
+              <div>经度 <b>${e.lon.toFixed(4)}°</b></div>
+              <div>纬度 <b>${e.lat.toFixed(4)}°</b></div>
+              <div>航向 <b>${e.angle.toFixed(1)}°</b></div>
+              <div>航速 <b>${e.speed.toFixed(1)} kn</b></div>
+              <div>高深 <b>${e.alt.toFixed(0)} m</b></div>
+              <div>探测 <b>${e.sensorRangeKm} km</b></div>
+            </div>
+            ${e.equipmentId ? `<div class="sub-line">装备：${e.equipmentId}</div>` : ''}
+            ${e.lastCmd ? `<div class="cmd-flash">▸ ${e.lastCmd}</div>` : ''}
+          </div>
+        `).join('');
+      } else if (state.leftTab === 'plans') {
+        el.innerHTML = (state.data.plans || []).map(p => `
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">${p.scenarioName}</span>
+              <span class="badge">${p.id}</span>
+            </div>
+            <div class="sub-line">${p.description || '无描述'}</div>
+            <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;">
+              <span class="badge">${p.simulationDuration}s · ${p.bizType}</span>
+              <button class="primary" onclick="launchPlan('${p.id}', '${p.scenarioName.replace(/'/g, '')}')">启动推演</button>
+            </div>
+          </div>
+        `).join('') || '<div class="empty">暂无想定</div>';
+      } else {
+        const insts = (state.data.instances || []).map(i => `
+          <div class="card">
+            <div class="card-head"><span class="card-title">${i.name}</span><span class="badge">${i.id}</span></div>
+            <div class="sub-line">参数：${JSON.stringify(i.props)}</div>
+            <div class="sub-line">挂载：${(i.bindings || []).map(b => b.equipmentId).join(', ') || '无'}</div>
+          </div>
+        `).join('');
+        const eqs = (state.data.equipments || []).map(q => `
+          <div class="card">
+            <div class="card-head"><span class="card-title">${q.name}</span><span class="badge">${q.id}</span></div>
+            <div class="sub-line">${q.category} · ${JSON.stringify(q.params)}</div>
+          </div>
+        `).join('');
+        el.innerHTML = `<div class="section-hdr"><span>模型实例 (${state.data.instances.length})</span></div>${insts}<div class="section-hdr" style="margin-top:8px;"><span>装备池 (${state.data.equipments.length})</span></div>${eqs}`;
+      }
+    }
+
+    function renderRight() {
+      const el = document.getElementById('rightBody');
+      if (!state.data) return;
+      if (state.rightTab === 'actions') {
+        const logs = state.data.actionLogs || [];
+        if (!logs.length) {
+          el.innerHTML = '<div class="empty">等待本体平台下发动作指令…<br/>在本体智能助手中执行转向、变速、机动、释放浮标/无人机、多兵力协同操控或文案创建想定后，指令会实时出现在此处。</div>';
+          return;
+        }
+        el.innerHTML = logs.map(l => `
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">${l.label}</span>
+              <span class="badge ${l.status === 'succeeded' ? 'ok' : 'err'}">${l.time}</span>
+            </div>
+            <div class="sub-line" style="color:var(--text-1)">${l.msg}</div>
+            <pre class="json">${JSON.stringify(l.params, null, 2)}</pre>
+          </div>
+        `).join('');
+      } else {
+        if (!state.esFrames.length) {
+          el.innerHTML = '<div class="empty">暂无匹配的 ES 归档帧</div>';
+          return;
+        }
+        el.innerHTML = state.esFrames.map(f => `
+          <div class="card">
+            <div class="card-head">
+              <span class="badge ok">${f.type}</span>
+              <span class="badge">#${f.seq} · ${fmtClock(f.sim_time)}</span>
+            </div>
+            <pre class="json">${JSON.stringify(f.payload, null, 2)}</pre>
+          </div>
+        `).join('');
+      }
+    }
+
+    window.selectEntity = function(eid) {
+      state.selectedEntityId = eid;
+      const e = state.data?.activeRoom?.entities?.find(x => x.entityId === eid);
+      if (e) { state.cam.cx = e.lon; state.cam.cy = e.lat; }
+      renderLeft(); drawMap();
+    };
+
+    window.launchPlan = async function(scenarioId, name) {
+      const res = await fetch('/sim/api/launch-plan', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenarioId, name }),
+      });
+      const json = await res.json();
+      if (json.roomId) {
+        state.selectedRoomId = json.roomId;
+        state.cam.autoFit = true;
+        await poll();
+      }
+    };
+
+    async function sendControl(orderType, extra = {}) {
+      if (!state.selectedRoomId) return;
+      await fetch('/sim/api/room-control', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId: state.selectedRoomId, orderType, ...extra }),
+      });
+      await poll();
+    }
+
+    async function poll() {
+      try {
+        const res = await fetch(`/sim/api/state?roomId=${state.selectedRoomId}`);
+        const data = await res.json();
+        state.data = data;
+
+        const sel = document.getElementById('roomSelect');
+        const prev = sel.value;
+        sel.innerHTML = (data.rooms || []).map(r =>
+          `<option value="${r.roomId}">房间 ${r.roomId} · ${r.scenarioName}</option>`
+        ).join('');
+        if (data.activeRoom) {
+          state.selectedRoomId = data.activeRoom.roomId;
+          sel.value = String(data.activeRoom.roomId);
+          document.getElementById('simClock').textContent = fmtClock(data.activeRoom.simTimeMs);
+          document.getElementById('esCount').textContent = data.activeRoom.frameCount;
+          document.getElementById('overlayScenario').textContent = data.activeRoom.scenarioName;
+          document.getElementById('overlayRoomMeta').textContent = `sim-${data.activeRoom.roomId}`;
+          const pill = document.getElementById('roomStatusPill');
+          if (!data.activeRoom.running) { pill.textContent = '已停止'; pill.className = 'status-pill stopped'; }
+          else if (data.activeRoom.paused) { pill.textContent = '已暂停'; pill.className = 'status-pill paused'; }
+          else { pill.textContent = '运行中'; pill.className = 'status-pill'; }
+          if (state.cam.autoFit || prev !== sel.value) fitCamera();
+        }
+
+        if (state.rightTab === 'es' && state.selectedRoomId) {
+          const typ = document.getElementById('esTypeFilter').value;
+          const esRes = await fetch(`/sim/api/es-frames?roomId=${state.selectedRoomId}&type=${encodeURIComponent(typ)}&limit=30`);
+          const esJson = await esRes.json();
+          state.esFrames = esJson.frames || [];
+        }
+        renderLeft();
+        renderRight();
+        drawMap();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    // Bind events
+    document.getElementById('roomSelect').addEventListener('change', e => {
+      state.selectedRoomId = Number(e.target.value);
+      state.cam.autoFit = true;
+      poll();
+    });
+    document.getElementById('btnPlay').addEventListener('click', () => sendControl(2));
+    document.getElementById('btnPause').addEventListener('click', () => sendControl(3));
+    document.getElementById('btnReset').addEventListener('click', () => sendControl(8));
+    document.getElementById('speedSelect').addEventListener('change', e => sendControl(6, { speed: Number(e.target.value) }));
+    document.getElementById('btnReloadDb').addEventListener('click', async () => { await fetch('/sim/api/reload-db', { method: 'POST' }); await poll(); });
+    document.getElementById('btnZoomIn').addEventListener('click', () => { state.cam.scale *= 1.3; drawMap(); });
+    document.getElementById('btnZoomOut').addEventListener('click', () => { state.cam.scale /= 1.3; drawMap(); });
+    document.getElementById('btnFit').addEventListener('click', () => { fitCamera(); drawMap(); });
+    document.getElementById('esTypeFilter').addEventListener('change', poll);
+
+    document.querySelectorAll('[data-left]').forEach(btn => btn.addEventListener('click', () => {
+      state.leftTab = btn.dataset.left;
+      document.querySelectorAll('[data-left]').forEach(b => b.classList.toggle('active', b === btn));
+      renderLeft();
+    }));
+    document.querySelectorAll('[data-right]').forEach(btn => btn.addEventListener('click', () => {
+      state.rightTab = btn.dataset.right;
+      document.querySelectorAll('[data-right]').forEach(b => b.classList.toggle('active', b === btn));
+      document.getElementById('esFilterBar').style.display = state.rightTab === 'es' ? 'flex' : 'none';
+      poll();
+    }));
+
+    // Pan & wheel zoom on canvas
+    canvas.addEventListener('mousedown', e => { state.dragging = true; state.dragStart = { x: e.clientX, y: e.clientY, cx: state.cam.cx, cy: state.cam.cy }; });
+    window.addEventListener('mouseup', () => { state.dragging = false; });
+    window.addEventListener('mousemove', e => {
+      if (!state.dragging || !state.dragStart) return;
+      state.cam.cx = state.dragStart.cx - (e.clientX - state.dragStart.x) / state.cam.scale;
+      state.cam.cy = state.dragStart.cy + (e.clientY - state.dragStart.y) / state.cam.scale;
+      drawMap();
+    });
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      state.cam.scale *= e.deltaY < 0 ? 1.15 : 0.87;
+      drawMap();
+    }, { passive: false });
+    window.addEventListener('resize', drawMap);
+
+    poll();
+    setInterval(poll, 1000);
+  </script>
+</body>
+</html>

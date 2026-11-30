@@ -17,7 +17,7 @@ import { useAppStore } from '@/stores/app';
 import EChart from '@/components/EChart.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import { useConfirmStore } from '@/stores/confirm';
 import { useReadonly } from '@/composables/useReadonly';
 import { usePagedQuery } from '@/composables/usePagedQuery';
@@ -452,21 +452,19 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
 </script>
 
 <template>
-  <SubPage
-    v-if="!noTemplates && planOpen"
+  <FormModal
+    :open="!noTemplates && planOpen"
+    size="wide"
     :readonly="readonly"
     title="转为暂存动作"
-    :back-label="target ? target.name : '情景推演'"
-    @back="planOpen = false"
+    save-text="下一步"
+    :can-save="!!planKeys.length"
+    @cancel="planOpen = false"
+    @save="doStage"
   >
-    <template #actions>
-      <a-button @click="planOpen = false">取消</a-button>
-      <a-button type="primary" :disabled="!planKeys.length" @click="doStage">下一步</a-button>
-    </template>
-    <div class="sc-sub-wrap">
+    <div class="sc-modal-wrap">
       <div class="sc-sub-meta t-14 c-2">
         方案 <span class="num">{{ target?.id }}</span>「{{ target?.name }}」
-        <InfoTip text="按方案的驱动生成以下动作，勾选要暂存的条目。暂存后在动作中心“待确认”，不会自动提交或执行。" />
       </div>
       <a-table :columns="planCols" :data-source="plan" row-key="key" size="small" :pagination="false"
         :row-selection="{ selectedRowKeys: planKeys, onChange: onPlanSelect }" class="sc-plan">
@@ -477,8 +475,8 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
         </template>
       </a-table>
     </div>
-  </SubPage>
-  <div v-else class="sc">
+  </FormModal>
+  <div class="sc">
     <!-- 当前本体没有推演模板（scenario_template 表按本体配置）：整页空状态，不回落到演示模板 -->
     <div v-if="noTemplates" class="panel sc-main sc-empty">
       <a-empty :description="remote.meta?.unavailableReason || '当前本体尚未配置推演模板'" />
@@ -586,12 +584,12 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
           </template>
           <template v-else-if="current.status === '失败'">
             <div class="sc-empty">
-              <div class="tl-failed fw-600">推演失败 <InfoTip text="数据补齐后可“重新运行”；失败不会自动重试。" /></div>
+              <div class="tl-failed fw-600">推演失败</div>
               <div class="c-2 sc-fail">{{ current.failReason }}</div>
             </div>
           </template>
           <template v-else-if="!current.result">
-            <div class="sc-empty"><div class="c-2">{{ live ? '暂无推演结果' : '草稿方案尚未运行：在左侧设置范围和驱动后点击“运行推演”' }}</div></div>
+            <div class="sc-empty"><div class="c-2">暂无推演结果</div></div>
           </template>
           <template v-else>
             <div class="sc-kpis">
@@ -630,7 +628,6 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
         <div class="sc-title">
           <span class="t-16 fw-600">方案对比</span>
           <span class="t-12 c-2 num">已选 {{ cmpIds.length }} / 3</span>
-          <InfoTip text="在左侧勾选最多 3 个已完成方案对比" />
           <span v-if="scopeDiff" class="t-12 c-2">方案范围不同（{{ scopeLabels }}），基线不同，仅供参考</span>
         </div>
         <div class="sc-btns">
@@ -638,7 +635,7 @@ const primary = computed<'run' | 'convert' | 'copy' | ''>(() => {
           <a-tooltip :title="convertBlocked"><a-button type="primary" :disabled="!!convertBlocked" data-act="convert" @click="openPlan">将选定方案转为暂存动作</a-button></a-tooltip>
         </div>
       </div>
-      <div v-if="!cmpList.length" class="sc-empty"><div class="c-2">尚未选择方案：在左侧勾选最多 3 个已完成的方案</div></div>
+      <div v-if="!cmpList.length" class="sc-empty"><div class="c-2">勾选最多 3 个已完成方案对比</div></div>
       <div v-else class="sc-cmp">
         <div class="sc-cmp-charts">
           <div class="sc-cmp-chart"><div class="t-12 fw-600">关键指标较基线变化</div><div class="sc-cmp-ec"><EChart :option="barOpt" /></div></div>

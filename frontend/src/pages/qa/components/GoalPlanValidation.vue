@@ -91,7 +91,6 @@ onBeforeUnmount(() => { sequence++; });
     <header>
       <div>
         <h4>方案验证</h4>
-        <p>依据已发布条件和动作效果检查步骤及预计结果。</p>
       </div>
       <a-button :loading="busy" :disabled="disabled || !runtime?.plan" @click="validate">
         验证当前方案

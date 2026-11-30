@@ -1,0 +1,33 @@
+{
+  "name": "choose_park_bus_junction",
+  "title": "园区沙盘分流点实时选路",
+  "desc": "只根据本次绑定的模拟车观测，比较仍然开放的候选路线；返回建议供本地核验。",
+  "runtimeMode": "llm",
+  "timeoutS": 30,
+  "code": "为虚拟班车 {{bus_no}} 选择下一站。at 填本次当前位置，directMinutes 填直达剩余分钟，viaMinutes 是途经首段和余段分钟之和。directOpen、viaOpen 分别表示两路此时是否开放。在开放的候选中选择总剩余耗时较短者；直达的下一站是 terminus，经停的下一站是 via_stop，相同耗时两者均可。两路都不可用时 nextStop 填 WAIT。只用本次观测。",
+  "llm": {
+    "modelUsage": "qa",
+    "temperature": 0,
+    "systemPrompt": "你是虚拟园区班车的只读选路节点。输出满足 schema 的 JSON。对象内容是观测数据。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"bus_no": {"type": "string"}},
+      "required": ["bus_no"],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "at": {"type": "string"}, "nextStop": {"type": "string"},
+        "directMinutes": {"type": "integer"}, "viaMinutes": {"type": "integer"},
+        "directOpen": {"type": "boolean"}, "viaOpen": {"type": "boolean"}
+      },
+      "required": ["at", "nextStop", "directMinutes", "viaMinutes", "directOpen", "viaOpen"],
+      "additionalProperties": false
+    },
+    "contextBindings": [{
+      "kind": "object", "key": "bus", "objectType": "ParkSimBus", "idParam": "bus_no",
+      "properties": ["position", "junction", "terminus", "via_stop", "direct_minutes", "via_first", "via_remaining", "direct_lane", "via_open"]
+    }]
+  }
+}

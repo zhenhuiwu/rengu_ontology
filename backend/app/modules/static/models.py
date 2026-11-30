@@ -247,6 +247,8 @@ class Property(IdMixin, MutableTableMixin, Base):
     list_width: Mapped[int | None] = mapped_column(Integer, comment="列表列宽 px（可选）")
     format: Mapped[str | None] = mapped_column(String(32), comment="值格式 money:1/pct/int/raw")
     unit: Mapped[str | None] = mapped_column(String(16), comment="单位（元/㎡）")
+    derivation_json: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    timeseries_spec_json: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     backing_column: Mapped[str | None] = mapped_column(
         String(64), comment="分面取值用：受控业务表（sql_guard 登记）里的物理列名"
     )
@@ -321,6 +323,8 @@ class LinkType(CodeMixin, MutableTableMixin, Base):
     )
     history: Mapped[list[Any]] = mapped_column(JsonType, nullable=False, default=list, comment="变更历史")
     seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    link_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="value_join", server_default="value_join")
+    pointer_spec_json: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
 
     quality: Mapped["LinkQuality | None"] = relationship(back_populates="link", lazy="selectin")
 

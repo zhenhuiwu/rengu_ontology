@@ -24,7 +24,7 @@ class Notification(IdMixin, CreatedColumnsMixin, Base):
         ),
         CheckConstraint(
             "(source_kind='cr' AND source_event_id IS NOT NULL AND cr_id IS NOT NULL "
-            "AND source_outbox_id IS NULL) OR (source_kind IN ('page','rule') AND source_event_id IS NULL "
+            "AND source_outbox_id IS NULL) OR (source_kind IN ('page','rule','goal') AND source_event_id IS NULL "
             "AND cr_id IS NULL AND source_outbox_id IS NOT NULL AND target_code IS NOT NULL)",
             name="notification_source",
         ),

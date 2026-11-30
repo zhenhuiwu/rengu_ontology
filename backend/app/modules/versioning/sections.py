@@ -130,13 +130,21 @@ class SectionSnapshotProvider:
     """默认 SnapshotProvider：已登记的 section 交给各自 builder，未登记的 section 原样沿用上一版。"""
 
     async def build_snapshot(
-        self, session: AsyncSession, base_ver: str | None, change_order_ids: list[str]
+        self,
+        session: AsyncSession,
+        base_ver: str | None,
+        change_order_ids: list[str],
+        *,
+        sections: set[str] | None = None,
     ) -> Snapshot:
         from app.modules.versioning.service import VersioningService
 
         base = (await VersioningService(self).get_snapshot(session, base_ver) if base_ver else None) or {}
         out: Snapshot = dict(base)
+        selective = sections is not None and bool(base)
         for name, builder in _registry.items():
+            if selective and name not in sections and name in base:
+                continue
             out[name] = await builder.build_section(session, base.get(name), list(change_order_ids))
         return out
 

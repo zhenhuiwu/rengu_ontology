@@ -6,9 +6,10 @@ import { qaRequestOptions } from '@/api/qa';
 import { getEvalGate, listEvalExpectations, saveEvalGate, startEvalGate, type EvalGate, type EvalGateConfig } from '@/api/qaEvaluation';
 import { tuningTick } from './state';
 
-defineProps<{ readonly: boolean }>();
+const props = defineProps<{ readonly: boolean; showConfig?: boolean }>();
 const emit = defineEmits<{ started: [id: string] }>();
 const state = ref<EvalGate>(), loading = ref(false), error = ref(''), expanded = ref(false);
+watch(() => props.showConfig, open => { if (open) expanded.value = true; }, {immediate:true});
 const options = ref<{ value: string; label: string }[]>([]);
 const selectedOnly = ref(false);
 const form = reactive<EvalGateConfig>({ enabled: false, questionIds: [], minPassRate: 1, maxAgeHours: 24 });

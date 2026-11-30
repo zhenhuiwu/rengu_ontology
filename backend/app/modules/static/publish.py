@@ -22,7 +22,7 @@ from app.core.schema import _fmt_dt
 from app.db.dialects import get_adapter
 from app.modules.static.cr_write import CrWriteService, next_cr_code
 from app.modules.static.models import ChangeRequest, CrEvent, CRLevel, CRStatus
-from app.modules.static.permissions import check_cr, cr_owner_id, direct_publish_enabled
+from app.modules.static.permissions import check_cr, cr_owner_id, cr_target_kinds, direct_publish_enabled
 from app.modules.static.writeback import DIRTY, apply_crs
 from app.modules.versioning.repo import ReleaseRepo
 from app.modules.versioning.service import PUBLISH_LOCK, VersioningService, next_ver
@@ -205,6 +205,11 @@ class PublishService:
             )
         codes = [c.code for c in crs]
         note = note or "；".join(c.title for c in crs)
+        business = None
+        if not save_mode:
+            from app.modules.versioning import business_gate
+            business = await business_gate.status(self.session, user, {"headId": current_lock})
+            business_gate.enforce(business)
         # 同事务写回定义表（writeback.HOOKS）；没登记的段（动作 / 事件 / 规则…）跳过并记进事件
         skipped = await apply_crs(self.session, crs, next_ver, now, user.id)
         if draft_code is not None and skipped:
@@ -213,9 +218,43 @@ class PublishService:
                 code="PUBLISH_UNSUPPORTED", status_code=409, details={"skipped": skipped},
             )
         self.skipped = skipped
+        business_run = None
+        if business and business["enabled"]:
+            business_run = await business_gate.recheck_applied_changes(self.session, user, business, current_lock, codes)
         # [推断] note 不传时用变更单标题拼一句（mock 发布不填说明）
+        dirty_sections: set[str] | None = None
+        if save_mode and not skipped:
+            kind_sections = {
+                "object": {"objectTypes", "properties", "qaPaths"},
+                "property": {"objectTypes", "properties"},
+                "link": {"links", "qaPaths"},
+                "relation": {"links", "qaPaths"},
+                "metric": {"metrics"},
+                "dimension": {"dimensions"},
+                "hierarchy": {"dimensions"},
+                "knowledge": {"terms"},
+                "action": {"actionTypes"},
+                "event": {"eventTypes"},
+                "rule": {"rules"},
+                "lifecycle": {"lifecycles"},
+                "quality": {"qualityChecks"},
+                "shared_property": {"sharedProperties", "objectInterfaces"},
+                "interface": {"objectInterfaces"},
+            }
+            touched_kinds: set[str] = set()
+            for c in crs:
+                touched_kinds.update(await cr_target_kinds(self.session, c))
+            if touched_kinds and touched_kinds <= kind_sections.keys():
+                dirty_sections = set().union(*(kind_sections[k] for k in touched_kinds))
         ver = await self.versioning.create_version(
-            self.session, codes, published_by=user.id, note=note, now=now
+            self.session,
+            codes,
+            published_by=user.id,
+            note=note,
+            now=now,
+            scope="working" if save_mode else "formal",
+            sections=dirty_sections,
+            **({"business_run": business_run} if business_run else {}),
         )
         self.session.info.pop(DIRTY, None)
         release = await ReleaseRepo(self.session).by_ver(ver)
@@ -269,6 +308,7 @@ class PublishService:
             published_by=user.id,
             note=note or f"回滚 {ver}",
             now=now,
+            scope="formal",
         )
         release = await ReleaseRepo(self.session).by_ver(new_ver)
         cr.release_id = release.id if release else None

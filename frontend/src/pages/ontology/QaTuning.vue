@@ -21,6 +21,7 @@ import CertTab from './qa-tuning/CertTab.vue';
 import EvalTab from './qa-tuning/EvalTab.vue';
 import FeedbackTab from './qa-tuning/FeedbackTab.vue';
 import FreqTab from './qa-tuning/FreqTab.vue';
+import BusinessBaselines from './qa-tuning/BusinessBaselines.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -28,10 +29,10 @@ const router = useRouter();
 const app = useAppStore();
 const { readonly, reason } = useReadonly();
 const confirm = useConfirmStore();
-const TABS = ['cert', 'eval', 'feedback', 'freq'];
+const TABS = ['cert', 'eval', 'baseline', 'feedback', 'freq'];
 const tab = computed({
   get: () => (TABS.includes(route.query.tab as string) ? (route.query.tab as string) : 'cert'),
-  set: (v: string) => router.replace({ query: { ...(v === 'cert' ? {} : { tab: v }), ...(route.query.ver ? { ver: route.query.ver } : {}) } }),
+  set: (v: string) => router.replace({ query: { ...route.query, tab: v === 'cert' ? undefined : v } }),
 });
 // 运行评测所需版本/题库分组元数据；子列表独立加载，不等待这些统计。
 const real = qaReal();
@@ -172,8 +173,8 @@ async function runEval() {
 
 <template>
   <Teleport defer to="#page-extra">
-    <a-space wrap>
-      <span class="t-12 c-3">本体版本 <span class="num">{{ viewVer }}</span> · 数据截至 <span class="num">{{ dataCutoff }}</span></span>
+    <a-space v-if="tab !== 'baseline'" wrap>
+      <span class="t-12 c-3">数据截至 <span class="num">{{ dataCutoff }}</span></span>
       <a-tooltip :title="reason"><a-button :disabled="readonly" @click="newOpen = true">新建认证问答</a-button></a-tooltip>
       <a-select v-model:value="runGroup" class="qt-rg" :disabled="readonly" :options="runOptions" />
       <a-tooltip :title="reason"><a-button type="primary" :loading="evalStarting" :disabled="readonly || (real && (metaLoading || metaError || !evalTotal))" @click="runEval">运行评测</a-button></a-tooltip>
@@ -184,11 +185,13 @@ async function runEval() {
     <a-tabs v-model:active-key="tab" class="qt-tabs">
       <a-tab-pane key="cert" tab="认证问答" />
       <a-tab-pane key="eval" tab="评测题库" />
+      <a-tab-pane key="baseline" tab="业务验收基线" />
       <a-tab-pane key="feedback" tab="反馈与纠错" />
       <a-tab-pane key="freq" tab="高频问题推荐" />
     </a-tabs>
     <CertTab v-if="tab === 'cert'" :readonly="readonly" :reason="reason" />
     <EvalTab v-else-if="tab === 'eval'" :readonly="readonly" :reason="reason" />
+    <BusinessBaselines v-else-if="tab === 'baseline'" :readonly="readonly" />
     <FeedbackTab v-else-if="tab === 'feedback'" :readonly="readonly" :reason="reason" />
     <FreqTab v-else :readonly="readonly" :reason="reason" />
   </div>

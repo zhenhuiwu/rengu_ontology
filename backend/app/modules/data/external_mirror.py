@@ -10,12 +10,13 @@ from types import SimpleNamespace
 
 from fastapi import BackgroundTasks
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import column, func, or_, select, table, text, update
+from sqlalchemy import column, event, func, or_, select, table, text, update
+from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 
 from app.common.auth import CurrentUserDep, resolve_user
-from app.common.ontology import require_ontology_id, require_workers_enabled, set_ontology_scope
+from app.common.ontology import WorkspaceInactive, require_ontology_id, require_workers_enabled, set_ontology_scope
 from app.db.dialects import get_adapter
 from app.db.session import SessionDep, get_engine, get_sessionmaker
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -259,16 +260,21 @@ def display_source_metadata(source):
     return result
 
 
-async def run_batch(oid, code, user, scheduled=False, run_id=None):
+async def run_batch(oid, code, user, scheduled=False, run_id=None, *, resume_on_unpause=False):
     if scheduled:
         await _run_batch(oid, code, user, True, run_id)
         return
+    run_cache: dict = {}
     try:
         async with get_engine().connect() as connection:
             lock_session = AsyncSession(bind=connection)
             async with get_adapter(lock_session).session_lock(connection, f'qa.eval.mirror.{oid}.{code}'):
-                while await _run_batch(oid, code, user, False, run_id):
+                while await _run_batch(oid, code, user, False, run_id, run_cache=run_cache,
+                                       resume_on_unpause=resume_on_unpause):
                     await asyncio.sleep(0)
+    except WorkspaceInactive:
+        if not resume_on_unpause:
+            await _fail_batch(oid, code, run_id, '工作空间后台任务已暂停，已保留完成的批次')
     except Exception:
         await _fail_batch(oid, code, run_id, '工作空间暂停或同步执行中断，已保留完成的批次，请重试')
 
@@ -287,7 +293,7 @@ async def _fail_batch(oid, code, run_id, message):
             await session.commit()
 
 
-async def _run_batch(oid, code, user, scheduled, run_id, cdc_lease=None):
+async def _run_batch(oid, code, user, scheduled, run_id, cdc_lease=None, *, run_cache=None, resume_on_unpause=False):
     async with get_sessionmaker()() as session:
         session.info['workspace_worker'] = True
         await set_ontology_scope(session, oid)
@@ -335,9 +341,15 @@ async def _run_batch(oid, code, user, scheduled, run_id, cdc_lease=None):
             _require_real(source.type, cfg)
             if not password:
                 raise MirrorError('源连接密码不可用')
-            reflected = await connector.inspect_tables(source.type.value, cfg, schema, [name])
+            cache_key = (source.id, state.binding_signature, schema, name)
+            if isinstance(run_cache, dict) and cache_key in run_cache:
+                reflected = run_cache[cache_key]
+            else:
+                reflected = await connector.inspect_tables(source.type.value, cfg, schema, [name])
+                if isinstance(run_cache, dict):
+                    run_cache[cache_key] = reflected
             declared_view = len(reflected) == 1 and reflected[0].kind == 'view' and binding.declared_unique_key == primary
-            if declared_view:
+            if declared_view and not (isinstance(run_cache, dict) and run_cache.get(('view_unique', cache_key))):
                 state.cursor_value = {**(state.cursor_value or {}), 'viewValidationPending': True}
             if len(reflected) != 1 or (reflected[0].pk != [primary] and not declared_view):
                 raise MirrorRestartRequired('源结构变化：需要与对象映射一致的单列源主键')
@@ -358,14 +370,17 @@ async def _run_batch(oid, code, user, scheduled, run_id, cdc_lease=None):
             query = select(*(src.c[c] for c in cols)).order_by(src.c[primary]).limit(state.batch_size + 1)
             if cursor is not None:
                 query = query.where(src.c[primary] > cursor)
+            need_view_check = declared_view and not (isinstance(run_cache, dict) and run_cache.get(('view_unique', cache_key)))
             def read_rows(conn):
-                if declared_view:
+                if need_view_check:
                     try:
                         connector.assert_unique_key(conn, schema, name, primary)
                     except ValueError as exc:
                         raise MirrorError(str(exc)) from None
                 return [dict(row._mapping) for row in conn.execute(query)]
             rows = await connector._read(source.type.value, cfg, read_rows)
+            if need_view_check and isinstance(run_cache, dict):
+                run_cache[('view_unique', cache_key)] = True
             batch = rows[:state.batch_size]
             values = []
             seen_keys = set()
@@ -382,40 +397,32 @@ async def _run_batch(oid, code, user, scheduled, run_id, cdc_lease=None):
                 values.append({'ontology_id': oid, 'object_code': code, 'source_key': json.dumps(key, ensure_ascii=False),
                                'binding_signature': state.binding_signature, 'payload': payload,
                                'last_seen_scan': scan_id, 'is_current': False})
-            if values:
-                from app.modules.static.models import ConflictStrategy
+            from app.modules.data.mirror_overlay import (
+                align_scan_visibility,
+                apply_mirror_overlays,
+                is_editable_mirror_object,
+                mirror_writable_columns,
+            )
 
-                if getattr(obj, 'conflict_strategy', None) == ConflictStrategy.user_edit_wins:
-                    existing_overlays = {
-                        sk: pl
-                        for sk, pl in (
-                            await session.execute(
-                                select(ExternalMirrorRow.source_key, ExternalMirrorRow.payload).where(
-                                    ExternalMirrorRow.ontology_id == oid,
-                                    ExternalMirrorRow.object_code == code,
-                                    ExternalMirrorRow.source_key.in_([v['source_key'] for v in values]),
-                                )
-                            )
-                        ).all()
-                        if isinstance(pl, dict) and ('__rengu_user_edit__' in pl or pl.get('__rengu_user_deleted__'))
-                    }
-                    merged_values = []
-                    for item in values:
-                        prev = existing_overlays.get(item['source_key'])
-                        if prev:
-                            if prev.get('__rengu_user_deleted__'):
-                                merged_values.append({**item, 'payload': {**item['payload'], '__rengu_user_deleted__': True}, 'last_seen_scan': None, 'is_current': False})
-                                continue
-                            user_fields = prev.get('__rengu_user_edit__')
-                            if isinstance(user_fields, dict):
-                                merged_values.append({**item, 'payload': {**item['payload'], **user_fields, '__rengu_user_edit__': user_fields}})
-                                continue
-                        merged_values.append(item)
-                    values = merged_values
+            editable = is_editable_mirror_object(obj)
+            writable_cols = mirror_writable_columns(obj)
+            if values:
+                from sqlalchemy import case
+
+                values = await apply_mirror_overlays(
+                    session,
+                    oid,
+                    code,
+                    values,
+                    editable=editable,
+                    writable_cols=writable_cols,
+                    on_oversize=lambda: MirrorError('源数据行超过镜像大小限制'),
+                )
                 stmt = insert(ExternalMirrorRow).values(values)
                 await session.execute(stmt.on_conflict_do_update(index_elements=['ontology_id', 'object_code', 'source_key'], set_={
                     'payload': stmt.excluded.payload, 'binding_signature': stmt.excluded.binding_signature,
-                    'last_seen_scan': stmt.excluded.last_seen_scan}))
+                    'last_seen_scan': stmt.excluded.last_seen_scan,
+                    'is_current': case((stmt.excluded.last_seen_scan.is_(None), False), else_=ExternalMirrorRow.is_current)}))
             checked_at = datetime.now(UTC)
             state.cursor_value = {**(state.cursor_value or {}), 'scanId': scan_id, 'structure': structure,
                                   'dataCheckedAt': checked_at.isoformat(),
@@ -425,12 +432,7 @@ async def _run_batch(oid, code, user, scheduled, run_id, cdc_lease=None):
             if state.complete:
                 if declared_view:
                     state.cursor_value = {**state.cursor_value, 'viewValidationPending': False}
-                seen = func.coalesce(ExternalMirrorRow.last_seen_scan == scan_id, False)
-                await session.execute(update(ExternalMirrorRow).where(
-                    ExternalMirrorRow.ontology_id == oid, ExternalMirrorRow.object_code == code,
-                    ExternalMirrorRow.binding_signature == state.binding_signature,
-                    ExternalMirrorRow.is_current.is_distinct_from(seen),
-                ).values(is_current=seen))
+                await align_scan_visibility(session, oid, code, state.binding_signature, scan_id, editable=editable)
                 state.cursor_value = {key: value for key, value in state.cursor_value.items() if key != 'previousBindingSignature'}
                 state.cursor_value = {**state.cursor_value, 'deletionsAligned': True, 'dataPublishedAt': checked_at.isoformat()}
             run = await session.get(ExternalMirrorRun, state.active_run_id) if state.active_run_id else None
@@ -460,6 +462,8 @@ async def _run_batch(oid, code, user, scheduled, run_id, cdc_lease=None):
             await session.commit()
             return more
     except Exception as exc:
+        if resume_on_unpause and isinstance(exc, WorkspaceInactive):
+            raise
         async with get_sessionmaker()() as session:
             await set_ontology_scope(session, oid)
             await get_adapter(session).xact_lock(session, f'external.mirror.{oid}.{code}')
@@ -511,13 +515,60 @@ async def mirror_status(code: str, session: SessionDep, user: CurrentUserDep):
 
 @router.post('/external-read-bindings/{code}/mirror')
 async def queue_mirror(code: str, body: MirrorIn, background: BackgroundTasks, session: SessionDep, user: CurrentUserDep):
+    receipt = await _enqueue_mirror(session, user, code, body, trigger='manual')
+    await session.commit()
+    background.add_task(start_manual_mirror, require_ontology_id(session), code, user, receipt['runId'])
+    return receipt
+
+
+async def enqueue_delivery_mirror(session, user, code):
+    receipt = await _enqueue_mirror(session, user, code, MirrorIn(restart=True), trigger='delivery')
+    if receipt.get('queuedHere'):
+        transaction = session.sync_session.get_nested_transaction()
+        session.info.setdefault('delivery_mirror_dispatch', []).append(
+            (transaction, (require_ontology_id(session), code, user.id, receipt['runId'])))
+    return {key: receipt[key] for key in ('status', 'processed', 'complete', 'runId')}
+
+
+def _dispatch_delivery(oid, code, actor, run_id):
+    # The worker resolves the original member and reads the committed binding before every batch.
+    task = asyncio.create_task(run_batch(oid, code, SimpleNamespace(id=actor), run_id=run_id, resume_on_unpause=True))
+    _manual_tasks.add(task)
+    task.add_done_callback(_manual_done)
+
+
+@event.listens_for(Session, 'after_commit')
+def _dispatch_committed_delivery(session):
+    if not session.in_nested_transaction():
+        for _, run in session.info.pop('delivery_mirror_dispatch', []):
+            _dispatch_delivery(*run)
+
+
+@event.listens_for(Session, 'after_soft_rollback')
+def _discard_rolled_back_delivery(session, previous):
+    def rolled_back(transaction):
+        while transaction is not None:
+            if transaction is previous:
+                return True
+            transaction = transaction.parent
+        return False
+    if 'delivery_mirror_dispatch' in session.info:
+        session.info['delivery_mirror_dispatch'] = [item for item in session.info['delivery_mirror_dispatch']
+                                                    if not rolled_back(item[0])]
+
+
+@event.listens_for(Session, 'after_transaction_end')
+def _forget_delivery_hints(session, transaction):
+    if transaction.parent is None:
+        session.info.pop('delivery_mirror_dispatch', None)
+
+
+async def _enqueue_mirror(session, user, code, body, *, trigger):
     oid = require_ontology_id(session)
     authorize(user)
-    await require_workers_enabled(session)
     await require_scan_schema(session)
     await get_adapter(session).xact_lock(session, f'external.mirror.{oid}.{code}')
     from app.modules.data.external_cdc import require_paused
-    cdc_sub = await require_paused(session, code)
     obj, source, schema, name, allowed, primary = await external_binding_context(session, user, code)
     if source.type.value == 'Elasticsearch':
         raise AppError('Elasticsearch 默认使用原生只读查询，不支持此镜像同步入口', code='MIRROR_SOURCE_UNSUPPORTED', status_code=422)
@@ -526,9 +577,16 @@ async def queue_mirror(code: str, body: MirrorIn, background: BackgroundTasks, s
         raise AppError('请先保存与对象一致的只读绑定', code='MIRROR_BINDING_REQUIRED', status_code=409)
     sig = signature(binding, source, obj)
     state = await session.scalar(select(ExternalMirrorState).where(ExternalMirrorState.object_code == code).with_for_update())
+    if (trigger == 'delivery' and state and signature_matches(state.binding_signature, binding, source, obj)
+            and (state.status in ('running', 'queued') or state.complete and state.status == 'succeeded')
+            and not (state.cursor_value or {}).get('restartRequired')):
+        return {'status': state.status, 'processed': state.processed, 'complete': state.complete, 'runId': state.active_run_id}
+    if trigger == 'manual':
+        await require_workers_enabled(session)
+    cdc_sub = await require_paused(session, code)
     if state and state.status in ('queued', 'running'):
         previous_run = await session.get(ExternalMirrorRun, state.active_run_id) if state.active_run_id else None
-        if not (cdc_sub and not cdc_sub.enabled and previous_run and previous_run.trigger == 'cdc_snapshot'):
+        if trigger == 'delivery' or not (cdc_sub and not cdc_sub.enabled and previous_run and previous_run.trigger == 'cdc_snapshot'):
             raise AppError('已有同步任务正在运行', code='MIRROR_BUSY', status_code=409)
         previous_run.status, previous_run.finished_at = 'cancelled', datetime.now(UTC)
     if cdc_sub:
@@ -548,7 +606,7 @@ async def queue_mirror(code: str, body: MirrorIn, background: BackgroundTasks, s
         state.binding_signature = sig
     state.batch_size, state.status, state.error = body.max_rows, 'queued', None
     state.updated_at = datetime.now(UTC)
-    run = ExternalMirrorRun(object_code=code, datasource_code=source.code, trigger='manual', status='queued',
+    run = ExternalMirrorRun(object_code=code, datasource_code=source.code, trigger=trigger, status='queued',
                             started_at=datetime.now(UTC), read_count=0, write_count=0, complete=False, actor=user.id)
     session.add(run)
     await session.flush()
@@ -556,9 +614,8 @@ async def queue_mirror(code: str, body: MirrorIn, background: BackgroundTasks, s
     if not (state.cursor_value or {}).get('scanId'):
         state.cursor_value = {**(state.cursor_value or {}), 'scanId': run.id}
     await session.flush()
-    await session.commit()  # The background worker must only see a committed queue record.
-    background.add_task(start_manual_mirror, oid, code, user, run.id)
-    return {'status': 'queued', 'mode': 'full', 'processed': state.processed, 'complete': False, 'runId': run.id}
+    return {'status': 'queued', 'mode': 'full', 'processed': state.processed, 'complete': False, 'runId': run.id,
+            **({'queuedHere': True} if trigger == 'delivery' else {})}
 
 
 @router.post('/external-read-bindings/{code}/mirror/cancel')
@@ -591,6 +648,7 @@ async def recover_interrupted_mirrors():
 
     for oid in await workspace_ids():
         try:
+            resume = []
             async with get_sessionmaker()() as session:
                 await set_ontology_scope(session, oid)
                 states = list(await session.scalars(select(ExternalMirrorState).where(ExternalMirrorState.status.in_(['queued', 'running']))))
@@ -600,6 +658,12 @@ async def recover_interrupted_mirrors():
                     await session.refresh(state)
                     if state.status in ('queued', 'running'):
                         run = await session.get(ExternalMirrorRun, state.active_run_id) if state.active_run_id else None
+                        if run and run.trigger == 'delivery' and run.status in ('queued', 'running'):
+                            # Each written batch and its cursor commit together. An interrupted
+                            # running batch may therefore safely resume from its last cursor.
+                            state.status = run.status = 'queued'
+                            resume.append((oid, state.object_code, run.actor, run.id))
+                            continue
                         if run and run.trigger == 'cdc_snapshot':
                             # The durable CDC subscription owns resuming this scan, including after restart/pause.
                             continue
@@ -616,6 +680,8 @@ async def recover_interrupted_mirrors():
                         if await get_adapter(session).try_xact_lock(session, f'qa.eval.mirror.{oid}.{run.object_code}'):
                             run.status, run.error, run.finished_at = 'failed', '任务因服务重启中断，请等待下次计划或手动重试', datetime.now(UTC)
                 await session.commit()
+            for pending in resume:
+                _dispatch_delivery(*pending)
         except WorkspaceInactive:
             continue
 

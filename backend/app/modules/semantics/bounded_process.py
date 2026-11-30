@@ -23,6 +23,11 @@ def sleep_for(seconds):
 
 def _worker_loop(conn) -> None:
     try:
+        # Pre-warm unified_planning inside the reusable worker process
+        try:
+            import unified_planning.environment  # noqa: F401
+        except Exception:
+            pass
         while True:
             try:
                 msg = conn.recv()

@@ -285,11 +285,11 @@ async def http_object_values(session, user, run, definition):
     return json_value(values)
 
 
-async def preflight(session, user, run, *, review: dict | None = None):
+async def preflight(session, user, run, *, review: dict | None = None, pending_overlay=None):
     from app.common.source_read import capture, snapshot
 
     with capture(session):
-        definition = await _preflight(session, user, run, review=review)
+        definition = await _preflight(session, user, run, review=review, pending_overlay=pending_overlay)
         source_read = snapshot(session)
     values = dict(getattr(run, "review_snapshot", None) or {})
     values.pop("sourceRead", None)
@@ -299,7 +299,7 @@ async def preflight(session, user, run, *, review: dict | None = None):
     return definition
 
 
-async def _preflight(session, user, run, *, review: dict | None = None):
+async def _preflight(session, user, run, *, review: dict | None = None, pending_overlay=None):
     check_func(user, "action-center", "manage")
     from app.modules.qa import workbench_actions
     await workbench_actions.preflight(session, run)
@@ -336,10 +336,18 @@ async def _preflight(session, user, run, *, review: dict | None = None):
         validate_endpoint_params(definition.get("httpMapping"), {p["api"] for p in definition["params"]})
     validate_mapping(definition.get("httpMapping"), {p["api"] for p in definition["params"]})
     if definition.get("httpMapping"):
+        required_params = {p["api"] for p in definition.get("params", []) if p.get("required", True)}
         for row in definition["httpMapping"]["request"]:
-            if isinstance(row.get("source"), str) and row["source"].startswith("params.") and row["source"][7:] not in run.params:
+            if (
+                isinstance(row.get("source"), str)
+                and row["source"].startswith("params.")
+                and row["source"][7:] not in run.params
+                and row["source"][7:] in required_params
+            ):
                 raise AppError("HTTP 请求映射缺少参数值", code="ACTION_HTTP_MAPPING_INVALID", status_code=422)
-    await target_access(session, user, run, definition)
+    target = await target_access(session, user, run, definition)
+    if pending_overlay is not None:
+        run._pending_target = target
     run._http_object_values = await http_object_values(session, user, run, definition)
     checker = DatabaseSubmissionChecker(session, await criteria_user(session, user, run))
     result = await checker.run(
@@ -355,8 +363,8 @@ async def _preflight(session, user, run, *, review: dict | None = None):
             details={"failed": failed},
         )
     from app.modules.integration.http_lifecycle import prepare as prepare_http_lifecycle
-    run._http_lifecycle = await prepare_http_lifecycle(session, user, run, definition)
-    await business_edits(session, user, run, definition)
+    run._http_lifecycle = await prepare_http_lifecycle(session, user, run, definition, pending_overlay=pending_overlay)
+    await business_edits(session, user, run, definition, pending_overlay=pending_overlay)
     from app.modules.integration.action_effects import preflight_effects
 
     await preflight_effects(session, user, run, definition)
@@ -393,7 +401,7 @@ def submit_adapter(system, definition):
         if error.code == "INTEGRATION_TLS_CONFIG_INVALID":
             raise
         raise AppError(
-            "外部动作执行通道未配置或不可用", code="ACTION_EXECUTOR_UNAVAILABLE", status_code=503
+            error.message, code="ACTION_EXECUTOR_UNAVAILABLE", status_code=503
         ) from error
     paths = set(adapter.config.submit_paths) | ({adapter.config.submit_path} if adapter.config.submit_path else set())
     if allowed is None and definition["id"] not in adapter.config.actions:
@@ -433,6 +441,68 @@ def submit_method(system, definition):
     return endpoint.method
 
 
+def _mcp_op_candidates(definition: dict) -> list[str]:
+    candidates: list[str] = []
+    for raw in (definition.get("httpEndpointId"), definition.get("endpoint"), definition.get("api"), definition.get("id")):
+        if not isinstance(raw, str):
+            continue
+        cleaned = raw.strip()
+        if not cleaned or cleaned in ("—", "-"):
+            continue
+        candidates.append(cleaned)
+        if cleaned.startswith("mcp://"):
+            tail = cleaned[6:].strip("/")
+            if "/" in tail:
+                candidates.append(tail.rsplit("/", 1)[-1])
+            else:
+                candidates.append(tail)
+        elif cleaned.startswith("mcp:"):
+            candidates.append(cleaned[4:].strip())
+        elif " " in cleaned:
+            candidates.append(cleaned.split(" ", 1)[1].strip().lstrip("/"))
+        elif cleaned.startswith("/"):
+            candidates.append(cleaned.lstrip("/"))
+    return list(dict.fromkeys(c for c in candidates if c))
+
+
+async def resolve_mcp_action_operation(session, system, definition):
+    """Resolve an active `ExtOperation(purpose='action')` on an `mcp_client` ExtSystem for an ActionType."""
+    from app.modules.integration.models import ExtSystemStatus
+    from app.modules.integration.protocol_transports import ExtOperation
+
+    if getattr(system, "status", None) == ExtSystemStatus.disabled:
+        raise AppError("外部 MCP 系统已停用", code="ACTION_EXECUTOR_UNAVAILABLE", status_code=503)
+    ops = list(
+        await session.scalars(
+            select(ExtOperation).where(
+                ExtOperation.ontology_id == system.ontology_id,
+                ExtOperation.sys_id == system.id,
+                ExtOperation.purpose == "action",
+                ExtOperation.status == "active",
+            ).order_by(ExtOperation.id.asc())
+        )
+    )
+    if not ops:
+        raise AppError(
+            "外部 MCP 系统尚未导入可用的 action 工具，请先发现并导入目的为 action 的 MCP 工具",
+            code="ACTION_EXECUTOR_UNAVAILABLE",
+            status_code=503,
+        )
+    for cand in _mcp_op_candidates(definition):
+        for op in ops:
+            mcp_tool = str((op.protocol_op_json or {}).get("mcpTool") or "").strip()
+            if cand == op.code or (mcp_tool and cand == mcp_tool):
+                return op
+    endpoint_val = str(definition.get("endpoint") or "").strip()
+    if len(ops) == 1 and not definition.get("httpEndpointId") and endpoint_val in ("", "—", "-"):
+        return ops[0]
+    raise AppError(
+        "未在外部 MCP 系统找到匹配的已导入 action 工具，请核对动作写回端点或工具编码",
+        code="ACTION_EXECUTOR_UNAVAILABLE",
+        status_code=503,
+    )
+
+
 class DatabaseActionSubmitter:
     def __init__(self, session, user):
         self.session, self.user = session, user
@@ -456,6 +526,9 @@ class DatabaseActionSubmitter:
                 raise AppError('数据库通道使用独立字段授权，不接受HTTP接口映射', code='SOURCE_WRITE_NOT_AUTHORIZED', status_code=422)
             database_plan = await prepare(self.session, system, run, user=self.user)
             method, target_url = 'SQL', database_plan.path
+        elif getattr(system, "protocol", "http_rest") == "mcp_client":
+            mcp_op = await resolve_mcp_action_operation(self.session, system, definition)
+            method, target_url = "MCP", f"mcp://{system.code}/{mcp_op.code}"
         else:
             adapter = submit_adapter(system, definition)
             method = submit_method(system, definition)
@@ -551,11 +624,13 @@ async def dispatch_one(call_id, ontology_id: int):
         if call.msg != QUEUED or run.status != ActionStatus.unknown:
             return
         database_plan = None
+        mcp_plan = None
+        pending_overlay = {}
         try:
             user = await resolve_actor(session, call.actor)
             from app.modules.dynamic.rule_dispatch_guard import validate_rule_dispatch
             deadline = await validate_rule_dispatch(session, user, run)
-            definition = await preflight(session, user, run)
+            definition = await preflight(session, user, run, pending_overlay=pending_overlay)
             flow_deadline = getattr(run, "_automation_deadline", None)
             system = await session.get(ExtSystem, call.sys_id)
             if system.endpoint.startswith('database://'):
@@ -564,9 +639,64 @@ async def dispatch_one(call_id, ontology_id: int):
                 database_plan.rule_deadline, database_plan.flow_deadline = deadline, flow_deadline
                 if call.path != database_plan.path or call.method != 'SQL' or call.idem_key != run.idem_key:
                     raise Conflict('排队后的数据库授权已变化', code='ACTION_DISPATCH_CONFIG_CHANGED')
+                if run._pending_target is not None:
+                    from app.modules.integration.action_edits import capture_pending_fields
+
+                    obj, governed, row = run._pending_target
+                    capture_pending_fields(pending_overlay, obj, governed, run.obj_id, row, database_plan.values)
+            elif getattr(system, "protocol", "http_rest") == "mcp_client":
+                from types import SimpleNamespace
+                from app.modules.models.adapters import redact_sensitive_payload, render_template
+
+                mcp_op = await resolve_mcp_action_operation(session, system, definition)
+                expected_path = f"mcp://{system.code}/{mcp_op.code}"
+                if call.path != expected_path or call.method != "MCP" or call.idem_key != run.idem_key:
+                    raise Conflict("排队后的 MCP 执行配置已变更", code="ACTION_DISPATCH_CONFIG_CHANGED")
+                base_inputs = dict(run.params or {})
+                if mcp_op.request_mapping is not None:
+                    rendered = render_template(
+                        mcp_op.request_mapping,
+                        {
+                            "input": base_inputs,
+                            "params": base_inputs,
+                            "object": getattr(run, "_http_object_values", None) or {},
+                            "objKind": run.obj_kind,
+                            "objId": run.obj_id,
+                            "idemKey": run.idem_key,
+                            "actionRunId": run.code,
+                        },
+                    )
+                    mcp_inputs = rendered if isinstance(rendered, dict) else {"input": rendered}
+                else:
+                    mcp_inputs = base_inputs
+                if getattr(system, "data_boundary", "internal_only") == "external_cloud":
+                    mcp_inputs, _ = redact_sensitive_payload(mcp_inputs)
+                mcp_plan = {
+                    "run_code": run.code,
+                    "system": SimpleNamespace(
+                        id=system.id,
+                        code=system.code,
+                        endpoint=system.endpoint,
+                        auth_type=system.auth_type,
+                        protocol="mcp_client",
+                        protocol_config_json=dict(getattr(system, "protocol_config_json", None) or {}),
+                        auth_cipher=getattr(system, "auth_cipher", None),
+                        network_allowlist_json=list(getattr(system, "network_allowlist_json", None) or []),
+                        data_boundary=getattr(system, "data_boundary", "internal_only"),
+                        timeout_ms=system.timeout_ms,
+                    ),
+                    "op": SimpleNamespace(
+                        id=mcp_op.id,
+                        code=mcp_op.code,
+                        purpose=mcp_op.purpose,
+                        protocol_op_json=dict(mcp_op.protocol_op_json or {}),
+                        timeout_ms=mcp_op.timeout_ms or system.timeout_ms or 8000,
+                    ),
+                    "inputs": mcp_inputs,
+                }
             else:
                 adapter = submit_adapter(system, definition)
-                verify = tls_verify()
+                verify = adapter.verify
                 if call.path != adapter.url(adapter.path('submit')) or call.method != submit_method(system, definition) or call.idem_key != run.idem_key:
                     raise Conflict("排队后的执行配置已变更", code="ACTION_DISPATCH_CONFIG_CHANGED")
                 try:
@@ -593,7 +723,13 @@ async def dispatch_one(call_id, ontology_id: int):
         declared = await declared_writeback(session, definition)
         if declared:  # 自然语言编辑/副作用：声明由外部系统承担，本地不执行（status=external/declared）
             payload["declaredEdits"] = declared
-        payload = request_body(definition.get("httpMapping"), payload, run._http_object_values)
+        optional_params = {p["api"] for p in definition.get("params", []) if not p.get("required", True)}
+        payload = request_body(
+            definition.get("httpMapping"),
+            payload,
+            run._http_object_values,
+            optional_params=optional_params,
+        )
         http_lifecycle = run._http_lifecycle
         if http_lifecycle is not None:
             from app.modules.integration.http_lifecycle import REQUEST_FIELD
@@ -609,6 +745,19 @@ async def dispatch_one(call_id, ontology_id: int):
             await reject_before_dispatch(session, run, call, exc)
             return
         call.msg, call.attempt, call.at = CLAIMED, 1, clock.now()
+        if pending_overlay:
+            from app.modules.data.models import ExternalCdcSubscription
+            object_types = {item["objectType"] for item in pending_overlay.values()}
+            subscriptions = {s.object_code: s for s in await session.scalars(select(ExternalCdcSubscription).where(
+                ExternalCdcSubscription.ontology_id == ontology_id, ExternalCdcSubscription.object_code.in_(object_types),
+                ExternalCdcSubscription.installed.is_(True)))}
+            for item in pending_overlay.values():
+                sub = subscriptions.get(item["objectType"])
+                if sub is not None:
+                    cursor = sub.cursor_value or {}
+                    item["cdcBefore"] = {"generation": sub.capture.get("generation"), "bindingSignature": sub.binding_signature,
+                        "appliedCount": sub.applied_count, "sourceHead": cursor.get("observedSourcePosition") or cursor.get("binlogCursor")}
+            call.pending_overlay = list(pending_overlay.values())
     started = time.perf_counter()
     status, response_code, result, lifecycle_receipt = None, None, None, None
     if database_plan is not None:
@@ -617,6 +766,46 @@ async def dispatch_one(call_id, ontology_id: int):
         result = ExecutionResponse(status=submitted.status, receipt_id=submitted.receipt_id,
                                    reason=submitted.reason, code=submitted.code)
         response_code = submitted.code
+    elif mcp_plan is not None:
+        from app.modules.integration.protocol_transports import _exec_mcp_client
+
+        try:
+            check_dispatch_deadlines(deadline, flow_deadline)
+            mcp_res = await _exec_mcp_client(mcp_plan["system"], mcp_plan["op"], mcp_plan["inputs"], delivery_key=key)
+            status = 200
+            receipt = None
+            if isinstance(mcp_res, dict):
+                for key_name in ("receiptId", "receipt_id", "id", "ticketId", "orderId", "jobId"):
+                    val = mcp_res.get(key_name)
+                    if isinstance(val, (str, int)) and str(val).strip():
+                        receipt = str(val).strip()[:128]
+                        break
+            result = ExecutionResponse(
+                status=SubmitStatus.SUCCESS,
+                receipt_id=receipt or f"mcp:{mcp_plan['run_code']}:{mcp_plan['op'].code}"[:128],
+                reason="MCP 外部动作工具执行成功",
+                code="MCP_OK",
+            )
+            response_code = result.code
+        except AppError as exc:
+            if exc.code in EXPIRED_CODES or exc.code == "MCP_TOOL_ERROR":
+                result = ExecutionResponse(status=SubmitStatus.FAILED, reason=exc.message, code=exc.code)
+                response_code = exc.code
+            else:
+                result = ExecutionResponse(
+                    status=SubmitStatus.UNKNOWN,
+                    reason=f"{exc.message}；只对账，不重发业务写入",
+                    code=exc.code,
+                )
+                response_code = exc.code
+        except (httpx.TimeoutException, TimeoutError):
+            response_code = "EXTERNAL_TIMEOUT"
+            result = ExecutionResponse(status=SubmitStatus.UNKNOWN, reason="外部请求已超时；只对账，不重发业务写入", code=response_code)
+        except (httpx.HTTPError, ValidationError, ValueError, TypeError, RecursionError):
+            result = ExecutionResponse(
+                status=SubmitStatus.UNKNOWN,
+                reason="外部 MCP 调用超时、连接失败或响应无法确认；只对账，不重发业务写入",
+            )
     else:
         headers = {"Accept": "application/json", "Idempotency-Key": key, "X-Ontology-Id": str(ontology_id)}
         if http_lifecycle is not None and "expectedETag" in http_lifecycle:
@@ -656,6 +845,9 @@ async def dispatch_one(call_id, ontology_id: int):
                 raise
             result = ExecutionResponse(status=SubmitStatus.FAILED, reason=exc.message, code=exc.code)
             response_code = exc.code
+        except (httpx.TimeoutException, TimeoutError):
+            response_code = "EXTERNAL_TIMEOUT"
+            result = ExecutionResponse(status=SubmitStatus.UNKNOWN, reason="外部请求已超时；只对账，不重发业务写入", code=response_code)
         except (httpx.HTTPError, ValidationError, ValueError, TypeError, RecursionError):
             result = ExecutionResponse(
                 status=SubmitStatus.UNKNOWN, reason="外部调用超时、连接失败或响应无法确认；只对账，不重发业务写入"

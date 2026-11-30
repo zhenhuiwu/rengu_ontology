@@ -1,13 +1,13 @@
 <script setup lang="ts">
-/** 从数据源导入对象定义（第 3 级子界面）：选择数据连接与库表，核对生成的对象与关系后一次导入。 */
+/** 从数据源导入对象定义（宽档居中弹窗）：选择数据连接与库表，核对生成的对象与关系后一次导入。 */
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
-import Disclosure from '@/components/Disclosure.vue';
 import SourceColumn from '@/components/SourceColumn.vue';
-import SubPage from '@/components/layout/SubPage.vue';
-import { currentApiContext } from '@/api/http';
-import { listSupportedDatasources, listDsTables, isDataReal } from '@/api/datasources';
+import FormModal from '@/components/layout/FormModal.vue';
+import { createDefinitionCode } from '@/utils/definitionCode';
+import { apiClient, currentApiContext } from '@/api/http';
+import { listSupportedDatasources, listDsTables, isDataReal, startObjectMirror } from '@/api/datasources';
 import { definitionChoices } from '@/api/definitionForms';
 import { previewObjectImport, commitObjectImport, type ImportPreview, type ImportObject } from '@/api/objectImport';
 import type { Datasource, DsTable } from '@/mock/datasources';
@@ -81,7 +81,13 @@ async function buildPreview() {
     if (my !== previewSeq || key !== ctxKey() || !open.value) return;
     preview.value = result;
     releaseLock.value = head.lockVersion;
-    objects.value = result.proposal.objectTypes.map((o) => ({ ...o, id: o.api, pk: o.pk || '', titleField: o.props.find(p => p.title)?.api || o.pk || '' }));
+    const usedApis = new Set<string>();
+    objects.value = result.proposal.objectTypes.map((o) => {
+      let api = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(o.api) && !usedApis.has(o.api) ? o.api : createDefinitionCode('object');
+      while (usedApis.has(api)) api = createDefinitionCode('object');
+      usedApis.add(api);
+      return { ...o, api, id: api, pk: o.pk || '', titleField: o.props.find(p => p.title)?.api || o.pk || '' };
+    });
     selectedLinks.value = [];
     initialSnapshot.value = formSignature();
   } catch (e) { if (my === previewSeq && key === ctxKey()) error.value = e instanceof Error ? e.message : String(e); }
@@ -103,12 +109,49 @@ const validation = computed(() => {
   if (objects.value.some(o => !primaryOptions(o).some(p => p.value === o.pk))) return nativeSource.value ? '索引必须使用 _id 作为稳定文档身份' : '请选择真实表主键；视图须显式选择唯一键，后台将验证空值和重复';
   if (objects.value.some(o => !o.titleField || !o.props.some(p => p.api === o.titleField))) return '请选择显示标题属性';
   if (!objects.value.length) return '当前选择未产生对象类型；请调整库表选择';
-  if (objects.value.some((o) => !o.name.trim() || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(o.api) || !o.owner || !owners.value.some((u) => u.value === o.owner))) return '请检查对象名称、API名并选择真实负责人';
-  if (new Set(objects.value.map((o) => o.api)).size !== objects.value.length) return '对象API名不能重复';
+  if (objects.value.some((o) => !o.name.trim() || !o.owner || !owners.value.some((u) => u.value === o.owner))) return '请填写对象名称并选择负责人';
   return '';
 });
 
+const dataApi = apiClient('data');
+const autoActivateData = ref(true);
 const canCommit = computed(() => isDataReal() && !readonly.value && !loading.value && !busy.value && !validation.value);
+
+async function activateImportedObjects(objectIds: string[]) {
+  const src = sources.value.find((s) => s.id === datasource.value);
+  if (!src || !objectIds.length) return { bound: 0, synced: 0, partial: false };
+  const isExternal = ['达梦 DM8', 'MySQL', 'Elasticsearch'].includes(src.type) || (src.type === 'PostgreSQL' && src.isExternal === true);
+  let bound = 0, synced = 0, partial = false;
+  for (const objId of objectIds) {
+    try {
+      if (isExternal) {
+        const b = await dataApi.get<{ version: number; availableColumns: string[]; requiredColumn: string; sourceKind?: 'table' | 'view' }>(`/external-read-bindings/${encodeURIComponent(objId)}`);
+        await dataApi.put(`/external-read-bindings/${encodeURIComponent(objId)}`, {
+          version: b.version,
+          readColumns: b.availableColumns,
+          ...(b.sourceKind === 'view' ? { declaredUniqueKey: b.requiredColumn } : {}),
+        });
+        bound++;
+        if (src.type !== 'Elasticsearch') {
+          await startObjectMirror(objId, { maxRows: 5000, restart: true });
+          synced++;
+        }
+      } else {
+        const g = await dataApi.get<{ columns: { column: string; writable: boolean }[] }>(`/governed-bindings/${encodeURIComponent(objId)}`);
+        const readColumns = g.columns.map((c) => c.column);
+        const writeColumns = g.columns.filter((c) => c.writable).map((c) => c.column);
+        if (readColumns.length) {
+          await dataApi.put(`/governed-bindings/${encodeURIComponent(objId)}`, { readColumns, writeColumns });
+          bound++;
+        }
+      }
+    } catch {
+      partial = true;
+    }
+  }
+  return { bound, synced, partial };
+}
+
 async function commit() {
   if (!canCommit.value) { if (validation.value) message.warning(validation.value); return; }
   if (!preview.value || releaseLock.value === undefined) return;
@@ -117,9 +160,24 @@ async function commit() {
     const rows = objects.value.map((o) => ({ ...o, id: o.api }));
     const result = await commitObjectImport(preview.value, [...selected.value], rows, !!selectedLinks.value.length, releaseLock.value, [...selectedLinks.value]);
     if (my !== previewSeq || key !== ctxKey() || !open.value) return;
+    const importedIds = result.targets.filter((t) => t.kind === 'object').map((t) => t.id);
+    const targetIds = importedIds.length ? importedIds : rows.map((r) => r.id);
     initialSnapshot.value = formSignature();
-    message.success(`对象定义已保存并生效 · ${result.ver}`);
-    emit('saved', { id: result.targets.find((t) => t.kind === 'object')?.id ?? rows[0].id, crId: result.crId, published: true });
+    if (autoActivateData.value) {
+      const stats = await activateImportedObjects(targetIds);
+      if (stats.partial) {
+        message.warning(`对象定义已发布（${result.ver}），部分读取授权或同步请前往数据连接核对`);
+      } else if (stats.synced > 0) {
+        message.success(`对象已导入并开通读取授权，已自动启动数据同步（${result.ver}）`);
+      } else if (stats.bound > 0) {
+        message.success(`对象已导入并自动开通全部字段读取授权（${result.ver}）`);
+      } else {
+        message.success(`对象定义已保存并生效 · ${result.ver}`);
+      }
+    } else {
+      message.success(`对象定义已保存并生效 · ${result.ver}`);
+    }
+    emit('saved', { id: targetIds[0] ?? rows[0].id, crId: result.crId, published: true });
     open.value = false;
   } catch (e) { if (my === previewSeq && key === ctxKey()) error.value = `${e instanceof Error ? e.message : String(e)}；输入已保留，结构变化时请重新生成预览。`; }
   finally { if (my === previewSeq && key === ctxKey()) busy.value = false; }
@@ -133,7 +191,7 @@ const previewPropColumns = computed(() => [
 </script>
 
 <template>
-  <SubPage v-if="open" title="从数据源导入对象类型" back-label="返回对象类型" :dirty="dirty" :saving="busy" :can-save="canCommit"
+  <FormModal :open="open" size="wide" title="从数据源导入对象类型" :dirty="dirty" :saving="busy" :can-save="canCommit"
     save-text="导入并生效" :readonly="readonly" @back="close" @cancel="close" @save="commit">
     <div class="im-wrap">
       <a-alert v-if="readonly" type="warning" :message="reason" show-icon class="im-alert" />
@@ -176,9 +234,6 @@ const previewPropColumns = computed(() => [
                   <a-select v-model:value="object.titleField" :options="object.props.map(p => ({ value: p.api, label: `${p.name}（${p.source}）` }))" placeholder="选择展示标题的属性" />
                 </a-form-item>
               </div>
-              <Disclosure title="调用标识（高级）">
-                <a-form-item label="调用标识" class="im-code-item"><a-input v-model:value="object.api" :maxlength="64" /></a-form-item>
-              </Disclosure>
               <a-table :columns="previewPropColumns" :data-source="object.props" size="small" :pagination="{ pageSize: 20, hideOnSinglePage: true }" row-key="api" class="im-table">
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'type'">{{ typeLabel(record.type) }}</template>
@@ -194,15 +249,21 @@ const previewPropColumns = computed(() => [
                 :row-selection="{ selectedRowKeys: selectedLinks, onChange: (keys: (string | number)[]) => selectedLinks = keys.map(String) }"
                 :pagination="{ pageSize: 20, hideOnSinglePage: true }" />
             </section>
+
+            <section class="im-section">
+              <a-checkbox v-model:checked="autoActivateData">
+                导入后自动开通全部字段读取授权{{ nativeSource ? '' : '，并立即启动首轮数据同步' }}（推荐，立即可在对象浏览与问答中查到数据）
+              </a-checkbox>
+            </section>
           </template>
         </a-form>
       </a-spin>
     </div>
-  </SubPage>
+  </FormModal>
 </template>
 
 <style scoped>
-.im-wrap { max-width: 1080px; padding: 16px 24px 40px; display: flex; flex-direction: column; gap: 12px; }
+.im-wrap { padding: 4px 2px 12px; display: flex; flex-direction: column; gap: 12px; }
 .im-alert { margin-bottom: 4px; }
 .im-form :deep(.ant-form-item) { margin-bottom: 14px; }
 .im-section { padding: 16px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); }

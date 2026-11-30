@@ -32,6 +32,9 @@ async def validate_binding(session, user, rule):
         raise invalid("规则单动作配置必须是对象")
     if auto_stage.get("enabled"):
         raise invalid("同一规则不能同时启用单动作与多步流程，以免重复执行")
+    ai_goal = trigger.get("aiGoal")
+    if isinstance(ai_goal, dict) and ai_goal.get("enabled"):
+        raise invalid("同一规则不能同时启用多步流程与 AI 目标，以免重复执行")
     if (
         not isinstance(config.get("id"), str)
         or not 0 < len(config["id"]) <= 64

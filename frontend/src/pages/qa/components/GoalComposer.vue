@@ -240,6 +240,7 @@ watch(
       <GoalScopePicker
         v-model="model.scope"
         compact
+        allow-collections
         :disabled="disabled"
         :office="office"
       />
@@ -396,7 +397,6 @@ watch(
         :criterion="model.acceptance"
         :labels="criterionLabels"
       />
-      <p v-else class="mode-help">可选用已发布条件补充本次完成标准。</p>
     </Disclosure>
   </a-form>
 </template>

@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import InfoTip from '@/components/InfoTip.vue';
+import ModelHub from './ModelHub.vue';
 import ModelSettings from './ModelSettings.vue';
 import NotificationSettings from './NotificationSettings.vue';
 import { useConfirmStore } from '@/stores/confirm';
@@ -31,9 +32,10 @@ const confirm = useConfirmStore();
 const nowStr = '2026-10-25 17:20';
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
-type GroupKey = 'tenant' | 'llm' | 'notify' | 'security';
+type GroupKey = 'tenant' | 'model-hub' | 'llm' | 'notify' | 'security';
 const GROUPS: { key: GroupKey; title: string; desc: string }[] = [
   { key: 'tenant', title: '组织信息', desc: '组织名称与默认组织' },
+  { key: 'model-hub', title: '模型中心', desc: '多模型注册、适配器与路由槽位' },
   { key: 'llm', title: '大模型连接', desc: '模型接口、用途分配与数据出域' },
   { key: 'notify', title: '通知渠道', desc: '渠道配置与事件通知规则' },
   { key: 'security', title: '安全策略', desc: '密码、登录、会话与数据' },
@@ -44,7 +46,7 @@ const group = computed<GroupKey>(() => visibleGroups.value.some((g) => g.key ===
 // 草稿：所有分组共用
 const saved = ref<SystemSettings>(clone(SYSTEM_SETTINGS));
 const draft = reactive<SystemSettings>(clone(SYSTEM_SETTINGS));
-const updated = reactive({ ...SETTINGS_UPDATED });
+const updated = reactive<Record<GroupKey, string>>({ ...SETTINGS_UPDATED, 'model-hub': '' });
 const tenantBase = ref<TenantSettingsData | null>(null);
 const tenantState = reactive({ loading: realSettings, ready: false, saving: false, error: '' });
 let tenantRequest = 0, alive = true;
@@ -508,6 +510,7 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
       </div>
     </div>
 
+    <ModelHub v-if="group === 'model-hub'" :readonly="readonly" :reason="reason" />
     <ModelSettings v-if="realSettings" v-show="group === 'llm'" :readonly="readonly" :reason="reason" @dirty="modelDirty = $event" />
     <NotificationSettings v-if="realSettings && group === 'notify'" />
     <!-- 租户信息 -->
@@ -543,16 +546,16 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
       </div>
       <a-form v-if="!realSettings" layout="horizontal" :label-col="{ style: { width: '128px' } }" :disabled="fieldDis" class="st-grid">
         <a-form-item label="租户全称" required :validate-status="draft.tenant.name.trim() ? '' : 'error'" :help="draft.tenant.name.trim() ? '' : '不能为空'"><a-input v-model:value="draft.tenant.name" :maxlength="40" /></a-form-item>
-        <a-form-item label="简称" required extra="用于顶栏租户名称显示" :validate-status="draft.tenant.shortName.trim() ? '' : 'error'"><a-input v-model:value="draft.tenant.shortName" :maxlength="12" show-count /></a-form-item>
-        <a-form-item label="租户 ID" extra="创建后不能修改"><span class="num c-2">{{ draft.tenant.tenantId }}</span></a-form-item>
-        <a-form-item label="行业" extra="开通时确定，变更请联系平台运营"><span class="c-2">{{ draft.tenant.industry }}</span></a-form-item>
-        <a-form-item label="默认组织" extra="当前顶栏选择无效时使用；不改变用户归属或问数权限"><a-select v-model:value="draft.tenant.defaultOrg" :options="realSettings ? orgOptions : ['华东事业部', '华南事业部', '集团总部', ...ADMIN_DEPTS].filter((v, i, a) => a.indexOf(v) === i).map((v) => ({ value: v }))" /></a-form-item>
+        <a-form-item label="简称" required :validate-status="draft.tenant.shortName.trim() ? '' : 'error'"><a-input v-model:value="draft.tenant.shortName" :maxlength="12" show-count /></a-form-item>
+        <a-form-item label="租户 ID"><span class="num c-2">{{ draft.tenant.tenantId }}</span></a-form-item>
+        <a-form-item label="行业"><span class="c-2">{{ draft.tenant.industry }}</span></a-form-item>
+        <a-form-item label="默认组织"><a-select v-model:value="draft.tenant.defaultOrg" :options="realSettings ? orgOptions : ['华东事业部', '华南事业部', '集团总部', ...ADMIN_DEPTS].filter((v, i, a) => a.indexOf(v) === i).map((v) => ({ value: v }))" /></a-form-item>
         <a-form-item label="时区"><span v-if="realSettings" class="c-3">—</span><a-select v-else v-model:value="draft.tenant.timezone" :options="TZ.map((v) => ({ value: v }))" /></a-form-item>
-        <a-form-item label="本位币" :extra="realSettings ? undefined : '创建后不能修改，金额指标都按本位币计算'"><span class="c-2">{{ realSettings ? '—' : draft.tenant.currency }}</span></a-form-item>
+        <a-form-item label="本位币"><span class="c-2">{{ realSettings ? '—' : draft.tenant.currency }}</span></a-form-item>
         <a-form-item label="财年起始月"><span v-if="realSettings" class="c-3">—</span><a-select v-else v-model:value="draft.tenant.fiscalStart" :options="Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: `${i + 1} 月` }))" /></a-form-item>
         <a-form-item label="每周开始于"><span v-if="realSettings" class="c-3">—</span><a-radio-group v-else v-model:value="draft.tenant.weekStart" :options="['周一', '周日']" /></a-form-item>
-        <a-form-item label="数据截至时间" :extra="realSettings ? undefined : '“今日”“昨日”等口径以此为日切'"><span v-if="realSettings" class="c-3">—</span><a-select v-else v-model:value="draft.tenant.dataCutoff" :options="['每日 00:00', '每日 06:00', '每日 08:00'].map((v) => ({ value: v }))" /></a-form-item>
-        <a-form-item label="租户管理员" :extra="realSettings ? undefined : '在角色与权限里调整'"><span class="c-1">{{ realSettings ? '—' : draft.tenant.admin }}</span></a-form-item>
+        <a-form-item label="数据截至时间"><span v-if="realSettings" class="c-3">—</span><a-select v-else v-model:value="draft.tenant.dataCutoff" :options="['每日 00:00', '每日 06:00', '每日 08:00'].map((v) => ({ value: v }))" /></a-form-item>
+        <a-form-item label="租户管理员"><span class="c-1">{{ realSettings ? '—' : draft.tenant.admin }}</span></a-form-item>
         <a-form-item label="运维联系邮箱" :validate-status="realSettings || EMAIL_RE.test(draft.tenant.contact) ? '' : 'error'" :help="realSettings || EMAIL_RE.test(draft.tenant.contact) ? '' : '邮箱格式不对'"><span v-if="realSettings" class="c-3">—</span><a-input v-else v-model:value="draft.tenant.contact" /></a-form-item>
       </a-form>
     </div>
@@ -560,7 +563,7 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
     <!-- 大模型连接 -->
     <div v-else-if="group === 'llm' && !realSettings" class="st-body">
       <div class="st-rowhead">
-        <span class="t-14 fw-600 c-1">模型连接<InfoTip text="支持 OpenAI 兼容接口；密钥加密保存，只在填写当次可见。停用的连接不会被调用。" /></span>
+        <span class="t-14 fw-600 c-1">模型连接</span>
         <a-tooltip :title="reason"><a-button type="primary" size="small" class="st-add" :disabled="readonly" @click="setQuery({ llm: 'new' })">新建连接</a-button></a-tooltip>
       </div>
       <a-table size="small" row-key="id" :columns="llmCols" :data-source="draft.llm.connections" :pagination="false">
@@ -595,9 +598,9 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
 
       <div class="st-llm2">
         <div class="st-sect">
-          <div class="st-rowhead st-h"><span class="t-14 fw-600 c-1">用途默认连接<InfoTip text="每个用途调用哪个连接；只能选声明了该用途的连接" /></span></div>
+          <div class="st-rowhead st-h"><span class="t-14 fw-600 c-1">用途默认连接</span></div>
           <a-form layout="horizontal" :label-col="{ style: { width: '96px' } }" :disabled="fieldDis">
-            <a-form-item v-for="u in LLM_USAGES" :key="u.key" :label="u.key" :extra="u.desc"
+            <a-form-item v-for="u in LLM_USAGES" :key="u.key" :label="u.key"
               :validate-status="llmErrors.some((x) => x.includes(`「${u.key}」`)) ? 'error' : ''" :help="llmErrors.find((x) => x.includes(`「${u.key}」`))">
               <a-select v-model:value="draft.llm.defaults[u.key]" class="st-w360"
                 :options="candidates(u.key).map((c) => ({ value: c.id, label: `${c.name}${c.enabled ? '' : '（已停用）'}`, disabled: !c.enabled }))" />
@@ -605,7 +608,7 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
           </a-form>
         </div>
         <div class="st-sect">
-          <div class="st-rowhead st-h"><span class="t-14 fw-600 c-1">数据出域策略<InfoTip text="发给大模型的内容范围，对所有连接生效" /></span></div>
+          <div class="st-rowhead st-h"><span class="t-14 fw-600 c-1">数据出域策略</span></div>
           <a-form layout="vertical" :disabled="fieldDis">
             <a-radio-group :value="draft.llm.egress.policy" class="st-egress" @change="(e: { target: { value: EgressPolicy } }) => pickEgress(e.target.value)">
               <a-radio v-for="o in EGRESS_OPTIONS" :key="o.value" :value="o.value">
@@ -649,7 +652,6 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
       </a-table>
       <div class="st-rowhead">
         <span class="t-14 fw-600 c-1">通知规则</span>
-        <span class="t-12 c-3">站内消息始终发送；紧急事件至少还要一个已启用渠道。未启用的渠道不能勾选。</span>
       </div>
       <a-table size="small" row-key="key" :columns="evCols" :data-source="NOTIFY_EVENTS" :pagination="false">
         <template #bodyCell="{ column, record }">
@@ -671,25 +673,25 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
           <div class="t-14 fw-600 c-1 st-h">密码</div>
           <a-form-item label="最小长度"><a-input-number v-model:value="draft.security.pwdMin" :min="8" :max="32" addon-after="位" class="st-w160" /></a-form-item>
           <a-form-item label="必须包含" :validate-status="draft.security.pwdRules.length ? '' : 'error'" :help="draft.security.pwdRules.length ? '' : '至少选一类'"><a-checkbox-group v-model:value="draft.security.pwdRules" :options="['大写字母', '小写字母', '数字', '特殊字符']" /></a-form-item>
-          <a-form-item label="有效期" extra="到期后登录时要求修改"><a-select v-model:value="draft.security.pwdExpireDays" class="st-w160" :options="[30, 60, 90, 180, 0].map((v) => ({ value: v, label: v ? `${v} 天` : '永不过期' }))" /></a-form-item>
+          <a-form-item label="有效期"><a-select v-model:value="draft.security.pwdExpireDays" class="st-w160" :options="[30, 60, 90, 180, 0].map((v) => ({ value: v, label: v ? `${v} 天` : '永不过期' }))" /></a-form-item>
         </div>
         <div class="st-sect">
           <div class="t-14 fw-600 c-1 st-h">登录与会话</div>
           <a-form-item label="连续失败锁定"><a-input-number v-model:value="draft.security.lockAfter" :min="3" :max="10" addon-after="次" class="st-w160" /></a-form-item>
           <a-form-item label="锁定时长"><a-input-number v-model:value="draft.security.lockMinutes" :min="5" :max="1440" addon-after="分钟" class="st-w160" /></a-form-item>
-          <a-form-item label="会话超时" extra="无操作超过该时长需重新登录"><a-select v-model:value="draft.security.sessionMinutes" class="st-w160" :options="[30, 60, 120, 240, 480].map((v) => ({ value: v, label: `${v} 分钟` }))" /></a-form-item>
-          <a-form-item label="双因素认证" :extra="draft.security.mfa === '关闭' ? '' : '企业微信扫码或动态口令'">
+          <a-form-item label="会话超时"><a-select v-model:value="draft.security.sessionMinutes" class="st-w160" :options="[30, 60, 120, 240, 480].map((v) => ({ value: v, label: `${v} 分钟` }))" /></a-form-item>
+          <a-form-item label="双因素认证">
             <a-radio-group v-model:value="draft.security.mfa" :options="['关闭', '仅管理员', '全部用户']" />
             <div v-if="draft.security.mfa === '关闭'" class="t-12 c-2">不建议：管理员账号将没有第二重验证</div>
           </a-form-item>
         </div>
         <div class="st-sect">
           <div class="t-14 fw-600 c-1 st-h">访问与数据</div>
-          <a-form-item label="登录 IP 白名单" :validate-status="badIps.length ? 'error' : ''" :help="badIps.length ? `格式不对：${badIps.join('、')}` : '每行一个 IP 或网段；留空表示不限制。API 密钥的白名单单独设置'">
-            <a-textarea v-model:value="draft.security.ipAllow" :rows="4" class="num" />
+          <a-form-item label="登录 IP 白名单" :validate-status="badIps.length ? 'error' : ''" :help="badIps.length ? `格式不对：${badIps.join('、')}` : undefined">
+            <a-textarea v-model:value="draft.security.ipAllow" :rows="4" class="num" placeholder="每行一个 IP 或网段，留空不限制" />
           </a-form-item>
-          <a-form-item label="页面水印" extra="显示 姓名 + 工号后四位"><a-switch v-model:checked="draft.security.watermark" /></a-form-item>
-          <a-form-item label="导出需审批" extra="超过 1 万行的导出走审批"><a-switch v-model:checked="draft.security.exportApproval" /></a-form-item>
+          <a-form-item label="页面水印"><a-switch v-model:checked="draft.security.watermark" /></a-form-item>
+          <a-form-item label="导出需审批"><a-switch v-model:checked="draft.security.exportApproval" /></a-form-item>
           <a-form-item label="审计日志保留"><a-select v-model:value="draft.security.auditKeepDays" class="st-w160" :options="[180, 365, 730, 1095].map((v) => ({ value: v, label: `${v} 天` }))" /></a-form-item>
         </div>
       </a-form>
@@ -708,14 +710,14 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
     </section>
   </div>
 
-  <a-drawer :open="!!llmKey" :width="'min(600px, 100vw)'" :title="llmConn ? `大模型连接 · ${llmConn.name}` : '新建大模型连接'" :closable="!testing" :mask-closable="!testing" :keyboard="!testing" @close="closeLlm">
+  <a-modal :open="!!llmKey" centered :width="'min(640px, 94vw)'" :body-style="{ maxHeight: '74vh', overflowY: 'auto' }" :title="llmConn ? `大模型连接 · ${llmConn.name}` : '新建大模型连接'" :closable="!testing" :mask-closable="!testing" :keyboard="!testing" @cancel="closeLlm">
     <a-form layout="vertical" class="st-chform" :disabled="readonly">
       <div class="st-frow">
         <a-form-item label="名称" required class="st-f2"><a-input v-model:value="lf.name" :maxlength="30" placeholder="例如：私有化 Qwen（问数）" @blur="touched.name = true" /></a-form-item>
         <a-form-item label="接口类型" class="st-f1"><a-select v-model:value="lf.kind" :options="LLM_KINDS.map((v) => ({ value: v }))" /></a-form-item>
       </div>
       <a-form-item label="部署方式"><a-radio-group v-model:value="lf.deploy" :options="['私有化部署', '公有云']" /></a-form-item>
-      <a-form-item label="地址" required extra="OpenAI 兼容接口的 Base URL，例如 http://10.20.8.15:8000/v1"><a-input v-model:value="lf.baseUrl" class="num" @blur="touched.baseUrl = true" /></a-form-item>
+      <a-form-item label="地址" required><a-input v-model:value="lf.baseUrl" class="num" placeholder="例如：http://10.20.8.15:8000/v1" @blur="touched.baseUrl = true" /></a-form-item>
       <a-form-item label="模型名" required><a-input v-model:value="lf.model" class="num" placeholder="例如：qwen2.5-72b-instruct" @blur="touched.model = true" /></a-form-item>
       <div v-if="!needKey && llmConn?.keyMask" class="t-12 c-2 st-ollama">Ollama 不需要密钥：点“确定”后会清除已保存的密钥 <span class="num">{{ llmConn.keyMask }}</span></div>
       <a-form-item v-if="needKey" label="密钥" :required="lf.changeKey">
@@ -747,9 +749,9 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
         <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || (lfTried && !!lfErrors.length) || (!lfDirty && !!llmConn)" @click="applyLlm">确定</a-button></a-tooltip>
       </div>
     </template>
-  </a-drawer>
+  </a-modal>
 
-  <a-drawer :open="!!channel" :width="'min(560px, 100vw)'" :title="channel ? `通知渠道 · ${channel.name}` : ''" @close="closeChannel">
+  <a-modal :open="!!channel" centered :width="'min(600px, 94vw)'" :body-style="{ maxHeight: '74vh', overflowY: 'auto' }" :title="channel ? `通知渠道 · ${channel.name}` : ''" @cancel="closeChannel">
     <template v-if="channel">
       <a-descriptions size="small" :column="1" bordered class="st-desc">
         <a-descriptions-item label="接入方式">
@@ -762,10 +764,9 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
       </a-descriptions>
       <a-form layout="vertical" class="st-chform" :disabled="readonly">
         <a-form-item label="发送目标" required :validate-status="chForm.target.trim() ? '' : 'error'" :help="chForm.target.trim() ? '' : '不能为空'"><a-textarea v-model:value="chForm.target" :rows="2" class="num" /></a-form-item>
-        <a-form-item v-if="channel.secret !== undefined" label="签名密钥 / 密码" extra="已加密保存；留原值表示不修改"><a-input-password v-model:value="chForm.secret" /></a-form-item>
+        <a-form-item v-if="channel.secret !== undefined" label="签名密钥 / 密码"><a-input-password v-model:value="chForm.secret" placeholder="留原值表示不修改" /></a-form-item>
         <a-form-item label="接收人"><a-input v-model:value="chForm.receivers" /></a-form-item>
       </a-form>
-      <div v-if="channel.extId" class="t-12 c-3">连接、鉴权和超时在“外部系统”里维护；这里只配置通知用到的目标和接收人。</div>
     </template>
     <template #footer>
       <div class="st-foot">
@@ -774,7 +775,7 @@ const fieldDis = computed(() => readonly.value || (realSettings && (!tenantBase.
         <a-tooltip :title="reason"><a-button type="primary" :disabled="readonly || !chDirty || !chForm.target.trim()" @click="applyChannel">确定</a-button></a-tooltip>
       </div>
     </template>
-  </a-drawer>
+  </a-modal>
 </template>
 
 <style scoped>

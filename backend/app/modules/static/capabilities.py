@@ -14,17 +14,20 @@
 """
 
 import ast
+import hashlib
 import json
+import re
 from typing import Any
 
 from fastapi import Request
-from sqlalchemy import select
-from sqlalchemy.orm import lazyload
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session, lazyload
 
 from app.common.auth import CurrentUser, row_filter
 from app.common.row_filter import is_deny_all
 from app.core.config import api_prefix
 from app.core.errors import AppError, Forbidden
+from app.core.schema_probe import relation_exists
 from app.modules.action import policy as action_policy
 from app.modules.action.checker import literal_enum_choices
 from app.modules.action.models import ActionType, TypeStatus
@@ -32,8 +35,65 @@ from app.modules.action.sections import action_def
 from app.modules.dynamic.rules_models import Rule, RuleStatus
 from app.modules.event.models import EventType
 from app.modules.functions.models import FnParam, Function
+from app.modules.static.catalog_cache import (
+    get_cached_catalog,
+    invalidate_ontology_catalog,
+    set_cached_catalog,
+)
 from app.modules.static.metric_trial import READINESS_BATCH_MAX, metrics_readiness
-from app.modules.static.models import Metric, MetricStatus, ObjectStatus, ObjectType
+from app.modules.static.models import DefStatus, LinkType, Metric, MetricStatus, ObjectStatus, ObjectType
+
+_CATALOG_MUTATION_TABLES = frozenset({
+    "ontology_release",
+    "object_type",
+    "property",
+    "link_type",
+    "metric",
+    "metric_container",
+    "metric_container_item",
+    "metric_relation",
+    "metric_container_link",
+    "function",
+    "fn_param",
+    "fn_version",
+    "action_type",
+    "action_param",
+    "action_type_version",
+    "submission_criterion",
+    "ontology_edit_rule",
+    "side_effect",
+    "rule",
+    "event_type",
+    "event_payload_field",
+    "ext_system",
+    "ext_operation",
+    "governance_policy",
+    "business_condition",
+    "object_interface",
+    "shared_property",
+    "sys_role",
+    "ontology_role_binding",
+    "ontology_member",
+})
+
+
+@event.listens_for(Session, "after_flush")
+def _invalidate_catalog_on_flush(session, *_):
+    if any(
+        getattr(row, "__tablename__", "") in _CATALOG_MUTATION_TABLES
+        for row in (*session.new, *session.dirty, *session.deleted)
+    ):
+        oid = session.info.get("ontology_id")
+        session.info["_catalog_cache_dirty"] = True
+        invalidate_ontology_catalog(oid if isinstance(oid, int) else None, broadcast=False)
+
+
+@event.listens_for(Session, "after_transaction_end")
+def _catalog_transaction_ended(session, transaction):
+    if transaction.parent is None and session.info.pop("_catalog_cache_dirty", False):
+        oid = session.info.get("ontology_id")
+        invalidate_ontology_catalog(oid if isinstance(oid, int) else None, broadcast=False)
+
 
 SECTIONS = (
     ("objects", "object-types"),
@@ -82,6 +142,8 @@ def _visible_props(obj: ObjectType) -> list[dict[str, Any]]:
             "dimension": p.is_dimension,
             "filterable": p.filterable,
             "sortable": p.sortable,
+            **({"derivation": p.derivation_json} if getattr(p, "derivation_json", None) else {}),
+            **({"timeseriesSpec": p.timeseries_spec_json} if getattr(p, "timeseries_spec_json", None) else {}),
         }
         for p in obj.properties
         if not p.is_sensitive and p.visibility != "hidden"
@@ -190,6 +252,145 @@ def _action_param(p) -> dict:
     return out
 
 
+_LOGIC_FLOW_INPUT_VAR_RE = re.compile(r"\{\{\s*input\.([a-zA-Z_][a-zA-Z0-9_]*)\b")
+
+
+def _logic_flow_param_schema(type_str: str | None, annotation_schema) -> dict[str, Any]:
+    raw = str(type_str or "").strip()
+    if not raw or raw == "Any":
+        return {}
+    simple_map: dict[str, dict[str, Any]] = {
+        "string": {"type": "string"},
+        "str": {"type": "string"},
+        "int": {"type": "integer"},
+        "integer": {"type": "integer"},
+        "float": {"type": "number"},
+        "number": {"type": "number"},
+        "decimal": {"type": "number"},
+        "bool": {"type": "boolean"},
+        "boolean": {"type": "boolean"},
+        "dict": {"type": "object"},
+        "object": {"type": "object"},
+        "json": {"type": "object"},
+        "list": {"type": "array"},
+        "array": {"type": "array"},
+    }
+    lowered = raw.lower()
+    if lowered in simple_map:
+        return dict(simple_map[lowered])
+    try:
+        return annotation_schema(raw)
+    except AppError:
+        return {}
+
+
+def _extract_logic_flow_cfg(snapshot: dict[str, Any]) -> dict[str, Any]:
+    cfg = snapshot.get("config") if isinstance(snapshot.get("config"), dict) else {}
+    flow = snapshot.get("logicFlow") or cfg.get("logicFlow")
+    if isinstance(flow, dict):
+        return dict(flow)
+    raw_code = snapshot.get("code")
+    if isinstance(raw_code, str) and raw_code.strip():
+        try:
+            parsed = json.loads(raw_code)
+            if isinstance(parsed, dict):
+                return parsed
+        except ValueError:
+            pass
+    steps = snapshot.get("logicSteps") or cfg.get("logicSteps") or cfg.get("steps")
+    return {"steps": steps} if isinstance(steps, list) else {}
+
+
+def _synthesize_logic_flow_schemas(
+    snapshot: dict[str, Any],
+    fn_params: list[FnParam],
+    annotation_schema,
+) -> tuple[dict[str, Any], dict[str, Any], set[str]]:
+    flow_cfg = _extract_logic_flow_cfg(snapshot)
+    steps = flow_cfg.get("steps") if isinstance(flow_cfg.get("steps"), list) else []
+
+    # 1. Input schema
+    existing_in = flow_cfg.get("inputSchema")
+    if isinstance(existing_in, dict) and existing_in:
+        input_schema = dict(existing_in)
+        required = set(input_schema.get("required") or [])
+    else:
+        props: dict[str, Any] = {}
+        req_list: list[str] = []
+        in_params = [p for p in fn_params if p.direction == "in"]
+        if in_params:
+            for p in in_params:
+                entry = _logic_flow_param_schema(p.type, annotation_schema)
+                if p.desc:
+                    entry = {**entry, "description": p.desc}
+                props[p.name] = entry
+                req_list.append(p.name)
+        elif isinstance(flow_cfg.get("inputs"), list):
+            for item in flow_cfg["inputs"]:
+                if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip():
+                    pname = item["name"].strip()
+                    entry = _logic_flow_param_schema(item.get("type"), annotation_schema)
+                    if item.get("desc") or item.get("description"):
+                        entry = {**entry, "description": str(item.get("desc") or item.get("description"))}
+                    props[pname] = entry
+                    if item.get("required", True):
+                        req_list.append(pname)
+        elif isinstance(flow_cfg.get("inputs"), dict):
+            for pname, pspec in flow_cfg["inputs"].items():
+                if isinstance(pspec, dict):
+                    props[str(pname)] = _logic_flow_param_schema(pspec.get("type"), annotation_schema)
+                else:
+                    props[str(pname)] = _logic_flow_param_schema(str(pspec), annotation_schema)
+                req_list.append(str(pname))
+        if not props and steps:
+            try:
+                raw_steps = json.dumps(steps, ensure_ascii=False)
+                for var_name in dict.fromkeys(_LOGIC_FLOW_INPUT_VAR_RE.findall(raw_steps)):
+                    props[var_name] = {"type": "string"}
+                    req_list.append(var_name)
+            except (TypeError, ValueError):
+                pass
+        input_schema = {
+            "type": "object",
+            "properties": props,
+            "required": req_list,
+            "additionalProperties": not bool(props),
+        }
+        required = set(req_list)
+
+    # 2. Output schema
+    existing_out = flow_cfg.get("outputSchema")
+    if isinstance(existing_out, dict) and existing_out:
+        output_schema = dict(existing_out)
+    else:
+        output_schema = None
+        out_params = [p for p in fn_params if p.direction == "out"]
+        if out_params:
+            cand = _logic_flow_param_schema(out_params[0].type, annotation_schema)
+            if cand:
+                output_schema = cand
+        if output_schema is None:
+            raw_out_decl = flow_cfg.get("output")
+            if isinstance(raw_out_decl, dict) and raw_out_decl.get("type"):
+                output_schema = _logic_flow_param_schema(str(raw_out_decl["type"]), annotation_schema) or {"type": "object"}
+            elif isinstance(raw_out_decl, str) and raw_out_decl.strip():
+                output_schema = _logic_flow_param_schema(raw_out_decl, annotation_schema) or {"type": "object"}
+        if output_schema is None and steps:
+            for st in reversed(steps):
+                if isinstance(st, dict) and str(st.get("kind") or "").lower() == "return":
+                    ret_out = st.get("output")
+                    if isinstance(ret_out, dict) and ret_out:
+                        output_schema = {
+                            "type": "object",
+                            "properties": {str(k): {} for k in ret_out},
+                        }
+                    break
+        if output_schema is None:
+            output_schema = {"type": "object"}
+
+    return input_schema, output_schema, required
+
+
 async def _functions(session, codes=None) -> list[dict]:
     from app.contracts.functions import annotation_schema
     from app.modules.functions.models import FnVersion
@@ -235,7 +436,11 @@ async def _functions(session, codes=None) -> list[dict]:
         output_schema = (contract or {}).get("outputSchema")
         machine = _function_machine(f.code, mode) if version else {}
         required = set((input_schema or {}).get("required") or []) if mode in ("llm", "remote_http", "remote_job") and isinstance(input_schema, dict) else None
-        if mode == "local":
+        if mode == "logic_flow":
+            input_schema, output_schema, required = _synthesize_logic_flow_schemas(
+                snapshot, params.get(f.id, []), annotation_schema
+            )
+        elif mode == "local":
             try:
                 if (not version or not isinstance(snapshot.get("code"), str)
                         or not isinstance(snapshot.get("name"), str)
@@ -266,6 +471,31 @@ async def _functions(session, codes=None) -> list[dict]:
                     "code": error.code, "message": "本地函数合同不可用，请检查已发布定义",
                 }}
                 input_schema = output_schema = None
+        fn_semantic_meta: dict[str, Any] = {}
+        meta_sources = [
+            snapshot if isinstance(snapshot, dict) else {},
+            snapshot.get("metadata") if isinstance(snapshot.get("metadata"), dict) else {},
+            snapshot.get("config") if isinstance(snapshot.get("config"), dict) else {},
+            contract if isinstance(contract, dict) else {},
+        ]
+        for camel, snake in (
+            ("boundObjectTypes", "bound_object_types"),
+            ("capabilityKind", "capability_kind"),
+            ("executionProfile", "execution_profile"),
+            ("aiUsageHint", "ai_usage_hint"),
+        ):
+            val = None
+            for src in meta_sources:
+                if camel in src and src[camel] is not None:
+                    val = src[camel]
+                    break
+                if snake in src and src[snake] is not None:
+                    val = src[snake]
+                    break
+            if val is None:
+                val = getattr(f, snake, None)
+            if val is not None:
+                fn_semantic_meta[camel] = val
         result.append({
             "id": f.code,
             "name": f.name,
@@ -280,6 +510,7 @@ async def _functions(session, codes=None) -> list[dict]:
             "inputs": [shape(p, required) for p in params.get(f.id, []) if p.direction == "in"],
             "outputs": [shape(p) for p in params.get(f.id, []) if p.direction == "out"],
             "machine": machine,
+            **fn_semantic_meta,
         })
     return result
 
@@ -361,6 +592,8 @@ def action_details(value: dict) -> dict:
 
 
 async def _actions(session, user, objects, access, key_context, codes=None) -> list[dict]:
+    from app.modules.integration.action_edits import CREATE_PLACEHOLDER_ID, is_create_only_action
+
     rows = [
         a
         for a in await session.scalars(
@@ -378,6 +611,7 @@ async def _actions(session, user, objects, access, key_context, codes=None) -> l
     out = []
     for a in rows:
         obj = objects.get(a.target_kind or "")
+        definition = action_def(a)
         out.append(
             {
                 "id": a.code,
@@ -390,7 +624,8 @@ async def _actions(session, user, objects, access, key_context, codes=None) -> l
                 "objectApi": a.target_api or (obj.api_name if obj else ""),
                 "rowAccess": await _row_access(user, a.target_kind, access),
                 "params": [_action_param(p) for p in a.params],
-                **action_details(action_def(a)),
+                **action_details(definition),
+                **({"defaultObjectId": CREATE_PLACEHOLDER_ID} if is_create_only_action(definition) else {}),
                 **({"simulation": {key: a.simulation.get(key) for key in ("schemaVersion", "minDurationSeconds", "maxDurationSeconds", "notBefore", "deadline")},
                     "simulationOutcomes": [{"name": o["name"], "result": o["result"]} for o in a.simulation.get("outcomes", [])]}
                    if getattr(a, "simulation", None) is not None else {}),
@@ -421,6 +656,18 @@ async def _rules(session, user, access, codes=None) -> list[dict]:
                 await session.execute(select(ActionType.id, ActionType.code).where(ActionType.id.in_(ids)))
             ).all()
         )
+    def _compact_rule_conds(raw: Any) -> list[dict[str, Any]]:
+        if not isinstance(raw, list):
+            return []
+        keep = ("metric", "metricVer", "field", "op", "value", "label", "conditionId")
+        out_conds: list[dict[str, Any]] = []
+        for item in raw[:6]:
+            if isinstance(item, dict):
+                cleaned = {k: item[k] for k in keep if k in item and item[k] is not None}
+                if cleaned:
+                    out_conds.append(cleaned)
+        return out_conds
+
     return [
         {
             "id": r.code,
@@ -433,6 +680,14 @@ async def _rules(session, user, access, codes=None) -> list[dict]:
             "level": getattr(r.level, "value", r.level),
             "output": r.output.value,
             "trigger": (r.trigger or {}).get("kind"),
+            "triggerEnabled": (r.trigger or {}).get("enabled") is True,
+            **({"eventId": (r.trigger or {}).get("eventId")}
+               if (r.trigger or {}).get("kind") == "事件" and (r.trigger or {}).get("eventId") else {}),
+            **({"schedule": {"cron": r.trigger.get("cron"), "timezone": r.trigger.get("timezone") or "Asia/Shanghai"}}
+               if (r.trigger or {}).get("kind") == "定时" else {}),
+            **({"logic": r.logic} if r.logic else {}),
+            **({"expr": (r.expr or "")[:240]} if r.expr else {}),
+            **({"conds": compact_conds} if (compact_conds := _compact_rule_conds(r.conds)) else {}),
             "actionType": action_codes.get(r.action_type_id) if r.action_type_id else None,
         }
         for r in rows
@@ -497,6 +752,192 @@ async def _events(session, user, access, key_context, codes=None) -> list[dict]:
     ]
 
 
+def catalog_scope_key(
+    user: CurrentUser,
+    key_context: Any,
+    readable_only: bool,
+    data_purpose: Any,
+) -> str:
+    """Deterministic per-principal/role/scope fingerprint so L1 cache NEVER leaks across roles or users."""
+    payload = {
+        "userId": user.id,
+        "tenantId": user.tenant_id,
+        "roles": list(user.roles or ()),
+        "ontologyRole": user.ontology_role,
+        "isAdmin": bool(user.is_ontology_admin),
+        "isSvc": bool(user.is_service_account),
+        "func": sorted((user.func or {}).items()),
+        "rowFilters": user.row_filters or {},
+        "attrs": user.attrs or {},
+        "apiScopes": list(user.api_scopes) if user.api_scopes is not None else None,
+        "actionAllow": list(user.action_allowlist) if user.action_allowlist is not None else None,
+        "eventAllow": list(user.event_allowlist) if user.event_allowlist is not None else None,
+        "fnAllow": list(user.function_allowlist) if user.function_allowlist is not None else None,
+        "keyScopes": sorted(getattr(key_context, "scopes", ()) or ()) if key_context is not None else None,
+        "keyActions": (
+            sorted(getattr(key_context, "action_types", ()) or ())
+            if key_context is not None and getattr(key_context, "action_types", None) is not None
+            else None
+        ),
+        "keyEvents": (
+            sorted(getattr(key_context, "event_types", ()) or ())
+            if key_context is not None and getattr(key_context, "event_types", None) is not None
+            else None
+        ),
+        "readableOnly": bool(readable_only),
+        "purpose": data_purpose,
+    }
+    raw = json.dumps(payload, sort_keys=True, default=str, ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+async def _catalog_cache_namespace(
+    session,
+    oid: int,
+    user: CurrentUser,
+    key_context: Any,
+    readable_only: bool,
+) -> str | None:
+    from app.modules.qa.catalog_revision import snapshot_token
+
+    token = await snapshot_token(session)
+    if token is None:
+        return None
+    scope = catalog_scope_key(user, key_context, readable_only, session.info.get("data_purpose"))
+    return f"capabilities:{token}:{scope}"
+
+
+async def _relations(session, denied_objects: set[str] | None = None) -> list[dict[str, Any]]:
+    """Export published relation definitions (with linkMode & pointerSpec) for global search and AI discovery."""
+    denied = denied_objects or set()
+    rows = list(
+        await session.scalars(
+            select(LinkType)
+            .where(LinkType.status == DefStatus.published)
+            .order_by(LinkType.seq, LinkType.id)
+        )
+    )
+    out: list[dict[str, Any]] = []
+    for lt in rows:
+        if lt.from_code in denied or lt.to_code in denied:
+            continue
+        entry: dict[str, Any] = {
+            "id": lt.code,
+            "api": lt.api_name or lt.code,
+            "name": lt.display_name,
+            "description": lt.description or "",
+            "from": lt.from_code,
+            "to": lt.to_code,
+            "cardinality": lt.cardinality.value,
+            "fromProp": lt.from_prop,
+            "toProp": lt.to_prop,
+            "reverse": lt.reverse_name or "",
+            "nullable": bool(lt.nullable),
+            "linkMode": getattr(lt, "link_mode", None) or "value_join",
+        }
+        if lt.via:
+            entry["via"] = lt.via
+        if getattr(lt, "pointer_spec_json", None):
+            entry["pointerSpec"] = lt.pointer_spec_json
+        out.append(entry)
+    return out
+
+
+async def _connectors(session, oid: int) -> list[dict[str, Any]]:
+    """Export enabled read-only/probe connector operations (`fetch` / `probe`) for AI & MCP discovery."""
+    if not await relation_exists(session, "public.ext_operation"):
+        return []
+    from app.modules.integration.models import ExtSystem, ExtSystemStatus
+    from app.modules.integration.protocol_transports import ExtOperation
+
+    rows = (
+        await session.execute(
+            select(ExtOperation, ExtSystem.code, ExtSystem.name, ExtSystem.protocol)
+            .join(ExtSystem, ExtSystem.id == ExtOperation.sys_id)
+            .where(
+                ExtOperation.ontology_id == oid,
+                ExtOperation.status == "active",
+                ExtOperation.purpose.in_(("fetch", "probe")),
+                ExtSystem.status != ExtSystemStatus.disabled,
+            )
+            .order_by(ExtSystem.code.asc(), ExtOperation.code.asc())
+        )
+    ).all()
+    prefix = api_prefix("data")
+    return [
+        {
+            "id": f"{sys_code}.{op.code}",
+            "code": op.code,
+            "name": op.name,
+            "description": op.description or "",
+            "systemCode": sys_code,
+            "systemName": sys_name,
+            "protocol": str(proto or "http_rest"),
+            "purpose": op.purpose,
+            "opKind": op.purpose,
+            "inputSchema": op.input_schema or {},
+            "outputSchema": op.output_schema or {},
+            "boundObjectTypes": list(op.bound_object_types or []),
+            "aiUsageHint": op.ai_usage_hint or "",
+            "cacheTtlS": op.cache_ttl_s,
+            "execute": {
+                "method": "POST",
+                "path": f"{prefix}/ext-systems/{sys_code}/operations/{op.code}:execute",
+            },
+        }
+        for op, sys_code, sys_name, proto in rows
+    ]
+
+
+async def _metric_containers(session, oid: int, denied_metrics: set[str]) -> list[dict[str, Any]]:
+    """Export published/active MetricContainer hierarchy summaries with governance permission intersection."""
+    if not await relation_exists(session, "public.metric_container"):
+        return []
+    from app.modules.static.metric_systems import MetricContainer, MetricContainerItem
+
+    containers = list(
+        await session.scalars(
+            select(MetricContainer)
+            .where(
+                MetricContainer.ontology_id == oid,
+                MetricContainer.status.in_(("active", "published")),
+            )
+            .order_by(MetricContainer.seq.asc(), MetricContainer.id.asc())
+        )
+    )
+    if not containers:
+        return []
+    items = list(
+        await session.scalars(
+            select(MetricContainerItem)
+            .where(
+                MetricContainerItem.ontology_id == oid,
+                MetricContainerItem.container_id.in_([c.id for c in containers]),
+            )
+            .order_by(MetricContainerItem.seq.asc(), MetricContainerItem.id.asc())
+        )
+    )
+    by_cid: dict[int, list[str]] = {}
+    for it in items:
+        if it.metric_code not in denied_metrics:
+            by_cid.setdefault(it.container_id, []).append(it.metric_code)
+    return [
+        {
+            "id": c.code,
+            "code": c.code,
+            "name": c.name,
+            "description": c.description or "",
+            "owner": c.owner or "",
+            "boundObjectTypes": list(c.bound_object_types or []),
+            "headlineMetricCodes": [mc for mc in (c.headline_metric_codes or []) if mc not in denied_metrics],
+            "metricCodes": by_cid.get(c.id, []),
+            "defaultLayout": c.default_layout,
+            "status": c.status,
+        }
+        for c in containers
+    ]
+
+
 async def capabilities(
     session,
     user: CurrentUser,
@@ -513,6 +954,16 @@ async def capabilities(
     if not any(allowed.values()):
         raise Forbidden("没有任何能力目录分节的查看权限", details={"pages": [p for _, p in SECTIONS]})
     key_context = getattr(request.state, "api_key", None) if request is not None else None
+
+    oid = session.info.get("ontology_id") if hasattr(session, "info") else None
+    cache_ns: str | None = None
+    if isinstance(oid, int) and oid > 0:
+        cache_ns = await _catalog_cache_namespace(session, oid, user, key_context, readable_only)
+        if cache_ns is not None:
+            cached = get_cached_catalog(oid, cache_ns)
+            if cached is not None:
+                return cached
+
     access: dict[str, str] = {}
     out: dict[str, Any] = {"notes": NOTES, "omitted": []}
     objects: dict[str, ObjectType] = {}
@@ -533,8 +984,18 @@ async def capabilities(
         for name, page in SECTIONS
         if not allowed[name]
     ]
+    pre_filter_objects = {o["id"] for o in out.get("objects", [])} if allowed["objects"] else set()
+    pre_filter_metrics = {m["id"] for m in out.get("metrics", [])} if allowed["metrics"] else set()
     from app.modules.governance.catalog import filter_catalog
     out = await filter_catalog(session, user, out)
+    post_filter_objects = {o["id"] for o in out.get("objects", [])} if allowed["objects"] else set()
+    denied_objects = pre_filter_objects - post_filter_objects
+    post_filter_metrics = {m["id"] for m in out.get("metrics", [])} if allowed["metrics"] else set()
+    denied_metrics = pre_filter_metrics - post_filter_metrics
+
+    if _can_view(user, "link-types") or _can_view(user, "relations") or allowed["objects"]:
+        out["relations"] = await _relations(session, denied_objects)
+
     if allowed["interfaces"]:
         await _interface_catalog(session, out)
     if allowed["conditions"]:
@@ -553,10 +1014,17 @@ async def capabilities(
                 except AppError as error:
                     if error.status_code not in (403, 404):
                         raise
+    if isinstance(oid, int) and oid > 0:
+        if _can_view(user, "external-systems") or allowed["objects"] or allowed["actions"]:
+            out["connectors"] = await _connectors(session, oid)
+        if allowed["metrics"]:
+            out["metricContainers"] = await _metric_containers(session, oid, denied_metrics)
     from app.modules.office.service import capability as office_capability
 
     if office := await office_capability(session, user):
         out["applications"] = {"officeMaintenance": office}
+    if cache_ns is not None and cache_ns == await _catalog_cache_namespace(session, oid, user, key_context, readable_only):
+        set_cached_catalog(oid, cache_ns, out)
     return out
 
 

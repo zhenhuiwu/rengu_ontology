@@ -8,12 +8,14 @@ import GovernedBindingModal from './GovernedBindingModal.vue';
 import { message } from 'ant-design-vue';
 import { apiClient, currentApiContext } from '@/api/http';
 import { useReadonly } from '@/composables/useReadonly';
-import { getObjectMirror, getObjectCdc, type CdcState, type MirrorState } from '@/api/datasources';
+import { getObjectMirror, getObjectCdc, startObjectMirror, type CdcState, type MirrorState } from '@/api/datasources';
+import { useAppStore } from '@/stores/app';
 import OverlayShell from '@/components/layout/OverlayShell.vue';
 const props = defineProps<{ objectId: string; datasourceType?: string; inline?: boolean }>();
 const emit = defineEmits<{ saved: [] }>();
 const open = defineModel<boolean>('open', { default: false });
 const { readonly } = useReadonly();
+const app = useAppStore();
 const api = apiClient('data');
 interface Binding { version: number; datasourceId: string; datasourceType?: string; schema: string; table: string; availableColumns: string[]; requiredColumn: string; readColumns: string[]; sourceKind?: 'table' | 'view'; declaredUniqueKey?: string | null }
 const declareViewKey = ref(false), compositionOpen = ref(false);
@@ -49,7 +51,10 @@ watch(() => [open.value, props.objectId, context()], () => { if (open.value) voi
 async function load() {
   const n = ++seq, key = context(), id = props.objectId; binding.value = undefined; mirror.value = undefined; cdc.value = undefined; compositionOpen.value = false; error.value = ''; search.value = ''; section.value = 'fields'; page.value = 1; initialSelection.value = ''; busy.value = true;
   try { const result = await api.get<Binding>(`/external-read-bindings/${encodeURIComponent(id)}`); if (n !== seq || key !== context() || !open.value) return;
-    binding.value = result; declareViewKey.value = result.declaredUniqueKey === result.requiredColumn; columns.value = [...new Set([...result.readColumns.filter(c => result.availableColumns.includes(c)), result.requiredColumn])];
+    binding.value = result; declareViewKey.value = result.declaredUniqueKey === result.requiredColumn;
+    columns.value = result.version === 0 && !result.readColumns.length
+      ? [...result.availableColumns]
+      : [...new Set([...result.readColumns.filter(c => result.availableColumns.includes(c)), result.requiredColumn])];
     initialSelection.value = selection.value;
     if (nativeSource.value) return;
     const [status, capture] = await Promise.allSettled([getObjectMirror(id), getObjectCdc(id)]); if (n !== seq || key !== context() || !open.value) return;
@@ -67,11 +72,26 @@ async function load() {
   }
   finally { if (n === seq) busy.value = false; }
 }
-async function save() {
+async function save(syncNow = false) {
   if (!valid.value || !binding.value) return;
   const n = seq, key = context(), id = props.objectId;
   busy.value = true; error.value = '';
-  try { const result = await api.put<{ changed?: boolean }>(`/external-read-bindings/${encodeURIComponent(id)}`, { version: binding.value.version, readColumns: columns.value, ...(binding.value.sourceKind === 'view' ? { declaredUniqueKey: declareViewKey.value ? binding.value.requiredColumn : null } : {}) }); if (n !== seq || key !== context() || id !== props.objectId || !open.value) return; if (result.changed === false) message.info('读取授权未变化'); else { message.success(nativeSource.value ? '读取授权已保存，可直接查询 Elasticsearch' : '读取授权已保存，请在同步计划核对并更新同步'); emit('saved'); } open.value = false; }
+  try {
+    const result = await api.put<{ changed?: boolean }>(`/external-read-bindings/${encodeURIComponent(id)}`, { version: binding.value.version, readColumns: columns.value, ...(binding.value.sourceKind === 'view' ? { declaredUniqueKey: declareViewKey.value ? binding.value.requiredColumn : null } : {}) });
+    if (n !== seq || key !== context() || id !== props.objectId || !open.value) return;
+    if (syncNow && !nativeSource.value) {
+      await startObjectMirror(id, { maxRows: 5000, restart: true });
+      if (n !== seq || key !== context() || id !== props.objectId) return;
+      message.success('读取授权已保存，已启动数据同步');
+      emit('saved');
+    } else if (result.changed === false) {
+      message.info('读取授权未变化');
+    } else {
+      message.success(nativeSource.value ? '读取授权已保存，可直接查询 Elasticsearch' : '读取授权已保存');
+      emit('saved');
+    }
+    open.value = false;
+  }
   catch (e) { if (n === seq && key === context()) error.value = e instanceof Error ? e.message : '保存失败'; } finally { if (n === seq) busy.value = false; }
 }
 async function compositionSaved() {
@@ -104,6 +124,7 @@ async function remove() {
       :inline="inline"
       :open="open"
       title="配置外部只读绑定"
+      :z-index="1020"
       width="min(640px, 94vw)"
       :closable="!busy"
       :mask-closable="false"
@@ -157,7 +178,8 @@ async function remove() {
           </a-popconfirm>
           <span class="binding-spacer" />
           <a-button :disabled="busy" @click="close">取消</a-button>
-          <a-button type="primary" :loading="busy" :disabled="!valid" @click="save">保存授权</a-button>
+          <a-button :loading="busy" :disabled="!valid" :type="nativeSource ? 'primary' : 'default'" @click="save(false)">保存授权</a-button>
+          <a-button v-if="!nativeSource" type="primary" :loading="busy" :disabled="!valid || app.workspace?.workersPaused === true" @click="save(true)">保存并立即同步</a-button>
         </div>
       </template>
     </OverlayShell>

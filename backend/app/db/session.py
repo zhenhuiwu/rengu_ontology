@@ -17,6 +17,8 @@ from app.core.config import get_settings
 _engine: AsyncEngine | None = None
 _sessionmaker: async_sessionmaker[AsyncSession] | None = None
 _qa_engine: AsyncEngine | None = None
+_aux_engine: AsyncEngine | None = None
+_aux_sessionmaker: async_sessionmaker[AsyncSession] | None = None
 
 
 class QaReadonlyNotConfigured(RuntimeError):
@@ -82,12 +84,38 @@ def get_qa_readonly_engine() -> AsyncEngine:
     return _qa_engine
 
 
+def get_aux_engine() -> AsyncEngine:
+    """共享轻量辅助连接池（用于跨请求序列发号、后台指标查询等，避免热路径反复建毁 NullPool）。"""
+    global _aux_engine, _aux_sessionmaker
+    if _aux_engine is None:
+        s = get_settings()
+        _aux_engine = create_async_engine(
+            s.database_url,
+            echo=False,
+            pool_size=2,
+            max_overflow=2,
+            pool_timeout=s.db_pool_timeout_s,
+            pool_pre_ping=True,
+        )
+        from app.core.telemetry import instrument_engine
+        instrument_engine(_aux_engine, "aux")
+        _aux_sessionmaker = async_sessionmaker(_aux_engine, expire_on_commit=False)
+    return _aux_engine
+
+
+def get_aux_sessionmaker() -> async_sessionmaker[AsyncSession]:
+    get_aux_engine()
+    assert _aux_sessionmaker is not None
+    return _aux_sessionmaker
+
+
 def pool_status() -> dict:
     settings = get_settings()
     result = {}
     for name, engine, size, overflow, timeout in (
         ("main", _engine, settings.db_pool_size, settings.db_max_overflow, settings.db_pool_timeout_s),
         ("qa_readonly", _qa_engine, settings.qa_db_pool_size, settings.qa_db_max_overflow, settings.qa_db_pool_timeout_s),
+        ("aux", _aux_engine, 2, 2, settings.db_pool_timeout_s),
     ):
         result[name] = {"initialized": engine is not None, "capacity": size + overflow,
                         "poolSize": size, "maxOverflow": overflow, "timeoutSeconds": timeout,
@@ -96,12 +124,14 @@ def pool_status() -> dict:
 
 
 async def dispose_engine() -> None:
-    global _engine, _sessionmaker, _qa_engine
+    global _engine, _sessionmaker, _qa_engine, _aux_engine, _aux_sessionmaker
     if _engine is not None:
         await _engine.dispose()
     if _qa_engine is not None:
         await _qa_engine.dispose()
-    _engine, _sessionmaker, _qa_engine = None, None, None
+    if _aux_engine is not None:
+        await _aux_engine.dispose()
+    _engine, _sessionmaker, _qa_engine, _aux_engine, _aux_sessionmaker = None, None, None, None, None
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:

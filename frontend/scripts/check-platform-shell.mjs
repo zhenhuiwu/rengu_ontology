@@ -29,8 +29,11 @@ function functions(file, names, globals) {
 }
 
 const navigations = [], closes = [];
-const search = functions('layouts/TopBar.vue', ['options', 'onSelect'], {
+const search = functions('layouts/TopBar.vue', ['searchOptions', 'options', 'onSelect'], {
+  computed: vue.computed,
   q: vue.ref('资产'),
+  searchTypes: vue.ref([]),
+  objectHits: vue.ref([]),
   pageList: [
     { key: 'allowed', title: '资产查询', module: { title: '本体' } },
     { key: 'hidden', title: '资产管理', module: { title: '管理' } },

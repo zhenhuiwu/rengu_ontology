@@ -103,23 +103,25 @@ function contextOptions() {
   const headers: Record<string, string> = { 'X-Demo-As': demoAs ?? '', 'X-Ontology-Id': ontologyId ?? '' };
   return { readonlyParams: false, query: { previewAs, ver }, headers };
 }
-const typesCache = new Map<string, Promise<TypeBrief[]>>();
 /** 已发布、未隐藏的对象类型（按分组顺序保持接口给的顺序）。静态 hidden 标志还没有，[推断] 全部视为不隐藏 */
+export async function readPublishedTypes(): Promise<TypeBrief[]> {
+  if (!realMetadata()) return mockTypes();
+  const opts = contextOptions();
+  const api = objectApi.isReal() ? objectApi : staticApi;
+  const rows: (TypeBrief & { status?: string; hidden?: boolean })[] = [];
+  for (let page = 1; ; page++) {
+    const r = await api.get<PageResult<TypeBrief & { status?: string; hidden?: boolean }>>('/object-types', { ...opts, query: { ...opts.query, page, size: 200 } });
+    rows.push(...r.items);
+    if (!r.items.length || typeof r.total !== 'number' || rows.length >= r.total) break;
+  }
+  return rows.filter((t) => (!t.status || t.status === '已发布') && !t.hidden).map(({ id, name, group }) => ({ id, name, group }));
+}
+
+const typesCache = new Map<string, Promise<TypeBrief[]>>();
 export function listTypes(): Promise<TypeBrief[]> {
   const key = metaContextKey();
-  const opts = contextOptions();
   if (!typesCache.has(key)) {
-    typesCache.set(key, (async () => {
-      if (!realMetadata()) return mockTypes();
-      const api = objectApi.isReal() ? objectApi : staticApi;
-      const rows: (TypeBrief & { status?: string; hidden?: boolean })[] = [];
-      for (let page = 1; ; page++) {
-        const r = await api.get<PageResult<TypeBrief & { status?: string; hidden?: boolean }>>('/object-types', { ...opts, query: { ...opts.query, page, size: 200 } });
-        rows.push(...r.items);
-        if (!r.items.length || typeof r.total !== 'number' || rows.length >= r.total) break;
-      }
-      return rows.filter((t) => (!t.status || t.status === '已发布') && !t.hidden).map(({ id, name, group }) => ({ id, name, group }));
-    })().catch((e) => { typesCache.delete(key); throw e; }));
+    typesCache.set(key, readPublishedTypes().catch((e) => { typesCache.delete(key); throw e; }));
   }
   return typesCache.get(key)!;
 }
@@ -209,5 +211,51 @@ export function fmtVal(p: PropMeta | undefined, v: unknown): string {
   if (p.format === 'datetime' || p.dataType === 'timestamp') return formatDateTime(v);
   return String(v);
 }
-/** 列 / 字段标题：带单位（元 / ㎡ …） */
-export const propLabel = (p: PropMeta) => (p.unit && !p.name.includes(p.unit) ? `${p.name}（${p.unit}）` : p.name);
+const AUTO_PROP_TOKENS: Record<string, string> = {
+  po: '采购单', so: '销售单', pr: '请购单', wo: '工单', asn: '发货通知', grn: '收货单', sku: '商品编码',
+  order: '订单', line: '行', item: '明细', id: '编号', code: '编码', no: '单号', num: '编号', seq: '序号',
+  name: '名称', title: '标题', label: '标签', status: '状态', state: '状态', phase: '阶段',
+  type: '类型', kind: '类别', category: '分类', group: '分组', level: '等级', severity: '严重度', priority: '优先级',
+  qty: '数量', quantity: '数量', count: '数量', ordered: '订购', received: '已收', delivered: '已交',
+  open: '未结', pending: '待处理', overdue: '逾期', delay: '延期', days: '天数',
+  amount: '金额', price: '单价', cost: '成本', tax: '税额', rate: '比率', score: '评分', total: '合计', unit: '单位', currency: '币种',
+  date: '日期', time: '时间', at: '时间', promised: '承诺交期', due: '到期', expected: '预计', actual: '实际',
+  created: '创建', updated: '更新', closed: '关闭', submitted: '提交', approved: '审批',
+  supplier: '供应商', vendor: '供应商', customer: '客户', material: '物料', product: '商品', part: '物料',
+  warehouse: '仓库', store: '门店', plant: '工厂', region: '区域', city: '城市', dept: '部门',
+  buyer: '采购员', owner: '负责人', manager: '负责人', assignee: '处理人', creator: '创建人', operator: '操作人',
+  contact: '联系人', phone: '电话', mobile: '手机', email: '邮箱', address: '地址',
+  followup: '跟进', expedite: '催办', ticket: '工单', alert: '告警',
+  memo: '备忘', note: '备注', remark: '备注', reason: '原因', content: '内容', summary: '摘要',
+  desc: '说明', description: '说明', source: '来源', target: '目标', ref: '关联单号',
+  idem: '幂等', key: '键', submit: '提交', retry: '重试',
+  version: '版本', active: '启用', is: '是否',
+};
+const AUTO_PROP_COMPOUNDS: Record<string, string> = {
+  promised_date: '承诺交货日期',
+  due_date: '到期日期',
+  created_at: '创建时间',
+  updated_at: '更新时间',
+  closed_at: '关闭时间',
+  po_line_id: '采购订单行号',
+  po_no: '采购订单号',
+  idem_key: '幂等键',
+  submit_count: '提交次数',
+  retry_count: '重试次数',
+};
+export function humanizePropName(apiKey: string, rawName: string): string {
+  const raw = (rawName || '').trim();
+  if (raw && /[\u4e00-\u9fff]/.test(raw)) return raw;
+  const parts = (apiKey || '').replace(/-/g, '_').split('_').map((s) => s.toLowerCase()).filter(Boolean);
+  if (!parts.length) return raw || apiKey;
+  const defaultEn = parts.map((s) => s[0].toUpperCase() + s.slice(1)).join(' ');
+  if (raw && raw.toLowerCase() !== defaultEn.toLowerCase() && raw.toLowerCase() !== apiKey.toLowerCase()) return raw;
+  if (!parts.every((s) => s in AUTO_PROP_TOKENS)) return raw || apiKey;
+  const joined = parts.join('_');
+  return AUTO_PROP_COMPOUNDS[joined] ?? parts.map((s) => AUTO_PROP_TOKENS[s]).join('');
+}
+/** 列 / 字段标题：自动汉化无注释导入字段，并带单位（元 / ㎡ …） */
+export const propLabel = (p: PropMeta) => {
+  const label = humanizePropName(p.key, p.name);
+  return p.unit && !label.includes(p.unit) ? `${label}（${p.unit}）` : label;
+};

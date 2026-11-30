@@ -39,6 +39,16 @@ assert.equal(helpers.goalAnswer(complete), complete.conclusion.aiExplanation);
 complete.state = 'running';
 assert.equal(helpers.goalAnswer(complete), '');
 
+const limited = task();
+limited.state = 'waiting_action';
+limited.goalRuntime.phase = 'read_rate_limited';
+limited.nextWakeAt = '2026-11-21T02:15:30Z';
+assert.equal(helpers.goalReadWait(limited), '等待读取额度恢复，预计 2026-11-21 10:15:30 自动继续。');
+limited.nextWakeAt = null;
+assert.equal(helpers.goalReadWait(limited), '读取额度恢复后将自动继续。');
+limited.state = 'paused';
+assert.equal(helpers.goalReadWait(limited), '', 'an explicitly paused goal does not promise automatic continuation');
+
 const source = readFileSync(new URL('../src/pages/qa/components/QaGoalReply.vue', import.meta.url), 'utf8');
 const { descriptor } = parse(source);
 assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'QaGoalReply.vue', id: 'test' }).errors, []);

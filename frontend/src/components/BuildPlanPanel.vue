@@ -133,8 +133,7 @@ function onSelectPlan(value: unknown) {
       <a-textarea v-model:value="request" :disabled="busy" :maxlength="4000" :auto-size="{ minRows: 2, maxRows: 4 }" aria-label="跨模块构建需求" placeholder="描述完整构建需求，例如订单对象、客户关系、统计指标以及事件规则" />
       <div class="plan-buttons"><a-button type="primary" :disabled="busy || !request.trim()" @click="create()">生成并保存计划</a-button><a-button :disabled="busy" @click="showImport = !showImport">{{ showImport ? '收起JSON' : '录入计划JSON' }}</a-button></div>
       <template v-if="showImport">
-        <p class="plan-help">计划格式为 title 和 steps。步骤包含 key、target、targetId、dependsOn、patch。新建 targetId 为 null，依赖中的真实保存编号可用 ${步骤key} 引用。</p>
-        <a-textarea v-model:value="imported" :disabled="busy" :auto-size="{ minRows: 4, maxRows: 10 }" aria-label="构建计划JSON" />
+        <a-textarea v-model:value="imported" :disabled="busy" :auto-size="{ minRows: 4, maxRows: 10 }" aria-label="构建计划JSON" placeholder='{"title": "...", "steps": [{"key": "s1", "target": "object", "targetId": null, "dependsOn": [], "patch": {}}]}' />
         <a-button :disabled="busy || !imported.trim()" @click="create(true)">保存录入计划</a-button>
       </template>
     </div>
@@ -149,7 +148,6 @@ function onSelectPlan(value: unknown) {
         <p v-for="item in plan.coverage.questions" :key="item.id">{{ item.question }} · {{ item.state === 'saved' ? '定义已保存' : item.state === 'planned' ? '已纳入构建' : '待补齐' }}<template v-if="item.deferred"> · {{ item.deferred }}</template></p>
       </Disclosure>
       <h3>{{ plan.title }} <small>{{ status[plan.state] || plan.state }} · 修订 {{ plan.lockVersion }}</small></h3>
-      <p class="plan-help">逐步审阅后保存定义。每步保存回执持久保留，刷新后可接续。定义变化需重新审阅。</p>
       <article v-for="(step, index) in plan.steps" :key="step.key" class="plan-step">
         <div class="step-title"><strong>{{ index + 1 }}. {{ targetNames[step.target] || step.target }} {{ step.targetId ? `· ${step.targetId}` : '' }}</strong><a-tag :color="step.state === 'applied' ? 'success' : step.state === 'failed' ? 'error' : 'default'">{{ status[step.state] }}</a-tag></div>
         <p v-if="step.dependsOn.length" class="plan-help">依赖 {{ step.dependsOn.join('、') }} {{ ready(step) ? '已就绪' : '待完成' }}</p>

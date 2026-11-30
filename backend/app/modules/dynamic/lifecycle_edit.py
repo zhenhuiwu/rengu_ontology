@@ -77,10 +77,12 @@ class LifecycleSaveIn(JsonInput):
 
 
 async def save_lifecycle(session, user, code: str, body: LifecycleSaveIn):
+    from app.common.auth import can_author_ontology
+
     check_func(user, "object-types", "manage")
     check_func(user, "releases", "manage")
     require_ontology_id(session)
-    if user.ontology_role not in ("owner", "editor") or user.is_service_account or user.ontology_ids is not None:
+    if not can_author_ontology(user):
         raise AppError("需要本体工作空间的编辑权限", code="FORBIDDEN", status_code=403)
     await get_adapter(session).xact_lock(session, PUBLISH_LOCK)
     latest = await ReleaseRepo(session).latest()

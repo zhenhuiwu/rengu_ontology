@@ -39,25 +39,18 @@ def unavailable(message):
 
 
 def is_user_editable_mirror(obj, governed) -> bool:
-    from app.modules.static.models import ConflictStrategy
+    from app.modules.data.mirror_overlay import is_editable_mirror_object
 
-    return bool(
-        governed.storage_kind == "mirror"
-        and getattr(obj, "conflict_strategy", None) == ConflictStrategy.user_edit_wins
-    )
+    return bool(governed.storage_kind == "mirror" and is_editable_mirror_object(obj))
 
 
 def writable_columns(obj, governed, *, allow_user_edit_mirror: bool = False):
     if governed.write_columns is not None:
         return governed.write_columns
     if allow_user_edit_mirror and is_user_editable_mirror(obj, governed):
-        return frozenset(
-            prop.source_column
-            for prop in obj.properties
-            if prop.source_column
-            and not (prop.is_pk or prop.api_name == obj.pk_property or prop.is_sensitive or prop.transform)
-            and prop.visibility != "hidden"
-        )
+        from app.modules.data.mirror_overlay import mirror_writable_columns
+
+        return mirror_writable_columns(obj)
     if governed.source_sql or governed.storage_kind != "local":
         return frozenset()
     protected = {"id", "code", "ontology_id", "created_by", "created_at", "updated_at", "lock_version"}
@@ -332,11 +325,10 @@ async def validate_source_definition(session, source):
     snapshot = record[1].snapshot
     if isinstance(snapshot, dict) and snapshot.get("runtimeMode") == "remote_job":
         raise unavailable("异步函数不能用于立即值映射，请先在自动化函数步骤取得结果")
-    if (
-        not isinstance(snapshot, dict)
-        or not isinstance(snapshot.get("code"), str)
-        or not isinstance(snapshot.get("name"), str)
-    ):
+    if not isinstance(snapshot, dict):
+        raise unavailable("函数绑定版本缺少有效快照")
+    mode = snapshot.get("runtimeMode", "local")
+    if mode == "local" and (not isinstance(snapshot.get("code"), str) or not isinstance(snapshot.get("name"), str)):
         raise unavailable("函数绑定版本缺少有效源码")
     inputs, _ = definition_signature(snapshot)
     if set(source["inputs"]) != {p["name"] for p in inputs}:
@@ -374,6 +366,8 @@ async def object_binding(session, identity):
     ]
     # source_table names the upstream system; local rows use the registered explorer binding.
     if len(candidates) != 1:
+        if not candidates and obj.code in session.info.get("supplementary_invalid", set()):
+            raise unavailable("该对象的补充来源未就绪，请在数据连接的同步诊断中核对来源与授权")
         raise unavailable("对象没有唯一的受控业务表映射")
     return obj, candidates[0]
 
@@ -416,7 +410,7 @@ async def object_operation(session, user, obj, definition):
             return
     from app.core.config import get_settings
 
-    if not explicit and not get_settings().row_level_default_deny:
+    if not explicit and not get_settings().effective_row_level_default_deny:
         scopes_ok = user.api_scopes is None or bool({"actions:execute", "actions:dry-run"} & set(user.api_scopes))
         if (
             user.ontology_role in ("owner", "editor", "service")
@@ -430,7 +424,6 @@ async def object_operation(session, user, obj, definition):
         and not user.is_service_account and obj.created_by == user.id
         and definition.get("targetKind") == obj.code and obj.status.value == "已发布"
     ):
-        from app.common.auth import row_filter
         from app.common.sql_guard import ensure_governed_tables
 
         await ensure_governed_tables(session)
@@ -630,8 +623,12 @@ async def relation_binding_plan(session, identity) -> dict:
             },
         }
 
-    left = sg.columns.get(link.from_prop) or sg.table.c.get(link.from_prop)
-    right = dg.columns.get(link.to_prop) or dg.table.c.get(link.to_prop)
+    left = sg.columns.get(link.from_prop)
+    if left is None:
+        left = sg.table.c.get(link.from_prop)
+    right = dg.columns.get(link.to_prop)
+    if right is None:
+        right = dg.table.c.get(link.to_prop)
     if left is None or right is None:
         raise unavailable("已发布关系与受控属性映射不一致")
     left_col = sg.table.c.get(left.name)
@@ -672,6 +669,29 @@ async def relation_binding(session, identity):
     return plan["link"], plan["src"], plan["sg"], plan["dst"], plan["dg"], plan["fk_col"]
 
 
+CREATE_PLACEHOLDER_ID = "__new__"
+
+
+def is_create_only_action(definition: dict | None) -> bool:
+    """Return True when all declared writeback edits create new objects without targeting an existing row."""
+    if not isinstance(definition, dict):
+        return False
+    edits = (definition.get("writeback") or {}).get("edits") or []
+    if not edits:
+        return False
+    for edit in edits:
+        if not isinstance(edit, dict) or edit.get("op") != "新建":
+            return False
+        try:
+            spec = mapping_json(edit.get("field"))
+        except AppError:
+            return False
+        target = spec.get("target") if isinstance(spec, dict) and "values" in spec else None
+        if target and target != {"mode": "blank"}:
+            return False
+    return True
+
+
 async def recheck_local_effects(session, user, run, definition):
     """Lock local write targets before checking the original run against current facts."""
     await business_edits(session, user, run, definition)
@@ -680,7 +700,8 @@ async def recheck_local_effects(session, user, run, definition):
             raise unavailable("动作目标与已发布定义不匹配")
         obj, governed = await object_binding(session, definition["targetKind"])
         await object_operation(session, user, obj, definition)
-        await existing_row(session, user, obj, governed, run.obj_id)
+        if not (is_create_only_action(definition) and (not run.obj_id or run.obj_id == CREATE_PLACEHOLDER_ID)):
+            await existing_row(session, user, obj, governed, run.obj_id)
     from app.modules.action.checker import DatabaseSubmissionChecker
     from app.modules.integration.execution import criteria_user
 
@@ -738,20 +759,66 @@ def creation_values(obj, governed, row, identity, explicit_values=None):
     return required
 
 
-async def _apply_mirror_edit(session, user, obj, op: str, pk_value, values: dict) -> None:
+def scenario_surrogate_id(session, table, values):
+    allocate = session.info.get("scenario_row_id")
+    column = table.c.get("id")
+    if allocate is not None and column is not None and isinstance(column.type, Integer) and "id" not in values:
+        values["id"] = allocate()
+
+
+def generated_object_identity(ontology_id, run_code, object_type, sequence):
+    suffix = f":{sequence}" if sequence else ""
+    key = f"{ontology_id}:{run_code}:{object_type}{suffix}"
+    return "NEW-" + hashlib.sha256(key.encode()).hexdigest()[:24]
+
+
+async def _apply_mirror_edit(
+    session,
+    user,
+    obj,
+    op: str,
+    pk_value,
+    values: dict,
+    *,
+    run_code: str | None = None,
+) -> None:
+    from sqlalchemy import text
     from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from app.modules.data.external_mirror import scalar as mirror_scalar
+    from app.modules.data.mirror_overlay import (
+        MAX_MIRROR_PAYLOAD_BYTES,
+        USER_CREATED_KEY,
+        USER_DELETED_KEY,
+        USER_EDIT_KEY,
+        USER_EDIT_META_KEY,
+        mirror_writable_columns,
+    )
     from app.modules.data.models import ExternalMirrorRow, ExternalMirrorState
     from app.modules.qa.object_source import primary_property
 
     state = await session.scalar(
-        select(ExternalMirrorState).where(
+        select(ExternalMirrorState)
+        .where(
             ExternalMirrorState.ontology_id == user.ontology_id,
             ExternalMirrorState.object_code == obj.code,
         )
+        .with_for_update()
     )
     if state is None:
         raise unavailable("镜像对象尚未完成首次同步，暂无法在本地覆盖编辑")
-    source_key = json.dumps(pk_value, ensure_ascii=False)
+    primary = primary_property(obj)
+    pk_src = primary.source_column if primary else None
+    if (
+        primary is not None
+        and primary.data_type in ("int", "integer")
+        and isinstance(pk_value, str)
+    ):
+        try:
+            pk_value = int(pk_value)
+        except ValueError:
+            pass
+    pk_scalar = mirror_scalar(pk_value)
+    source_key = json.dumps(pk_scalar, ensure_ascii=False)
     existing = await session.scalar(
         select(ExternalMirrorRow)
         .where(
@@ -761,49 +828,132 @@ async def _apply_mirror_edit(session, user, obj, op: str, pk_value, values: dict
         )
         .with_for_update()
     )
+    edited_now = clock.now()
+    edited_at = edited_now.isoformat()
+    writable_cols = mirror_writable_columns(obj)
+    norm_values = {k: mirror_scalar(v) for k, v in values.items()}
+    before_mirror_payload = dict(existing.payload or {}) if existing is not None else None
+    after_mirror_payload: dict | None = None
+
     if op == "删除":
         if existing is not None:
             payload = dict(existing.payload or {})
-            payload["__rengu_user_deleted__"] = True
+            payload[USER_DELETED_KEY] = True
             existing.payload = payload
             existing.is_current = False
-        return
-    primary = primary_property(obj)
-    pk_src = primary.source_column if primary else None
-    if op == "新建":
+            existing.last_seen_scan = None
+    elif op == "新建":
         if existing is not None and existing.is_current:
             raise AppError("新建对象身份已存在", code="IDEMPOTENCY_CONFLICT", status_code=409)
-        base_payload = {pk_src: pk_value} if pk_src else {}
-        overlay = dict(values)
-        merged = {**base_payload, **overlay, "__rengu_user_edit__": overlay}
-        merged.pop("__rengu_user_deleted__", None)
+        base_payload = {pk_src: pk_scalar} if pk_src else {}
+        overlay = {k: v for k, v in norm_values.items() if k in writable_cols}
+        meta = {
+            k: {
+                "editedAt": edited_at,
+                **({"runId": run_code} if run_code else {}),
+                "baseSourceValue": None,
+            }
+            for k in overlay
+        }
+        merged = {**base_payload, **norm_values, USER_CREATED_KEY: True}
+        merged.pop(USER_DELETED_KEY, None)
+        if overlay:
+            merged[USER_EDIT_KEY] = overlay
+        if meta:
+            merged[USER_EDIT_META_KEY] = meta
+        if len(json.dumps(merged, ensure_ascii=False).encode()) > MAX_MIRROR_PAYLOAD_BYTES:
+            raise unavailable("编辑后的镜像对象超过大小限制")
+        after_mirror_payload = dict(merged)
         scan_id = (state.cursor_value or {}).get("scanId")
-        stmt = pg_insert(ExternalMirrorRow).values(
-            ontology_id=user.ontology_id,
-            object_code=obj.code,
-            source_key=source_key,
-            binding_signature=state.binding_signature,
-            payload=merged,
-            last_seen_scan=scan_id if isinstance(scan_id, int) else None,
-            is_current=True,
-        )
+        values = {"ontology_id": user.ontology_id, "object_code": obj.code, "source_key": source_key,
+                  "binding_signature": state.binding_signature, "payload": merged,
+                  "last_seen_scan": scan_id if isinstance(scan_id, int) else None, "is_current": True}
+        scenario_surrogate_id(session, ExternalMirrorRow.__table__, values)
+        stmt = pg_insert(ExternalMirrorRow).values(**values)
         await session.execute(
             stmt.on_conflict_do_update(
                 index_elements=["ontology_id", "object_code", "source_key"],
                 set_={
                     "payload": stmt.excluded.payload,
                     "binding_signature": stmt.excluded.binding_signature,
+                    "last_seen_scan": stmt.excluded.last_seen_scan,
                     "is_current": True,
                 },
             )
         )
-        return
-    if existing is None or not existing.is_current:
-        raise Forbidden("引用镜像对象不存在或不可编辑")
-    old_payload = dict(existing.payload or {})
-    old_overlay = dict(old_payload.get("__rengu_user_edit__") or {}) if isinstance(old_payload.get("__rengu_user_edit__"), dict) else {}
-    new_overlay = {**old_overlay, **values}
-    existing.payload = {**old_payload, **values, "__rengu_user_edit__": new_overlay}
+    else:
+        if existing is None or not existing.is_current:
+            raise Forbidden("引用镜像对象不存在或不可编辑")
+        old_payload = dict(existing.payload or {})
+        old_overlay = (
+            {k: v for k, v in old_payload[USER_EDIT_KEY].items() if k in writable_cols}
+            if isinstance(old_payload.get(USER_EDIT_KEY), dict)
+            else {}
+        )
+        old_meta = (
+            {k: dict(v) for k, v in old_payload[USER_EDIT_META_KEY].items() if isinstance(v, dict)}
+            if isinstance(old_payload.get(USER_EDIT_META_KEY), dict)
+            else {}
+        )
+        added_overlay = {k: v for k, v in norm_values.items() if k in writable_cols}
+        new_overlay = {**old_overlay, **added_overlay}
+        new_meta = {k: v for k, v in old_meta.items() if k in new_overlay}
+        is_local_created = old_payload.get(USER_CREATED_KEY) is True
+        for col in added_overlay:
+            prev_col_meta = old_meta.get(col) or {}
+            if "lastSourceValue" in prev_col_meta:
+                base_src = prev_col_meta["lastSourceValue"]
+            elif "baseSourceValue" in prev_col_meta:
+                base_src = prev_col_meta["baseSourceValue"]
+            elif col in old_overlay or is_local_created:
+                base_src = None
+            else:
+                base_src = old_payload.get(col)
+            new_meta[col] = {
+                "editedAt": edited_at,
+                **({"runId": run_code} if run_code else {}),
+                "baseSourceValue": base_src,
+            }
+        updated_payload = {
+            k: v
+            for k, v in old_payload.items()
+            if k not in {USER_EDIT_KEY, USER_EDIT_META_KEY, USER_DELETED_KEY}
+        }
+        updated_payload.update(norm_values)
+        if new_overlay:
+            updated_payload[USER_EDIT_KEY] = new_overlay
+        if new_meta:
+            updated_payload[USER_EDIT_META_KEY] = new_meta
+        if len(json.dumps(updated_payload, ensure_ascii=False).encode()) > MAX_MIRROR_PAYLOAD_BYTES:
+            raise unavailable("编辑后的镜像对象超过大小限制")
+        existing.payload = updated_payload
+        after_mirror_payload = dict(updated_payload)
+
+    state.cursor_value = {**(state.cursor_value or {}), "dataUpdatedAt": edited_at}
+    state.updated_at = edited_now
+    if isinstance(getattr(session, "info", None), dict):
+        from app.modules.ontology_algebra.bitemporal import record_mirror_writeback
+        from app.modules.semantics.service import invalidate
+
+        await record_mirror_writeback(
+            session,
+            user,
+            obj,
+            op_cn=op,
+            object_pk=str(pk_scalar),
+            before_payload=before_mirror_payload,
+            after_payload=after_mirror_payload,
+            action_run_code=run_code,
+            edited_now=edited_now,
+        )
+        if session.info.get("scenario_capture") is not None:
+            return
+        await invalidate(session, obj.code, pk_scalar)
+        if state.complete and (state.cursor_value or {}).get("deletionsAligned"):
+            if await session.scalar(text("SELECT to_regclass('public.mirror_history_snapshot') IS NOT NULL")):
+                from app.modules.data.mirror_history import capture
+
+                await capture(session, state, keys={source_key})
 
 
 def _compile_function_edits(raw_result, fallback_obj):
@@ -859,8 +1009,28 @@ def _compile_function_edits(raw_result, fallback_obj):
     return compiled
 
 
+def capture_pending_fields(targets, obj, governed, code, row, values):
+    from app.common.object_identity import property_column
+    from app.modules.ontology_algebra.bitemporal import json_scalar
+
+    for prop in obj.properties:
+        if prop.is_pk or prop.api_name == obj.pk_property:
+            continue
+        column = property_column(prop, governed)
+        if column is None or column.name not in values or column.name not in row:
+            continue
+        before, after = json_scalar(row[column.name]), json_scalar(values[column.name])
+        if before == after:
+            continue
+        entry = targets.setdefault((obj.code, str(code)), {
+            "objectType": obj.code, "objectId": str(code), "fields": {}, "baseFields": {},
+        })
+        entry["baseFields"].setdefault(prop.api_name, before)
+        entry["fields"][prop.api_name] = after
+
+
 @action_invocations
-async def business_edits(session, user, run, definition, *, apply=False):
+async def business_edits(session, user, run, definition, *, apply=False, pending_overlay=None):
     edits = definition["writeback"]["edits"]
     if not edits:
         return
@@ -870,6 +1040,7 @@ async def business_edits(session, user, run, definition, *, apply=False):
     params = structured_params(run.params if run.params is not None else run.params_text)
     touched = set()
     create_seq = 0
+    pending_created: dict[tuple[str, str], dict] = {}
     declared = await external_webhook(session, definition)
     work_items = []
     for raw_edit in edits:
@@ -894,27 +1065,32 @@ async def business_edits(session, user, run, definition, *, apply=False):
             await object_operation(session, user, dst, definition)
             source_code = mapped_target(edit, {"target": spec["from"]}, run, definition, obj, params)
             target_code = mapped_target(edit, {"target": spec["to"]}, run, definition, dst, params)
-            row = await existing_row(session, user, obj, governed, source_code)
-            target = await existing_row(session, user, dst, dg, target_code)
+            row = (None if apply else pending_created.get((obj.code, source_code))) or await existing_row(session, user, obj, governed, source_code)
+            target = (None if apply else pending_created.get((dst.code, target_code))) or await existing_row(session, user, dst, dg, target_code)
 
             if plan["fk_side"] == "via":
                 via = plan["via"]
                 await object_operation(session, user, via["obj"], definition)
                 vg = via["governed"]
-                from_val = row[via["src_ref"].name]
-                to_val = target[via["dst_ref"].name]
+                from_val = row.get(via["src_ref"].name)
+                to_val = target.get(via["dst_ref"].name)
                 touch_key = (via["obj"].code, f"{source_code}:{target_code}", f"{via['from_col'].name}:{via['to_col'].name}")
                 if touch_key in touched:
                     raise unavailable("同一多对多关联对不能在同一动作中重复操作")
                 touched.add(touch_key)
                 if apply:
-                    existing_join = await session.scalar(
-                        select(vg.table.c.id).where(
-                            vg.table.c.ontology_id == user.ontology_id,
-                            via["from_col"] == from_val,
-                            via["to_col"] == to_val,
-                        )
+                    if from_val is None or to_val is None:
+                        raise unavailable("多对多关联两端缺少有效键值")
+                    existing_query = select(vg.table.c.id).where(
+                        vg.table.c.ontology_id == user.ontology_id,
+                        via["from_col"] == from_val,
+                        via["to_col"] == to_val,
                     )
+                    if session.info.get("scenario_capture") is not None:
+                        from app.common.row_filter import apply_row_filter
+
+                        existing_query = await apply_row_filter(existing_query, user, via["obj"].code, vg.columns, vg.links)
+                    existing_join = await session.scalar(existing_query)
                     if op == "关联":
                         if existing_join is None:
                             join_identity = "LNK-" + hashlib.sha256(
@@ -927,6 +1103,9 @@ async def business_edits(session, user, run, definition, *, apply=False):
                             }
                             req = creation_values(via["obj"], vg, None, join_identity, explicit_values=join_vals)
                             full_join = {**req, **join_vals}
+                            if session.info.get("scenario_capture") is not None:
+                                await result_scope(session, user, via["obj"], vg, None, full_join)
+                            scenario_surrogate_id(session, vg.table, full_join)
                             if "created_by" in vg.table.c:
                                 full_join["created_by"] = user.id
                             await session.execute(insert(vg.table).values(**full_join))
@@ -938,6 +1117,8 @@ async def business_edits(session, user, run, definition, *, apply=False):
                                     vg.table.c.ontology_id == user.ontology_id,
                                 )
                             )
+                    if (op == "关联") == (existing_join is None) and (capture_relation := session.info.get("scenario_relation")):
+                        capture_relation(plan["link"], source_code, target_code, op)
                 continue
 
             mut_obj = obj if plan["fk_side"] == "src" else dst
@@ -952,7 +1133,7 @@ async def business_edits(session, user, run, definition, *, apply=False):
             if (mut_obj.code, mut_code, fk_col.name) in touched:
                 raise unavailable("同一关系属性不能重复赋值")
             touched.add((mut_obj.code, mut_code, fk_col.name))
-            new_fk_val = None if op == "解绑" else other_row[ref_col.name]
+            new_fk_val = None if op == "解绑" else other_row.get(ref_col.name)
             values = {fk_col.name: new_fk_val}
             from app.modules.dynamic.lifecycle_runtime import retain_action_change
 
@@ -962,12 +1143,18 @@ async def business_edits(session, user, run, definition, *, apply=False):
                 if (mut_obj.code, mut_code, changed_column) in touched:
                     raise unavailable("生命周期结果与其他编辑重复赋值")
                 touched.add((mut_obj.code, mut_code, changed_column))
-            await result_scope(session, user, mut_obj, mut_gov, mut_row["id"], values)
+            await result_scope(session, user, mut_obj, mut_gov, mut_row.get("id"), values)
             if apply:
                 if op == "解绑":
                     current_fk = mut_row[fk_col.name]
                     if current_fk != other_row[ref_col.name]:
                         continue
+                from app.modules.ontology_algebra.bitemporal import (
+                    ensure_governed_baseline_in_tx,
+                    record_governed_writeback,
+                )
+
+                await ensure_governed_baseline_in_tx(session, mut_obj, mut_gov, before_time=clock.now())
                 update_vals = dict(values)
                 if "updated_at" in mut_gov.table.c:
                     update_vals["updated_at"] = clock.now()
@@ -978,7 +1165,21 @@ async def business_edits(session, user, run, definition, *, apply=False):
                     .where(mut_gov.table.c.id == mut_row["id"], mut_gov.table.c.ontology_id == user.ontology_id)
                     .values(**update_vals)
                 )
-                await existing_row(session, user, mut_obj, mut_gov, mut_code)
+                updated_mut = await existing_row(session, user, mut_obj, mut_gov, mut_code)
+                await record_governed_writeback(
+                    session,
+                    user,
+                    mut_obj,
+                    mut_gov,
+                    op="link" if op == "关联" else "unlink",
+                    object_pk=str(mut_code),
+                    before_row=dict(mut_row),
+                    after_row=dict(updated_mut),
+                    action_type_code=getattr(run, "action_type_code", None),
+                    action_run_code=getattr(run, "code", None),
+                )
+                if new_fk_val != mut_row[fk_col.name] and (capture_relation := session.info.get("scenario_relation")):
+                    capture_relation(plan["link"], source_code, target_code, op)
             continue
 
         obj, governed = await object_binding(session, edit.get("obj"))
@@ -991,7 +1192,7 @@ async def business_edits(session, user, run, definition, *, apply=False):
             if set(spec) - {"target", "lockVersion"}:
                 raise unavailable("删除映射含未支持的字段")
             code = mapped_target(edit, spec, run, definition, obj, params)
-            row = await existing_row(session, user, obj, governed, code)
+            row = (None if apply else pending_created.pop((obj.code, code), None)) or await existing_row(session, user, obj, governed, code)
             if "lockVersion" in spec and not user_mirror and "lock_version" in row:
                 expected = await value_source(session, user, spec["lockVersion"], params)
                 if type(expected) is not int or expected != row["lock_version"]:
@@ -1001,13 +1202,31 @@ async def business_edits(session, user, run, definition, *, apply=False):
             touched.add((obj.code, code, "__delete__"))
             if apply:
                 if user_mirror:
-                    await _apply_mirror_edit(session, user, obj, "删除", code, {})
+                    await _apply_mirror_edit(session, user, obj, "删除", code, {}, run_code=run.code)
                 else:
+                    from app.modules.ontology_algebra.bitemporal import (
+                        ensure_governed_baseline_in_tx,
+                        record_governed_writeback,
+                    )
+
+                    await ensure_governed_baseline_in_tx(session, obj, governed, before_time=clock.now())
                     await session.execute(
                         delete(governed.table).where(
                             governed.table.c.id == row["id"],
                             governed.table.c.ontology_id == user.ontology_id,
                         )
+                    )
+                    await record_governed_writeback(
+                        session,
+                        user,
+                        obj,
+                        governed,
+                        op="delete",
+                        object_pk=str(code),
+                        before_row=dict(row),
+                        after_row=None,
+                        action_type_code=getattr(run, "action_type_code", None),
+                        action_run_code=getattr(run, "code", None),
                     )
             continue
 
@@ -1029,7 +1248,7 @@ async def business_edits(session, user, run, definition, *, apply=False):
                 row = await existing_row(session, user, obj, governed, code)
         else:
             code = mapped_target(edit, spec if modern else {}, run, definition, obj, params)
-            row = await existing_row(session, user, obj, governed, code)
+            row = (None if apply else pending_created.get((obj.code, code))) or await existing_row(session, user, obj, governed, code)
             if "lockVersion" in spec and not user_mirror and "lock_version" in row:
                 expected = await value_source(session, user, spec["lockVersion"], params)
                 if type(expected) is not int or expected != row["lock_version"]:
@@ -1075,11 +1294,22 @@ async def business_edits(session, user, run, definition, *, apply=False):
             identity = (
                 str(explicit_pk_value)
                 if explicit_pk_value is not None
-                else "NEW-" + hashlib.sha256(f"{run.ontology_id}:{run.code}:{obj.code}{seq_suffix}".encode()).hexdigest()[:24]
+                else generated_object_identity(run.ontology_id, run.code, obj.code, create_seq - 1)
             )
+            capture_identity = session.info.get("scenario_identity") if explicit_pk_value is None else None
             if user_mirror:
                 if apply:
-                    await _apply_mirror_edit(session, user, obj, "新建", explicit_pk_value if explicit_pk_value is not None else identity, values)
+                    await _apply_mirror_edit(
+                        session,
+                        user,
+                        obj,
+                        "新建",
+                        explicit_pk_value if explicit_pk_value is not None else identity,
+                        values,
+                        run_code=run.code,
+                    )
+                    if capture_identity:
+                        capture_identity(obj.code, identity, create_seq - 1)
                 continue
             from app.modules.qa.object_source import primary_property
             primary = primary_property(obj)
@@ -1100,19 +1330,47 @@ async def business_edits(session, user, run, definition, *, apply=False):
 
             complete = {**required, **base_vals}
             await retain_action_change(session, user, run, obj, governed, identity, row, complete, apply=apply, create=True)
-            await result_scope(session, user, obj, governed, row["id"] if row is not None else None, complete)
+            await result_scope(session, user, obj, governed, row.get("id") if row is not None else None, complete)
+            if not apply:
+                pending_created[(obj.code, identity)] = dict(complete)
             if apply:
+                from app.modules.ontology_algebra.bitemporal import (
+                    ensure_governed_baseline_in_tx,
+                    record_governed_writeback,
+                )
+
+                await ensure_governed_baseline_in_tx(session, obj, governed, before_time=clock.now())
                 insert_vals = dict(complete)
                 if "created_by" in governed.table.c:
                     insert_vals["created_by"] = user.id
+                scenario_surrogate_id(session, governed.table, insert_vals)
                 await session.execute(insert(governed.table).values(**insert_vals))
-                await existing_row(session, user, obj, governed, identity)
+                created_row = await existing_row(session, user, obj, governed, identity)
+                if getattr(run, "obj_id", None) == CREATE_PLACEHOLDER_ID:
+                    run.obj_id = str(identity)
+                    run.obj_label = str(identity)
+                await record_governed_writeback(
+                    session,
+                    user,
+                    obj,
+                    governed,
+                    op="create",
+                    object_pk=str(identity),
+                    before_row=None,
+                    after_row=dict(created_row),
+                    action_type_code=getattr(run, "action_type_code", None),
+                    action_run_code=getattr(run, "code", None),
+                )
+                if capture_identity:
+                    capture_identity(obj.code, identity, create_seq - 1)
         elif op == "修改":
             from app.modules.dynamic.lifecycle_runtime import retain_action_change
 
             if user_mirror:
                 if apply:
-                    await _apply_mirror_edit(session, user, obj, "修改", code, values)
+                    await _apply_mirror_edit(session, user, obj, "修改", code, values, run_code=run.code)
+                elif pending_overlay is not None:
+                    capture_pending_fields(pending_overlay, obj, governed, code, row, values)
                 continue
             original_columns = set(values)
             await retain_action_change(session, user, run, obj, governed, code, row, values, apply=apply)
@@ -1120,8 +1378,16 @@ async def business_edits(session, user, run, definition, *, apply=False):
                 if (obj.code, code, column) in touched:
                     raise unavailable("生命周期结果与其他编辑重复赋值")
                 touched.add((obj.code, code, column))
-            await result_scope(session, user, obj, governed, row["id"], values)
+            await result_scope(session, user, obj, governed, row.get("id"), values)
+            if not apply and pending_overlay is not None:
+                capture_pending_fields(pending_overlay, obj, governed, code, row, values)
             if apply:
+                from app.modules.ontology_algebra.bitemporal import (
+                    ensure_governed_baseline_in_tx,
+                    record_governed_writeback,
+                )
+
+                await ensure_governed_baseline_in_tx(session, obj, governed, before_time=clock.now())
                 update_vals = dict(values)
                 if "updated_at" in governed.table.c:
                     update_vals["updated_at"] = clock.now()
@@ -1131,6 +1397,18 @@ async def business_edits(session, user, run, definition, *, apply=False):
                     update(governed.table)
                     .where(governed.table.c.id == row["id"], governed.table.c.ontology_id == user.ontology_id)
                     .values(**update_vals)
+                )
+                await record_governed_writeback(
+                    session,
+                    user,
+                    obj,
+                    governed,
+                    op="modify",
+                    object_pk=str(code),
+                    before_row=dict(row),
+                    after_row={**dict(row), **update_vals},
+                    action_type_code=getattr(run, "action_type_code", None),
+                    action_run_code=getattr(run, "code", None),
                 )
         else:
             raise unavailable("不支持此业务操作")
@@ -1142,11 +1420,14 @@ async def target_access(session, user, run, definition):
         if run.obj_kind:
             raise unavailable("无关联对象的动作不能附加目标对象")
         return
-    if run.obj_kind != kind or not run.obj_id:
+    create_only = is_create_only_action(definition)
+    if run.obj_kind != kind or (not run.obj_id and not create_only):
         raise unavailable("动作目标与已发布定义不匹配")
     obj, governed = await object_binding(session, kind)
     await object_operation(session, user, obj, definition)
+    if create_only and (not run.obj_id or run.obj_id == CREATE_PLACEHOLDER_ID):
+        return
     # Preflight only proves the target is visible and uniquely resolvable. Local
     # edits lock the row again in business_edits; external actions never write the
     # governed table, so a FOR UPDATE here only demands an unnecessary grant.
-    await existing_row(session, user, obj, governed, run.obj_id, lock=False)
+    return obj, governed, await existing_row(session, user, obj, governed, run.obj_id, lock=False)

@@ -152,6 +152,13 @@ defineExpose({ focusInvalid });
       <a-form-item label="度量字段" :extra="entry.measure.aggregation === 'count' ? '留空时按贡献粒度计数' : undefined"><a-select :value="fields.some(f => f.value === entry.measure.expression) ? entry.measure.expression : undefined" allow-clear show-search option-filter-prop="label" :disabled="disabled" placeholder="选择真实对象属性" :options="['count', 'count_distinct', 'min', 'max'].includes(entry.measure.aggregation) ? fields : numericFields" @change="(value: string | undefined) => entry.measure.expression = value || ''" /></a-form-item>
             </template>
       <div v-else class="rm-expression-editor"><a-form-item label="表达式"><a-textarea v-model:value="entry.measure.expression" :disabled="disabled" :rows="2" placeholder="选择字段，或填写由字段和算术运算组成的行表达式" /></a-form-item><a-select :value="undefined" show-search option-filter-prop="label" :disabled="disabled" placeholder="插入字段" :options="fields" @change="(value: string) => entry.measure.expression = `${entry.measure.expression || ''}${value}`" /></div>
+      <a-form-item label="度量过滤" tooltip="此条件仅筛选本度量的贡献对象。">
+        <a-textarea v-model:value="entry.measure.filter" :disabled="disabled" :rows="2" :maxlength="4000"
+          placeholder="按需填写使用对象别名和属性的条件表达式" />
+      </a-form-item>
+      <a-select :value="undefined" show-search option-filter-prop="label" aria-label="向度量过滤插入字段"
+        :disabled="disabled" placeholder="向度量过滤插入字段" :options="fields"
+        @change="(value: string) => entry.measure.filter = `${entry.measure.filter || ''}${value}`" />
       <a-button size="small" :disabled="disabled" @click="plan.measures.splice(entry.index, 1)">移除度量</a-button>
     </div>
       </a-tab-pane>

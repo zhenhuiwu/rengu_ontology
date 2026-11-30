@@ -97,7 +97,7 @@ async def my_access(session: SessionDep, user: CurrentUserDep):
     from app.core.config import get_settings
     from app.modules.governance.policy import policy_roles
 
-    if not get_settings().governance_policy_enabled:
+    if not get_settings().effective_governance_enabled:
         return {"purposes": [], "selected": None, "configured": False}
     definition = await load_definition(session)
     roles = await policy_roles(session, user)

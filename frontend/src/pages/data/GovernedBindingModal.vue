@@ -18,15 +18,24 @@ interface Field { column: string; aggregate: Operation | null; conflict: 'reject
 interface Source { table: string; objectType?: string; mainKey: string; joinKey: string; cardinality: 'one' | 'many'; fields: Record<string, Field> }
 interface Legacy { table: string; mainKey: string; joinKey: string; fields: Record<string, string> }
 interface Composition { version: 2; sources: Source[] }
-interface Binding { table: string; columns: Column[]; properties: Property[]; mirrorSources: { objectType: string; table: string; name?: string }[]; readColumns: string[]; writeColumns: string[]; bound: boolean; supplementaryAvailable: boolean; bindingVersion: string | null; compositionVersion?: number; supplementary: Composition | Legacy | null }
+interface SourceOption { objectType: string; table: string; name?: string }
+interface GovernedSourceOption extends SourceOption { kind: 'local' | 'managed' | 'mirror' }
+interface Binding { table: string; columns: Column[]; properties: Property[]; mirrorSources: SourceOption[]; supplementarySources?: GovernedSourceOption[]; readColumns: string[]; writeColumns: string[]; bound: boolean; supplementaryAvailable: boolean; bindingVersion: string | null; compositionVersion?: number; supplementary: Composition | Legacy | null }
 interface Candidates { table: string; columns: { name: string; type: string }[]; sourceColumns: { name: string; type: string }[]; objectType?: string }
-interface SourceEditor { source: Source; candidates?: Candidates; inspecting: boolean; kind: 'table' | 'mirror' }
+interface SourceEditor { source: Source; candidates?: Candidates; inspecting: boolean; kind: 'table' | 'object' }
 const data = ref<Binding>(), reads = ref<string[]>([]), writes = ref<string[]>([]), busy = ref(false), error = ref('');
 const sources = ref<SourceEditor[]>([]);
 const legacy = ref<Legacy>(), initial = ref('');
 const conflict = ref(false);
 const operations = [{ value: 'sum', label: '求和' }, { value: 'avg', label: '平均值' }, { value: 'min', label: '最小值' }, { value: 'max', label: '最大值' }, { value: 'count', label: '非空计数' }, { value: 'countDistinct', label: '去重计数' }];
 const conflicts = [{ value: 'reject', label: '拒绝同名冲突' }, { value: 'preferMain', label: '优先主表' }, { value: 'preferSource', label: '优先补充来源' }, { value: 'coalesce', label: '主表为空时补充' }];
+const sourceKind = { local: '本地绑定', managed: '平台托管', mirror: '同步镜像' };
+const objectSources = computed<GovernedSourceOption[]>(() => (data.value?.supplementarySources
+  ?? data.value?.mirrorSources.map(source => ({ ...source, kind: 'mirror' as const })) ?? [])
+  .filter(source => source.objectType !== props.objectId));
+const objectSourceOptions = computed(() => objectSources.value.map(source => ({
+  value: source.objectType, label: `${source.name ?? source.objectType} · ${sourceKind[source.kind]}`,
+})));
 const key = () => JSON.stringify(currentApiContext());
 const bindingPath = () => props.external ? `/external-read-bindings/${encodeURIComponent(props.objectId)}/composition` : `/governed-bindings/${encodeURIComponent(props.objectId)}`;
 const specs = () => sources.value.map(editor => editor.source);
@@ -49,15 +58,26 @@ async function load() {
       legacy.value = structuredClone(saved);
       values = [{ table: saved.table, mainKey: saved.mainKey, joinKey: saved.joinKey, cardinality: 'one', fields: Object.fromEntries(Object.entries(saved.fields).map(([api, column]) => [api, { column, aggregate: null, conflict: 'preferSource' }])) }];
     }
-    sources.value = values.map(source => ({ source, inspecting: false, kind: source.objectType ? 'mirror' : 'table' }));
+    sources.value = values.map(source => ({ source, inspecting: false, kind: source.objectType ? 'object' : 'table' }));
     initial.value = JSON.stringify(specs());
     for (const editor of sources.value) await inspectSource(editor);
   } catch (e) { if (current(n, ctx, id)) error.value = e instanceof Error ? e.message : '加载失败'; }
   finally { if (n === seq) busy.value = false; }
 }
-function addSource() { sources.value.push({ source: { table: '', mainKey: '', joinKey: '', cardinality: 'one', fields: {} }, inspecting: false, kind: 'table' }); }
+function addSource() {
+  sources.value.push({ source: { table: '', mainKey: '', joinKey: '', cardinality: 'one', fields: {} },
+    inspecting: false, kind: objectSources.value.length ? 'object' : 'table' });
+}
 function changeKind(editor: SourceEditor) { editor.source.table = ''; delete editor.source.objectType; editor.source.joinKey = ''; editor.source.fields = {}; editor.candidates = undefined; }
-function selectMirror(editor: SourceEditor, code: string) { const mirror = data.value?.mirrorSources.find(s => s.objectType === code); if (!mirror) return; editor.source.objectType = code; editor.source.table = mirror.table; editor.source.joinKey = ''; editor.source.fields = {}; void inspectSource(editor); }
+function selectObjectSource(editor: SourceEditor, value: unknown) {
+  const source = objectSources.value.find(item => item.objectType === value);
+  if (!source) return;
+  editor.source.objectType = source.objectType;
+  editor.source.table = source.table;
+  editor.source.joinKey = '';
+  editor.source.fields = {};
+  void inspectSource(editor);
+}
 async function inspectSource(editor: SourceEditor) {
   const table = editor.source.table.trim(), objectType = editor.source.objectType, ctx = key(), n = seq;
   editor.candidates = undefined; error.value = '';
@@ -98,9 +118,6 @@ async function reload() {
   if (data.value && !(await confirmDiscard())) return;
   if (current(n, ctx, id)) await load();
 }
-function onSelectMirror(editor: SourceEditor, value: unknown) {
-  selectMirror(editor, String(value ?? ''));
-}
 function onAddField(editor: SourceEditor, value: unknown) {
   addField(editor, String(value ?? ''));
 }
@@ -118,7 +135,7 @@ async function remove() {
     v-model:open="open"
     :inline="inline"
     title="受控读取与对象组合"
-    :z-index="external ? 1050 : 1000"
+    :z-index="external ? 1050 : 1020"
     width="min(840px, 94vw)"
     :body-style="{ maxHeight: 'calc(100vh - 190px)', overflowY: 'auto' }"
     :closable="!busy"
@@ -133,7 +150,7 @@ async function remove() {
     <a-alert v-if="error" :type="conflict ? 'warning' : 'error'" :message="error" show-icon class="ui-mb-16"><template #action><a-button size="small" :disabled="busy" @click="reload">重新加载</a-button></template></a-alert>
     <a-spin :spinning="busy"><template v-if="data">
       <a-form layout="vertical" :disabled="readonly || busy">
-        <p class="t-12 c-3">主来源 {{ data.table }} · 主键保持不变，补充来源继承主对象的行权限。</p>
+        <p class="t-12 c-3">主身份来源 {{ data.table }}</p>
         <p v-if="external" class="t-12 c-3">主来源已授权读取 {{ reads.length }} 个字段，补充属性仅用于读取。</p>
         <a-form-item v-else label="主表允许读取的属性"><a-checkbox-group v-model:value="reads" :options="data.columns.map(c => ({ label: `${c.name}（${c.column}）`, value: c.column }))" /></a-form-item>
         <a-form-item v-if="!external" label="允许动作修改的属性"><a-checkbox-group v-model:value="writes" :options="data.columns.filter(c => c.writable && reads.includes(c.column)).map(c => ({ label: `${c.name}（${c.column}）`, value: c.column }))" /></a-form-item>
@@ -142,9 +159,9 @@ async function remove() {
           <a-card v-for="(editor, index) in sources" :key="index" size="small" :title="`来源 ${index + 1}`">
             <template #extra><a-button type="text" danger :disabled="readonly || busy" @click="sources.splice(index, 1)">移除</a-button></template>
             <div class="composition-source-grid">
-              <a-form-item label="来源类型"><a-select v-model:value="editor.kind" :options="[{value:'table',label:'本地归一表'},{value:'mirror',label:'受控同步镜像'}]" @change="changeKind(editor)" /></a-form-item>
+              <a-form-item label="来源类型"><a-select v-model:value="editor.kind" :options="[{value:'object',label:'已发布对象'},{value:'table',label:'本地归一表'}]" @change="changeKind(editor)" /></a-form-item>
               <a-form-item label="补充来源">
-                <a-select v-if="editor.kind === 'mirror'" :value="editor.source.objectType" show-search placeholder="选择已同步的对象" :options="data.mirrorSources.map(s => ({value:s.objectType,label:`${s.name ?? s.objectType} · ${s.objectType}`}))" @change="onSelectMirror(editor, $event)" />
+                <a-select v-if="editor.kind === 'object'" :value="editor.source.objectType" show-search option-filter-prop="label" placeholder="选择有受控读取绑定的对象" :options="objectSourceOptions" @change="selectObjectSource(editor, $event)" />
                 <a-input-group v-else compact><a-input v-model:value="editor.source.table" placeholder="public 业务表名" class="composition-table-input" @change="editor.candidates = undefined" /><a-button :loading="editor.inspecting" @click="inspectSource(editor)">检查表</a-button></a-input-group>
               </a-form-item>
               <a-form-item label="基数"><a-select v-model:value="editor.source.cardinality" :options="[{value:'one',label:'一对一 · 唯一键'},{value:'many',label:'一对多 · 先聚合'}]" @change="changeCardinality(editor)" /></a-form-item>
@@ -154,14 +171,14 @@ async function remove() {
             <div v-if="Object.keys(editor.source.fields).length" class="composition-fields">
               <div class="composition-field composition-field-head"><span>对象属性</span><span>来源字段</span><span>聚合方式</span><span>主表字段冲突</span><span /></div>
               <div v-for="(field, target) in editor.source.fields" :key="target" class="composition-field">
-                <span>{{ data.properties.find(p => p.api === target)?.name ?? target }}<small class="c-3">{{ target }}</small></span>
+                <span>{{ data.properties.find(p => p.api === target)?.name ?? target }}</span>
                 <a-select v-model:value="field.column" :aria-label="`${target} 来源字段`" :options="(editor.candidates?.sourceColumns ?? []).map(c => ({value:c.name,label:`${c.name} · ${c.type}`}))" />
                 <a-select v-if="editor.source.cardinality === 'many'" v-model:value="field.aggregate" :aria-label="`${target} 聚合方式`" :options="operations" /><span v-else class="c-3">直接读取</span>
                 <a-select v-model:value="field.conflict" :aria-label="`${target} 冲突策略`" :options="conflicts" />
                 <a-button type="text" danger :aria-label="`移除 ${target}`" @click="delete editor.source.fields[target]">移除</a-button>
               </div>
             </div>
-            <a-select :value="undefined" placeholder="添加目标属性映射" class="composition-add-prop" :disabled="readonly || busy || !editor.candidates" :options="availableProperties(editor).map(p => ({value:p.api,label:`${p.name}（${p.api}）· ${p.type}`}))" @change="onAddField(editor, $event)" />
+            <a-select :value="undefined" placeholder="添加目标属性映射" class="composition-add-prop" :disabled="readonly || busy || !editor.candidates" :options="availableProperties(editor).map(p => ({value:p.api,label:`${p.name} · ${p.type}`}))" @change="onAddField(editor, $event)" />
             <p v-if="editor.source.cardinality === 'many'" class="t-12 c-3 composition-note">按关联键分别聚合后关联；计数针对非空来源值，去重计数先去重。未匹配的补充结果为空。</p>
           </a-card>
         </div>

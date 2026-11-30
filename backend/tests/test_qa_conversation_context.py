@@ -29,6 +29,59 @@ def references(conversation, release):
     return memory.history(conversation, release, 8, 4, runtime="permission-and-binding-v1")
 
 
+def test_text_answer_carries_complete_read_contract_into_followup():
+    release, conversation = fixture()
+    query = {"tool": "query_objects", "arguments": {"objectType": "asset", "filters": {
+        "code": [f"only-{i:03}" for i in range(350)]
+    }}}
+    add(conversation, "查询所选对象", {"card": "text", "text": "已核对", "discoveryReads": [query]})
+    history = references(conversation, release)
+    assert history[-1]["reply"] == {"kind": "chat", "text": "已核对"}
+    assert history[-1]["discoveryReads"] == [query]
+    assert len(json.dumps(history, ensure_ascii=False)) <= 12000
+    assert memory.history(conversation, release, 8, 4, runtime="changed") == []
+
+
+def test_refresh_and_negated_reset_preserve_prior_query():
+    assert not query_context.explicit_reset("不要重新查询，请复述刚才的范围")
+    assert not query_context.explicit_reset("重新查询同一批对象")
+    assert not query_context.explicit_reset("解释‘换个问题’是什么意思")
+    assert query_context.explicit_reset("换个问题，检查另一个对象")
+
+
+def test_native_followup_resolves_an_oversized_older_contract_without_prompt_rows():
+    from app.modules.qa.discovery_answer import prior_query_index, resolve_read_arguments
+
+    release, conversation = fixture()
+    old_args = {"objectType": "asset", "objectIds": [f"asset-{i:05d}" for i in range(800)], "page": 1}
+    first = add(conversation, "核对指定资产", {"card": "text", "text": "已核对", "discoveryReads": [
+        {"tool": "query_objects", "arguments": old_args}]})
+    add(conversation, "核对其他指标", {"card": "text", "text": "已完成", "discoveryReads": [
+        {"tool": "query_metric", "arguments": {"id": "m"}}]})
+    sources = memory.query_sources(conversation, release, 8, 4, runtime="permission-and-binding-v1")
+    index = prior_query_index(sources)
+    assert index[1]["turnId"] == first.code
+    assert "asset-00000" not in json.dumps(index)
+    args = resolve_read_arguments("query_objects", json.dumps({
+        "queryContext": {"mode": "continue", "turnId": first.code, "readIndex": 1, "replace": ["page"]},
+        "page": 2,
+    }), None, sources)
+    assert args == {**old_args, "page": 2} and old_args["page"] == 1
+    assert memory.query_sources(conversation, release, 8, 4, runtime="changed") == []
+    conversation.turns[-1].sem_plan["contextReset"] = True
+    assert first.code not in [item["turnId"] for item in memory.query_sources(
+        conversation, release, 8, 4, runtime="permission-and-binding-v1")]
+
+
+def test_explicit_same_scope_reuses_complete_contract_when_model_omits_context():
+    from app.modules.qa.discovery_answer import resolve_read_arguments
+    args = {"objectType": "asset", "filters": {"region": ["north"]}, "asOf": "2026-01-02", "page": 1}
+    sources = [{"turnId": "T1", "discoveryReads": [{"tool": "query_objects", "arguments": args}]}]
+    patch = {"objectType": "asset", "page": 2}
+    assert resolve_read_arguments("query_objects", patch, None, sources, keep_scope=True) == {**args, "page": 2}
+    assert resolve_read_arguments("query_objects", patch, None, sources) == patch
+
+
 def test_saved_chat_survives_multiple_turns_without_rows_or_actions():
     release, conversation = fixture()
     add(conversation, "请叫我阿谷", {"card": "text", "text": "好的，阿谷"})

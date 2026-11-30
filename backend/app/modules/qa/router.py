@@ -49,6 +49,7 @@ from app.modules.qa import service as svc
 from app.modules.qa import retained
 from app.modules.qa.eval import job as eval_job
 from app.modules.qa.llm import LLMClient, get_llm
+from app.modules.qa.ontology_subgraph import invalidate_ontology_graph
 from app.modules.qa.models import (
     CertStatus,
     EvalLast,
@@ -324,9 +325,37 @@ def _stream_url(code: str) -> str:
     return f"/api/qa/v1/turns/{code}/stream"
 
 
-async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskIn, on_status=None) -> QaTurn:
+_UNSET = object()
+
+
+async def _ask_once(
+    session,
+    conn,
+    llm,
+    user,
+    ctx,
+    pk: int,
+    sid: str,
+    body: AskIn,
+    on_status=None,
+    *,
+    reference_time=None,
+    continuation_context=None,
+    continuation_meta=None,
+    initial_readiness=None,
+    scope_override=_UNSET,
+    caliber_override=_UNSET,
+    settled_session=None,
+    exploration_mode: Literal["plan", "auto"] = "plan",
+    linked_task_request=None,
+    single_action=False,
+    independent_turn=False,
+    clarified_request=None,
+    filled_inputs=None,
+    rule_status=None,
+) -> QaTurn:
     """W6 / W7 共用：跑链路 → 落 qa_turn + qa_query_log + qa_turn_event（W7 续传 / 回放用）。"""
-    s = await svc.read_session(session, sid, settled=True)
+    s = settled_session if settled_session is not None else await svc.read_session(session, sid, settled=True)
     if s is None or s.owner_id != pk:
         raise NotFound("会话不存在", details={"id": sid})
     head_turn = s.turns[-1].code if s.turns else None
@@ -339,17 +368,19 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
     from app.modules.versioning.repo import ReleaseRepo
 
     release = await ReleaseRepo(session).latest()
-    context = query_context.session_context(user.ontology_id, pk, s.scope, s.caliber)
+    effective_scope = s.scope if scope_override is _UNSET else scope_override
+    effective_caliber = s.caliber if caliber_override is _UNSET else caliber_override
+    context = query_context.session_context(user.ontology_id, pk, effective_scope, effective_caliber)
     await ensure_governed_tables(session)
     runtime = await query_context.runtime_fingerprint(session, user)
     memory_context = conversation_memory.prepare(s, release, user.ontology_id, pk, runtime=runtime)
     legacy_pending = query_context.pending_clarification(s, release, user.ontology_id, pk, runtime=runtime)
-    effective_question = question
+    effective_question = clarified_request or question
     previous_query = query_context.previous_query(s, release, user.ontology_id, pk, runtime=runtime)
     session.info["qa_previous_metric"] = query_context.previous_metric(
         s, release, user.ontology_id, pk, runtime=runtime)
     session.info.pop("qa_federated_catalog", None)
-    previous_plan, pending = (None, None) if query_context.explicit_reset(question) else await federated_context.restore(session, user, s, release, pk)
+    previous_plan, pending = (None, None) if independent_turn or query_context.explicit_reset(question) else await federated_context.restore(session, user, s, release, pk)
     if pending is None and legacy_pending and legacy_pending.get("sourceKind") != "federated":
         pending = legacy_pending
     session.info.pop("qa_query_execution", None)
@@ -364,6 +395,9 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
         except AppError:
             previous_query = None
     previous_action = action_context.previous_action(s, release, user.ontology_id, pk, runtime=runtime)
+    if independent_turn:
+        previous_query = previous_action = pending = None
+        session.info["qa_previous_metric"] = session.info["qa_previous_interface_query"] = None
     session.info.pop("qa_action_context", None)
     for key in ("qa_memory_update", "qa_memory_trace", "qa_memory_recall"):
         session.info.pop(key, None)
@@ -371,7 +405,7 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
     guess = (await session.scalar(select(func.max(QaTurn.seq)).where(QaTurn.session_id == s.id)) or 0) + 1
     caller = {"aiSessionId": s.code, "aiRoundId": f"{s.code}-T{guess:03d}", "agent": "qa"}
     try:
-        lines = svc.caliber_lines(s.caliber, await svc.variant_index(session, ctx.ver)) if s.caliber else []
+        lines = svc.caliber_lines(effective_caliber, await svc.variant_index(session, ctx.ver)) if effective_caliber else []
         from app.common.source_read import capture as capture_sources, snapshot as read_source_snapshot
 
         with capture_sources(session):
@@ -381,17 +415,28 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
                 llm,
                 user,
                 effective_question,
+                first_unscoped_turn=(head_turn is None or independent_turn) and not body.refs and not effective_scope and not effective_caliber,
                 caliber_lines=lines,
-                session_scope=s.scope,
+                session_scope=effective_scope,
                 on_status=on_status,
                 caller=caller,
                 previous_query=previous_query,
                 previous_action=previous_action,
-                conversation_history=conversation_context.history(s, release, user.ontology_id, pk, runtime=runtime,
+                conversation_history=[] if independent_turn else conversation_context.history(s, release, user.ontology_id, pk, runtime=runtime,
                     budget_chars=6000 if memory_context and (memory_context.get("notes") or memory_context.get("compaction")) else 12000),
+                query_sources=[] if independent_turn else conversation_context.query_sources(s, release, user.ontology_id, pk, runtime=runtime),
                 memory_context=memory_context,
                 view_context=ctx,
                 pending_clarification=pending,
+                **({"filled_inputs": filled_inputs} if filled_inputs else {}),
+                **({"rule_status": rule_status} if rule_status else {}),
+                reference_time=reference_time,
+                continuation_context=continuation_context,
+                initial_readiness=initial_readiness,
+                correction_context=svc.forward_correction_context(body),
+                exploration_mode=exploration_mode,
+                linked_task_request=linked_task_request,
+                **({"single_action": True} if single_action else {}),
             )
             source_read = read_source_snapshot(session)
         if source_read is not None:
@@ -422,7 +467,11 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
     )
     if s is None:
         raise NotFound("会话不存在", details={"id": sid})
-    if query_context.session_context(user.ontology_id, pk, s.scope, s.caliber) != context:
+    if (
+        scope_override is _UNSET
+        and caliber_override is _UNSET
+        and query_context.session_context(user.ontology_id, pk, s.scope, s.caliber) != context
+    ):
         raise AppError("会话范围或口径已变化，请重新提问", code="VERSION_CONFLICT", status_code=409)
     newest = await session.scalar(select(QaTurn.code).where(QaTurn.session_id == s.id)
         .order_by(QaTurn.seq.desc()).limit(1))
@@ -477,6 +526,8 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
         if isinstance(value, dict):
             sem_plan[plan_key] = value
     reset_context = snapshot.pop("contextReset", None)
+    if independent_turn and head_turn:
+        reset_context = True
     if type(reset_context) is bool:
         sem_plan["contextReset"] = reset_context
     if action_trace:
@@ -489,7 +540,10 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
             "action": {**original_answer["action"], "supersededBy": f"{s.code}-T{seq:03d}", "canStage": False}}}
         answer["action"]["revisesTurnId"] = action_source.code
     if answer.get("card") in ("table", "metric", "text", "definition"):
-        answer.setdefault("basis", {}).update(scope=s.scope, sessionCaliber=s.caliber)
+        answer.setdefault("basis", {}).update(scope=effective_scope, sessionCaliber=effective_caliber)
+    if isinstance(continuation_meta, dict) and isinstance(answer, dict):
+        answer["continuation"] = continuation_meta
+        sem_plan["continuation"] = continuation_meta
     if (answer.get("card") == "clarify" and (answer.get("clarify") or {}).get("context") not in ("action", "none")
             and len(effective_question) <= 1000):
         source = (context_trace or {}).get("source") or {}
@@ -522,6 +576,8 @@ async def _ask_once(session, conn, llm, user, ctx, pk: int, sid: str, body: AskI
         elapsed_ms=elapsed,
     )
     session.add(turn)
+    if (not s.title or s.title == "新对话") and question:
+        s.title = svc.derive_session_title(question)
     s.last_at = now
     await session.flush()
     session.add(
@@ -673,6 +729,50 @@ async def turn_stream(
             yield c
 
     return StreamingResponse(gen(), media_type=stream.MEDIA_TYPE, headers=stream.HEADERS)
+
+
+@router.get(
+    "/turns/{tid}/trace",
+    dependencies=_WB,
+    summary="获取单轮结构化推理轨迹（AgentTrace v1）",
+)
+async def turn_trace(
+    tid: str,
+    session: SessionDep,
+    user: CurrentUserDep,
+    ctx: ViewContextDep,
+):
+    from app.modules.qa.models import QaTurnEvent
+
+    pk, _, viewer = await svc.effective_viewer(session, user, ctx)
+    turn = await _own_turn(session, pk, tid)
+    await retained.authorize_history(session, viewer, turn)
+    projected = await retained.project_turn(session, viewer, turn)
+    ans = projected.get("answer") if isinstance(projected.get("answer"), dict) else {}
+    has_direct_trace = (
+        isinstance(ans.get("agentTrace"), dict)
+        and bool(ans["agentTrace"].get("steps") or ans["agentTrace"].get("summary"))
+    )
+    has_exec_steps = (
+        isinstance(ans.get("queryExecution"), dict)
+        and bool(ans["queryExecution"].get("steps"))
+    ) or (
+        isinstance((turn.sem_plan or {}).get("queryExecution"), dict)
+        and bool(turn.sem_plan["queryExecution"].get("steps"))
+    )
+    events = None
+    if not has_direct_trace and not has_exec_steps:
+        events = list(
+            await session.scalars(
+                select(QaTurnEvent).where(QaTurnEvent.turn_id == turn.id).order_by(QaTurnEvent.seq)
+            )
+        )
+    trace_payload = svc.turn_trace(turn, projected, events)
+    return {
+        "turnId": turn.code,
+        "agentTrace": trace_payload,
+        **trace_payload,
+    }
 
 
 class ActionNotStageable(AppError):
@@ -1114,6 +1214,17 @@ async def recalc_turn(
     return svc.turn_out(t)["answer"]
 
 
+def _parse_synonym_feedback(reason_text: str, question: str) -> tuple[str, str | None]:
+    """Extract synonym word (and optional target name) from user feedback text for QaFeedback.fix_text / fix_target."""
+    cleaned = (reason_text or "").strip()
+    if not cleaned:
+        return question[:64], None
+    parts = [p.strip() for p in re.split(r"\s*(?:->|=>|→|=|＝|指|对应)\s*", cleaned, maxsplit=1) if p.strip()]
+    if len(parts) == 2:
+        return parts[0][:64], parts[1][:64]
+    return cleaned[:64], None
+
+
 @router.put("/turns/{tid}/vote", dependencies=_WB, response_model=VoteOut, summary="W12 赞踩")
 async def vote_turn(tid: str, body: VoteIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
     pk, u = await svc.effective_user(session, user, ctx)
@@ -1131,12 +1242,36 @@ async def vote_turn(tid: str, body: VoteIn, session: SessionDep, user: CurrentUs
             )
         ).all():
             await session.delete(f)
+    reason_text = (body.reason or "").strip()[:300]
+    fix_map = {"synonym": FixKind.synonym, "cert": FixKind.cert}
+    chosen_fix = fix_map.get(body.fix_kind or "", FixKind.cert)
+    question = t.question or ""
+    syn_word, syn_target = (
+        _parse_synonym_feedback(reason_text, question)
+        if chosen_fix == FixKind.synonym
+        else (question[:64], None)
+    )
+    if new == "down" and old == "down" and (reason_text or body.fix_kind):
+        existing_fb = await session.scalar(
+            select(QaFeedback).where(QaFeedback.turn_id == t.id, QaFeedback.status == FbStatus.open).order_by(QaFeedback.id.desc())
+        )
+        if existing_fb is not None:
+            if reason_text:
+                existing_fb.reason = reason_text
+            if body.fix_kind:
+                existing_fb.fix_kind = chosen_fix
+            if existing_fb.fix_kind == FixKind.synonym:
+                fb_word, fb_target = _parse_synonym_feedback(existing_fb.reason, question)
+                existing_fb.fix_text = fb_word
+                existing_fb.fix_target = fb_target
+            else:
+                existing_fb.fix_text = question[:64]
+                existing_fb.fix_target = None
     if new == "down" and old != "down":
         await get_adapter(session).xact_lock(session, "qa.feedback.code")
         codes = (await session.scalars(select(QaFeedback.code))).all()
         nums = [int(c[3:]) for c in codes if c.startswith("FB-") and c[3:].isdigit()]
         a = _answer(t)
-        question = t.question or ""
         session.add(
             QaFeedback(
                 code=f"FB-{(max(nums) if nums else 0) + 1}",  # [推断] 接着种子 FB-248 往后编
@@ -1149,9 +1284,10 @@ async def vote_turn(tid: str, body: VoteIn, session: SessionDep, user: CurrentUs
                 answer=a.get("text")
                 or a.get("metric")
                 or f"{a.get('period', '')} {a.get('region', '')}".strip(),
-                reason="",  # 前端踩没有填原因的入口
-                fix_kind=FixKind.cert,  # [推断] 默认建议转认证问答，调优页可改
-                fix_text=question[:64],
+                reason=reason_text,
+                fix_kind=chosen_fix,
+                fix_text=syn_word,
+                fix_target=syn_target,
                 status=FbStatus.open,
             )
         )
@@ -1351,7 +1487,7 @@ async def list_templates(
 
     items = []
     for template in rows:
-        can_create, reason = await template_capability(session, template)
+        can_create, reason = await template_capability(session, template, include_workshop=True)
         if user.ontology_role not in ("owner", "editor"):
             can_create, reason = False, "当前本体工作空间为只读权限"
         items.append({**svc.template_out(template), "can_create": can_create, "unavailable_reason": reason,
@@ -1367,7 +1503,7 @@ async def get_template(tid: str, session: SessionDep, user: CurrentUserDep):
         raise NotFound(repo.not_found_message, details={"id": tid})
     from app.modules.qa.page_execution import template_capability
 
-    can_create, reason = await template_capability(session, t)
+    can_create, reason = await template_capability(session, t, include_workshop=True)
     if user.ontology_role not in ("owner", "editor"):
         can_create, reason = False, "当前本体工作空间为只读权限"
     return {**svc.template_out(t), "can_create": can_create, "unavailable_reason": reason,
@@ -1561,6 +1697,7 @@ async def certify_cert(cid: str, session: SessionDep, user: CurrentUserDep, ctx:
         raise StateInvalid(details={"id": cid, "status": c.status.value})
     _certify(c, u.name, metrics)
     await session.flush()
+    invalidate_ontology_graph(require_ontology_id(session))
     await audit(session, user, action="qa.cert.certify", target=c.code)
     return svc.cert_out(c, metrics)
 
@@ -1571,6 +1708,7 @@ async def toggle_cert(cid: str, body: CertToggleIn, session: SessionDep, user: C
     # 照前端 CertTab.toggle：停用 → 已停用；启用一律 → 已认证（第 12 节待定）
     c.status = CertStatus.certified if body.enabled else CertStatus.disabled
     await session.flush()
+    invalidate_ontology_graph(require_ontology_id(session))
     await audit(session, user, action="qa.cert.toggle", target=c.code, detail={"enabled": body.enabled})
     return svc.cert_out(c, (await catalog.directory(session))[0])
 
@@ -1601,6 +1739,7 @@ async def put_variants(cid: str, body: CertVariantsIn, session: SessionDep, user
         if v not in have:
             c.variants.append(QaCertVariant(question=v))
     await session.flush()
+    invalidate_ontology_graph(require_ontology_id(session))
     await session.refresh(c, ["variants"])
     await audit(session, user, action="qa.cert.variants", target=c.code)
     return svc.cert_out(c, (await catalog.directory(session))[0])
@@ -1732,6 +1871,7 @@ async def certify_freq(fid: str, session: SessionDep, user: CurrentUserDep, ctx:
     )
     _certify(c, u.name, metrics)  # 同 T6：有未发布 CR → 待重新认证
     await session.flush()
+    invalidate_ontology_graph(require_ontology_id(session))
     await audit(session, user, action="qa.freq.certify", target=c.code, detail={"freq": fid})
     return svc.cert_out(c, metrics)
 
@@ -1786,6 +1926,9 @@ async def start_run(
         await session.scalar(select(func.count()).select_from(eval_job.questions_query(group).subquery()))
         or 0
     )
+    from app.modules.versioning.service import PUBLISH_LOCK
+
+    await get_adapter(session).xact_lock(session, PUBLISH_LOCK)
     code = await next_run_code(session)
     active = await session.scalar(
         select(QaEvalRun.code)
@@ -1931,6 +2074,7 @@ async def feedback_to_synonym(
     for x in targets:
         x.status, x.resolved_by, x.cr_code, x.handler = st, syn.cr_code, syn.cr_code, u.name
     await session.flush()
+    invalidate_ontology_graph(require_ontology_id(session))
     affected = sorted(x.code for x in targets)
     await audit(
         session,
@@ -1984,6 +2128,7 @@ async def feedback_to_cert(fid: str, session: SessionDep, user: CurrentUserDep, 
             c.variants.append(added)
     f.status, f.cert_id, f.resolved_by, f.handler = FbStatus.to_cert, c.id, c.code, u.name
     await session.flush()
+    invalidate_ontology_graph(require_ontology_id(session))
     f.cert_variant_id = added.id if added is not None else None  # 记下来，T17 重开时撤销
     await audit(
         session, user, action="qa.feedback.to_cert", target=f.code, detail={"cert": c.code, "mode": mode}
@@ -2031,6 +2176,7 @@ async def feedback_reopen(fid: str, session: SessionDep, user: CurrentUserDep):
             await session.delete(v)
     f.status, f.handler, f.resolved_by, f.cr_code, f.cert_id = FbStatus.open, None, None, None, None
     await session.flush()
+    invalidate_ontology_graph(require_ontology_id(session))
     await audit(session, user, action="qa.feedback.reopen", target=f.code)
     return await _fb_out(session, f, user)
 

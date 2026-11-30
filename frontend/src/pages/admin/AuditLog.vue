@@ -12,7 +12,6 @@ import { useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
 import { useDebouncedRef } from '@/composables/useDebouncedRef';
 import { adminApiOn, downloadAuditExport, exportAuditLogs, fetchAuditActions, mockAuditActions, queryAuditLogs, queryAuditLogsMock, type AuditQuery, type AuditRow } from '@/api/admin';
 import { currentApiContext, isApiError } from '@/api/http';
-import { fitColumns } from '@/tableColumns';
 import { useReadonly } from '@/composables/useReadonly';
 
 const { readonly, reason } = useReadonly();
@@ -102,15 +101,15 @@ async function onExport() {
     exporting.value = false;
   }
 }
-const columns = fitColumns([
-  { title: '时间', dataIndex: 'time', key: 'time', width: 176 },
-  { title: '操作人', dataIndex: 'actor', key: 'actor', width: 144, ellipsis: true },
-  { title: '动作', dataIndex: 'action', key: 'action', width: 220, ellipsis: true },
-  { title: '对象', dataIndex: 'target', key: 'target', width: 360, ellipsis: true },
-  { title: '来源 IP', dataIndex: 'ip', key: 'ip', width: 144 },
-  { title: '结果', key: 'result', width: 88 },
-  { title: '', key: 'detail', width: 72, fixed: 'right' as const },
-]);
+const columns = [
+  { title: '时间', dataIndex: 'time', key: 'time', width: 168 },
+  { title: '操作人', dataIndex: 'actor', key: 'actor', width: 136, ellipsis: true },
+  { title: '动作', dataIndex: 'action', key: 'action', width: 200, ellipsis: true },
+  { title: '对象', dataIndex: 'target', key: 'target', ellipsis: true },
+  { title: '来源 IP', dataIndex: 'ip', key: 'ip', width: 136 },
+  { title: '结果', key: 'result', width: 84 },
+  { title: '', key: 'detail', width: 76, fixed: 'right' as const },
+];
 </script>
 
 <template>
@@ -133,16 +132,16 @@ const columns = fitColumns([
     </div>
     <a-alert v-if="loadError" type="error" show-icon :message="loadError" />
     <div ref="tableEl" class="al-table paged-scroll">
-      <a-table size="small" row-key="id" table-layout="fixed" :columns="columns" :loading="loading" :data-source="res.items" :pagination="false">
+      <a-table size="small" row-key="id" table-layout="fixed" :scroll="{ x: 960 }" :columns="columns" :loading="loading" :data-source="res.items" :pagination="false">
         <template #bodyCell="{ column, record }">
           <span v-if="column.key === 'result'" :class="record.result === '成功' ? 'c-2' : 'c-error'">{{ record.result }}</span>
           <span v-else-if="column.key === 'time' || column.key === 'ip'" class="num">{{ record[column.dataIndex as 'time'] }}</span>
-          <a-button v-else-if="column.key === 'detail'" type="link" size="small" :aria-label="`查看${record.actor}的${record.action}记录`" @click="selectedRecord = record">查看</a-button>
+          <a-button v-else-if="column.key === 'detail'" type="link" size="small" class="al-detail-btn" :aria-label="`查看${record.actor}的${record.action}记录`" @click="selectedRecord = record">查看</a-button>
         </template>
       </a-table>
     </div>
     <AppPagination class="al-pager" variant="cursor" :has-prev="!loading && cq.hasPrev.value" :has-next="!loading && !!res.nextCursor" @prev="cq.prev()" @next="cq.next(res.nextCursor)">
-      <template #extra><span class="t-12 c-3">{{ range[0].format('MM-DD HH:mm') }} 至 {{ range[1].format('MM-DD HH:mm') }} · 按时间倒序 · 每页 {{ pageSize }} 条</span></template>
+      <template #extra><span class="t-12 c-3">{{ range[0].format('MM-DD HH:mm') }} 至 {{ range[1].format('MM-DD HH:mm') }}</span></template>
     </AppPagination>
   </div>
   <a-drawer :open="!!selectedRecord" title="操作记录" :width="'min(560px, 100vw)'" @close="selectedRecord = null">
@@ -167,6 +166,7 @@ const columns = fitColumns([
 .al-filter { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .al-filter > span { color: var(--text-3); font-size: var(--font-caption); }
 .al-table { flex: 1; min-height: 0; }
+.al-detail-btn { padding-inline: 4px; white-space: nowrap; }
 .al-pager { min-height: 44px; padding: var(--space-2) var(--space-5); border-top: var(--border); flex-wrap: wrap; }
 .al-w120 { width: 120px; }
 .al-w96 { width: 96px; }

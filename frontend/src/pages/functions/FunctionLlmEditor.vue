@@ -2,12 +2,13 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { apiClient, currentApiContext } from '@/api/http';
 import type { FunctionSchema, LlmContextBinding, LlmFunctionSpec } from '@/api/functions';
+import { listModels, type ExtendedLlmFunctionSpec } from '@/api/modelsHub';
 
 const { disabled = false } = defineProps<{
   disabled?: boolean;
 }>();
 
-const spec = defineModel<LlmFunctionSpec>('spec', { required: true });
+const spec = defineModel<ExtendedLlmFunctionSpec>('spec', { required: true });
 const prompt = defineModel<string>('prompt', { required: true });
 
 interface FieldRow {
@@ -19,16 +20,16 @@ interface FieldRow {
 }
 
 const SCALAR_TYPES = [
-  { value: 'string', label: '文本 (string)' },
-  { value: 'integer', label: '整数 (integer)' },
-  { value: 'number', label: '数值 (number)' },
-  { value: 'boolean', label: '布尔 (boolean)' },
-  { value: 'array', label: '文本列表 (array)' },
+  { value: 'string', label: '文本' },
+  { value: 'integer', label: '整数' },
+  { value: 'number', label: '数值' },
+  { value: 'boolean', label: '布尔' },
+  { value: 'array', label: '文本列表' },
 ];
 
 const INPUT_TYPES = [
   ...SCALAR_TYPES,
-  { value: 'object', label: '空约束对象 (object)' },
+  { value: 'object', label: '对象' },
 ];
 
 const inputRows = ref<FieldRow[]>([]);
@@ -40,6 +41,15 @@ const scalarOutputDesc = shallowRef('');
 const rawOutputJson = shallowRef('');
 const rawOutputError = shallowRef('');
 const objectTypeOptions = shallowRef<{ value: string; label: string }[]>([]);
+const llmModelOptions = shallowRef<{ value: string; label: string }[]>([]);
+
+function setModelKey(val: unknown) {
+  const cleaned = typeof val === 'string' ? val.trim() : '';
+  const next: ExtendedLlmFunctionSpec = { ...spec.value };
+  if (cleaned) next.modelKey = cleaned;
+  else delete next.modelKey;
+  spec.value = next;
+}
 
 let lastSchemaSignature = '';
 
@@ -259,39 +269,71 @@ function updateBinding(idx: number, patch: Partial<LlmContextBinding>) {
 }
 
 onMounted(async () => {
-  try {
-    const ctx = currentApiContext();
-    if (!ctx.ontologyId) return;
-    const res = await apiClient('static').get<{ items?: { id: string; name: string }[] }>('/object-types', {
-      query: { page: 1, size: 100 },
-    });
-    if (Array.isArray(res?.items)) {
-      objectTypeOptions.value = res.items.map(item => ({
-        value: item.id,
-        label: `${item.name}（${item.id}）`,
-      }));
-    }
-  } catch {
-    // Keep manual object code input available even when object catalog isn't loaded.
+  const ctx = currentApiContext();
+  const tasks: Promise<void>[] = [
+    listModels({ kind: 'llm' })
+      .then((res) => {
+        llmModelOptions.value = (res?.items ?? [])
+          .filter((item) => item.status === 'active')
+          .map((item) => ({
+            value: item.modelKey,
+            label: `${item.name}（${item.modelKey}）`,
+          }));
+      })
+      .catch(() => {
+        // Model Hub endpoints may be empty or unavailable.
+      }),
+  ];
+  if (ctx.ontologyId) {
+    tasks.push(
+      apiClient('static')
+        .get<{ items?: { id: string; name: string }[] }>('/object-types', {
+          query: { page: 1, size: 100 },
+        })
+        .then((res) => {
+          if (Array.isArray(res?.items)) {
+            objectTypeOptions.value = res.items.map((item) => ({
+              value: item.id,
+              label: `${item.name}（${item.id}）`,
+            }));
+          }
+        })
+        .catch(() => {
+          // Keep manual object code input available even when object catalog isn't loaded.
+        }),
+    );
   }
+  await Promise.allSettled(tasks);
 });
 </script>
 
 <template>
   <div class="llm-editor">
     <div class="llm-grid">
-      <a-form-item label="模型配置通道">
+      <a-form-item label="模型中心端点">
+        <a-select
+          :value="spec.modelKey || undefined"
+          :disabled="disabled"
+          allow-clear
+          show-search
+          option-filter-prop="label"
+          :options="llmModelOptions"
+          placeholder="留空按模型通道路由"
+          @change="setModelKey"
+        />
+      </a-form-item>
+      <a-form-item label="模型通道">
         <a-select
           :value="spec.modelUsage"
           :disabled="disabled"
           :options="[
-            { value: 'qa', label: '智能问答与推理模型（qa）' },
-            { value: 'ontology', label: '本体建模模型（ontology）' },
+            { value: 'qa', label: '智能问答模型' },
+            { value: 'ontology', label: '本体建模模型' },
           ]"
           @change="(v: 'qa' | 'ontology') => (spec = { ...spec, modelUsage: v })"
         />
       </a-form-item>
-      <a-form-item label="采样温度（0 为确定性抽取）">
+      <a-form-item label="采样温度">
         <a-input-number
           :value="spec.temperature"
           :disabled="disabled"
@@ -303,27 +345,27 @@ onMounted(async () => {
       </a-form-item>
     </div>
 
-    <a-form-item label="系统角色与业务约束（可选）">
+    <a-form-item label="系统提示词">
       <a-textarea
         :value="spec.systemPrompt"
         :disabled="disabled"
         :auto-size="{ minRows: 2, maxRows: 5 }"
         :maxlength="8192"
-        placeholder="例如：你是设备运维诊断专家，严格依据设备台账与历史工单给出故障等级分类。"
+        placeholder="补充角色或业务约束"
         @update:value="(v: string) => (spec = { ...spec, systemPrompt: v })"
       />
     </a-form-item>
 
     <div class="llm-block">
       <div class="llm-block-head">
-        <span class="fw-600">输入参数合同（Input Schema）</span>
+        <span class="fw-600">输入参数</span>
         <a-button size="small" :disabled="disabled || inputRows.length >= 32" @click="addInputRow">添加入参</a-button>
       </div>
-      <div v-if="!inputRows.length" class="llm-empty t-12 c-3">暂无输入参数（无参调用）</div>
+      <div v-if="!inputRows.length" class="llm-empty t-12 c-3">暂无输入参数</div>
       <div v-for="(row, index) in inputRows" :key="index" class="llm-schema-row">
-        <a-input v-model:value="row.name" :disabled="disabled" placeholder="参数标识 (英文)" />
+        <a-input v-model:value="row.name" :disabled="disabled" placeholder="参数标识" />
         <a-select v-model:value="row.type" :disabled="disabled" :options="INPUT_TYPES" />
-        <a-input v-model:value="row.enumText" :disabled="disabled || row.type === 'object' || row.type === 'array'" placeholder="可选枚举（逗号分隔）" />
+        <a-input v-model:value="row.enumText" :disabled="disabled || row.type === 'object' || row.type === 'array'" placeholder="枚举值（逗号分隔）" />
         <a-input v-model:value="row.description" :disabled="disabled" placeholder="参数说明" />
         <label class="llm-req"><a-checkbox v-model:checked="row.required" :disabled="disabled" /><span>必填</span></label>
         <a-button type="link" danger size="small" :disabled="disabled" @click="inputRows.splice(index, 1)">移除</a-button>
@@ -332,24 +374,24 @@ onMounted(async () => {
 
     <div class="llm-block">
       <div class="llm-block-head">
-        <span class="fw-600">关联本体对象上下文挂载（可选，自动拉取真实对象注入 Prompt）</span>
-        <a-button size="small" :disabled="disabled || (spec.contextBindings?.length ?? 0) >= 8" @click="addContextBinding">挂载本体上下文</a-button>
+        <span class="fw-600">关联对象上下文</span>
+        <a-button size="small" :disabled="disabled || (spec.contextBindings?.length ?? 0) >= 8" @click="addContextBinding">添加上下文</a-button>
       </div>
-      <div v-if="!spec.contextBindings?.length" class="llm-empty t-12 c-3">未挂载本体对象查询，仅使用输入参数推理</div>
+      <div v-if="!spec.contextBindings?.length" class="llm-empty t-12 c-3">未配置对象上下文</div>
       <div v-for="(binding, idx) in spec.contextBindings" :key="idx" class="llm-ctx-row">
         <a-input
           :value="binding.key"
           :disabled="disabled"
-          placeholder="变量名 (如 asset)"
+          placeholder="变量名"
           @update:value="(v: string) => updateBinding(idx, { key: v })"
         />
         <a-select
           :value="binding.kind"
           :disabled="disabled"
           :options="[
-            { value: 'object', label: '按主键读单对象' },
-            { value: 'links', label: '按主键读关联对象' },
-            { value: 'query', label: '按关键词/条件检索' },
+            { value: 'object', label: '单对象' },
+            { value: 'links', label: '关联对象' },
+            { value: 'query', label: '条件检索' },
           ]"
           @change="(v: 'object' | 'links' | 'query') => updateBinding(idx, { kind: v })"
         />
@@ -357,7 +399,7 @@ onMounted(async () => {
           :value="binding.objectType"
           :disabled="disabled"
           :options="objectTypeOptions"
-          placeholder="对象类型编码"
+          placeholder="对象类型"
           @change="(v: string) => updateBinding(idx, { objectType: String(v ?? '') })"
         />
         <a-select
@@ -365,7 +407,7 @@ onMounted(async () => {
           :value="binding.idParam || undefined"
           :disabled="disabled"
           :options="idParamOptions"
-          placeholder="主键来源入参"
+          placeholder="主键入参"
           @change="(v: string) => updateBinding(idx, { idParam: v })"
         />
         <a-select
@@ -374,14 +416,14 @@ onMounted(async () => {
           :disabled="disabled"
           allow-clear
           :options="idParamOptions"
-          placeholder="关键词入参(可选)"
+          placeholder="关键词入参"
           @change="(v: string | undefined) => updateBinding(idx, { kwParam: v })"
         />
         <a-input
           v-if="binding.kind === 'links'"
           :value="binding.linkType"
           :disabled="disabled"
-          placeholder="关系编码(留空查全部)"
+          placeholder="关系编码"
           @update:value="(v: string) => updateBinding(idx, { linkType: v })"
         />
         <a-input-number
@@ -400,7 +442,6 @@ onMounted(async () => {
 
     <a-form-item label="Prompt 模板" required>
       <div v-if="variableTokens.length" class="llm-vars">
-        <span class="t-12 c-3">点击插入变量：</span>
         <button
           v-for="token in variableTokens"
           :key="token"
@@ -417,31 +458,31 @@ onMounted(async () => {
         :disabled="disabled"
         :auto-size="{ minRows: 5, maxRows: 12 }"
         :maxlength="32768"
-        placeholder="编写任务指令，可使用 {{参数名}} 或 {{context.变量名}} 引用输入及本体对象上下文；系统会自动追加严格 JSON Schema 输出约束。"
+        placeholder="输入提示词，可用 {{参数名}} 或 {{context.变量名}} 引用变量"
       />
     </a-form-item>
 
     <div class="llm-block">
       <div class="llm-block-head">
-        <span class="fw-600">结构化输出合同（Output Schema）</span>
+        <span class="fw-600">输出结构</span>
         <a-segmented
           v-model:value="outputMode"
           size="small"
           :disabled="disabled"
           :options="[
-            { value: 'object', label: '结构化对象字段' },
-            { value: 'scalar', label: '单一标量值' },
-            { value: 'raw', label: '高级 JSON Schema' },
+            { value: 'object', label: '对象字段' },
+            { value: 'scalar', label: '单值' },
+            { value: 'raw', label: 'JSON Schema' },
           ]"
         />
       </div>
 
       <template v-if="outputMode === 'object'">
         <div v-for="(row, index) in outputRows" :key="index" class="llm-schema-row">
-          <a-input v-model:value="row.name" :disabled="disabled" placeholder="输出字段名 (英文)" />
+          <a-input v-model:value="row.name" :disabled="disabled" placeholder="字段名" />
           <a-select v-model:value="row.type" :disabled="disabled" :options="SCALAR_TYPES" />
-          <a-input v-model:value="row.enumText" :disabled="disabled || row.type === 'array'" placeholder="可选枚举（逗号分隔）" />
-          <a-input v-model:value="row.description" :disabled="disabled" placeholder="字段语义说明" />
+          <a-input v-model:value="row.enumText" :disabled="disabled || row.type === 'array'" placeholder="枚举值（逗号分隔）" />
+          <a-input v-model:value="row.description" :disabled="disabled" placeholder="字段说明" />
           <label class="llm-req"><a-checkbox v-model:checked="row.required" :disabled="disabled" /><span>必填</span></label>
           <a-button type="link" danger size="small" :disabled="disabled" @click="outputRows.splice(index, 1)">移除</a-button>
         </div>
@@ -472,8 +513,8 @@ onMounted(async () => {
 }
 .llm-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 20px;
 }
 .llm-block {
   display: flex;
@@ -537,8 +578,8 @@ onMounted(async () => {
   cursor: pointer;
 }
 .llm-pill:hover:not(:disabled) {
-  border-color: var(--brand, #1f5fd1);
-  color: var(--brand, #1f5fd1);
+  border-color: var(--brand);
+  color: var(--brand-text);
 }
 .llm-raw {
   display: flex;

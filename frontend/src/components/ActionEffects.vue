@@ -47,11 +47,10 @@ async function retry(item: ActionEffect) {
 </script>
 
 <template>
-  <section v-if="effectsEnabled()" class="effects">
+  <section v-if="effectsEnabled() && (loading || error || operationError || items.length > 0)" class="effects">
     <div class="effects-head"><span class="fw-600">副作用投递</span><a-button size="small" :loading="loading" :disabled="busy" @click="load">刷新</a-button></div>
     <a-alert v-if="error" type="error" show-icon :message="error" />
     <a-alert v-if="operationError" type="error" show-icon :message="operationError" />
-    <a-empty v-if="!loading && !error && !items.length" description="暂无副作用投递" />
     <a-collapse v-if="items.length" ghost>
       <a-collapse-panel v-for="item in items" :key="item.id" :header="`${labels[item.state] || item.state} · 已尝试 ${item.attempts} 次`">
         <div class="effects-head"><span>{{ item.lastError || '—' }}</span><a-button size="small" :disabled="readonly || busy || !item.canRetry" :title="item.retryReason || ''" @click="retry(item)">重新排队</a-button></div>

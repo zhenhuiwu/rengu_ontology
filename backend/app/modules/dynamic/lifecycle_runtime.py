@@ -119,6 +119,7 @@ async def append_change(
 async def retain_action_change(
     session, user, run, obj, governed, code, row, values, *, apply=True, create=False
 ):
+    apply = apply and session.info.get("scenario_capture") is None
     await _retain_action_change(session, user, run, obj, governed, code, row, values, apply=apply, create=create)
     if apply:
         from app.modules.semantics.service import invalidate

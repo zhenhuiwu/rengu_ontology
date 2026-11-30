@@ -12,6 +12,7 @@ export interface Datasource {
   compatMode?: string; databaseMode?: string; erpSystem?: string; appId?: string;
   ssl: boolean; status: DsStatus; lastTest: DsTest | null; owner: string; objectTypes: string[];
   sync: DsSync; runs: DsRun[]; tableCount: number; createdAt: string;
+  isExternal?: boolean;
   /** 详情顶部的说明（如：只是数据源、不是外部系统） */
   note?: string;
   /** 这些对象类型的同名表只作参考（对账用），不映射；对象以 refSource 为准 */

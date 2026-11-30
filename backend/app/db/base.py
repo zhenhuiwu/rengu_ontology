@@ -53,13 +53,21 @@ class Base(DeclarativeBase):
             and not cls.__module__.startswith(("app.modules.admin.", "app.modules.ontology."))
         ) or cls.__module__ == "app.common.outbox"
         if scoped and "__tablename__" in cls.__dict__:
-            cls.ontology_id = mapped_column(
-                BigInteger,
-                ForeignKey("ontology_workspace.id"),
-                nullable=False,
-                index=True,
-                server_default=text("NULLIF(current_setting('rengu.ontology_id', true), '')::bigint"),
-            )
+            if getattr(cls, "__allow_null_ontology_id__", False):
+                cls.ontology_id = mapped_column(
+                    BigInteger,
+                    ForeignKey("ontology_workspace.id", ondelete="CASCADE"),
+                    nullable=True,
+                    index=True,
+                )
+            else:
+                cls.ontology_id = mapped_column(
+                    BigInteger,
+                    ForeignKey("ontology_workspace.id"),
+                    nullable=False,
+                    index=True,
+                    server_default=text("NULLIF(current_setting('rengu.ontology_id', true), '')::bigint"),
+                )
         super().__init_subclass__(**kwargs)
         if scoped and "__table__" in cls.__dict__:
             table = cls.__table__

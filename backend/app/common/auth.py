@@ -73,16 +73,14 @@ ONTOLOGY_VIEWER_PAGES = ONTOLOGY_EDITOR_PAGES
 
 
 def workspace_role_permissions(role: str | None, base: dict[str, str] | None = None) -> dict[str, str]:
-    rank = {"none": 0, "view": 1, "manage": 2}
+    """Workspace-membership page permission expansion (owner-only single source of truth).
+
+    Only workspace owners automatically receive ontology-scoped pages (`ONTOLOGY_OWNER_PAGES`);
+    editor/viewer members rely strictly on their explicit role grants.
+    """
     out = dict(base or {})
     if role == "owner":
         return {**out, **dict.fromkeys(ONTOLOGY_OWNER_PAGES, "manage")}
-    if role == "editor":
-        return {**out, **dict.fromkeys(ONTOLOGY_EDITOR_PAGES, "manage")}
-    if role == "viewer":
-        for page in ONTOLOGY_VIEWER_PAGES:
-            if rank.get(out.get(page, "none"), 0) < 1:
-                out[page] = "view"
     return out
 
 
@@ -94,6 +92,7 @@ def is_ontology_owner(user) -> bool:
 
 
 def ontology_permissions(user) -> dict[str, str]:
+    """Single source of truth for effective page permissions inside an ontology workspace."""
     if getattr(user, "api_scopes", None) is not None or getattr(user, "is_service_account", False):
         return dict(user.func)
     permissions = user.platform_func if getattr(user, "platform_func", None) is not None else user.func
@@ -112,6 +111,22 @@ def owns_current_workspace(session, user) -> bool:
     from app.common.ontology import require_ontology_id
     if user.ontology_id != require_ontology_id(session):
         raise Forbidden("身份与本体工作空间不一致", code="ONTOLOGY_SCOPE_CONFLICT")
+    return True
+
+
+def can_author_ontology(user) -> bool:
+    """True for real workspace owner/editor sessions or user-bound API keys carrying `ontology:build`."""
+    if getattr(user, "is_service_account", False):
+        return False
+    if getattr(user, "ontology_role", None) not in ("owner", "editor"):
+        return False
+    if (
+        getattr(user, "api_scopes", None) is not None
+        or getattr(user, "api_key_prefix", None)
+        or getattr(user, "ontology_ids", None) is not None
+    ):
+        scopes = getattr(user, "api_scopes", None) or ()
+        return "ontology:build" in scopes
     return True
 
 
@@ -172,7 +187,8 @@ def definition_only_request(request: Request) -> bool:
             "/shared-properties", "/shared-properties/{id}", "/object-interfaces", "/object-interfaces/{id}",
             "/object-interfaces/{interface_id}/rules",
             "/link-types", "/link-types/{id}", "/link-types/{id}/history",
-            "/link-types/catalog", "/link-types/paths", "/ontology/graph",
+            "/link-types/catalog", "/link-types/paths", "/ontology/graph", "/ontology/full-graph",
+            "/object-sets/ir-summary",
             "/metrics", "/metrics/groups", "/metrics/{id}", "/metrics/{id}/versions",
             "/functions", "/functions/{code}", "/functions/{code}/versions", "/function-targets",
             "/action-types", "/action-types/{type_id}", "/action-types/{type_id}/params",
@@ -266,12 +282,11 @@ async def bind_workspace(session: AsyncSession, request: Request, user: CurrentU
         if ontology_id not in user.ontology_ids:
             raise Forbidden("API 密钥没有此本体工作空间的权限")
         await set_ontology_scope(session, ontology_id)
+        scoped_user = replace(user, ontology_id=ontology_id, ontology_role=role)
         user = replace(
-            user,
-            ontology_id=ontology_id,
-            ontology_role=role,
-            func=key_permissions(request, user, role),
-            row_filters=await key_row_filters(session, request, user),
+            scoped_user,
+            func=key_permissions(request, scoped_user, role),
+            row_filters=await key_row_filters(session, request, scoped_user),
         )
     else:
         membership = (
@@ -361,20 +376,37 @@ async def get_current_user(
                 "/knowledge:resolve",
                 "/dimensions:match",
                 "/action-types/{type_id}:dry-run",
+                "/action-types/{type_id}:prefetch",
                 "/object-types/{code}/search",
+                "/object-types/{code}/derived-properties:refresh",
                 "/objects/{kind}/search",
                 "/interfaces/{id}/search",
                 "/metrics/{id}/query",
+                "/metrics/{id}/drilldown",
                 "/metrics/{id}/executions/{execution_id}/replay",
                 "/collections/{code}/query",
+                "/datasources/{ds_id}:iotdb-query",
+                "/datasources/{ds_id}:iotdb-introspect",
+                "/links/{link_id}:resolve-pointer",
+                "/timeseries/introspect",
+                "/timeseries/query",
+                "/dynamic-pointers/validate",
+                "/dynamic-pointers/resolve",
                 "/scoped-ask",
             }
             own_read_markers = {
                 api_prefix("ontology") + path
                 for path in ("/notifications/{notification_id}:read", "/notifications:read-all")
             }
+            qa_context_reads = {
+                api_prefix("qa") + path
+                for path in ("/pages/{pid}/objects:query", "/pages/{pid}/relations/{rid}:query", "/pages/{pid}/cards:query",
+                             "/scenarios:compare", "/instance-graph:expand", "/instance-graph:path", "/instance-graph:alerts",
+                             "/instance-graph/actions/{action_id}:simulate",
+                             "/metric-systems:evaluate", "/metric-systems:recommend")
+            }
             if request.method != "POST" or (
-                route.rsplit("/v1", 1)[-1] not in pure_reads and route not in own_read_markers
+                route.rsplit("/v1", 1)[-1] not in pure_reads and route not in own_read_markers and route not in qa_context_reads
             ):
                 raise Forbidden("当前本体工作空间为只读权限")
     request.state.current_user = user

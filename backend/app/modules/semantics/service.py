@@ -139,6 +139,12 @@ async def validate_resources(session, user, expression, object_type):
             }
             for field, comparison in node.match.items():
                 validate_properties({"kind": "field", "field": field, **comparison}, properties)
+            if node.agg_field:
+                agg_prop = properties.get(node.agg_field)
+                if agg_prop is None:
+                    raise AppError("关系聚合字段不存在或当前不可读取", code="CONDITION_PROPERTY", status_code=403)
+                if agg_prop["type"] not in ("int", "integer", "float", "decimal", "number", "double"):
+                    raise AppError("关系数值聚合字段须为数值类型", code="CONDITION_TYPE", status_code=422)
 
 
 async def pin_resources(session, user, definition):
@@ -368,6 +374,8 @@ async def read_resource_fact(session, user, node, object_type, object_id, freshn
     if metadata.get("rowAccess") != "all":
         raise ValueError("关系目标范围受行权限限制，无法证明完整数量或不存在关联")
     pages, matched, read_count, sources, expected_total, seen = 0, 0, 0, [], None, set()
+    agg_values = []
+    req_fields = list(dict.fromkeys([*node.match, *([node.agg_field] if node.agg_field else [])]))
     while pages < 10:
         pages += 1
         if reserve_read:
@@ -381,7 +389,7 @@ async def read_resource_fact(session, user, node, object_type, object_id, freshn
                 "mode": "navigate",
                 "objectType": object_type,
                 "objectIds": [object_id],
-                "fields": list(node.match),
+                "fields": req_fields,
                 "relatedPage": pages,
             },
         )
@@ -422,19 +430,46 @@ async def read_resource_fact(session, user, node, object_type, object_id, freshn
             if any(truth not in ("true", "false") for truth in matches):
                 raise ValueError("关系目标筛选缺少可验证的属性事实")
             read_count += 1
-            matched += all(truth == "true" for truth in matches)
+            is_match = all(truth == "true" for truth in matches)
+            matched += is_match
+            if is_match and node.agg_field:
+                raw_v = row.get(node.agg_field)
+                if raw_v is not None:
+                    agg_values.append(number(raw_v))
         sources.extend(observation.get("sources", []))
         following = observation.get("relatedNextPage", observation.get("nextPage"))
         if following is None:
             if read_count != total:
                 raise ValueError("关系分页未覆盖声明的全部范围")
+            if node.measure == "exists":
+                final_val, final_dtype = matched > 0, "boolean"
+            elif node.measure == "forall":
+                final_val, final_dtype = (matched == total), "boolean"
+            elif node.measure == "count":
+                final_val, final_dtype = matched, "integer"
+            elif node.measure == "sum":
+                final_val, final_dtype = (str(sum(agg_values)) if agg_values else "0"), "decimal"
+            elif node.measure in ("min", "max", "avg"):
+                if not agg_values:
+                    raise ValueError("关系聚合目标集合为空，无法计算极值或均值")
+                if node.measure == "min":
+                    computed = min(agg_values)
+                elif node.measure == "max":
+                    computed = max(agg_values)
+                else:
+                    computed = sum(agg_values) / len(agg_values)
+                final_val, final_dtype = str(computed), "decimal"
+            else:
+                final_val, final_dtype = matched, "integer"
+            dep_fields = {*node.match, *([node.agg_field] if node.agg_field else [])}
             return {
                 "status": "observed",
-                "value": matched > 0 if node.measure == "exists" else matched,
-                "dataType": "boolean" if node.measure == "exists" else "integer",
+                "value": final_val,
+                "dataType": final_dtype,
                 "label": relation["name"],
                 "relation": node.relation,
                 "measure": node.measure,
+                **({"aggField": node.agg_field} if node.agg_field else {}),
                 "rangeTotal": total,
                 "matched": matched,
                 "pages": pages,
@@ -444,7 +479,7 @@ async def read_resource_fact(session, user, node, object_type, object_id, freshn
                 "complete": True,
                 "maintenanceDependencies": [
                     {"kind": "objects", "code": object_type, "objectId": str(object_id), "fields": [left] if left else ["*"], "selector": {}},
-                    {"kind": "objects", "code": target, "objectId": "*", "fields": sorted({right, *node.match}) if right else ["*"],
+                    {"kind": "objects", "code": target, "objectId": "*", "fields": sorted({right, *dep_fields}) if right else ["*"],
                      "selector": {right: join_value} if right and join_value is not None else {}},
                 ],
             }, {object_type, target}
@@ -459,7 +494,11 @@ async def evaluate(session, user, code, revision, object_id, *, retain=True, res
 
     definition = await snapshot(session, user, code, revision)
     object_type = definition["objectType"]
-    if shared_dependencies:
+    # Scenario reads use a single repeatable snapshot and discard their observations. A caller
+    # can already hold the persistent observation lock in the transaction that requested the preview.
+    if session.info.get("scenario_snapshot_at") is not None and session.info.get("scenario_capture") is not None:
+        retain = False
+    elif shared_dependencies:
         await get_adapter(session).shared_xact_lock(session, "condition.observation.dependencies")
     else:
         await get_adapter(session).xact_lock(session, "condition.observation.dependencies")
@@ -531,6 +570,8 @@ async def evaluate(session, user, code, revision, object_id, *, retain=True, res
                 if error.status_code in (401, 403) or error.code in (
                     "QA_TASK_BUDGET_EXHAUSTED",
                     "QA_TASK_LEASE_LOST",
+                    "QA_GOAL_RATE_LIMITED",
+                    "QA_GOAL_WINDOW_TOO_LARGE",
                 ):
                     raise
                 facts[key] = {
@@ -588,6 +629,8 @@ async def evaluate(session, user, code, revision, object_id, *, retain=True, res
 
 async def invalidate(session, object_type, object_id, fields=None, *, before=None, after=None):
     """Call in the same transaction as the observed business change; prior evidence is retained."""
+    if session.info.get("scenario_snapshot_at") is not None and session.info.get("scenario_capture") is not None:
+        return
     if fields is not None and not fields:
         return
     if not await ready(session):

@@ -4,7 +4,7 @@ import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, exists, false, func, or_, select
 
 from app.common.auth import check_func
 from app.common.ontology import require_ontology_id
@@ -31,6 +31,16 @@ def human_control(user):
     require_workspace_writer(user)
     if user.api_key_prefix or user.is_service_account:
         raise AppError("流程配置与人工处置需使用登录会话；机器事件可按已配置规则触发流程",
+                       code="AUTOMATION_HUMAN_CONTROL", status_code=403)
+
+
+def author_control(user):
+    from app.common.auth import can_author_ontology
+
+    check_func(user, "rules", "manage")
+    require_workspace_writer(user)
+    if not can_author_ontology(user):
+        raise AppError("流程配置需使用登录会话或具备 ontology:build 权限的用户密钥",
                        code="AUTOMATION_HUMAN_CONTROL", status_code=403)
 
 
@@ -64,8 +74,12 @@ async def validate_targets(session, user, plan, *, ancestors=()):
     from app.modules.governance.policy import enforce
     from app.modules.static.lineage import identity
 
-    actions, functions = set(), set()
+    actions, functions, reviewers, connectors = set(), set(), set(), set()
     for step in plan.steps:
+        if step.approval:
+            reviewers.add(step.approval.assignee_id)
+            if step.approval.escalate_to:
+                reviewers.add(step.approval.escalate_to)
         if step.collection is not None:
             from app.modules.delivery.collections import target
             await target(session, user, step.collection.model_dump(), None)
@@ -85,6 +99,18 @@ async def validate_targets(session, user, plan, *, ancestors=()):
             actions.add((call.target, call.version))
         if step.kind == "function":
             functions.add((step.target, step.version))
+        if step.kind in ("fetch", "emit"):
+            if not step.target or "." not in step.target:
+                raise invalid("外部连接器步骤（fetch/emit）须指定「系统编码.操作编码」目标", "AUTOMATION_CONNECTOR_TARGET")
+            sys_code, op_code = (part.strip() for part in step.target.split(".", 1))
+            if not sys_code or not op_code:
+                raise invalid("外部连接器步骤目标编码无效", "AUTOMATION_CONNECTOR_TARGET")
+            connectors.add((step.kind, sys_code, op_code))
+    if reviewers:
+        from app.modules.automation.approvals import approvers
+
+        if {member["id"] for member in await approvers(session, reviewers)} != reviewers:
+            raise invalid("审批人与超时接收人须为当前本体的有效成员", "AUTOMATION_APPROVER_UNAVAILABLE")
     for code, version in actions:
         check_func(user, "action-center", "manage")
         await enforce(session, user, [identity("action", code)], "execute", unmasked=True)
@@ -98,10 +124,42 @@ async def validate_targets(session, user, plan, *, ancestors=()):
             Function.code == code, Function.status == "published", FnVersion.ver == version))
         if row is None:
             raise invalid(f"函数 {code} 的所选版本不可用", "AUTOMATION_FUNCTION_VERSION")
+    if connectors:
+        from app.modules.integration.models import ExtSystem, ExtSystemStatus
+        from app.modules.integration.protocol_transports import ExtOperation
+
+        oid = require_ontology_id(session)
+        for kind, sys_code, op_code in sorted(connectors):
+            check_func(user, "external-systems", "manage" if kind == "emit" else "view")
+            sys_row = await session.scalar(
+                select(ExtSystem).where(ExtSystem.ontology_id == oid, ExtSystem.code == sys_code)
+            )
+            if sys_row is None or sys_row.status == ExtSystemStatus.disabled:
+                raise invalid(f"外部系统 {sys_code} 不存在或已停用", "AUTOMATION_CONNECTOR_NOT_FOUND")
+            op = await session.scalar(
+                select(ExtOperation).where(
+                    ExtOperation.ontology_id == oid,
+                    ExtOperation.sys_id == sys_row.id,
+                    ExtOperation.code == op_code,
+                    ExtOperation.status == "active",
+                )
+            )
+            if op is None:
+                raise invalid(f"连接器操作 {sys_code}.{op_code} 不存在或已停用", "AUTOMATION_CONNECTOR_OP_NOT_FOUND")
+            if kind == "fetch" and op.purpose not in ("fetch", "probe"):
+                raise invalid(
+                    f"fetch 步骤只能绑定用途为 fetch 或 probe 的只读操作（当前 {sys_code}.{op_code} 为 {op.purpose}）",
+                    "AUTOMATION_CONNECTOR_PURPOSE_INVALID",
+                )
+            if kind == "emit" and op.purpose != "emit":
+                raise invalid(
+                    f"emit 步骤只能绑定用途为 emit 的投递操作（当前 {sys_code}.{op_code} 为 {op.purpose}）",
+                    "AUTOMATION_CONNECTOR_PURPOSE_INVALID",
+                )
 
 
 async def save(session, user, code, name, enabled, plan, lock_version=None):
-    human_control(user)
+    author_control(user)
     await validate_targets(session, user, plan, ancestors=(code,))
     from app.db.dialects import get_adapter
     await get_adapter(session).xact_lock(session, f"automation.definition.{code}")
@@ -200,13 +258,36 @@ async def start(session, user, code, version, inputs, key, *, origin=None):
     return run
 
 
+def assigned_approval_predicate(user, *, active=False):
+    from app.modules.automation.approvals import has_session
+
+    if not has_session(user):
+        return false()
+    query = select(AutomationStepRun.id).where(
+        AutomationStepRun.run_id == AutomationRun.id, AutomationStepRun.phase == "forward",
+        AutomationStepRun.kind == "approval", AutomationStepRun.inputs["approval"]["assigneeId"].as_string() == user.id,
+    )
+    if active:
+        query = query.where(AutomationStepRun.step_key == AutomationRun.cursor, AutomationStepRun.state == "waiting_approval")
+        return and_(AutomationRun.state == "waiting_approval", exists(query))
+    return exists(query)
+
+
+def visible_run_predicate(user):
+    if user.func.get("rules") not in ("view", "manage"):
+        return false()
+    if user.is_ontology_admin:
+        return True
+    return or_(AutomationRun.actor == actor_of(user), assigned_approval_predicate(user))
+
+
 async def get_run(session, user, code, *, lock=False):
     check_func(user, "rules", "view")
-    query = select(AutomationRun).where(AutomationRun.code == code)
+    query = select(AutomationRun).where(AutomationRun.code == code, visible_run_predicate(user))
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
     row = await session.scalar(query)
-    if row is None or row.actor != actor_of(user) and not user.is_ontology_admin:
+    if row is None:
         raise NotFound("流程运行不存在或无权查看")
     return row
 
@@ -257,6 +338,7 @@ def run_summary(run, *, values_available=False):
 
 
 async def detail(session, user, code):
+    from app.modules.automation import approvals
     from app.modules.dynamic.catalog import get_list_catalog
     from app.modules.dynamic.ports import Ports, UnconfiguredAdapters
     from app.modules.dynamic.service import ActionService
@@ -264,22 +346,37 @@ async def detail(session, user, code):
     run = await get_run(session, user, code)
     if run.origin is None:
         raise AppError("流程来源上下文不可核验", code="ACTION_REFERENCE_UNAVAILABLE", status_code=403)
-    values_unavailable = None
-    try:
-        plan = await authorize_read(session, user, run.definition, origin=run.origin)
-        from app.modules.governance.retained_functions import authorize_plan_record
-
-        await authorize_plan_record(session, user, plan, run.created_at)
-    except AppError as error:
-        if not error.code.startswith("GOVERNANCE_"):
-            raise
-        plan = Plan.model_validate({key: value for key, value in run.definition.items() if key != "code"})
-        values_unavailable = "流程输入与结果的原始版本、来源时间或当前明文权限无法核验"
     steps = list(
         await session.scalars(
             select(AutomationStepRun).where(AutomationStepRun.run_id == run.id).order_by(AutomationStepRun.id)
         )
     )
+    assigned_view = approvals.has_session(user) and any(
+        step.kind == "approval" and (approvals.state_of(step) or {}).get("assigneeId") == user.id for step in steps
+    )
+    origin_readable = False
+    values_unavailable = None
+    try:
+        plan = await authorize_read(session, user, run.definition, origin=run.origin)
+        origin_readable = True
+        from app.modules.governance.retained_functions import authorize_plan_record
+
+        await authorize_plan_record(session, user, plan, run.created_at)
+    except AppError as error:
+        if not error.code.startswith("GOVERNANCE_") and not (assigned_view and error.status_code in (401, 403, 404)):
+            raise
+        plan = Plan.model_validate({key: value for key, value in run.definition.items() if key != "code"})
+        values_unavailable = "流程输入与结果的原始版本、来源时间或当前明文权限无法核验"
+    approval_open = assigned_view and run.state == "waiting_approval"
+    if approval_open:
+        if not origin_readable:
+            try:
+                await authorize_origin_read(session, user, run.origin)
+                origin_readable = True
+            except AppError as error:
+                if error.status_code not in (401, 403, 404):
+                    raise
+        approval_open = origin_readable and await execution_enabled(session)
     actions = ActionService(
         session, user, await get_list_catalog(session), Ports(*([UnconfiguredAdapters()] * 4))
     )
@@ -289,8 +386,13 @@ async def detail(session, user, code):
         job_id = None
         if step.kind in ("parallel", "foreach", "repeat") and step.phase == "forward":
             for child_code in (step.inputs or {}).get("children", []):
-                child_detail = await detail(session, user, child_code)
-                values_unavailable = values_unavailable or child_detail.get("valuesUnavailable")
+                try:
+                    child_detail = await detail(session, user, child_code)
+                    values_unavailable = values_unavailable or child_detail.get("valuesUnavailable")
+                except AppError as error:
+                    if not assigned_view or error.status_code not in (401, 403, 404):
+                        raise
+                    values_unavailable = values_unavailable or "关联子流程当前不可读取"
         if getattr(step, "function_job_id", None):
             from app.modules.functions import jobs
             from app.modules.functions.models import FnJob
@@ -309,16 +411,17 @@ async def detail(session, user, code):
             from app.modules.dynamic.models import ActionRun
 
             record = await session.get(ActionRun, step.action_run_id)
-            if record is None:
-                raise NotFound("关联动作不存在或无权查看")
             # Existing detail checks object visibility and masks review data for this viewer.
             try:
-                action = (await actions.detail(await actions.get(record.code))).model_dump(
+                if record is None:
+                    raise NotFound("关联动作不存在或无权查看")
+                loaded_action = await actions.get(record.code)
+                action = (await actions.detail(loaded_action)).model_dump(
                     mode="json", by_alias=True
                 )
                 values_unavailable = values_unavailable or action.get("paramsUnavailable")
             except AppError as error:
-                if not error.code.startswith("GOVERNANCE_"):
+                if not error.code.startswith("GOVERNANCE_") and not (assigned_view and error.status_code in (401, 403, 404)):
                     raise
                 values_unavailable = values_unavailable or "关联动作历史值当前不可读取"
         items.append(
@@ -332,6 +435,7 @@ async def detail(session, user, code):
                 "inputs": step.inputs,
                 "result": step.result,
                 "history": step.history,
+                "approval": approvals.output(session, user, run, step, approval_open) if step.kind == "approval" else None,
                 "action": action,
                 "jobId": job_id,
                 "errorCode": step.error_code,
@@ -411,7 +515,9 @@ async def detail(session, user, code):
             safe_action = {
                 key: action[key] for key in ("id", "status", "state", "paramsUnavailable") if key in action
             } if action is not None else None
-            item.update(inputs=None, result=None, history=[], action=safe_action, errorMessage=None)
+            approval_history = [{key: value for key, value in event.items() if key != "comment"}
+                                for event in item["history"] or [] if item["kind"] == "approval"]
+            item.update(inputs=None, result=None, history=approval_history, action=safe_action, errorMessage=None)
     return {
         **run_summary(run, values_available=not values_unavailable),
         "inputs": None if values_unavailable else run.inputs,
@@ -432,6 +538,7 @@ async def authorize_read(session, user, raw, *, origin=None, ancestors=()):
     except ValueError:
         raise invalid("保存的流程定义无法核验，请检查固定版本和取值映射") from None
     resources = set()
+    has_connector_step = False
     for step in plan.steps:
         if step.collection:
             from app.modules.delivery.collections import definition as collection_definition
@@ -443,14 +550,25 @@ async def authorize_read(session, user, raw, *, origin=None, ancestors=()):
             await authorize_read(session, user, child.definition, ancestors=(*ancestors, call.target))
         if step.kind in ("action", "function"):
             resources.add(identity(step.kind, step.target))
+        if step.kind in ("fetch", "emit"):
+            has_connector_step = True
         if step.compensation:
             resources.add(identity("action", step.compensation.target))
+    if has_connector_step:
+        check_func(user, "external-systems", "view")
     if resources:
         await enforce(session, user, list(resources), "read", unmasked=True)
     if origin is None:
         return plan
+    await authorize_origin_read(session, user, origin)
+    return plan
+
+
+async def authorize_origin_read(session, user, origin):
     from app.core.errors import Forbidden
     from app.modules.dynamic.row_scope import visible_references
+    from app.modules.governance.policy import enforce
+    from app.modules.static.lineage import identity
 
     if not isinstance(origin, dict):
         raise Forbidden("流程来源上下文不可核验", code="ACTION_REFERENCE_UNAVAILABLE")
@@ -511,4 +629,3 @@ async def authorize_read(session, user, raw, *, origin=None, ancestors=()):
                 same_payload = False
             if not same_payload:
                 raise Forbidden("流程上下文与原始事件载荷不一致", code="ACTION_REFERENCE_UNAVAILABLE")
-    return plan

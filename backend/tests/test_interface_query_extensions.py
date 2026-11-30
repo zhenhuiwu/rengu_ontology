@@ -1,15 +1,15 @@
 """Focused query contracts; not part of the frontend acceptance execution."""
-import sqlite3
 import asyncio
 from types import SimpleNamespace
 from datetime import date, datetime, timezone
+from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
 
 from app.modules.dynamic.rule_runtime import date_number
 from app.modules.qa.interface_query import InterfaceSearch
-from app.modules.qa.interface_results import ExactAverage, ExactSum, comparison, select_result, scalar
+from app.modules.ontology_algebra.duck_runtime import decode, encode, federation
 from app.modules.interfaces.inheritance import slots, members
 from app.core.errors import AppError
 
@@ -42,25 +42,23 @@ def test_nested_or_is_bounded_and_dates_share_absolute_time():
     assert date_number("2026-11-09") == date_number(date(2026, 11, 9))
 
 
-def test_global_numeric_sort_and_weighted_aggregation():
-    with sqlite3.connect(":memory:") as db:
-        db.create_collation("c0", comparison("number"))
-        db.create_aggregate("exact_sum", 1, ExactSum)
-        db.create_aggregate("exact_avg", 1, ExactAverage)
-        db.execute("CREATE TABLE rows(object_type TEXT,object_id TEXT,payload TEXT,c0 TEXT COLLATE c0)")
-        db.executemany("INSERT INTO rows VALUES(?,?,?,?)", [
-            ("A", "1", '{"id":"1"}', "2"), ("A", "2", '{"id":"2"}', "10"),
-            ("B", "3", '{"id":"3"}', "6"), ("B", "4", '{"id":"4"}', None),
-        ])
-        fields = {"score": {"name": "评分", "type": "number"}}
-        page = select_result(db, InterfaceSearch.model_validate({"size": 2, "page": 2,
-            "sort": [{"propertyId": "score", "direction": "asc"}]}), fields, {"score": "c0"})
-        assert [row["id"] for row in page["items"]] == ["2", "4"]
-        query = InterfaceSearch.model_validate({"aggregates": [
-            {"id": "mean", "op": "avg", "propertyId": "score"}, {"id": "total", "op": "count"},
-        ]})
-        result = select_result(db, query, fields, {"score": "c0"})
-        assert result["items"][0]["values"] == {"mean": 6, "total": 4}
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deep_offset", [1, 32768])
+async def test_global_numeric_sort_and_weighted_aggregation(monkeypatch, deep_offset):
+    from app.modules.ontology_algebra import duck_runtime
+
+    monkeypatch.setattr(duck_runtime, "DEEP_PAGE_OFFSET", deep_offset)
+    async with federation() as engine:
+        table = await engine.stage({"id": "string", "score": "number"})
+        await engine.append(table, [{"id": str(index), "score": score}
+                                   for index, score in enumerate((2, 10, 6, None), 1)])
+        page, total, _, _ = await engine.select(table, fields=["id"], sort=[("score", "asc")], page=2, size=2)
+        assert total == 4 and [row["id"] for row in page] == ["2", "4"]
+        result, _, _, kinds = await engine.select(table, fields=[], page=1, size=10,
+            aggregates=[("mean", "avg", "score"), ("total", "count", None)])
+        assert {key: decode(value, kinds[key], integral_numbers=True) for key, value in result[0].items()} == {
+            "mean": 6, "total": 4,
+        }
 
 
 def test_date_rule_keeps_source_time_for_display():
@@ -76,10 +74,13 @@ def test_date_rule_keeps_source_time_for_display():
     assert matched and "2026-11-06 17:00:00" in display and "1793955600" not in display
 
 
-def test_decimal_values_keep_digits_beyond_default_context():
-    amount = "123456789012345678901234567890.123456789"
-    assert scalar(amount, "number") == amount
-    total = ExactSum()
-    total.step(amount)
-    total.step("0.000000001")
-    assert total.finalize() == "123456789012345678901234567890.123456790"
+@pytest.mark.asyncio
+async def test_decimal_values_keep_digits_beyond_default_context():
+    amount = "12345678901234567890123456789.123456789"
+    assert encode(amount, "number") == amount
+    async with federation() as engine:
+        table = await engine.stage({"amount": "number"})
+        await engine.append(table, [{"amount": amount}, {"amount": "0.000000001"}])
+        result, _, _, _ = await engine.select(table, fields=[], page=1, size=1,
+            aggregates=[("total", "sum", "amount")])
+    assert Decimal(result[0]["total"]) == Decimal("12345678901234567890123456789.123456790")

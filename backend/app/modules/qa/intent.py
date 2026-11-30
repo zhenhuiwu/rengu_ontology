@@ -129,7 +129,13 @@ ACTION_GUIDE = (
 )
 
 
-def parse_action_plan(value: Any, catalog: list[dict[str, Any]], *, question: str) -> tuple[dict | None, str | None]:
+def parse_action_plan(
+    value: Any,
+    catalog: list[dict[str, Any]],
+    *,
+    question: str,
+    filled_inputs: list[dict[str, Any]] | None = None,
+) -> tuple[dict | None, str | None]:
     """Validate the AI's canonical action and literal target evidence, never choose a target from text."""
     from app.core.errors import AppError
     from app.modules.action.checker import structured_params
@@ -149,7 +155,7 @@ def parse_action_plan(value: Any, catalog: list[dict[str, Any]], *, question: st
             or not isinstance(action.get("targetKind"), str) or not action["targetKind"]):
         return None, "当前动作没有可验证的已发布版本或目标类型，请重新发现动作定义。未暂存或执行。"
     target = value["target"]
-    if not action_target_source(question, target):
+    if not action_target_source(question, target, filled_inputs=filled_inputs):
         return None, "目标证据必须来自本轮原句的完整目标描述，不能仅给孤立值或借用其他对象。未暂存或执行。"
     params, rows = value["params"], action.get("params")
     if (not isinstance(params, dict) or not isinstance(rows, list)

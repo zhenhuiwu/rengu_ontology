@@ -1,8 +1,10 @@
 """Read saved metric revisions through the same evaluator used by QA and rules."""
 
+from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.encoders import jsonable_encoder
 from pydantic import AwareDatetime, ConfigDict, Field, JsonValue, model_validator
 
 from app.common.auth import CurrentUserDep, check_func, resolve_user
@@ -47,6 +49,10 @@ class MetricQueryIn(ApiModel):
         return self
 
 
+def public_metric_rows(rows):
+    return jsonable_encoder(rows, custom_encoder={Decimal: str})
+
+
 @router.post(
     "/metrics/{id}/query",
     dependencies=[Depends(require_api_scope("meta:read")), Depends(require_api_scope("objects:read"))],
@@ -68,4 +74,5 @@ async def query_metric(id: str, body: MetricQueryIn, request: Request, session: 
         session.info.pop("metric_read_as_of", None)
     rows = result["rows"]
     start = (body.page - 1) * body.size
-    return {**result, "rows": rows[start:start + body.size], "total": len(rows), "page": body.page, "size": body.size}
+    return {**result, "rows": public_metric_rows(rows[start:start + body.size]),
+            "total": len(rows), "page": body.page, "size": body.size}

@@ -140,7 +140,10 @@ def validate_trigger(trigger):
 
 async def validate_definition(session, user, definition):
     from app.modules.automation.rule_binding import validate_binding
+    from app.modules.qa.rule_goal_binding import validate_rule_goal_binding
+
     await validate_binding(session, user, definition)
+    await validate_rule_goal_binding(session, user, definition)
     if definition.get("output") == "通知":
         from app.modules.dynamic.rule_notifications import validate_rule_notification
         await validate_rule_notification(session, definition)
@@ -182,6 +185,13 @@ async def validate_definition(session, user, definition):
             r"不重复|[1-9]\d*\s*(秒|分钟|小时|天)", definition.get("cooldown", "")
         ):
             raise unavailable("启用规则需要明确去重字段和冷却时间")
+        if trigger["kind"] == "事件":
+            from app.modules.dynamic.event_rule_runtime import dedupe_source
+            from app.modules.event.payload_schema import field_paths
+
+            labels = field_paths(event.payload or [])
+            for token in definition["dedupe"].split("+"):
+                dedupe_source(token.strip(), obj.display_name, labels)
     tree = parse_expression(definition.get("expr", ""))
     from app.modules.semantics.contracts import expand_rule
     tree = await expand_rule(session, tree, obj, user)

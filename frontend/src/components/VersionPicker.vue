@@ -95,7 +95,14 @@ function backToCurrent() { visible.value = false; exit(); }
 .vp-empty { padding: 16px 0; text-align: center; }
 .vp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: var(--border); }
 .vp-head-main { display: flex; align-items: center; gap: 8px; }
-.vp-list { list-style: none; margin: 0; padding: 0; }
+.vp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(360px, max(0px, calc(100dvh - var(--topbar-h) - 80px)));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
 .vp-item { border-bottom: var(--border); }
 .vp-btn { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px; border: 0; background: transparent; cursor: pointer; text-align: left; font: inherit; color: var(--g9); }
 .vp-btn:hover { background: var(--g3); }

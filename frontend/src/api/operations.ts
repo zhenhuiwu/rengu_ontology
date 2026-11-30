@@ -47,6 +47,16 @@ export interface OperationsSample {
   id: number; observedAt: string; processId: string; kind: string;
   metrics: OperationsMetrics; pools: OperationsPools; queues: string[];
 }
+export interface OperationsChange {
+  id: number; objectType: string; objectId: string | null; eventKey: string; eventId: string | null;
+  operation: string; sourceAt: string | null; appliedAt: string | null;
+  currentSource?: { id: string; name: string; canViewSync: boolean } | null;
+  position: { file?: string; position?: string | number; generation?: string | number; eventId?: string } | null;
+  reads: { taskId: string; observedAt: string; status: string }[];
+  sourceToApplyMs: number | null; applyToReadMs: number | null; sourceToReadMs: number | null;
+}
+export const getOperationsChanges = (query: { page: number; size: number; objectType?: string }, signal?: AbortSignal) =>
+  api.get<PageResult<OperationsChange> & {objectTypes: string[]}>('/operations/cdc-timeline', { query, signal });
 export const getOperationsSummary = (signal?: AbortSignal) => api.get<OperationsSummary>('/operations/summary', { signal });
 export const getOperationsTasks = (query: { page: number; size: number; queue?: string; state?: string }, signal?: AbortSignal) =>
   api.get<PageResult<OperationsTask>>('/operations/tasks', { query, signal });

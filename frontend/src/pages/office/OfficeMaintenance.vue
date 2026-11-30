@@ -318,8 +318,7 @@ const assetRowSelection = computed(() => ({
       <a-tab-pane key="tickets" tab="维修工单">
         <section class="office-table-view">
           <header class="office-list-heading">
-            <span>{{ ticketTotal }} 张工单</span
-            ><span class="office-caption">选择工单查看反馈与办理操作</span>
+            <span>{{ ticketTotal }} 张工单</span>
           </header>
           <div class="office-table-scroll scroll-area">
             <a-table
@@ -680,7 +679,7 @@ const assetRowSelection = computed(() => ({
               </Disclosure>
             </div>
             <div v-if="!selected" class="office-empty">
-              <a-empty description="选择事项查看进度与处理结果" />
+              <a-empty description="未选择事项" />
             </div>
           </section>
         </div>
@@ -1087,7 +1086,7 @@ const assetRowSelection = computed(() => ({
   white-space: nowrap;
 }
 .office-record-link:hover > span {
-  color: var(--brand);
+  color: var(--brand-text);
 }
 .office-record-name {
   font-weight: 400;

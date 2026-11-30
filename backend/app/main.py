@@ -27,38 +27,44 @@ from app.jobs.observability import process_lifespan
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    check_secret_key()  # 数据源密码密钥：prod / 真实连接没配就不启动（app/modules/data/secrets.py）
+    check_secret_key()  # 生产强制独立 RENGU_DS_SECRET_KEY，非生产校验格式并告警
     scheduler = None
     cdc_worker = None
     function_worker = None
     authoring_worker = None
     assistant_queue_worker = None
     embedded_worker = None
+    pg_listener = None
     try:
         settings = get_settings()
-        await recover_interrupted_runs()
-        from app.modules.data.external_mirror import recover_interrupted_mirrors
-        await recover_interrupted_mirrors()
-        from app.modules.data.mirror_scheduler import loop as mirror_loop
-        scheduler = asyncio.create_task(observe_background("mirror", mirror_loop))
-        from app.modules.data.external_cdc import loop as cdc_loop
-        cdc_worker = asyncio.create_task(observe_background("cdc", cdc_loop))
-        if settings.function_jobs_enabled:
-            from app.modules.functions.worker import loop as function_loop
-            # Share the API pool with foreground requests; dedicated workers retain their own concurrency.
-            function_worker = asyncio.create_task(observe_background("functions", lambda: function_loop(concurrency=2)))
-        from app.modules.auto_ontology.worker import loop as authoring_loop
-        authoring_worker = asyncio.create_task(observe_background("authoring", authoring_loop))
-        from app.modules.qa.queue_worker import loop as assistant_queue_loop
-        assistant_queue_worker = asyncio.create_task(observe_background("assistant_queue", assistant_queue_loop))
-        api_queues: list[str] = []
+        if settings.env != "test":
+            from app.modules.qa.wakeup import pg_listen_loop
+            pg_listener = asyncio.create_task(observe_background("pg_listen", pg_listen_loop))
+        run_loops = settings.effective_api_background_loops_enabled
+        if run_loops:
+            await recover_interrupted_runs()
+            from app.modules.data.external_mirror import recover_interrupted_mirrors
+            await recover_interrupted_mirrors()
+            from app.modules.data.mirror_scheduler import loop as mirror_loop
+            scheduler = asyncio.create_task(observe_background("mirror", mirror_loop))
+            from app.modules.data.external_cdc import loop as cdc_loop
+            cdc_worker = asyncio.create_task(observe_background("cdc", cdc_loop))
+            if settings.function_jobs_enabled:
+                from app.modules.functions.worker import loop as function_loop
+                # Share the API pool with foreground requests; dedicated workers retain their own concurrency.
+                function_worker = asyncio.create_task(observe_background("functions", lambda: function_loop(concurrency=2)))
+            from app.modules.auto_ontology.worker import loop as authoring_loop
+            authoring_worker = asyncio.create_task(observe_background("authoring", authoring_loop))
+            from app.modules.qa.queue_worker import loop as assistant_queue_loop
+            assistant_queue_worker = asyncio.create_task(observe_background("assistant_queue", assistant_queue_loop))
+        api_queues: list[str] = ["mirror", "cdc"] if run_loops else []
         api_concurrency = 0
         if settings.embedded_workers_enabled and settings.env != "test":
             from app.jobs.unified_worker import embedded_runtime_loop
             from app.modules.qa.task_health import queue_tag
 
             embedded_worker = asyncio.create_task(observe_background("unified_runtime", embedded_runtime_loop))
-            api_queues = [queue_tag(None, "all", False)]
+            api_queues.append(queue_tag(None, "all", False))
             api_concurrency = min(settings.goal_worker_concurrency, 2)
         async with process_lifespan("api", queues=api_queues, concurrency=api_concurrency):
             yield
@@ -87,13 +93,30 @@ async def lifespan(_: FastAPI):
             scheduler.cancel()
             with suppress(asyncio.CancelledError):
                 await scheduler
+        if pg_listener is not None:
+            pg_listener.cancel()
+            with suppress(asyncio.CancelledError):
+                await pg_listener
+        from app.modules.admin.api_key_calls import flush_api_key_calls
+        with suppress(Exception):
+            await flush_api_key_calls()
+        from app.modules.qa.llm import dispose_llm_clients
+        await dispose_llm_clients()
         await dispose_engine()
 
 
 def create_app() -> FastAPI:
     s = get_settings()
     setup_logging(s.log_level)
-    app = FastAPI(title=s.app_name, version="0.1.0", lifespan=lifespan)
+    is_prod = s.env == "prod"
+    app = FastAPI(
+        title=s.app_name,
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
+    )
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(ApiKeyCallsMiddleware)
     app.add_middleware(TelemetryMiddleware)
@@ -113,7 +136,13 @@ def create_app() -> FastAPI:
                     await session.execute(text("SELECT 1"))
         except Exception:
             return JSONResponse({"status": "unavailable", "db": "unavailable"}, status_code=503)
-        return {"status": "ok", "db": "ok"}
+        return {
+            "status": "ok",
+            "db": "ok",
+            "governanceEnabled": s.effective_governance_enabled,
+            "rowLevelDefaultDeny": s.effective_row_level_default_deny,
+            "apiBackgroundLoops": s.effective_api_background_loops_enabled,
+        }
 
     return app
 

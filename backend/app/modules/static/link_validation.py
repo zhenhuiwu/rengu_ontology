@@ -82,6 +82,12 @@ async def modeling_objects(session, cr_id=None):
 
 
 def link_error(data, objects, properties, *, previous_via=None, is_new=False):
+    raw_mode = data.get("linkMode")
+    link_mode = str(raw_mode or "value_join").strip() or "value_join"
+    if link_mode not in ("value_join", "standard", "dynamic_es_index", "dynamic_iotdb_path"):
+        return "关系模式 linkMode 不合法"
+    is_dynamic_pointer = link_mode in ("dynamic_es_index", "dynamic_iotdb_path")
+
     for key, maximum in (
         ("name", 64),
         ("api", 64),
@@ -94,6 +100,8 @@ def link_error(data, objects, properties, *, previous_via=None, is_new=False):
     ):
         value = data.get(key, "")
         if key == "via" and value is None:
+            continue
+        if is_dynamic_pointer and key in ("fromProp", "toProp") and value is None:
             continue
         if (
             not isinstance(value, str)
@@ -114,6 +122,39 @@ def link_error(data, objects, properties, *, previous_via=None, is_new=False):
         return "关系基数不合法"
     if not isinstance(data.get("nullable", False), bool):
         return "允许为空须为布尔值"
+    if is_dynamic_pointer:
+        spec = data.get("pointerSpec")
+        if not isinstance(spec, dict) or not spec:
+            return "动态指针关系须提供有效的 pointerSpec 配置"
+        ds_ref = (
+            spec.get("targetDatasourceId")
+            if spec.get("targetDatasourceId") is not None
+            else spec.get("target_datasource_id")
+            if spec.get("target_datasource_id") is not None
+            else spec.get("targetDatasourceCode")
+            if spec.get("targetDatasourceCode") is not None
+            else spec.get("target_datasource_code")
+        )
+        if ds_ref is None or isinstance(ds_ref, bool) or (isinstance(ds_ref, str) and not ds_ref.strip()):
+            return "动态指针关系 pointerSpec 须指定目标数据源（targetDatasourceId / targetDatasourceCode）"
+        allowed_pattern = spec.get("allowedPattern") or spec.get("allowed_pattern")
+        allowed_patterns = spec.get("allowedPatterns") or spec.get("allowed_patterns")
+        has_pattern = (isinstance(allowed_pattern, str) and bool(allowed_pattern.strip())) or (
+            isinstance(allowed_patterns, list)
+            and len(allowed_patterns) > 0
+            and all(isinstance(p, str) and bool(p.strip()) for p in allowed_patterns)
+        )
+        if not has_pattern:
+            return "动态指针关系 pointerSpec 须配置允许目标白名单模式（allowedPattern / allowedPatterns）"
+        src_prop_name = data.get("fromProp") or spec.get("sourcePointerProp") or spec.get("source_pointer_prop")
+        if src_prop_name:
+            src_prop = next(
+                (row for row in properties.get(data["from"], []) if row["api"] == src_prop_name),
+                None,
+            )
+            if src_prop is None:
+                return "关系源端指针属性不存在，请重新选择"
+        return None
     if data["card"] == "N : M":
         via = data.get("via")
         if not via or (

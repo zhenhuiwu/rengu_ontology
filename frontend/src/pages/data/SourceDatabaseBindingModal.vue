@@ -101,7 +101,7 @@ async function probe() {
       <a-form-item label="授权字段 → 动作参数" required>
         <a-space v-for="(row, index) in form.mapping" :key="index" wrap>
           <a-select v-model:value="row.column" aria-label="源写列" :options="(object?.columns ?? []).map(c => ({ value: c, label: c }))" class="db-map-select" />
-          <a-select v-model:value="row.parameter" aria-label="动作参数" :options="(action?.parameters ?? []).map(p => ({ value: p.api, label: `${p.name} · ${p.api}` }))" class="db-map-select" />
+          <a-select v-model:value="row.parameter" aria-label="动作参数" :options="(action?.parameters ?? []).map(p => ({ value: p.api, label: p.name }))" class="db-map-select" />
           <a-button danger @click="form.mapping.splice(index, 1)">移除</a-button>
         </a-space>
         <a-button :disabled="!object || !action" @click="form.mapping.push({ column: '', parameter: '' })">添加字段映射</a-button>

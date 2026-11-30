@@ -221,8 +221,12 @@ async def attach_relations(session, ontology_id):
             from app.modules.qa.object_source import primary_property
             src_pk = primary_property(rows[frm])
             dst_pk = primary_property(rows[to])
-            local = columns[frm].get(relation.from_prop) or (columns[frm].get(src_pk.api_name) if src_pk else None)
-            key = columns[to].get(relation.to_prop) or (columns[to].get(dst_pk.api_name) if dst_pk else None)
+            local = columns[frm].get(relation.from_prop)
+            if local is None and src_pk is not None:
+                local = columns[frm].get(src_pk.api_name)
+            key = columns[to].get(relation.to_prop)
+            if key is None and dst_pk is not None:
+                key = columns[to].get(dst_pk.api_name)
             if local is None or key is None:
                 continue
             from_cands = [relation.from_prop, src_pk.api_name if src_pk else None, f"{frm}_id"]

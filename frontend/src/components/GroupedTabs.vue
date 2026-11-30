@@ -24,6 +24,6 @@ const model = defineModel<string>({ required: true });
 .gt-label { align-self: center; margin-right: 8px; white-space: nowrap; flex: none; }
 .gt-tab { min-height: 38px; flex: none; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; margin: 0 6px; padding: 0 6px; color: var(--text-2); cursor: pointer; font-family: inherit; font-size: var(--font-body); }
 .gt-tab:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 4px; }
-.gt-tab:hover { color: var(--brand); }
-.gt-tab.active { color: var(--brand); border-bottom-color: var(--brand); }
+.gt-tab:hover { color: var(--brand-text); }
+.gt-tab.active { color: var(--brand-text); border-bottom-color: var(--brand); }
 </style>

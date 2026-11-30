@@ -4,7 +4,7 @@ import { apiClient } from '@/api/http';
 import { definitionContext } from '@/api/definitionForms';
 
 interface Choice { id: string; name: string; objectType: string; lockVersion: number }
-const props = defineProps<{ objectType?: string; modelValue?: { id: string; version: number } | null; disabled?: boolean }>();
+const props = defineProps<{ objectType?: string; modelValue?: { id: string; version: number } | null; disabled?: boolean; placeholder?: string }>();
 const emit = defineEmits<{ 'update:modelValue': [value: { id: string; version: number } | null] }>();
 const api = apiClient('static');
 const items = ref<Choice[]>([]), selected = ref<Choice>(), loading = ref(false), error = ref('');
@@ -44,7 +44,7 @@ onBeforeUnmount(() => { ++sequence; clearTimeout(timer); });
 
 <template>
   <div>
-    <a-select :value="modelValue?.id" :disabled="disabled" :options="options" :loading="loading" allow-clear show-search :filter-option="false" placeholder="全部对象" class="ui-full"
+    <a-select :value="modelValue?.id" :disabled="disabled" :options="options" :loading="loading" allow-clear show-search :filter-option="false" :placeholder="placeholder ?? '全部对象'" class="ui-full"
       @dropdown-visible-change="(open: boolean) => open && load()" @search="search" @change="change"
       @popup-scroll="(event: Event) => { const el = event.target as HTMLElement; if (!loading && items.length < total && el.scrollTop + el.clientHeight >= el.scrollHeight - 24) load(page + 1); }" />
     <div v-if="error" role="alert" class="collection-error">{{ error }}</div>

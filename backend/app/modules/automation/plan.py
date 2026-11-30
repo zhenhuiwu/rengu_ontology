@@ -60,11 +60,24 @@ class CollectionTarget(ApiModel):
     version: int = Field(ge=1, strict=True)
 
 
+class Approval(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    assignee_id: str = Field(min_length=1, max_length=64, pattern=r"^\S+$")
+    timeout_seconds: int = Field(ge=1, le=604800, strict=True)
+    escalate_to: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^\S+$")
+
+    @model_validator(mode="after")
+    def distinct_reviewer(self):
+        if self.escalate_to == self.assignee_id:
+            raise ValueError("超时接收人须与初始审批人不同")
+        return self
+
+
 class Step(ApiModel):
     id: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,39}$")
     name: str = Field(min_length=1, max_length=120)
-    kind: Literal["action", "function", "branch", "parallel", "foreach", "repeat"]
-    target: str = Field(default="", max_length=64)
+    kind: Literal["action", "function", "fetch", "emit", "branch", "parallel", "foreach", "repeat", "approval"]
+    target: str = Field(default="", max_length=128)
     version: str = Field(default="", max_length=32)
     object_id: Binding | None = None
     params: dict[str, Binding] = Field(default_factory=dict, max_length=40)
@@ -72,6 +85,7 @@ class Step(ApiModel):
     next: str | None = Field(default=None, max_length=40)
     otherwise: str | None = Field(default=None, max_length=40)
     compensation: ActionCall | None = None
+    approval: Approval | None = None
     calls: list[WorkflowCall] = Field(default_factory=list, max_length=16)
     items: Binding | None = None
     collection: CollectionTarget | None = None
@@ -80,6 +94,8 @@ class Step(ApiModel):
 
     @model_validator(mode="after")
     def executable(self):
+        if self.kind != "approval" and self.approval is not None:
+            raise ValueError("只有人工审批步骤可配置审批人和时限")
         if self.kind in ("parallel", "foreach", "repeat"):
             if not self.calls or self.kind != "parallel" and len(self.calls) != 1:
                 raise ValueError("并行组需选择子流程；逐项和循环步骤只能选择一个子流程")
@@ -96,6 +112,16 @@ class Step(ApiModel):
                 raise ValueError("分支步骤需要条件")
             if self.compensation is not None:
                 raise ValueError("分支步骤不执行业务动作，无需补偿")
+        elif self.kind == "approval":
+            if self.approval is None:
+                raise ValueError("人工审批需要配置审批人和时限")
+            if self.compensation or self.object_id or self.target or self.version or self.params or self.condition:
+                raise ValueError("人工审批不调用动作或函数，也不配置补偿")
+        elif self.kind in ("fetch", "emit"):
+            if not self.target or "." not in self.target:
+                raise ValueError("外部连接器步骤（fetch/emit）须指定「系统编码.操作编码」目标")
+            if self.compensation is not None:
+                raise ValueError("只读获取或消息投递步骤不配置逆序补偿")
         elif not self.target or not self.version or self.version == "current":
             raise ValueError("步骤必须选择明确的动作或函数版本")
         if self.kind == "action" and self.object_id is None:

@@ -14,6 +14,7 @@ from app.modules.data.models import Datasource, DsType, ExternalReadBinding, Gov
 from app.modules.static.models import ObjectType
 from app.modules.data.object_composition import (
     composition,
+    composition_candidates,
     mirror_candidates,
     source_specs,
     validate_composition,
@@ -188,6 +189,30 @@ async def object_for(session, user, code):
     return obj, name
 
 
+async def source_choices(session, ontology_id, code, sources):
+    from app.modules.data.managed_storage import is_managed_table_name
+
+    labels = dict((await session.execute(
+        select(ObjectType.code, ObjectType.display_name)
+        .where(ObjectType.ontology_id == ontology_id, ObjectType.code.in_(sources))
+    )).all())
+    choices = []
+    for source in sources.values():
+        if source.object_type == code:
+            continue
+        kind = source.storage_kind
+        if kind == "local" and is_managed_table_name(ontology_id, source.name):
+            kind = "managed"
+        choices.append({"objectType": source.object_type, "table": source.name,
+                        "name": labels.get(source.object_type, source.object_type), "kind": kind})
+    choices.sort(key=lambda source: (source["name"], source["objectType"]))
+    return {
+        "supplementarySources": choices,
+        "mirrorSources": [{"objectType": g.object_type, "table": g.name, "name": g.table.comment or g.object_type}
+                          for g in sources.values() if g.storage_kind == "mirror" and g.object_type != code],
+    }
+
+
 @router.get("/governed-bindings/{code}")
 async def detail(code: str, session: SessionDep, user: CurrentUserDep):
     authorize(user)
@@ -207,11 +232,11 @@ async def detail(code: str, session: SessionDep, user: CurrentUserDep):
         if column in table.c and not p.is_sensitive and p.visibility != 'hidden' and not p.transform:
             columns.append({"column": column, "name": p.display_name, "api": p.api_name,
                             "writable": bool(column in update_columns and {'lock_version', 'updated_at'} <= update_columns and not p.is_pk and p.api_name != obj.pk_property and column not in {'id', 'code', 'ontology_id', 'lock_version', 'updated_at', 'created_by'})})
-    mirrors = await mirror_candidates(session, user.ontology_id)
+    sources = await composition_candidates(session, user.ontology_id)
     return {"objectId": code, "table": f"public.{name}", "columns": columns,
             "properties": [{"api": p.api_name, "name": p.display_name, "column": p.backing_column or p.source_column, "type": p.data_type}
                            for p in obj.properties if not p.is_pk and p.api_name != obj.pk_property and not p.is_sensitive and p.visibility != "hidden" and not p.transform],
-            "mirrorSources": [{"objectType": g.object_type, "table": g.name, "name": g.table.comment or g.object_type} for g in mirrors.values() if g.object_type != code],
+            **await source_choices(session, user.ontology_id, code, sources),
             "readColumns": row.read_columns if row and row.table_name == name else [],
             "writeColumns": row.write_columns if row and row.table_name == name else [], "bound": bool(row and row.table_name == name),
             "supplementary": row.supplementary if row and available else None,
@@ -224,18 +249,18 @@ async def supplementary_columns(code: str, table: str, session: SessionDep, user
     obj = await session.scalar(select(ObjectType).where(ObjectType.ontology_id == user.ontology_id, ObjectType.code == code))
     if obj is None:
         raise NotFound("对象不存在")
-    mirror = (await mirror_candidates(session, user.ontology_id)).get(objectType) if objectType else None
-    if objectType and (mirror is None or mirror.name != table or objectType == code):
-        raise invalid("镜像对象尚不可读取或来源已经变化")
-    if mirror:
-        source = mirror.table
+    bound = (await composition_candidates(session, user.ontology_id)).get(objectType) if objectType else None
+    if objectType and (bound is None or bound.name != table or objectType == code):
+        raise invalid("补充对象尚不可读取或来源已经变化")
+    if bound:
+        source = bound.table
     else:
         source, _ = await inspect_table(session, table)
-    return {"table": source.name, "columns": [{"name": c.name, "type": str(c.type)} for c in source.c if not mirror or c.name in mirror.projection],
+    return {"table": source.name, "columns": [{"name": c.name, "type": str(c.type)} for c in source.c if not bound or c.name in bound.projection],
             "properties": [{"api": p.api_name, "name": p.display_name, "column": p.backing_column or p.source_column}
                            for p in obj.properties if not p.is_sensitive and p.visibility != "hidden" and not p.transform
                            and (p.backing_column or p.source_column) in source.c],
-            "sourceColumns": [{"name": c.name, "type": str(c.type)} for c in source.c if c.name in mirror.projection] if mirror else [{"name": c.name, "type": str(c.type)} for c in source.c if c.name not in {"id", "ontology_id"}],
+            "sourceColumns": [{"name": c.name, "type": str(c.type)} for c in source.c if c.name in bound.projection] if bound else [{"name": c.name, "type": str(c.type)} for c in source.c if c.name not in {"id", "ontology_id"}],
             "objectType": objectType}
 
 
@@ -343,9 +368,9 @@ async def external_composition_detail(code: str, session: SessionDep, user: Curr
     authorize(user)
     from app.modules.data.object_composition import external_composition, external_composition_available, source_write_columns
     available = await external_composition_available(session)
-    mirrors = await mirror_candidates(session, user.ontology_id)
-    main = mirrors.get(code)
-    if main is None:
+    sources = await composition_candidates(session, user.ontology_id)
+    main = sources.get(code)
+    if main is None or main.storage_kind != "mirror":
         raise invalid("主对象尚无有效的受控镜像，请先核对原生绑定并完成同步")
     obj = await session.scalar(select(ObjectType).where(ObjectType.ontology_id == user.ontology_id, ObjectType.code == code))
     row = await session.scalar(select(ExternalReadBinding).where(ExternalReadBinding.ontology_id == user.ontology_id, ExternalReadBinding.object_code == code))
@@ -360,8 +385,7 @@ async def external_composition_detail(code: str, session: SessionDep, user: Curr
                        and p.visibility != "hidden" and not p.transform and p.source_column not in writes],
         "readColumns": sorted(main.projection), "writeColumns": [], "bound": True,
         "supplementary": spec, "compositionVersion": version, "supplementaryAvailable": available,
-        "mirrorSources": [{"objectType": g.object_type, "table": g.name, "name": g.table.comment or g.object_type}
-                          for g in mirrors.values() if g.object_type != code],
+        **await source_choices(session, user.ontology_id, code, sources),
     }
 
 

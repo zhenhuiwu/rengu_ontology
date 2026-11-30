@@ -68,7 +68,7 @@ async def capture(session, state, *, keys=None):
     return snapshot
 
 
-async def historical_source(session, obj, as_of):
+async def historical_source(session, obj, as_of, *, binding_object=None):
     from app.core.config import get_settings
     from app.modules.qa.object_source import ObjectSource, TYPES, primary_property
     from app.modules.data.external_mirror import mirror_properties, signature_matches
@@ -82,7 +82,7 @@ async def historical_source(session, obj, as_of):
     state = await session.scalar(select(ExternalMirrorState).where(ExternalMirrorState.object_code == obj.code))
     binding = await session.scalar(select(ExternalReadBinding).where(ExternalReadBinding.object_code == obj.code))
     datasource = await session.scalar(select(Datasource).where(Datasource.code == binding.datasource_code)) if binding else None
-    if state is None or binding is None or datasource is None or not signature_matches(state.binding_signature, binding, datasource, obj) or state.binding_signature != snapshot["binding_signature"] or definition_digest(obj) != snapshot["definition_digest"]:
+    if state is None or binding is None or datasource is None or not signature_matches(state.binding_signature, binding, datasource, binding_object or obj) or state.binding_signature != snapshot["binding_signature"] or definition_digest(obj) != snapshot["definition_digest"]:
         raise unavailable("该历史时点的绑定或属性合同已变化，不能套用当前定义读取", "HISTORY_CONTRACT_CHANGED")
     props, primary = mirror_properties(obj, binding), primary_property(obj)
     if primary not in props:

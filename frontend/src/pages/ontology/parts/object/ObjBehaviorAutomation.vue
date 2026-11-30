@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import InfoTip from '@/components/InfoTip.vue';
 /**
  * 对象类型 · 行为 · 自动化：作用在该对象上的规则（rules.ts，按 objKind）与该对象的事件类型，
  * 下方是这些规则近 7 天的命中（与 规则与自动化 页的命中记录同源）。
@@ -11,6 +10,7 @@ import { useRoute, useRouter, RouterLink } from 'vue-router';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { usePagedQuery } from '@/composables/usePagedQuery';
+import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
 import { paginate } from '@/mock/paginate';
 import { ACTION_TYPES, EVENT_TYPES, eventTypeById, subscribersOf } from '@/mock/actionEvent';
 import { RULE_DEFS, hitsOf, stagedOf, type Hit, type RuleDef } from '@/mock/rules';
@@ -121,9 +121,11 @@ const hitCols = [
 ];
 const activeView = ref<'rules' | 'events' | 'hits'>('rules');
 const rulePage = ref(1);
-const ruleSize = ref(10);
+const ruleSize = ref(DEFAULT_PAGE_SIZE);
 const eventPage = ref(1);
-const eventSize = ref(10);
+const eventSize = ref(DEFAULT_PAGE_SIZE);
+watch(ruleSize, () => { rulePage.value = 1; });
+watch(eventSize, () => { eventPage.value = 1; });
 watch(() => props.objectId, () => { rulePage.value = 1; eventPage.value = 1; });
 const pagedRules = computed(() => rules.value.slice((rulePage.value - 1) * ruleSize.value, rulePage.value * ruleSize.value));
 const pagedEvents = computed(() => events.value.slice((eventPage.value - 1) * eventSize.value, eventPage.value * eventSize.value));
@@ -157,12 +159,10 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
         </div>
         <span class="bu-sp" />
         <template v-if="activeView === 'hits'">
-          <InfoTip text="被去重的命中不产生告警" />
           <a-select v-model:value="ruleFilter" size="small" class="bu-sel" :options="[{ value: '全部', label: '全部规则' }, ...rules.map((r) => ({ value: r.id, label: `${r.id} ${r.name}` }))]" />
         </template>
         <template v-else>
           <span class="t-12 c-3">近 7 天命中 <strong class="num">{{ fmt(totals.hits) }}</strong> · 告警 <strong class="num">{{ fmt(totals.alerts) }}</strong> · 待确认 <strong class="num" :class="totals.pending ? 'tl-attention' : ''">{{ totals.pending }}</strong></span>
-          <InfoTip :text="`在“规则与自动化”页维护规则${histRo ? `（${reason}）` : ''}`" />
           <RouterLink class="t-13" to="/build/ontology/rules">去规则与自动化</RouterLink>
         </template>
       </div>
@@ -195,7 +195,7 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
           </a-table>
         </div>
         <div class="bu-foot-pager">
-          <AppPagination v-model:page="rulePage" v-model:size="ruleSize" variant="full" :total="rules.length" :default-size="10" unit="条" :empty="false" />
+          <AppPagination v-model:page="rulePage" v-model:size="ruleSize" variant="full" :total="rules.length" unit="条" :empty="false" />
         </div>
       </template>
 
@@ -213,7 +213,7 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
           </a-table>
         </div>
         <div class="bu-foot-pager">
-          <AppPagination v-model:page="eventPage" v-model:size="eventSize" variant="full" :total="events.length" :default-size="10" unit="个" :empty="false" />
+          <AppPagination v-model:page="eventPage" v-model:size="eventSize" variant="full" :total="events.length" unit="个" :empty="false" />
         </div>
       </template>
 
@@ -243,8 +243,7 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
       </template>
     </template>
     <div v-else class="bu-empty">
-      <div class="t-14 c-2">还没有作用在{{ objName }}上的规则或事件类型。</div>
-      <div class="t-12 c-3">在“规则与自动化”页新建规则、对象选“{{ objName }}”后会出现在这里。</div>
+      <div class="t-14 c-2">暂无关联规则或事件</div>
       <RouterLink class="t-14" to="/build/ontology/rules">去规则与自动化</RouterLink>
     </div>
   </div>
@@ -290,7 +289,7 @@ const triggerText = (r: RuleDef) => (r.trigger.kind === '事件' ? `事件 · ${
   color: var(--text-3);
   font-size: 11px;
 }
-.bu-subtab.active .bu-badge { background: rgba(255, 255, 255, 0.18); color: currentColor; }
+.bu-subtab.active .bu-badge { background: var(--soft-chip-bg); color: currentColor; }
 .bu-sp { flex: 1; }
 .bu-expr { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .bu-sel { width: 240px; }

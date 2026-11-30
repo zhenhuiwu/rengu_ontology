@@ -5,6 +5,20 @@ import json
 from app.modules.qa.query_context import history_turns
 
 
+def query_sources(conversation, release, ontology_id, owner_id, *, runtime):
+    """Full contracts for server-side replay. Only the compact index is sent to the model."""
+    if runtime is None:
+        return []
+    sources = []
+    for turn in history_turns(conversation, release, ontology_id, owner_id, runtime=runtime):
+        reads = ((turn.snapshot or {}).get("answer") or {}).get("discoveryReads")
+        if isinstance(reads, list) and reads:
+            sources.append({"turnId": turn.code, "question": (turn.question or "")[:200], "discoveryReads": reads})
+            if len(sources) == 4:
+                break
+    return sources
+
+
 CHAT_GUIDE = (
     '\n用户进行普通交流、提供称呼或偏好，或询问刚才交流的内容时，可以输出 '
     'JSON {"chat": {"text": "简短回答", "resetContext": false}}。普通交流不需要生成SQL。'
@@ -26,6 +40,15 @@ CHAT_GUIDE = (
 )
 
 
+def _excerpt_text(text: str, limit: int) -> str:
+    """Keep both opening summary and closing follow-up suggestion within the char cap."""
+    if len(text) <= limit:
+        return text
+    tail = min(700, limit // 3)
+    head = max(0, limit - tail - 3)
+    return f"{text[:head]}\n…\n{text[-tail:]}"
+
+
 def history(conversation, release, ontology_id, owner_id, *, runtime=None, budget_chars=12000):
     """Read-only conversation crosses task resets, never hard identity, runtime or release boundaries."""
     if (runtime is None or release is None or release.ontology_id != ontology_id
@@ -34,15 +57,31 @@ def history(conversation, release, ontology_id, owner_id, *, runtime=None, budge
     if type(budget_chars) is not int or budget_chars < 2:
         return []
     budget_chars = min(budget_chars, 12000)
-    discovery_turn = next((turn.code for turn in history_turns(conversation,release,ontology_id,owner_id,runtime=runtime)
-        if ((turn.snapshot or {}).get("answer") or {}).get("discoveryReads")),None)
+    discovery_turn = next((turn for turn in history_turns(conversation, release, ontology_id, owner_id, runtime=runtime)
+                           if ((turn.snapshot or {}).get("answer") or {}).get("discoveryReads")), None)
+    # Reserve space for complete query contracts separately from the short operation labels.
+    # Keep original indices: truncating a filter or skipping an entry could widen a continuation.
+    reads = []
+    if discovery_turn is not None:
+        saved = discovery_turn.snapshot["answer"]["discoveryReads"]
+        read_budget = min(6000, budget_chars // 2)
+        if isinstance(saved, list):
+            for item in saved:
+                if not isinstance(item, dict) or not isinstance(item.get("arguments"), dict) or not isinstance(item.get("tool"), str):
+                    break
+                if len(json.dumps({"discoveryReads": [*reads, item]}, ensure_ascii=False)) > read_budget:
+                    break
+                reads.append(item)
+        if reads:
+            budget_chars -= len(json.dumps({"discoveryReads": reads}, ensure_ascii=False))
     latest_operations, recent_operations = {}, []
     for turn in history_turns(conversation, release, ontology_id, owner_id, runtime=runtime, stop_at_reset=False):
         if getattr(turn.kind, "value", turn.kind) not in ("answer", "empty"):
             continue
         answer = (turn.snapshot or {}).get("answer") or {}
         card = answer.get("card")
-        if turn.sql_text or (card in ("table", "metric") and not isinstance(answer.get("definition"), dict)):
+        if (turn.sql_text or (card in ("table", "metric") and not isinstance(answer.get("definition"), dict))
+                or (getattr(turn.kind, "value", turn.kind) == "empty" and turn is discovery_turn)):
             reply = {"kind": "query"}
         elif card in ("action", "rule"):
             reply = {"kind": card}
@@ -56,9 +95,6 @@ def history(conversation, release, ontology_id, owner_id, *, runtime=None, budge
         if not isinstance(turn.question, str) or not turn.question:
             continue
         reference = {"turnId": turn.code, "question": turn.question[:500], "reply": reply}
-        reads = answer.get("discoveryReads")
-        if turn.code == discovery_turn and isinstance(reads,list) and len(json.dumps(reads,ensure_ascii=False)) <= 6000:
-            reference["discoveryReads"] = reads
         item = turn.seq, reference
         if reply["kind"] not in latest_operations:
             latest_operations[reply["kind"]] = item
@@ -76,8 +112,10 @@ def history(conversation, release, ontology_id, owner_id, *, runtime=None, budge
         if len(operations) == 4:
             break
     references, size = [], 0
-    for turn in history_turns(conversation, release, ontology_id, owner_id, runtime=runtime, stop_at_reset=False):
-        if getattr(turn.kind, "value", turn.kind) != "answer":
+    for turn in history_turns(conversation, release, ontology_id, owner_id, runtime=runtime, stop_at_reset=False, include_workbench=True):
+        workbench = (turn.sem_plan or {}).get("workbench") or {}
+        system = getattr(turn.kind, "value", turn.kind) == "system"
+        if getattr(turn.kind, "value", turn.kind) != "answer" and not system:
             continue
         answer = (turn.snapshot or {}).get("answer") or {}
         if turn.sql_text or answer.get("card") in ("action", "rule"):
@@ -86,8 +124,12 @@ def history(conversation, release, ontology_id, owner_id, *, runtime=None, budge
         if not isinstance(question, str) or not question or len(question) > 1000:
             continue
         reference = {"turnId": turn.code, "question": question}
-        if answer.get("card") == "text" and isinstance(answer.get("text"), str):
-            reference["reply"] = {"kind": "chat", "text": answer["text"][:2000]}
+        if system:
+            prompt = (workbench.get("clarification") or {}).get("question")
+            reference["reply"] = ({"kind":"clarify","text":prompt[:500]} if isinstance(prompt,str) else
+                                  {"kind":"task","taskId":workbench.get("taskId"),"operation":workbench.get("operation")})
+        elif answer.get("card") == "text" and isinstance(answer.get("text"), str):
+            reference["reply"] = {"kind": "chat", "text": _excerpt_text(answer["text"], 2000)}
         elif isinstance(answer.get("definition"), dict):
             ids = answer["definition"].get("ids")
             if not isinstance(ids, list) or not ids or any(not isinstance(i, str) for i in ids):
@@ -95,7 +137,7 @@ def history(conversation, release, ontology_id, owner_id, *, runtime=None, budge
             reference["reply"] = {"kind": "definition", "ids": ids[:5]}
         elif answer.get("card") == "clarify" and isinstance(answer.get("clarify"), dict):
             clarify = answer["clarify"]
-            if clarify.get("context") == "action":
+            if clarify.get("context") == "action" and workbench.get("operation") != "single_action":
                 continue
             reference["reply"] = {
                 "kind": "clarify", "text": str(answer.get("text") or "")[:1000],
@@ -110,12 +152,23 @@ def history(conversation, release, ontology_id, owner_id, *, runtime=None, budge
             reference["reply"]["resetContext"] = turn.sem_plan["contextReset"]
         count = len(json.dumps(reference, ensure_ascii=False)) + 2
         if size + count > budget_chars - operation_size:
-            break
+            # A long reply should not displace the user's immediately preceding sentence.
+            if not references and "text" in reference["reply"]:
+                reference["reply"].pop("text")
+                count = len(json.dumps(reference, ensure_ascii=False)) + 2
+            if size + count > budget_chars - operation_size:
+                continue
         references.append((turn.seq, reference))
         size += count
         if len(references) == 24:
             break
-    return [reference for _, reference in sorted([*references, *operations], key=lambda item: item[0])]
+    history_refs = [reference for _, reference in sorted([*references, *operations], key=lambda item: item[0])]
+    if reads:
+        for reference in history_refs:
+            if reference["turnId"] == discovery_turn.code:
+                reference["discoveryReads"] = reads
+                break
+    return history_refs
 
 
 def prompt_lines(references):

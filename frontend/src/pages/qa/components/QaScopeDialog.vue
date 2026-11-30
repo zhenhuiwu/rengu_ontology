@@ -19,6 +19,20 @@ const stale = computed(() => !!original.value && props.task.version !== original
 const hasObjects = computed(() => scope.value.some(item => item.collection || item.objectIds?.length));
 const blocked = computed(() => props.disabled || busy.value || stale.value || needsRefresh.value || !hasObjects.value);
 const message = computed(() => error.value || (stale.value ? '处理进度已变化，请读取最新进度后重新选择对象。' : ''));
+function initialScope(runtime: goals.Runtime | null | undefined): goals.Scope[] {
+  const current = structuredClone(toRaw(runtime?.scope || []));
+  if (runtime?.phase !== 'clarifying' || runtime.questionKind !== 'scope' || !runtime.suggestedScope?.length) return current;
+  for (const suggested of toRaw(runtime.suggestedScope)) {
+    if (!suggested.objectType || !suggested.objectIds?.length) continue;
+    const existing = current.find(item => item.objectType === suggested.objectType && !item.collection);
+    if (existing) {
+      existing.objectIds = [...new Set([...(existing.objectIds || []), ...suggested.objectIds])];
+    } else {
+      current.push({ objectType: suggested.objectType, objectIds: [...new Set(suggested.objectIds)] });
+    }
+  }
+  return current;
+}
 watch(() => [open.value, context()] as const, ([visible, key], previous) => {
   epoch++;
   if (visible && previous?.[0] && key !== previous[1]) { open.value = false; return; }
@@ -27,7 +41,7 @@ watch(() => [open.value, context()] as const, ([visible, key], previous) => {
   needsRefresh.value = false;
   if (!visible) { original.value = null; return; }
   original.value = { ...props.task, goalRuntime: structuredClone(toRaw(props.task.goalRuntime)) };
-  scope.value = structuredClone(toRaw(props.task.goalRuntime?.scope || []));
+  scope.value = initialScope(props.task.goalRuntime);
 }, { immediate: true });
 onBeforeUnmount(() => { alive = false; epoch++; });
 async function save() {
@@ -81,7 +95,7 @@ async function refresh() {
 
 <template>
   <a-modal v-model:open="open" title="选择要处理的对象" :width="'min(560px, 94vw)'" :destroy-on-close="true" :mask-closable="!busy" :closable="!busy" :keyboard="!busy" :confirm-loading="busy" :ok-button-props="{ disabled: blocked || !task.goalRuntime }" :cancel-button-props="{ disabled: busy }" ok-text="确定对象并继续" cancel-text="取消" @ok="save">
-    <GoalScopePicker v-if="open && task.goalRuntime" :key="epoch" v-model="scope" compact :office="!!task.goalRuntime.officeRequirement" :disabled="disabled || busy || stale || needsRefresh" />
+    <GoalScopePicker v-if="open && task.goalRuntime" :key="epoch" v-model="scope" compact allow-collections :office="!!task.goalRuntime.officeRequirement" :suggested-labels="task.goalRuntime.suggestedScopeLabels" :disabled="disabled || busy || stale || needsRefresh" />
     <a-alert v-if="message" class="scope-dialog-error" type="warning" :message="message" show-icon><template v-if="needsRefresh || stale" #action><a-button size="small" :disabled="busy" @click="refresh">读取最新进度</a-button></template></a-alert>
   </a-modal>
 </template>

@@ -11,7 +11,7 @@ import StatusDot, { type StatusTone } from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
 import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
 import { useConfirmStore } from '@/stores/confirm';
 import { useAuthStore } from '@/stores/auth';
@@ -497,58 +497,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport v-if="extraMounted && !editOpen && !maintenanceOpen" to="#page-extra">
+  <Teleport v-if="extraMounted" to="#page-extra">
     <a-button v-if="!listMode && selected" @click="toCatalog">
       <template #icon><UnorderedListOutlined /></template>
       全部条件
     </a-button>
   </Teleport>
 
-  <!-- 第 3 级 A：新建 / 编辑业务条件子界面（替代 960px 弹窗） -->
-  <SubPage v-if="editOpen" :title="editing ? `编辑业务条件 · ${editing.name}` : '新建业务条件'"
-    :back-label="editing ? '返回条件详情' : '返回条件列表'" :dirty="editDirty" :saving="busy"
-    :can-save="canManage && !preparing && !!draft.name.trim() && types.length > 0" save-text="保存草稿"
-    @back="closeEditor" @cancel="closeEditor" @save="save">
-    <div class="cond-sub-wrap">
-      <a-alert v-if="editError" type="error" :message="editError" show-icon />
-      <a-form layout="vertical" :disabled="busy">
-        <section class="cond-sub-section">
-          <h3 class="cond-h3">基本信息</h3>
-          <div class="cond-form-grid">
-            <a-form-item label="条件名称" required><a-input v-model:value="draft.name" :maxlength="120" /></a-form-item>
-            <a-form-item label="证据有效时长（秒）"><a-input-number v-model:value="draft.freshnessSeconds" :min="1" :max="86400" :precision="0" class="cond-wide-input" /></a-form-item>
-            <a-form-item label="适用对象类型" required class="cond-wide">
-              <GoalResourcePicker v-model="types" kind="objects" single :disabled="busy || !!editing" />
-            </a-form-item>
-            <a-form-item label="业务说明" class="cond-wide"><a-textarea v-model:value="draft.description" :rows="2" :maxlength="2000" /></a-form-item>
-          </div>
-        </section>
-
-        <section class="cond-sub-section">
-          <div class="cond-sub-head">
-            <h3 class="cond-h3">满足哪些条件 <InfoTip text="保存草稿不会替换已发布版本；引用其他条件时固定版本；缺少事实不会当作条件不成立。" /></h3>
-          </div>
-          <a-spin :spinning="preparing">
-            <ConditionTree v-model="draft.expression" :fields="fields" :references="refs" :object-type="types[0]" :disabled="busy || preparing" />
-            <div v-if="refCursor" class="cond-more-refs">
-              <button type="button" class="ui-text-btn" @click="moreReferences">加载更多可引用条件</button>
-            </div>
-          </a-spin>
-        </section>
-      </a-form>
-    </div>
-  </SubPage>
-
-  <!-- 第 3 级 B：持续事实维护子界面（替代 880px 抽屉） -->
-  <SubPage v-else-if="maintenanceOpen" title="持续事实维护" :back-label="selected ? '返回条件详情' : '返回条件列表'"
-    readonly @back="closeMaintenance">
-    <div class="cond-facts-wrap">
-      <ConditionFacts :condition-id="selected?.id" :disabled="!canManage" />
-    </div>
-  </SubPage>
-
   <!-- 第 1 级：业务条件目录页（?mode=list 或空库） -->
-  <CatalogPage v-else-if="listMode || !selected" title="业务条件">
+  <CatalogPage v-if="listMode || !selected" title="业务条件">
     <template #filters>
       <a-input-search v-model:value="search" placeholder="搜索业务条件..." allow-clear class="cond-search-input" @search="load()" />
       <a-checkbox v-model:checked="retired">已删除</a-checkbox>
@@ -578,7 +535,7 @@ onBeforeUnmount(() => {
     </template>
   </CatalogPage>
 
-  <!-- 第 2 级：条件详情页 -->
+  <!-- 第 2 级：条件详情页（常驻底层，弹窗不卸载页面） -->
   <DetailPage v-else v-model:tab="selectedTab" :title="selected.name" :tabs="detailTabs" :seed="selected.draft.objectType || selected.objectType || selected.id">
     <template #switcher>
       <EntitySwitcher
@@ -688,9 +645,8 @@ onBeforeUnmount(() => {
       </section>
 
       <Disclosure title="定义与引用详情">
-        <dl class="cond-kv-grid">
-          <div class="cond-kv-row"><dt>条件标识</dt><dd class="num">{{ selected.id }}</dd></div>
-          <div v-if="selected.publishedVersion" class="cond-kv-row"><dt>固定版本引用</dt><dd class="num">{{ selectedReference }}</dd></div>
+        <dl v-if="selected.publishedVersion" class="cond-kv-grid">
+          <div class="cond-kv-row"><dt>固定版本引用</dt><dd class="num">{{ selectedReference }}</dd></div>
         </dl>
         <pre class="cond-json">{{ JSON.stringify(selected.draft, null, 2) }}</pre>
       </Disclosure>
@@ -700,6 +656,48 @@ onBeforeUnmount(() => {
       <AppPagination v-model:page="historyPage" v-model:size="historySize" :total="history.length" unit="条" :empty="false" />
     </template>
   </DetailPage>
+
+  <!-- 新建 / 编辑业务条件：居中宽弹窗 -->
+  <FormModal :open="editOpen" size="wide" :title="editing ? `编辑业务条件 · ${editing.name}` : '新建业务条件'"
+    :dirty="editDirty" :saving="busy"
+    :can-save="canManage && !preparing && !!draft.name.trim() && types.length > 0" save-text="保存草稿"
+    @cancel="closeEditor" @save="save">
+    <div class="cond-modal-wrap">
+      <a-alert v-if="editError" type="error" :message="editError" show-icon />
+      <a-form layout="vertical" :disabled="busy">
+        <section class="cond-sub-section">
+          <h3 class="cond-h3">基本信息</h3>
+          <div class="cond-form-grid">
+            <a-form-item label="条件名称" required><a-input v-model:value="draft.name" :maxlength="120" /></a-form-item>
+            <a-form-item label="证据有效时长（秒）"><a-input-number v-model:value="draft.freshnessSeconds" :min="1" :max="86400" :precision="0" class="cond-wide-input" /></a-form-item>
+            <a-form-item label="适用对象类型" required class="cond-wide">
+              <GoalResourcePicker v-model="types" kind="objects" single :disabled="busy || !!editing" />
+            </a-form-item>
+            <a-form-item label="业务说明" class="cond-wide"><a-textarea v-model:value="draft.description" :rows="2" :maxlength="2000" /></a-form-item>
+          </div>
+        </section>
+
+        <section class="cond-sub-section">
+          <div class="cond-sub-head">
+            <h3 class="cond-h3">满足哪些条件 <InfoTip text="保存草稿不会替换已发布版本；引用其他条件时固定版本；缺少事实不会当作条件不成立。" /></h3>
+          </div>
+          <a-spin :spinning="preparing">
+            <ConditionTree v-model="draft.expression" :fields="fields" :references="refs" :object-type="types[0]" :disabled="busy || preparing" />
+            <div v-if="refCursor" class="cond-more-refs">
+              <button type="button" class="ui-text-btn" @click="moreReferences">加载更多可引用条件</button>
+            </div>
+          </a-spin>
+        </section>
+      </a-form>
+    </div>
+  </FormModal>
+
+  <!-- 持续事实维护：居中宽弹窗 -->
+  <FormModal :open="maintenanceOpen" size="wide" readonly title="持续事实维护" @cancel="closeMaintenance">
+    <div class="cond-modal-wrap">
+      <ConditionFacts :condition-id="selected?.id" :disabled="!canManage" />
+    </div>
+  </FormModal>
 </template>
 
 <style scoped>
@@ -712,9 +710,8 @@ onBeforeUnmount(() => {
 .cond-fact-item { display: inline-flex; align-items: baseline; min-width: 0; max-width: 340px; }
 .cond-fact-label { flex: none; color: var(--text-3); }
 .cond-fact-val { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cond-sub-wrap { max-width: 1080px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.cond-modal-wrap { padding: 4px 2px 12px; display: flex; flex-direction: column; gap: 16px; }
 .cond-detail-pane { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
-.cond-facts-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px 24px 20px; }
 .cond-sub-section { display: flex; flex-direction: column; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line-subtle, var(--g4)); }
 .cond-sub-section:last-of-type { border-bottom: 0; }
 .cond-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

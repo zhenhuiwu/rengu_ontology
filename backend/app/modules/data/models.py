@@ -33,6 +33,7 @@ class DsType(LabelEnum):
     kingbase = "人大金仓 KingbaseES"
     mysql = "MySQL"
     elasticsearch = "Elasticsearch"
+    iotdb = "Apache IoTDB"
     erp = "ERP"
 
 
@@ -99,6 +100,7 @@ class Datasource(CodeMixin, MutableTableMixin, Base):
     created_on: Mapped[date] = mapped_column(Date, nullable=False, comment="创建日期（接口 createdAt）")
     note: Mapped[str | None] = mapped_column(Text, comment="详情顶部说明")
     ref_only: Mapped[dict | None] = mapped_column(JsonType, comment="只作参考的对象 {objects, source}")
+    tsdb_config_json: Mapped[dict | None] = mapped_column(JsonType, nullable=True, comment="IoTDB/TSDB 时序配置")
 
     runs: Mapped[list["DatasourceRun"]] = relationship(
         back_populates="datasource",
@@ -177,6 +179,8 @@ class ExternalReadBinding(IdMixin, MutableTableMixin, Base):
     declared_unique_key: Mapped[str | None] = mapped_column(String(128), comment="显式声明并逐次验证的视图唯一键")
     supplementary: Mapped[dict | None] = mapped_column(JsonType, deferred=True)
     composition_version: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1, server_default="1", deferred=True)
+    binding_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="static", server_default="static")
+    template_spec_json: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
 
 
 class ExternalMirrorState(IdMixin, MutableTableMixin, Base):

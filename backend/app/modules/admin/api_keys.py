@@ -6,11 +6,14 @@ Caller context (principal kind / service account / key prefix) is written to req
 session.info["api_caller"]; insert_audit copies it into audit_log automatically.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 import hashlib
 import ipaddress
 import secrets
-from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
@@ -26,6 +29,7 @@ from app.common.auth import (
     CurrentUserDep,
     check_func,
     full_route_path,
+    ontology_permissions,
     require_func,
     resolve_user,
 )
@@ -46,6 +50,8 @@ def security_now() -> datetime:
 
 METADATA_ROUTES = {
     "/ontology/lineage": "ontology-overview",
+    "/ontology/full-graph": "ontology-overview",
+    "/object-sets/ir-summary": "ontology-overview",
     "/object-types": "object-types",
     "/object-types/brief": "data-quality",
     "/object-types/{id}": "object-types",
@@ -75,6 +81,7 @@ SCOPES: dict[str, str] = {
     "actions:execute": "动作执行",
     "events:ingest": "事件写入",
     "dynamic:read": "动态读取",
+    "ontology:build": "本体构建",
 }
 LEGACY_SCOPES = {"元数据读取": "meta:read"}
 SCOPE = "元数据读取"  # legacy label, still accepted on input
@@ -86,6 +93,7 @@ ScopeCode = Literal[
     "actions:execute",
     "events:ingest",
     "dynamic:read",
+    "ontology:build",
     "元数据读取",
 ]
 # Function pages a scope can carry, and the highest level it can carry (always ∩ current grants).
@@ -100,6 +108,23 @@ SCOPE_PAGES: dict[str, dict[str, str]] = {
     # Read-only dynamic layer: alerts, rules / rule hits, lifecycle (object-types view), action center.
     # Never carries manage, so no write route is reachable with this scope alone.
     "dynamic:read": {"alerts": "view", "rules": "view", "object-types": "view", "action-center": "view"},
+    # Ontology authoring via MCP: user-bound owner/editor keys only; excludes platform RBAC (`roles`, `api-keys`, `users`).
+    "ontology:build": {
+        "ontology-overview": "manage",
+        "object-types": "manage",
+        "link-types": "manage",
+        "metrics": "manage",
+        "dimensions": "manage",
+        "glossary": "manage",
+        "action-types": "manage",
+        "event-types": "manage",
+        "rules": "manage",
+        "functions": "manage",
+        "connections": "manage",
+        "external-systems": "manage",
+        "data-quality": "manage",
+        "releases": "manage",
+    },
 }
 STATUSES = ("有效", "即将过期", "已过期", "已吊销")
 RANK = {"none": 0, "view": 1, "manage": 2}
@@ -172,10 +197,11 @@ class KeyCreateIn(KeyPolicyFields):
 
 
 class KeyPolicyIn(KeyPolicyFields):
-    """PATCH：只改传入的字段；scopes 只能收窄（不能新增）。"""
+    """PATCH：只改传入的字段；scopes / ontologyIds 只能收窄（不能新增）。"""
 
     model_config = ConfigDict(extra="forbid")
     scopes: list[ScopeCode] | None = Field(default=None, min_length=1, max_length=len(SCOPES))
+    ontology_ids: list[Annotated[int, Field(ge=1)]] | None = Field(default=None, min_length=1, max_length=200)
     version: int | None = Field(default=None, ge=1)
     name: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{2,39}$")
     note: str | None = Field(default=None, max_length=512)
@@ -187,11 +213,16 @@ class KeyPolicyIn(KeyPolicyFields):
     def valid_networks(cls, values):
         return None if values is None else KeyCreateIn.valid_networks(values)
 
+    @field_validator("ontology_ids")
+    @classmethod
+    def unique_ontology_ids(cls, values: list[int] | None) -> list[int] | None:
+        return None if values is None else list(dict.fromkeys(values))
+
     @model_validator(mode="after")
     def nonnull_metadata(self):
-        nonnull = self.model_fields_set & {"name", "note", "ip_allow", "version"}
+        nonnull = self.model_fields_set & {"name", "note", "ip_allow", "version", "ontology_ids"}
         if any(getattr(self, key) is None for key in nonnull):
-            raise ValueError("名称、备注、IP 白名单和版本不能为 null")
+            raise ValueError("名称、备注、IP 白名单、绑定本体和版本不能为 null")
         return self
 
     @field_validator("scopes")
@@ -407,6 +438,22 @@ async def key_rows(session: AsyncSession, keys: list[ApiKey], at: datetime) -> l
         )
     }
     usage = await key_usage(session, ids, at)
+    from app.modules.ontology.models import OntologyWorkspace
+
+    oid_set = {
+        oid
+        for key in keys
+        for oid in (key.ontology_ids or ())
+        if type(oid) is int and oid > 0
+    }
+    ws_map = (
+        {
+            ws.id: ws
+            for ws in await session.scalars(select(OntologyWorkspace).where(OntologyWorkspace.id.in_(oid_set)))
+        }
+        if oid_set
+        else {}
+    )
     result = []
     for key in keys:
         last = calls.get(key.id)
@@ -448,6 +495,16 @@ async def key_rows(session: AsyncSession, keys: list[ApiKey], at: datetime) -> l
                 "prefix": key.prefix,
                 "last4": key.last4,
                 "ontologyIds": key.ontology_ids,
+                "ontologies": [
+                    {
+                        "id": oid,
+                        "code": ws_map[oid].code if oid in ws_map else f"#{oid}",
+                        "name": ws_map[oid].name if oid in ws_map else f"工作空间 #{oid}",
+                        "deleted": bool(ws_map[oid].deleted_at) if oid in ws_map else True,
+                    }
+                    for oid in (key.ontology_ids or ())
+                    if type(oid) is int and oid > 0
+                ],
                 "principalKind": key.principal_kind,
                 "scopes": scopes,
                 "binding": binding,
@@ -498,13 +555,48 @@ async def role_bound(session: AsyncSession, role_id: int, ontology_id: int) -> b
     )
 
 
+def _has_platform_roles_manage(user: CurrentUser) -> bool:
+    """True only when caller holds platform-level `roles:manage` (never workspace-only owner expansion)."""
+    perms = user.platform_func if user.platform_func is not None else user.func
+    return isinstance(perms, dict) and perms.get("roles") == "manage"
+
+
+async def _current_db_user(session: AsyncSession, user: CurrentUser) -> SysUser:
+    row = await session.scalar(select(SysUser).where(SysUser.code == user.id))
+    if row is None:
+        raise Unauthorized("当前用户不存在")
+    return row
+
+
+async def _require_key_access(session: AsyncSession, user: CurrentUser, key: ApiKey) -> None:
+    """Isolate API keys: callers without platform `roles:manage` may only access their own user keys."""
+    if _has_platform_roles_manage(user):
+        return
+    if key.principal_kind != "user":
+        raise Forbidden("仅具备角色管理权限的管理员可查看或管理服务账号密钥")
+    db_user = await _current_db_user(session, user)
+    if key.user_id != db_user.id:
+        raise Forbidden("只能查看或操作绑定本人的 API 密钥")
+
+
 # ---- endpoints: keys ----
 
 
 @router.get("/api-keys/meta")
 async def key_meta(user: CurrentUserDep, session: SessionDep) -> dict:
-    grantable = [scope for scope in SCOPES if scope_permissions([scope], user.func)]
-    can_manage_sa = user.func.get("api-keys") == "manage" and user.func.get("roles") == "manage"
+    effective = ontology_permissions(user)
+    grantable = []
+    for scope in SCOPES:
+        if scope == "ontology:build":
+            if (
+                not user.is_service_account
+                and user.ontology_role in ("owner", "editor")
+                and effective.get("releases") == "manage"
+            ):
+                grantable.append(scope)
+        elif scope_permissions([scope], effective):
+            grantable.append(scope)
+    can_manage_sa = user.func.get("api-keys") == "manage" and _has_platform_roles_manage(user)
     accounts = []
     if can_manage_sa:
         accounts = [
@@ -528,7 +620,7 @@ async def key_meta(user: CurrentUserDep, session: SessionDep) -> dict:
             "userName": user.name,
             "scope": "仅元数据；创建时授权与当前真实角色权限的交集",
         },
-        "allowedPages": sorted(metadata_permissions(user)),
+        "allowedPages": sorted(metadata_permissions(replace(user, func=effective))),
         "canManage": user.func.get("api-keys") == "manage",
         "canManageServiceAccounts": can_manage_sa,
         "serviceAccounts": accounts,
@@ -538,6 +630,7 @@ async def key_meta(user: CurrentUserDep, session: SessionDep) -> dict:
 @router.get("/api-keys")
 async def list_keys(
     session: SessionDep,
+    user: CurrentUserDep,
     page: int = 1,
     size: Annotated[int, Query(ge=1, le=200)] = 10,
     status: Literal["全部", "有效", "即将过期", "已过期", "已吊销"] = "全部",
@@ -550,6 +643,7 @@ async def list_keys(
         "actions:execute",
         "events:ingest",
         "dynamic:read",
+        "ontology:build",
         "元数据读取",
     ] = "全部",
     principal: Literal["全部", "user", "service"] = "全部",
@@ -557,6 +651,10 @@ async def list_keys(
 ) -> dict:
     at = security_now()
     conditions = []
+    if not _has_platform_roles_manage(user):
+        db_user = await _current_db_user(session, user)
+        conditions.append(ApiKey.principal_kind == "user")
+        conditions.append(ApiKey.user_id == db_user.id)
     if scope != "全部":
         conditions.append(func.jsonb_exists(ApiKey.scopes, LEGACY_SCOPES.get(scope, scope)))
     if principal != "全部":
@@ -601,9 +699,14 @@ async def list_keys(
 
 @router.get("/api-keys/{id}/calls")
 async def list_calls(
-    id: str, session: SessionDep, page: int = 1, size: Annotated[int, Query(ge=1, le=200)] = 10
+    id: str,
+    session: SessionDep,
+    user: CurrentUserDep,
+    page: int = 1,
+    size: Annotated[int, Query(ge=1, le=200)] = 10,
 ) -> dict:
     key = await get_key(session, id)
+    await _require_key_access(session, user, key)
     total = int(
         await session.scalar(select(func.count()).select_from(ApiKeyCall).where(ApiKeyCall.key_id == key.id))
         or 0
@@ -635,8 +738,10 @@ async def list_calls(
 
 
 @router.get("/api-keys/{id}")
-async def key_detail(id: str, session: SessionDep) -> dict:
-    return (await key_rows(session, [await get_key(session, id)], security_now()))[0]
+async def key_detail(id: str, session: SessionDep, user: CurrentUserDep) -> dict:
+    key = await get_key(session, id)
+    await _require_key_access(session, user, key)
+    return (await key_rows(session, [key], security_now()))[0]
 
 
 @router.post("/api-keys", status_code=201)
@@ -647,6 +752,7 @@ async def create_key(
     ontology_id = request_ontology(request)
     at = security_now()
     account = None
+    membership_role: str | None = None
     if body.binding.kind == "用户":
         if body.binding.user_id != user.id:
             raise Forbidden("密钥只能绑定当前真实身份")
@@ -660,11 +766,16 @@ async def create_key(
         )
         if membership_role not in ("owner", "editor", "viewer"):
             raise Forbidden("没有此本体工作空间的访问权限")
-        from app.common.auth import workspace_role_permissions
-
-        grants = workspace_role_permissions(membership_role, user.func)
+        grants = ontology_permissions(
+            replace(user, ontology_id=ontology_id, ontology_role=membership_role)
+        )
         principal = f"绑定 {user.id}"
     else:
+        if "ontology:build" in body.scopes:
+            raise Forbidden(
+                "本体构建权限仅支持绑定真实用户身份，不可授予服务账号",
+                details={"scope": "ontology:build"},
+            )
         # A service key carries a shared role's grants: only role administrators may mint one.
         check_func(user, "roles", "manage")
         account = await get_service_account(session, body.binding.service_account_id or "")
@@ -675,6 +786,14 @@ async def create_key(
             raise Forbidden("服务角色未绑定此本体工作空间")
         grants = role.func if isinstance(role.func, dict) else {}
         principal = f"服务账号 {account.code}"
+    if "ontology:build" in body.scopes:
+        if membership_role not in ("owner", "editor"):
+            raise Forbidden(
+                "本体构建权限仅限当前工作空间所有者或编辑者签发",
+                details={"scope": "ontology:build"},
+            )
+        if grants.get("releases") != "manage":
+            raise Forbidden("当前身份没有可授予的本体构建权限", details={"scope": "ontology:build"})
     for scope in body.scopes:
         if not scope_permissions([scope], grants):
             raise Forbidden(f"当前身份没有可授予的{SCOPES[scope]}权限", details={"scope": scope})
@@ -733,10 +852,12 @@ async def update_key_policy(
     """Change allowlists / quota, or narrow scopes. Widening needs a new key (new grant snapshot)."""
     check_func(user, "api-keys", "manage")
     key = await get_key(session, id, lock=True)
-    if key.revoked_at is not None:
-        raise Forbidden("密钥已吊销")
     if key.principal_kind == "service":
         check_func(user, "roles", "manage")
+    else:
+        await _require_key_access(session, user, key)
+    if key.revoked_at is not None:
+        raise Forbidden("密钥已吊销")
     fields = body.model_fields_set
     if body.version is not None and body.version != key.lock_version:
         raise VersionConflict()
@@ -750,6 +871,15 @@ async def update_key_policy(
         key.func_snapshot = clamp_permissions(
             key.func_snapshot, scope_permissions(scopes, {page: "manage" for page in key.func_snapshot})
         )
+    if "ontology_ids" in fields and body.ontology_ids is not None:
+        existing_oids = [v for v in (key.ontology_ids or ()) if type(v) is int and v > 0]
+        extra_oids = set(body.ontology_ids) - set(existing_oids)
+        if extra_oids:
+            raise Forbidden(
+                "只能收窄密钥绑定的本体工作空间，新增工作空间请新建密钥或由 MCP 创建",
+                details={"ontologyIds": sorted(extra_oids)},
+            )
+        key.ontology_ids = list(body.ontology_ids)
     validate_policy_narrowing(key, body, scopes, security_now())
     for name in (
         "action_types", "event_types", "function_types", "rate_per_minute", "quota_per_day",
@@ -786,11 +916,15 @@ async def rotate_key(
     """Replace only credential material. The old secret stops working when this transaction commits."""
     check_func(user, "api-keys", "manage")
     key = await get_key(session, id, lock=True)
+    if key.principal_kind == "service":
+        check_func(user, "roles", "manage")
+    else:
+        db_user = await _current_db_user(session, user)
+        if key.user_id != db_user.id:
+            raise Forbidden("用户密钥只能由密钥所属本人轮换，如需处置他人密钥请使用吊销")
     at = security_now()
     if key.revoked_at is not None or (key.expires_at is not None and key.expires_at <= at):
         raise Forbidden("已吊销或已过期的密钥不能轮换，请重新签发")
-    if key.principal_kind == "service":
-        check_func(user, "roles", "manage")
     if body.version != key.lock_version:
         raise VersionConflict()
     token = ("rg_live_" if key.env == "生产" else "rg_test_") + secrets.token_urlsafe(32)
@@ -811,6 +945,10 @@ async def rotate_key(
 async def revoke_key(id: str, session: SessionDep, user: CurrentUserDep, request: Request) -> dict:
     check_func(user, "api-keys", "manage")
     key = await get_key(session, id, lock=True)
+    if key.principal_kind == "service":
+        check_func(user, "roles", "manage")
+    else:
+        await _require_key_access(session, user, key)
     if key.revoked_at is None:
         key.revoked_at = security_now()
         key.revoked_by = f"{user.name}（{user.id}）"
@@ -955,6 +1093,7 @@ async def revoke_service_account(
 ) -> dict:
     """One-click revoke: the account and every live key bound to it stop working immediately."""
     check_func(user, "api-keys", "manage")
+    check_func(user, "roles", "manage")
     account = await get_service_account(session, id, lock=True)
     if account.revoked_at is None:
         at = security_now()
@@ -1022,6 +1161,44 @@ def route_api_scopes(route) -> set[str]:
             found.add(scope)
         stack.extend(dependant.dependencies)
     return found
+
+
+_INPROCESS_QUOTA_COVERED_KEY_ID: ContextVar[int | None] = ContextVar(
+    "inprocess_quota_covered_key_id", default=None
+)
+
+
+@contextmanager
+def forwarded_quota_covered(key_id: int | None) -> Iterator[None]:
+    """Mark in-process ASGI sub-requests whose API-key quota was already charged by the parent MCP call."""
+    if key_id is None:
+        yield
+        return
+    token = _INPROCESS_QUOTA_COVERED_KEY_ID.set(key_id)
+    try:
+        yield
+    finally:
+        _INPROCESS_QUOTA_COVERED_KEY_ID.reset(token)
+
+
+async def peek_quota_state(session: AsyncSession, key: ApiKey, at: datetime) -> dict[str, dict[str, int | None]]:
+    """Read-only quota snapshot without acquiring row locks on ApiKeyUsage."""
+    buckets = window_buckets(at)
+    rows = {
+        period: calls
+        for period, calls in (
+            await session.execute(
+                select(ApiKeyUsage.period, ApiKeyUsage.calls).where(
+                    ApiKeyUsage.key_id == key.id,
+                    or_(*((ApiKeyUsage.period == p) & (ApiKeyUsage.bucket == buckets[p]) for p in ("minute", "day"))),
+                )
+            )
+        ).all()
+    }
+    return {
+        period: {"limit": limit, "used": None if limit is None else int(rows.get(period, 0))}
+        for period, limit in (("minute", key.rate_per_minute), ("day", key.quota_per_day))
+    }
 
 
 async def consume_quota(session: AsyncSession, key: ApiKey, at: datetime) -> dict[str, dict[str, int | None]]:
@@ -1147,12 +1324,12 @@ async def authenticate_key(
         if bound is None:
             raise Unauthorized("密钥绑定身份不存在")
         user = await resolve_user(session, bound.code, tenant_id)
-        current = user.func
+        base_func = dict(user.platform_func) if user.platform_func is not None else dict(user.func)
+        current = base_func
         raw_oid = request.headers.get("x-ontology-id")
         if raw_oid and raw_oid.isascii() and raw_oid.isdecimal() and len(raw_oid) <= 19:
             req_oid = int(raw_oid)
             if req_oid in (key.ontology_ids or ()):
-                from app.common.auth import workspace_role_permissions
                 from app.modules.ontology.models import OntologyMember
 
                 member_role = await session.scalar(
@@ -1160,11 +1337,23 @@ async def authenticate_key(
                         OntologyMember.ontology_id == req_oid, OntologyMember.user_id == bound.id
                     )
                 )
-                current = workspace_role_permissions(member_role, current)
+                current = ontology_permissions(
+                    replace(
+                        user,
+                        func=base_func,
+                        platform_func=base_func,
+                        ontology_id=req_oid,
+                        ontology_role=member_role,
+                    )
+                )
     permissions = clamp_permissions(key.func_snapshot, current)
     if page is not None:
         check_func(replace(user, func=permissions), page)
-    quota = await consume_quota(session, key, security_now())
+    quota = (
+        await peek_quota_state(session, key, security_now())
+        if _INPROCESS_QUOTA_COVERED_KEY_ID.get() == key.id
+        else await consume_quota(session, key, security_now())
+    )
     context = ApiKeyContext(
         key_id=key.id,
         code=key.code,
@@ -1225,13 +1414,21 @@ async def key_workspace_role(
 
 
 def key_permissions(request: Request, user: CurrentUser, role: str | None) -> dict[str, str]:
-    from app.common.auth import workspace_role_permissions
-
     context: ApiKeyContext | None = getattr(request.state, "api_key", None)
     if context is None or context.principal_kind == "service":
         return dict(user.func)
     base = user.platform_func if user.platform_func is not None else user.func
-    return clamp_permissions(context.func_snapshot or {}, workspace_role_permissions(role, base))
+    ontology_id = user.ontology_id if (type(user.ontology_id) is int and user.ontology_id > 0) else 1
+    human = replace(
+        user,
+        func=base,
+        platform_func=base,
+        api_scopes=None,
+        ontology_ids=None,
+        ontology_id=ontology_id,
+        ontology_role=role,
+    )
+    return clamp_permissions(context.func_snapshot or {}, ontology_permissions(human))
 
 
 async def key_row_filters(session: AsyncSession, request: Request, user: CurrentUser) -> dict:

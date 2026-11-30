@@ -1,7 +1,8 @@
 """Pydantic 输入输出（继承 app.core.schema.ApiModel，字段对齐前端 mock 的 TS interface）。"""
 
-from typing import Any, Self
+from typing import Any, Literal, Self
 from urllib.parse import urlsplit
+import ipaddress
 import re
 
 from pydantic import Field, field_validator, model_validator
@@ -9,7 +10,41 @@ from pydantic_core import PydanticCustomError
 
 from app.core.schema import ApiModel
 from app.modules.action.models import TypeStatus
+from app.modules.integration.adapters import forbidden_metadata_host
 from app.modules.integration.models import ExtSystemStatus
+
+_ALLOWED_ENDPOINT_SCHEMES = frozenset({
+    "http",
+    "https",
+    "redis",
+    "rediss",
+    "amqp",
+    "amqps",
+    "kafka",
+    "bolt",
+    "bolt+s",
+})
+
+
+def _host_allowed(host: str | None) -> bool:
+    if not host:
+        return False
+    cleaned = host.strip().lower().rstrip(".")
+    if not cleaned or forbidden_metadata_host(cleaned):
+        return False
+    try:
+        ip = ipaddress.ip_address(cleaned)
+    except ValueError:
+        return True
+    if (
+        ip.is_link_local
+        or ip.is_multicast
+        or ip.is_unspecified
+        or (isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped)
+        or ip == ipaddress.ip_address("100.100.100.200")
+    ):
+        return False
+    return True
 
 
 class ExtSystemOut(ApiModel):
@@ -34,6 +69,61 @@ class ExtSystemOut(ApiModel):
     usage: dict[str, Any] | None = None
     # 列表接口填：写回到该系统的动作类型数（前端原来用 ACTION_TYPES.filter(sysId) 数）；详情接口看 actionTypes
     action_count: int | None = None
+    protocol: str = "http_rest"
+    protocol_config: dict[str, Any] = Field(default_factory=dict)
+    data_boundary: str = "internal_only"
+    network_allowlist: list[str] = Field(default_factory=list)
+    has_secret: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_protocol_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            out = dict(data)
+            if "protocol_config" not in out and "protocolConfig" not in out:
+                out["protocol_config"] = dict(out.get("protocol_config_json") or {})
+            elif out.get("protocol_config") is None and out.get("protocolConfig") is None:
+                out["protocol_config"] = {}
+            if "network_allowlist" not in out and "networkAllowlist" not in out:
+                out["network_allowlist"] = list(out.get("network_allowlist_json") or [])
+            elif out.get("network_allowlist") is None and out.get("networkAllowlist") is None:
+                out["network_allowlist"] = []
+            if "has_secret" not in out and "hasSecret" not in out:
+                out["has_secret"] = bool(out.get("auth_cipher"))
+            if not out.get("protocol"):
+                out["protocol"] = "http_rest"
+            if not out.get("data_boundary") and not out.get("dataBoundary"):
+                out["data_boundary"] = "internal_only"
+            return out
+        if hasattr(data, "code") and hasattr(data, "endpoint"):
+            out = {
+                "code": data.code,
+                "name": data.name,
+                "vendor": data.vendor,
+                "category": data.category,
+                "endpoint": data.endpoint,
+                "auth_type": data.auth_type,
+                "auth_detail": data.auth_detail,
+                "idempotent": data.idempotent,
+                "idem_header": data.idem_header,
+                "timeout_ms": data.timeout_ms,
+                "max_retry": data.max_retry,
+                "retry_text": data.retry_text,
+                "rate_limit": data.rate_limit,
+                "owner": data.owner,
+                "status": data.status,
+                "env": data.env,
+                "usage": data.usage,
+                "protocol": getattr(data, "protocol", None) or "http_rest",
+                "protocol_config": dict(getattr(data, "protocol_config_json", None) or {}),
+                "data_boundary": getattr(data, "data_boundary", None) or "internal_only",
+                "network_allowlist": list(getattr(data, "network_allowlist_json", None) or []),
+                "has_secret": bool(getattr(data, "auth_cipher", None)),
+            }
+            if hasattr(data, "lock_version"):
+                out["lock_version"] = data.lock_version
+            return out
+        return data
 
 
 class LinkedActionTypeOut(ApiModel):
@@ -82,11 +172,32 @@ class ExtSystemIn(ApiModel):
     status: ExtSystemStatus = ExtSystemStatus.ok
     env: str = Field(default="生产", max_length=16)
     usage: dict[str, Any] | None = None
+    protocol: Literal["http_rest", "mcp_client", "message_queue", "knowledge_graph"] | None = None
+    protocol_config: dict[str, Any] | None = None
+    data_boundary: Literal["internal_only", "external_cloud"] | None = None
+    network_allowlist: list[str] | None = Field(default=None, max_length=32)
 
     @field_validator("name", "vendor", "endpoint", "auth", "idem_key")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
+
+    @field_validator("network_allowlist")
+    @classmethod
+    def _network_allowlist(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        cleaned: list[str] = []
+        for entry in v:
+            if not isinstance(entry, str) or not entry.strip():
+                raise PydanticCustomError("value_error", "网段白名单条目不能为空，须为合法 CIDR（如 10.0.0.0/8）")
+            cidr = entry.strip()
+            try:
+                ipaddress.ip_network(cidr, strict=False)
+            except ValueError:
+                raise PydanticCustomError("value_error", f"无效的网段白名单 CIDR 格式：{cidr}") from None
+            cleaned.append(cidr)
+        return cleaned
 
     @field_validator("name")
     @classmethod
@@ -107,21 +218,39 @@ class ExtSystemIn(ApiModel):
     def _endpoint(cls, v: str) -> str:
         if re.fullmatch(r"database://[A-Za-z_][A-Za-z0-9_-]{0,63}", v):
             return v
+        if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in v) or "\\" in v:
+            raise PydanticCustomError("value_error", "接口地址不能包含空白、控制字符或反斜杠")
         try:
             parts = urlsplit(v)
-            port = parts.port
-            valid = (parts.scheme in ("http", "https") and parts.hostname and "@" not in parts.netloc and not parts.username
-                     and not parts.password and not parts.query and not parts.fragment
-                     and not any(c.isspace() or ord(c) < 32 for c in v)
-                     and "\\" not in v and bool(re.fullmatch(r"[A-Za-z0-9._~!$&'()*+,;=:@/\-]*", parts.path))
-                     and all(segment not in (".", "..") for segment in parts.path.split("/"))
-                     and "//" not in parts.path
-                     and (port is None or 1 <= port <= 65535))
+            scheme = (parts.scheme or "").lower()
+            if scheme not in _ALLOWED_ENDPOINT_SCHEMES:
+                valid = False
+            elif "@" in parts.netloc or parts.username or parts.password or parts.query or parts.fragment:
+                valid = False
+            elif not re.fullmatch(r"[A-Za-z0-9._~!$&'()*+,;=:@/\-]*", parts.path):
+                valid = False
+            elif any(segment in (".", "..") for segment in parts.path.split("/")) or "//" in parts.path:
+                valid = False
+            elif scheme == "kafka" and "," in parts.netloc:
+                brokers = [b.strip() for b in parts.netloc.split(",")]
+                valid = bool(brokers)
+                for broker in brokers:
+                    sub = urlsplit(f"kafka://{broker}")
+                    port = sub.port
+                    if not sub.hostname or not _host_allowed(sub.hostname) or (port is not None and not (1 <= port <= 65535)):
+                        valid = False
+                        break
+            else:
+                port = parts.port
+                valid = bool(parts.hostname) and _host_allowed(parts.hostname) and (port is None or 1 <= port <= 65535)
         except ValueError:
             valid = False
         if not valid:
-            raise PydanticCustomError("value_error", "接口地址须为 HTTP(S) 地址，可含基础路径；不支持凭据、查询参数、片段或非规范路径")
-        return v.rstrip("/")
+            raise PydanticCustomError(
+                "value_error",
+                "接口地址须为受支持协议（http/https/database/redis/rediss/amqp/amqps/kafka/bolt/bolt+s）的合法地址，禁止凭据、查询参数、片段、非规范路径或受禁元数据地址",
+            )
+        return v.rstrip("/") if scheme in ("http", "https") else v
 
     @model_validator(mode="after")
     def _idem(self) -> Self:

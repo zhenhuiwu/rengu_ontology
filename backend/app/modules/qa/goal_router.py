@@ -213,6 +213,13 @@ async def retry_receipt(code: str, receipt_id: int, session: SessionDep, user: C
     return await goal_events.retry(session, user, code, receipt_id)
 
 
+@router.post("/triggers/{code}:run-now")
+async def run_trigger_now(code: str, session: SessionDep, user: CurrentUserDep, idempotency_key: Nonce):
+    from app.modules.qa import goal_events
+
+    return await goal_events.run_schedule_now(session, user, code, key=idempotency_key)
+
+
 @router.get("/{code}")
 async def detail(code: str, session: SessionDep, user: CurrentUserDep):
     return await task_service.public(session, user, await own(session, user, code))

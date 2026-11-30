@@ -34,6 +34,7 @@ const kindLabel: Record<string, string> = {
   metric: '指标条件',
   collection: '对象集合条件',
   object: '对象状态',
+  connector: '外部实时状态',
 };
 const label = (path: string, kind?: string) => (
   props.task.goalRuntime?.acceptanceLabels?.[path]
@@ -85,7 +86,6 @@ onBeforeUnmount(() => { epoch++; });
     <header>
       <div>
         <h4>事实与目标差距</h4>
-        <p>从本体重新读取并核验；预计变化与已经发生的事实分别显示。</p>
       </div>
       <a-button :loading="busy" @click="refresh()">核对当前状态</a-button>
     </header>

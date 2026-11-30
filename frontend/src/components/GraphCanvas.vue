@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * AntV X6 画布示例（空画布）。网格背景、拖动平移、Ctrl+滚轮缩放；尺寸跟随父容器，不出现滚动条。
- * 关系图谱 / 状态机页面在此基础上加节点：graph.addNode(...)。通过 @ready 拿到 graph 实例。
+ * AntV X6 画布容器：网格背景、拖动平移、鼠标滚轮直接缩放（以指针为中心）；尺寸跟随父容器，不出现滚动条。
+ * 本体总览 / 数据血缘 / 生命周期图谱共用此组件，通过 @ready 拿到 graph 实例。
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Graph } from '@antv/x6';
@@ -21,7 +21,14 @@ onMounted(() => {
     background: { color: GRAY.g2 },
     grid: props.relationship ? false : { visible: true, size: 16, type: 'dot', args: { color: GRAY.g6, thickness: 1 } },
     panning: true,
-    mousewheel: { enabled: true, modifiers: ['ctrl', 'meta'], minScale: 0.3, maxScale: 3 },
+    mousewheel: {
+      enabled: true,
+      modifiers: null,
+      factor: 1.1,
+      minScale: 0.2,
+      maxScale: 4,
+      zoomAtMousePosition: true,
+    },
   });
   const current = graph;
   current.on('render:done', () => positionGraphLabels(current));
@@ -33,7 +40,7 @@ watch(chrome, () => {
 });
 onBeforeUnmount(() => { graph?.dispose(); graph = null; });
 
-const zoom = (d: number) => graph?.zoom(d);
+const zoom = (d: number) => graph?.zoom(d, { minScale: 0.2, maxScale: 4 });
 const fit = () => { if (graph) fitGraphContent(graph); };
 </script>
 

@@ -116,3 +116,183 @@ async def test_hidden_title_is_not_exposed_by_readiness(monkeypatch):
     result = await ontology_readiness.inspect(SimpleNamespace(scalar=AsyncMock(return_value=obj)), actor(), {"objectType": "Subject"})
     assert "private_title" not in str(result)
     assert result["readiness"] == "needs_configuration"
+
+
+def test_frozen_time_anchor_preserves_original_yesterday_across_days():
+    from datetime import datetime, timezone, timedelta
+    from app.modules.qa.discovery_answer import build_time_anchor
+
+    asked_at = datetime(2026, 11, 20, 13, 45, 0, tzinfo=timezone(timedelta(hours=8)))
+    anchor = build_time_anchor(asked_at, frozen=True)
+    assert anchor["frozen"] is True
+    assert anchor["today"] == "2026-11-20"
+    assert anchor["yesterday"] == "2026-11-19"
+    assert anchor["throughYesterdayMaxDate"] == "2026-11-19"
+    assert anchor["throughYesterdayBefore"] == "2026-11-20"
+    assert "2026-11-19" in anchor["note"]
+
+
+@pytest.mark.asyncio
+async def test_return_to_question_replays_same_turn_on_repeat_click(monkeypatch):
+    from app.common import sql_guard
+    from app.modules.qa import query_context, router as qa_router, service as qa_svc, workbench_service
+    from app.modules.versioning.repo import ReleaseRepo
+
+    user = SimpleNamespace(
+        id="owner", ontology_id=731, tenant_id=None, ontology_role="owner",
+        is_service_account=False, api_key_prefix=None, api_scopes=None,
+        func={"releases": "manage", "object-types": "manage", "qa-workbench": "view"},
+    )
+    ctx = SimpleNamespace(read_only=False, ver=None, preview_as=None)
+    build_row = SimpleNamespace(
+        code="BUILDCHAT-1",
+        origin={"kind": "qa_answer", "sessionId": "S1", "turnId": "S1-T001", "question": "截至昨天，哪些对象逾期未收齐"},
+    )
+    source_turn = SimpleNamespace(
+        code="S1-T001", session_id=11, is_seed=False, question="截至昨天，哪些对象逾期未收齐",
+        snapshot={"answer": {"card": "text", "text": "缺少字段"}}, sem_plan={}, refs=None,
+    )
+    source_session = SimpleNamespace(id=11, code="S1", scope="华东", caliber="不含税")
+    existing_turn = SimpleNamespace(code="S1-T002")
+    session = SimpleNamespace(
+        info={},
+        scalar=AsyncMock(return_value=source_turn),
+        get=AsyncMock(return_value=source_session),
+        flush=AsyncMock(),
+    )
+    monkeypatch.setattr(conversations, "owned", AsyncMock(return_value=build_row))
+    monkeypatch.setattr(retained, "authorize_history", AsyncMock())
+    monkeypatch.setattr(retained, "project_turn", AsyncMock(return_value={"id": "S1-T002"}))
+    monkeypatch.setattr(qa_svc, "effective_user", AsyncMock(return_value=(1, user)))
+    monkeypatch.setattr(sql_guard, "ensure_governed_tables", AsyncMock())
+    monkeypatch.setattr(ReleaseRepo, "latest", AsyncMock(return_value=SimpleNamespace(id=5, ver="v5")))
+    monkeypatch.setattr(query_context, "runtime_fingerprint", AsyncMock(return_value="fp-v5"))
+    monkeypatch.setattr(workbench_service, "request_lock", AsyncMock())
+    monkeypatch.setattr(workbench_service, "accepted", AsyncMock(return_value=existing_turn))
+    ask_once = AsyncMock(side_effect=AssertionError("Repeated click must replay existing continuation turn"))
+    monkeypatch.setattr(qa_router, "_ask_once", ask_once)
+
+    result = await handoff.return_to_question("BUILDCHAT-1", None, session, user, ctx)
+    assert result["mode"] == "answer"
+    assert result["turnId"] == "S1-T002"
+    assert result["replayed"] is True
+    ask_once.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_return_to_question_for_write_goal_only_restores_task_and_receipts(monkeypatch):
+    from app.modules.qa import router as qa_router, task_service
+
+    user = SimpleNamespace(
+        id="owner", ontology_id=731, tenant_id=None, ontology_role="owner",
+        is_service_account=False, api_key_prefix=None, api_scopes=None,
+        func={"releases": "manage", "object-types": "manage", "qa-workbench": "view"},
+    )
+    ctx = SimpleNamespace(read_only=False, ver=None, preview_as=None)
+    build_row = SimpleNamespace(
+        code="BUILDCHAT-write",
+        origin={"kind": "qa_goal", "taskId": "QT-1", "sessionId": "S1", "hasWriteOperation": True},
+    )
+    original_task = SimpleNamespace(code="QT-1", context={"conversationId": "S1"})
+    monkeypatch.setattr(conversations, "owned", AsyncMock(return_value=build_row))
+    monkeypatch.setattr(task_service, "own", AsyncMock(return_value=original_task))
+    monkeypatch.setattr(task_service, "public", AsyncMock(return_value={"id": "QT-1", "state": "waiting_input"}))
+    ask_once = AsyncMock(side_effect=AssertionError("Write goal must never auto-re-execute"))
+    monkeypatch.setattr(qa_router, "_ask_once", ask_once)
+
+    result = await handoff.return_to_question("BUILDCHAT-write", None, SimpleNamespace(info={}), user, ctx)
+    assert result == {
+        "mode": "restore_task",
+        "sessionId": "S1",
+        "taskId": "QT-1",
+        "turnId": None,
+        "replayed": False,
+        "task": {"id": "QT-1", "state": "waiting_input"},
+    }
+    ask_once.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_return_to_question_preserves_original_time_scope_caliber_and_reads(monkeypatch):
+    from contextlib import asynccontextmanager
+    from datetime import datetime, timedelta, timezone
+    from app.common import sql_guard
+    from app.modules.qa import chain, query_context, router as qa_router, service as qa_svc, workbench_service
+    from app.modules.versioning.repo import ReleaseRepo
+
+    tz = timezone(timedelta(hours=8))
+    original_asked_at = datetime(2026, 11, 20, 9, 30, 0, tzinfo=tz)
+    user = SimpleNamespace(
+        id="owner", ontology_id=731, tenant_id=None, ontology_role="owner",
+        is_service_account=False, api_key_prefix=None, api_scopes=None,
+        func={"releases": "manage", "object-types": "manage", "qa-workbench": "view"},
+    )
+    ctx = SimpleNamespace(read_only=False, ver=None, preview_as=None)
+    original_reads = [{"tool": "query_objects", "arguments": {"objectType": "Subject", "filters": {"status": "open"}}}]
+    build_row = SimpleNamespace(
+        code="BUILDCHAT-read",
+        origin={
+            "kind": "qa_answer",
+            "sessionId": "S1",
+            "turnId": "S1-T001",
+            "question": "截至昨天，哪些主体仍逾期未收齐",
+            "askedAt": original_asked_at.isoformat(),
+            "sessionScope": "华东",
+            "sessionCaliber": "不含税",
+            "originalReads": original_reads,
+            "requests": [{"objectType": "Subject", "fields": ["due_date"]}],
+            "hasWriteOperation": False,
+        },
+    )
+    source_turn = SimpleNamespace(
+        code="S1-T001", session_id=11, is_seed=False, question="截至昨天，哪些主体仍逾期未收齐",
+        asked_at=original_asked_at, snapshot={"answer": {"card": "text"}}, sem_plan={}, refs=None,
+    )
+    source_session = SimpleNamespace(id=11, code="S1", scope="华北", caliber="含税")
+    new_turn = SimpleNamespace(code="S1-T002", sem_plan={}, snapshot={"answer": {"card": "table"}})
+    captured = {}
+
+    async def fake_ask_once(*args, **kwargs):
+        captured.update(kwargs)
+        return new_turn
+
+    @asynccontextmanager
+    async def fake_conn(_oid):
+        yield SimpleNamespace()
+
+    session = SimpleNamespace(
+        info={},
+        scalar=AsyncMock(return_value=source_turn),
+        get=AsyncMock(return_value=source_session),
+        flush=AsyncMock(),
+    )
+    monkeypatch.setattr(conversations, "owned", AsyncMock(return_value=build_row))
+    monkeypatch.setattr(retained, "authorize_history", AsyncMock())
+    monkeypatch.setattr(retained, "project_turn", AsyncMock(return_value={"id": "S1-T002"}))
+    monkeypatch.setattr(qa_svc, "effective_user", AsyncMock(return_value=(1, user)))
+    monkeypatch.setattr(sql_guard, "ensure_governed_tables", AsyncMock())
+    monkeypatch.setattr(ReleaseRepo, "latest", AsyncMock(return_value=SimpleNamespace(id=6, ver="v6")))
+    monkeypatch.setattr(query_context, "runtime_fingerprint", AsyncMock(return_value="fp-v6"))
+    monkeypatch.setattr(workbench_service, "request_lock", AsyncMock())
+    monkeypatch.setattr(workbench_service, "accepted", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        ontology_readiness,
+        "inspect",
+        AsyncMock(return_value={"objectType": "Subject", "name": "主体", "readiness": "configured", "requestedFields": ["due_date"], "gaps": []}),
+    )
+    monkeypatch.setattr(chain, "open_qa_conn", fake_conn)
+    monkeypatch.setattr(qa_router, "_ask_once", fake_ask_once)
+
+    result = await handoff.return_to_question("BUILDCHAT-read", None, session, user, ctx, llm=SimpleNamespace())
+    assert result["mode"] == "answer"
+    assert result["turnId"] == "S1-T002"
+    assert result["replayed"] is False
+    assert captured["reference_time"] == original_asked_at
+    assert captured["scope_override"] == "华东"
+    assert captured["caliber_override"] == "不含税"
+    assert captured["continuation_context"]["originalYesterday"] == "2026-11-19"
+    assert captured["continuation_context"]["originalReads"] == original_reads
+    assert captured["continuation_meta"]["referenceDate"] == "2026-11-20"
+    assert new_turn.sem_plan["workbench"]["operation"] == "handoff_resume"
+    assert new_turn.sem_plan["workbench"]["clientMessageId"].startswith("handoff-")
+    assert build_row.origin["lastContinuation"]["turnId"] == "S1-T002"

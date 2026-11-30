@@ -26,6 +26,9 @@ from app.modules.static.repo import StaticRepo, definition_draft_items
 from app.modules.versioning.repo import ReleaseRepo
 
 
+LIFECYCLE_PARAMETER = re.compile(r"必须是生命周期 v([1-9]\d{0,5}) 中的合法迁移")
+
+
 def unavailable(message: str) -> AppError:
     return AppError(message, code="ACTION_DEFINITION_UNAVAILABLE", status_code=503)
 
@@ -194,11 +197,47 @@ def literal_enum_choices(rule: Any) -> list[str] | None:
     return None
 
 
+def _flatten_prefetch_refs(pre_fetch: dict[str, Any] | None) -> dict[tuple[str, str], Any]:
+    """Flatten nested `preFetch` dict into `("preFetch", "<alias>.<field>")` refs for `condition_expr.evaluate`."""
+    if not isinstance(pre_fetch, dict) or not pre_fetch:
+        return {}
+    out: dict[tuple[str, str], Any] = {}
+    count = 0
+
+    def _walk(prefix: str, value: Any, depth: int) -> None:
+        nonlocal count
+        if depth > 6 or count >= 256:
+            return
+        if isinstance(value, Enum):
+            value = value.value
+        if isinstance(value, dict):
+            for k, v in value.items():
+                if not isinstance(k, str) or not k:
+                    continue
+                path = f"{prefix}.{k}" if prefix else k
+                _walk(path, v, depth + 1)
+        elif value is None or isinstance(value, (str, int, float, bool, Decimal)):
+            if prefix:
+                out[("preFetch", prefix)] = value
+                out[("预取", prefix)] = value
+                count += 1
+        elif isinstance(value, list) and len(value) <= 64 and all(
+            item is None or isinstance(item, (str, int, float, bool)) for item in value
+        ):
+            if prefix:
+                out[("preFetch", prefix)] = value
+                out[("预取", prefix)] = value
+                count += 1
+
+    _walk("", pre_fetch, 0)
+    return out
+
+
 class DatabaseSubmissionChecker:
     def __init__(self, session, user: CurrentUser):
         self.session, self.user = session, user
 
-    async def lifecycle_parameter(self, action: dict, param: dict, version: int, refs: dict) -> str | None:
+    async def lifecycle_parameter_spec(self, action: dict, version: int) -> tuple[str, frozenset[tuple[str, str]]]:
         kind, api = action.get("targetKind"), action.get("targetApi")
         if not isinstance(kind, str) or not isinstance(api, str):
             raise Unavailable("生命周期校验缺少动作明确绑定的对象类型/API")
@@ -236,9 +275,6 @@ class DatabaseSubmissionChecker:
             field = matches[0]
         if not isinstance(properties[field], dict) or properties[field].get("api") != field:
             raise Unavailable("生命周期状态字段没有完整的绑定发布版属性")
-        current, target = refs.get(("上下文对象API", field)), refs.get(("参数", param["api"]))
-        if not isinstance(current, str) or not isinstance(target, str):
-            raise Unavailable("生命周期校验缺少有权读取的真实当前状态或有效目标状态")
         from app.modules.governance.policy import enforce
         from app.modules.static.lineage import identity
 
@@ -246,6 +282,13 @@ class DatabaseSubmissionChecker:
             await enforce(self.session, self.user, [identity("property", kind, field)], "read", unmasked=True)
         except AppError as exc:
             raise Unavailable(exc.message) from None
+        return field, pairs
+
+    async def lifecycle_parameter(self, action: dict, param: dict, version: int, refs: dict) -> str | None:
+        field, pairs = await self.lifecycle_parameter_spec(action, version)
+        current, target = refs.get(("上下文对象API", field)), refs.get(("参数", param["api"]))
+        if not isinstance(current, str) or not isinstance(target, str):
+            raise Unavailable("生命周期校验缺少有权读取的真实当前状态或有效目标状态")
         if (current, target) not in pairs:
             return f"迁移未匹配：{current} → {target} 不在绑定发布版生命周期 v{version} 的允许迁移集合"
         return None
@@ -286,11 +329,29 @@ class DatabaseSubmissionChecker:
         reasons.append("本次并非" + "、".join(sources) + "触发")
         return False, "条件未匹配：" + "；".join(reasons)
 
-    async def context_references(self, definition: dict, context: dict, bundles: list) -> dict:
+    async def context_references(
+        self,
+        definition: dict,
+        context: dict,
+        bundles: list,
+        *,
+        pre_fetch: dict[str, Any] | None = None,
+    ) -> dict:
         refs: dict[tuple[str, str], Any] = {
             ("当前用户", "编号"): self.user.id,
             ("当前用户", "角色"): sorted({value for b in bundles for value in (b.role.code, b.role.name)}),
         }
+        effective_pre_fetch = (
+            pre_fetch
+            if pre_fetch is not None
+            else (
+                context.get("preFetch")
+                if isinstance(context.get("preFetch"), dict)
+                else (context.get("pre_fetch") if isinstance(context.get("pre_fetch"), dict) else None)
+            )
+        )
+        if effective_pre_fetch:
+            refs.update(_flatten_prefetch_refs(effective_pre_fetch))
         # Alert facts are available only for an actual, uniquely identified current assignee.
         # Alert scopes have no governed mapping yet; only explicit unrestricted view contributes.
         alert_id = context.get("alertId")
@@ -399,12 +460,19 @@ class DatabaseSubmissionChecker:
                     fields.discard("状态")
                 if prop.api_name == state_field:
                     fields.add("状态")
-                for name in (obj.display_name, obj.api_name, "上下文对象"):
+                for name in (obj.display_name, obj.api_name, obj.code, "上下文对象", "target", "object"):
                     for field in fields:
                         refs[(name, field)] = value
         return refs
 
-    async def run(self, action: dict, context: dict[str, Any], *, completed_http_run=None) -> dict:
+    async def run(
+        self,
+        action: dict,
+        context: dict[str, Any],
+        *,
+        completed_http_run=None,
+        pre_fetch: dict[str, Any] | None = None,
+    ) -> dict:
         from copy import deepcopy
         from app.modules.semantics.contracts import expression, reference, resolve
         action = deepcopy(action)
@@ -467,7 +535,7 @@ class DatabaseSubmissionChecker:
             values = {params[key] for key in alert_params if isinstance(params.get(key), str)}
             if len(values) == 1:
                 context = {**context, "alertId": values.pop()}
-        refs = await self.context_references(action, context, bundles)
+        refs = await self.context_references(action, context, bundles, pre_fetch=pre_fetch)
         from app.modules.integration.action_edits import explicit_target_params, external_webhook
 
         # 外部 Webhook 动作：无法机器校验的自然语言规则/条件转为确认人人工核对，不阻断暂存；
@@ -536,7 +604,7 @@ class DatabaseSubmissionChecker:
                 continue
             name = p.get("name") or p["api"]
             lifecycle = (
-                re.fullmatch(r"必须是生命周期 v([1-9]\d{0,5}) 中的合法迁移", rule)
+                LIFECYCLE_PARAMETER.fullmatch(rule)
                 if isinstance(rule, str) else None
             )
             try:
@@ -570,7 +638,7 @@ class DatabaseSubmissionChecker:
             if (
                 not isinstance(cond, dict)
                 or not isinstance(cond.get("name"), str)
-                or cond.get("kind") not in ("参数", "当前用户", "上下文对象")
+                or cond.get("kind") not in ("参数", "当前用户", "上下文对象", "预取上下文", "外部预取")
             ):
                 raise unavailable("提交条件定义无效")
             try:
@@ -632,11 +700,17 @@ class DatabaseSubmissionChecker:
             result["humanChecks"] = human
         return result
 
-    async def check(self, action_type_code: str, context: dict[str, Any]) -> list[dict[str, str]]:
+    async def check(
+        self,
+        action_type_code: str,
+        context: dict[str, Any],
+        *,
+        pre_fetch: dict[str, Any] | None = None,
+    ) -> list[dict[str, str]]:
         from app.modules.governance.policy import enforce
         from app.modules.static.lineage import identity
         await enforce(self.session, self.user, [identity("action", action_type_code)], "execute")
         action = await definition(self.session, action_type_code, ViewContext(), "published", None)
-        result = await self.run(action, context)
+        result = await self.run(action, context, pre_fetch=pre_fetch)
         self.human_checks = result.get("humanChecks", [])
         return result["failed"]

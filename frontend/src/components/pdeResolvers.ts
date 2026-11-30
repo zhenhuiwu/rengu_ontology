@@ -13,14 +13,14 @@ export const PDE_RESOLVERS: Record<string, (id: string) => ObjView | null> = {
     const checks = QUALITY_CHECKS.filter((c) => c.typeKey === t.key);
     const failed = checks.filter((c) => c.result === '失败');
     return {
-      kind: 'object-type', kindLabel: '对象类型', id: t.key, title: t.name, code: t.api,
+      kind: 'object-type', kindLabel: '对象类型', id: t.key, title: t.name, code: '',
       status: failed.length ? { text: `质量检查失败 ${failed.length} 项`, color: 'error' } : { text: '质量检查通过', color: 'default' },
       brief: [
         { label: '分组', value: t.group }, { label: '对象数', value: fmtInt(t.count) },
         { label: '数据源', value: t.source }, { label: '数据截至', value: t.cutoff },
       ],
       fields: [
-        { label: 'API 名称', value: t.api }, { label: '分组', value: t.group }, { label: '主键', value: t.pk },
+        { label: '分组', value: t.group }, { label: '主键', value: t.pk },
         { label: '对象数', value: fmtInt(t.count) }, { label: '数据源', value: t.source }, { label: '负责人', value: t.owner },
         { label: '数据截至', value: t.cutoff }, { label: '质量检查', value: `${checks.length} 项，失败 ${failed.length} 项` },
       ],

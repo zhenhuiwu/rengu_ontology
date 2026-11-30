@@ -175,6 +175,16 @@ const emit = defineEmits<{ back: [] }>();
   height: 30px !important;
   border-radius: 7px !important;
 }
+.dp-toolbar :deep(.ant-input-search .ant-input-affix-wrapper) {
+  border-start-end-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+.dp-toolbar :deep(.ant-input-search .ant-input-search-button) {
+  height: 30px;
+  padding-inline: 10px;
+  border-start-start-radius: 0 !important;
+  border-end-start-radius: 0 !important;
+}
 .dp-toolbar :deep(.ant-select-selection-item),
 .dp-toolbar :deep(.ant-select-selection-placeholder) {
   line-height: 28px !important;

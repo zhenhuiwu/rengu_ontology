@@ -6,12 +6,17 @@
  */
 import { computed, onScopeDispose, provide, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
-import { CloseOutlined, LeftOutlined } from '@ant-design/icons-vue';
+import { CloseOutlined, LeftOutlined, MessageOutlined } from '@ant-design/icons-vue';
 import { DRAWER_LEVEL, useDrawer, type DrawerLevel, type DrawerRef } from '@/composables/useDrawer';
 import { useConfirmStore } from '@/stores/confirm';
-import { resolveObject, checkObject, type ObjKpi } from './objectRegistry';
+import { resolveObject, checkObject, type ObjKpi, type ObjView } from './objectRegistry';
+import { refreshRealObject, usesRealObject } from './realObjectResolver';
+import ObjAskModal from '@/pages/objects/parts/ObjAskModal.vue';
+import { qaReal } from '@/api/qa';
+import type { AskScope } from '@/mock/objects-qa';
 import StatusTimeline from './StatusTimeline.vue';
 import AppPagination from './AppPagination.vue';
+import InstanceGraphLauncher from './InstanceGraphLauncher.vue';
 import EventDeliveries from './EventDeliveries.vue';
 import { actionApi, actionContextKey } from '@/api/action';
 import { refreshEventObject } from './actionEventResolvers';
@@ -24,7 +29,16 @@ provide(DRAWER_LEVEL, props.level);
 
 const { open, back, close } = useDrawer();
 const confirm = useConfirmStore();
-const view = computed(() => (props.target ? resolveObject(props.target.kind, props.target.id) : null));
+const resolvedView = computed(() => (props.target ? resolveObject(props.target.kind, props.target.id) : null));
+const closingView = ref<ObjView | null>(null);
+watch(resolvedView, (v) => { if (v) closingView.value = v; }, { immediate: true, flush: 'sync' });
+watch(() => [props.target?.kind, props.target?.id] as const, ([kind, id]) => {
+  if (kind && id && usesRealObject(kind)) refreshRealObject(kind, id);
+}, { immediate: true });
+const view = computed(() => (props.target ? resolvedView.value : closingView.value));
+function onAfterOpenChange(open: boolean) {
+  if (!open && !props.target) closingView.value = null;
+}
 let eventRefreshSeq = 0;
 watch([() => props.target?.kind, () => props.target?.id, actionContextKey], () => { ++eventRefreshSeq; }, { flush: 'sync' });
 onScopeDispose(() => { ++eventRefreshSeq; });
@@ -64,7 +78,31 @@ watch(() => props.target, (next, prev) => {
   if (next && !prev) drawerZ.value = computeDrawerZ();
 }, { flush: 'sync', immediate: true });
 
-watch(() => `${props.target?.kind}:${props.target?.id}`, () => { tab.value = 'props'; relPage.value = 1; tlPage.value = 1; });
+const NON_BIZ_DRAWER_KINDS = new Set(['metric', 'object-type', 'rule', 'event', 'action-run', 'action-type', 'event-type']);
+const askOpen = ref(false);
+const canAskObject = computed(
+  () =>
+    qaReal() &&
+    !!view.value &&
+    usesRealObject(view.value.kind) &&
+    !NON_BIZ_DRAWER_KINDS.has(view.value.kind) &&
+    view.value.status?.text !== '加载中' &&
+    view.value.status?.text !== '加载失败',
+);
+const drawerAskScope = computed<AskScope>(() => ({
+  kind: view.value?.kind ?? '',
+  label: `${view.value?.kindLabel ?? ''} ${view.value?.title ?? ''}`.trim(),
+  conds: [],
+  ids: view.value ? [view.value.id] : [],
+  single: view.value ? { kind: view.value.kind, id: view.value.id, title: view.value.title } : undefined,
+}));
+const drawerAskSuggestions = [
+  '概括当前对象的关键属性与业务状态',
+  '查看关联上下游对象与单据情况',
+  '分析当前对象是否存在异常或需要重点关注的事项',
+];
+
+watch(() => `${props.target?.kind}:${props.target?.id}`, () => { tab.value = 'props'; relPage.value = 1; tlPage.value = 1; askOpen.value = false; });
 // 开发环境：关联对象里有解析不到的（点开会是空抽屉）就警告
 if (import.meta.env.DEV) {
   watch(view, (v) => v?.related?.forEach((r) => checkObject(r.kind, r.id, `${v.kind}:${v.id} 的关联对象`)), { immediate: true });
@@ -109,6 +147,7 @@ async function resend() {
     :closable="false"
     :body-style="{ padding: '0 24px 16px' }"
     @close="onClose"
+    @after-open-change="onAfterOpenChange"
   >
     <template #title>
       <div class="dd-title">
@@ -118,13 +157,16 @@ async function resend() {
         <template v-if="view">
           <span class="t-16 fw-600 c-1">{{ view.title }}</span>
           <a-tag v-if="view.status" :color="view.status.color">{{ view.status.text }}</a-tag>
-          <span class="t-14 fw-400 c-2 num dd-code">{{ view.kindLabel }} · {{ view.code }}</span>
+          <span class="t-14 fw-400 c-2 num dd-code">{{ view.kindLabel }}<template v-if="view.code"> · {{ view.code }}</template></span>
         </template>
         <span v-else class="t-16 fw-600">未找到对象</span>
       </div>
     </template>
     <template #extra>
       <a-space>
+        <InstanceGraphLauncher v-if="canAskObject && view" :key="`${view.kind}:${view.id}`" :object-type="view.kind"
+          :seeds="[{ objectType: view.kind, objectId: view.id }]" :z-index="Math.max(1040, drawerZ + 10)" size="small" />
+        <a-button v-if="canAskObject" size="small" @click="askOpen = true"><template #icon><MessageOutlined /></template>对它提问</a-button>
         <a-button v-if="resendOrder" size="small" @click="resend">补发出库单</a-button>
         <a-button size="small" type="text" title="关闭全部" aria-label="关闭抽屉" @click="close"><CloseOutlined /></a-button>
       </a-space>
@@ -171,7 +213,7 @@ async function resend() {
         </a-tab-pane>
         <a-tab-pane v-if="view.related?.length" key="related" tab="关联对象">
           <a-table
-            size="small" :pagination="false" row-key="id"
+            size="small" :pagination="false" :row-key="(r: { kind: string; id: string; note: string }) => `${r.kind}:${r.id}:${r.note}`"
             :data-source="relPaged.items"
             :columns="[{ title: '对象', dataIndex: 'label', key: 'label' }, { title: '说明', dataIndex: 'note', key: 'note' }]"
           >
@@ -185,6 +227,7 @@ async function resend() {
       </a-tabs>
     </template>
     <a-empty v-else description="对象不存在或已被删除" />
+    <ObjAskModal v-if="canAskObject" v-model:open="askOpen" :scope="drawerAskScope" :suggestions="drawerAskSuggestions" />
     <slot />
   </a-drawer>
 </template>

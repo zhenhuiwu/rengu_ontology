@@ -37,6 +37,8 @@ SYSTEM_COLUMNS = frozenset({"id", "code", "ontology_id", "lock_version", "create
 
 
 def is_local_platform_pg(host: str | None, port: int | None, database: str | None) -> bool:
+    if (host or "").strip().lower() == "platform-managed":
+        return True
     main = make_url(get_settings().database_url)
     norm = lambda h: "127.0.0.1" if (h or "").strip().lower() in ("localhost", "127.0.0.1", "::1") else (h or "").strip().lower()
     return (
@@ -109,10 +111,15 @@ def _safe_property_column(prop) -> str:
 
 
 async def _ensure_local_datasource(session: AsyncSession, oid: int, actor_id: str, actor_name: str) -> Datasource:
-    main = make_url(get_settings().database_url)
     sources = list(await session.scalars(select(Datasource).where(Datasource.ontology_id == oid, Datasource.type == DsType.postgresql)))
     for ds in sources:
-        if is_local_platform_pg(ds.host, ds.port, ds.database):
+        if ds.code == f"DS-MANAGED-{oid}" or is_local_platform_pg(ds.host, ds.port, ds.database):
+            if ds.code == f"DS-MANAGED-{oid}":
+                ds.host = "platform-managed"
+                ds.port = 0
+                ds.database = "managed"
+                ds.username = "managed"
+                ds.internal = True
             return ds
     code = f"DS-MANAGED-{oid}"
     ds = Datasource(
@@ -120,10 +127,10 @@ async def _ensure_local_datasource(session: AsyncSession, oid: int, actor_id: st
         code=code,
         name="平台托管存储",
         type=DsType.postgresql,
-        host=main.host or "127.0.0.1",
-        port=int(main.port or 5432),
-        database=main.database or "rengu",
-        username=main.username or "rengu",
+        host="platform-managed",
+        port=0,
+        database="managed",
+        username="managed",
         password_enc=None,
         ssl=False,
         status=DsStatus.ok,
@@ -137,7 +144,7 @@ async def _ensure_local_datasource(session: AsyncSession, oid: int, actor_id: st
         sync_cursor_field="-",
         sync_next_run=None,
         table_count=0,
-        internal=False,
+        internal=True,
         created_on=clock.today(),
         note="平台自动托管的原生对象存储连接",
         created_by=actor_id,
@@ -147,7 +154,7 @@ async def _ensure_local_datasource(session: AsyncSession, oid: int, actor_id: st
     return ds
 
 
-async def _grant_readonly_if_needed(session: AsyncSession, table_name: str) -> None:
+def _readonly_roles() -> list[str]:
     settings = get_settings()
     candidates: list[str] = ["qa_readonly"]
     if settings.qa_readonly_database_url:
@@ -157,18 +164,7 @@ async def _grant_readonly_if_needed(session: AsyncSession, table_name: str) -> N
                 candidates.insert(0, ro_user)
         except Exception:
             pass
-    current_db_user = await session.scalar(text("SELECT current_user"))
-    if current_db_user != "rengu_ontology_scoped":
-        has_scoped = await session.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = 'rengu_ontology_scoped'"))
-        if has_scoped:
-            await session.execute(text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public."{table_name}" TO rengu_ontology_scoped'))
-            await session.execute(text(f'GRANT USAGE, SELECT ON SEQUENCE public."{table_name}_id_seq" TO rengu_ontology_scoped'))
-    for role in candidates:
-        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]{0,62}", role) or role == current_db_user:
-            continue
-        exists_role = await session.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role})
-        if exists_role:
-            await session.execute(text(f'GRANT SELECT ON TABLE public."{table_name}" TO "{role}"'))
+    return [role for role in candidates if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]{0,62}", role)]
 
 
 async def provision_managed_object(
@@ -177,7 +173,11 @@ async def provision_managed_object(
     object_code: str,
     *,
     force_managed: bool = False,
+    read_properties: list[str] | None = None,
+    write_properties: list[str] | None = None,
 ) -> dict:
+    import json
+
     oid = require_ontology_id(session)
     await get_adapter(session).xact_lock(session, f"governed.binding.{oid}")
     obj = await session.scalar(
@@ -203,19 +203,50 @@ async def provision_managed_object(
 
     ds = await _ensure_local_datasource(session, oid, user.id, user.name)
 
+    used_cols: set[str] = set()
+    read_columns: list[str] = []
+    write_columns: list[str] = []
+    cols_spec: list[dict[str, str]] = []
+    pk_col = ""
+
+    allowed_reads = set(read_properties) if read_properties is not None else None
+    allowed_writes = set(write_properties) if write_properties is not None else None
+    for prop in obj.properties:
+        is_pk = bool(prop.is_pk or prop.api_name == obj.pk_property)
+        col = _safe_property_column(prop)
+        while col in used_cols:
+            col = f"{col[:56]}_{len(used_cols)}"
+        used_cols.add(col)
+        pg_type = _pg_column_type(prop.data_type, is_pk=is_pk)
+        cols_spec.append({"name": col, "type": pg_type})
+        prop.source_column = col
+        prop.backing_column = col
+        if is_pk:
+            pk_col = col
+        if (not prop.is_sensitive and prop.visibility != "hidden" and not prop.transform
+                and (allowed_reads is None or prop.api_name in allowed_reads)):
+            read_columns.append(col)
+            if not is_pk and col not in SYSTEM_COLUMNS and (allowed_writes is None or prop.api_name in allowed_writes):
+                write_columns.append(col)
+
+    if not pk_col or pk_col not in read_columns:
+        raise invalid("对象主键属性须为公开可读取字段")
+    if ((allowed_reads is not None and len(read_columns) != len(allowed_reads))
+            or (allowed_writes is not None and len(write_columns) != len(allowed_writes))):
+        raise invalid("托管授权范围与当前已发布可读写属性不一致，请重新核对")
+
+    from app.modules.qa.readonly import reset_local_reads
+
+    await reset_local_reads(session)
+    ro_roles = _readonly_roles()
     await session.execute(
-        text(
-            f"""
-            CREATE TABLE IF NOT EXISTS public."{table_name}" (
-                id SERIAL PRIMARY KEY,
-                ontology_id BIGINT NOT NULL,
-                lock_version INTEGER NOT NULL DEFAULT 1,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                created_by VARCHAR(64)
-            )
-            """
-        )
+        text("SELECT public.rengu_provision_managed_table(:t, :pk, CAST(:cols AS jsonb), :ro)"),
+        {
+            "t": table_name,
+            "pk": pk_col,
+            "cols": json.dumps(cols_spec, ensure_ascii=False),
+            "ro": ro_roles,
+        },
     )
 
     existing_cols = set(
@@ -230,52 +261,6 @@ async def provision_managed_object(
             {"t": table_name},
         )
     )
-
-    used_cols: set[str] = set()
-    read_columns: list[str] = []
-    write_columns: list[str] = []
-    pk_col = ""
-
-    for prop in obj.properties:
-        is_pk = bool(prop.is_pk or prop.api_name == obj.pk_property)
-        col = _safe_property_column(prop)
-        while col in used_cols:
-            col = f"{col[:56]}_{len(used_cols)}"
-        used_cols.add(col)
-        pg_type = _pg_column_type(prop.data_type, is_pk=is_pk)
-        if col not in existing_cols:
-            await session.execute(text(f'ALTER TABLE public."{table_name}" ADD COLUMN "{col}" {pg_type}'))
-            existing_cols.add(col)
-        prop.source_column = col
-        prop.backing_column = col
-        if is_pk:
-            pk_col = col
-        if not prop.is_sensitive and prop.visibility != "hidden" and not prop.transform:
-            read_columns.append(col)
-            if not is_pk and col not in SYSTEM_COLUMNS:
-                write_columns.append(col)
-
-    if not pk_col or pk_col not in read_columns:
-        raise invalid("对象主键属性须为公开可读取字段")
-
-    idx_name = f"uq_{table_name[:52]}_pk"
-    await session.execute(
-        text(f'CREATE UNIQUE INDEX IF NOT EXISTS "{idx_name}" ON public."{table_name}" (ontology_id, "{pk_col}")')
-    )
-    await session.execute(text(f'ALTER TABLE public."{table_name}" ENABLE ROW LEVEL SECURITY'))
-    await session.execute(text(f'ALTER TABLE public."{table_name}" FORCE ROW LEVEL SECURITY'))
-    await session.execute(text(f'DROP POLICY IF EXISTS workspace_isolation ON public."{table_name}"'))
-    await session.execute(
-        text(
-            f"""
-            CREATE POLICY workspace_isolation ON public."{table_name}"
-                AS PERMISSIVE FOR ALL TO PUBLIC
-                USING (ontology_id = NULLIF(current_setting('rengu.ontology_id', true), '')::bigint)
-                WITH CHECK (ontology_id = NULLIF(current_setting('rengu.ontology_id', true), '')::bigint)
-            """
-        )
-    )
-    await _grant_readonly_if_needed(session, table_name)
 
     obj.datasource_name = ds.code
     obj.source_table = f"public.{table_name}"
@@ -316,7 +301,33 @@ async def provision_managed_object(
 
     await session.flush()
 
-    await validate_binding(session, obj, table_name, read_columns, write_columns, sources=[ds], database=ds.database)
+    ro_user = ro_roles[0] if ro_roles else "qa_readonly"
+    ro_exists = bool(await session.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": ro_user}))
+    check_role = ro_user if ro_exists else await session.scalar(text("SELECT current_user"))
+    grants = (
+        await session.execute(
+            text(
+                """
+                SELECT a.attname, has_column_privilege(:ro, c.oid, a.attname, 'SELECT')
+                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                JOIN pg_attribute a ON a.attrelid = c.oid
+                WHERE n.nspname = 'public' AND c.relname = :name AND a.attnum > 0 AND NOT a.attisdropped
+                """
+            ),
+            {"ro": check_role, "name": table_name},
+        )
+    ).all()
+    granted = {field for field, allowed in grants if allowed}
+    await validate_binding(
+        session,
+        obj,
+        table_name,
+        read_columns,
+        write_columns,
+        sources=[ds],
+        database=ds.database,
+        guards={"grants_loaded": True, "grants": {table_name: granted}},
+    )
 
     binding = await session.scalar(
         select(GovernedBinding)
@@ -330,7 +341,6 @@ async def provision_managed_object(
             table_name=table_name,
             read_columns=read_columns,
             write_columns=write_columns,
-            created_by=user.id,
         )
         session.add(binding)
     else:
@@ -360,5 +370,15 @@ async def sync_managed_object_if_bound(session: AsyncSession, user, object_code:
         return False
     if primary_property(obj) is None:
         return False
-    await provision_managed_object(session, user, object_code)
+    await get_adapter(session).xact_lock(session, f"governed.binding.{oid}")
+    binding = await session.scalar(select(GovernedBinding).where(
+        GovernedBinding.ontology_id == oid, GovernedBinding.object_code == object_code).with_for_update())
+    if binding is None:
+        return False
+    # Changing a definition evolves the table; changes to the projection are made in the binding editor.
+    public = [p for p in obj.properties if not p.is_sensitive and p.visibility != "hidden" and not p.transform]
+    reads = [p.api_name for p in public if (p.backing_column or p.source_column) in binding.read_columns]
+    writes = [p.api_name for p in public if not p.is_pk and p.api_name != obj.pk_property
+              and (p.backing_column or p.source_column) in binding.write_columns]
+    await provision_managed_object(session, user, object_code, read_properties=reads, write_properties=writes)
     return True

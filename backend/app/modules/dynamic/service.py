@@ -29,7 +29,7 @@ from app.contracts.actions import (
 from app.contracts.actions import ReconcileResult as ContractReconcileResult
 from app.core import clock
 from app.core.enums import TimelineStatus
-from app.core.errors import AppError, EmptyInput, IdempotencyConflict, NotFound, SubmissionCriteriaFailed
+from app.core.errors import AppError, Conflict, EmptyInput, IdempotencyConflict, NotFound, SubmissionCriteriaFailed
 from app.core.state import InvalidTransition, Transitions, ensure_transition
 from app.modules.dynamic.catalog import DatabaseRefCatalog
 from app.modules.dynamic.errors import (
@@ -527,6 +527,19 @@ class ActionService:
         if dispatch_phase:
             can.reconcile = False
             can.reasons["reconcile"] = "动作尚在执行队列或正在调用外部系统，请等待执行结果"
+        assignment = None
+        if not r.is_seed and r.sys_code and r.status in (ActionStatus.unknown, ActionStatus.reconciled):
+            from app.modules.integration.models import ReconcileTask
+            from app.modules.integration.reconcile_assignment import human
+            assignment = await self.session.scalar(select(ReconcileTask).where(ReconcileTask.action_run_id == r.id))
+            owner = assignment.assignee_code if assignment else None
+            if can.reconcile and human(self.user):
+                can.claim_reconciliation = owner is None
+                can.transfer_reconciliation = owner in (None, self.user.id) or self.user.ontology_role == "owner"
+            if can.reconcile and owner and (not human(self.user) or self.user.id != owner):
+                can.reconcile = False
+                can.reasons["reconcile"] = f"当前对账负责人：{self.person_label(owner)}"
+            can.query_reconciliation = can.reconcile
         lifecycle = review.get("httpLifecycle") if isinstance(review, dict) else None
         lifecycle_summary = None
         if isinstance(lifecycle, dict):
@@ -539,6 +552,10 @@ class ActionService:
             }
         return ActionRunDetail(
             **{**out.model_dump(), "dispatch_phase": dispatch_phase},
+            reconciliation_owner=assignment.assignee_code if assignment else None,
+            reconciliation_owner_name=self.person_label(assignment.assignee_code) if assignment else None,
+            reconciliation_assigned_at=assignment.assigned_at if assignment else None,
+            reconciled_by=assignment.reconciler if assignment else r.reconcile_by,
             http_lifecycle=lifecycle_summary,
             log=[
                 ActionLogOut(
@@ -958,7 +975,7 @@ class ActionService:
     async def validate_launch(self, code: str, kind: str, identity: str, params: Any):
         from app.modules.action.condition_expr import Unavailable
         from app.modules.dynamic.action_options import launch_definition
-        from app.modules.integration.action_edits import existing_row
+        from app.modules.integration.action_edits import CREATE_PLACEHOLDER_ID, existing_row, is_create_only_action
         from app.modules.integration.execution import preflight
 
         definition, obj, governed = await launch_definition(
@@ -966,13 +983,16 @@ class ActionService:
         )
         if kind != obj.code:
             raise validation_failed("objKind", "目标对象类型与动作定义不匹配")
-        await existing_row(self.session, self.user, obj, governed, identity, lock=False)
+        create_only = is_create_only_action(definition)
+        effective_id = CREATE_PLACEHOLDER_ID if create_only and identity in ("", CREATE_PLACEHOLDER_ID, None) else identity
+        if not (create_only and effective_id == CREATE_PLACEHOLDER_ID):
+            await existing_row(self.session, self.user, obj, governed, effective_id, lock=False)
         probe = SimpleNamespace(
             action_type_code=code,
             type_version=definition["version"],
             sys_code=definition.get("sysId"),
             obj_kind=kind,
-            obj_id=identity,
+            obj_id=effective_id,
             params=None,
             params_text=params,
             code="pending",
@@ -986,20 +1006,31 @@ class ActionService:
             raise validation_failed("params", str(exc)) from None
 
     async def stage(
-        self, body: StageIn, *, expected_type_version: str | None = None, goal_origin: dict | None = None
+        self, body: StageIn, *, expected_type_version: str | None = None, goal_origin: dict | None = None,
+        scenario_batch: bool = False, guard_unresolved: bool = False,
     ) -> tuple[ActionRun, bool]:
         """POST /action-runs:stage → (记录, 是否新建)。只生成待确认，不调外部系统。"""
         src, key = body.source, None
+        authenticated_stage = src.type == "手动" or scenario_batch
+        if scenario_batch and (src.type != "推演" or not src.scenario_id or not expected_type_version):
+            raise validation_failed("source.scenarioId", "沙盘步骤须绑定原方案及发布动作版本")
         if goal_origin is not None:
             from app.modules.qa.goal_runtime import action_admission
             await action_admission(self.session, self.user, goal_origin, body.type_id, body.obj_kind, body.obj_id)
-        if src.type == "手动":
-            body.obj_label = body.obj_id
+        if authenticated_stage:
+            if body.obj_id in ("", "__new__"):
+                body.obj_id = "__new__"
+                body.obj_label = "新建对象"
+            else:
+                body.obj_label = body.obj_id
             src.confirmer = None if self.user.is_service_account else self.user.id
             if not body.idempotency_key:
                 raise validation_failed("idempotencyKey", "手动发起须提供请求幂等键")
-            key = f"manual-{self.user.ontology_id}-{self.user.id}-{body.idempotency_key}"
-            if not uses_unscoped_identity(self.user.ontology_id):
+            if scenario_batch:
+                key = f"scenario-{body.idempotency_key}"
+            else:
+                key = f"manual-{self.user.ontology_id}-{self.user.id}-{body.idempotency_key}"
+            if not scenario_batch and not uses_unscoped_identity(self.user.ontology_id):
                 key = f"ont-{self.user.ontology_id}-{key}"
             from app.db.dialects import get_adapter as db_adapter
 
@@ -1011,12 +1042,20 @@ class ActionService:
                 **({"action_name": body.action} if body.action else {}),
                 **({"obj_kind": body.obj_kind} if body.obj_kind is not None else {}),
                 **({"type_version": expected_type_version} if expected_type_version is not None else {}),
+                **({"scenario_code": src.scenario_id} if scenario_batch else {}),
             }, check_read=True)
             if old is not None:
                 return old, False
+            if guard_unresolved:
+                # The caller's stable key takes precedence over other attempts with the same effect.
+                from app.modules.qa.workshop_actions import unresolved_receipt
+
+                original = await unresolved_receipt(self, body)
+                if original is not None:
+                    raise Conflict(original["reason"], code="ACTION_RECONCILE_REQUIRED", details=original)
         t = self._type_of(name=body.action, code=body.type_id)
         meta = self.catalog.action_meta(t["id"]) or {}
-        if src.type == "手动":
+        if authenticated_stage:
             from app.modules.action.models import ActionType
 
             current_version = await self.session.scalar(
@@ -1038,7 +1077,7 @@ class ActionService:
             await action_policy.load(self.session, t["id"], meta.get("version") or t.get("version")),
             "AI" if goal_origin is not None else action_policy.caller_of(src.type, self.user),
         )
-        if src.type == "手动":
+        if authenticated_stage:
             await self.validate_launch(t["id"], body.obj_kind, body.obj_id, body.params)
         alert: Alert | None = None
         if src.alert_id:
@@ -1052,11 +1091,11 @@ class ActionService:
         if src.type == "规则" and not confirmer and rule_code:
             rule = self.catalog.rule(rule_code)
             confirmer = rule.get("confirmer") if rule else None  # [推断] 规则固定确认人
-        if src.type != "手动":
+        if not authenticated_stage:
             key = f"act-{alert.code.lower()}" if alert else None
             if key and not uses_unscoped_identity(self.user.ontology_id):
                 key = f"ont-{self.user.ontology_id}-{key}"
-        if key and src.type != "手动":
+        if key and not authenticated_stage:
             old = await self._replay_or_conflict(
                 key,
                 {
@@ -1189,6 +1228,9 @@ class ActionService:
         r.status = ActionStatus.executing
         await self._log(r, "按动作配置免审", f"执行策略 · 动作类型 {r.type_version}")
         await self._submit(r)
+        from app.common.audit import audit
+
+        await audit(self.session, self.user, action="执行业务动作", target=f"{r.action_name}（{r.code}）")
         return r
 
     async def confirm(self, code: str) -> ActionRun:
@@ -1220,6 +1262,9 @@ class ActionService:
             r.status = ActionStatus.executing
             await self._log(r, "确认后执行", self.user.name)
             await self._submit(r)
+            from app.common.audit import audit
+
+            await audit(self.session, self.user, action="执行业务动作", target=f"{r.action_name}（{r.code}）")
             return r
         await self._log(r, "等待审批", f"审批人 {self.person_label(r.approver)}", TimelineStatus.warn)
         return r
@@ -1356,36 +1401,10 @@ class ActionService:
         return rec, a
 
     async def reconcile(self, code: str, result: str, note: str) -> ActionRun:
-        await self.get(code)
-        r = await self.session.scalar(
-            select(ActionRun)
-            .where(ActionRun.code == code)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        if r is None:
-            raise NotFound("动作不存在", details={"id": code})
-        await self._operation_access(r)
-        if r.status != ActionStatus.unknown:
-            raise InvalidTransition(details={"from": r.status.value, "to": ActionStatus.reconciled.value})
-        from app.modules.integration.execution import CLAIMED, QUEUED
-        from app.modules.integration.models import CallKind, ReconcileTask, WritebackCall
+        from app.modules.integration.reconcile_assignment import accept_manual_work, locked_unknown
 
-        if await self.session.scalar(
-            select(WritebackCall.id)
-            .outerjoin(ReconcileTask, ReconcileTask.action_run_id == WritebackCall.action_run_id)
-            .where(
-                WritebackCall.action_run_id == r.id,
-                WritebackCall.kind == CallKind.write,
-                WritebackCall.msg.in_((QUEUED, CLAIMED)),
-                or_(WritebackCall.msg == QUEUED, ReconcileTask.manual.is_not(True)),
-            )
-        ):
-            raise AppError(
-                "动作尚在执行队列或正在调用外部系统，不能提前标记对账结果",
-                code="ACTION_STILL_QUEUED",
-                status_code=409,
-            )
+        r = await locked_unknown(self, code)
+        await accept_manual_work(self, r)
         me = self.user.name
         system = self.catalog.system_name(r.sys_code) or r.sys_code
         if result == "仍无法确认":
@@ -1929,6 +1948,17 @@ class AlertService:
             except AppError as exc:
                 can.start_action = False
                 can.reasons["startAction"] = exc.message
+        automation_runs = []
+        if self.user.func.get("rules") in ("view", "manage"):
+            from app.modules.automation.models import AutomationRun
+            from app.modules.automation.service import visible_run_predicate
+
+            matches = (await self.session.execute(select(AutomationRun.code, AutomationRun.name, AutomationRun.state)
+                .where(AutomationRun.ontology_id == self.user.ontology_id,
+                       AutomationRun.origin["alertId"].as_string() == a.code,
+                       visible_run_predicate(self.user))
+                .order_by(AutomationRun.id.desc()).limit(5))).all()
+            automation_runs = [{"id": code, "name": name, "state": state} for code, name, state in matches]
         return AlertDetail(
             **(await self._visible_out(a, run)).model_dump(),
             rule=rule,
@@ -1938,6 +1968,7 @@ class AlertService:
             log=[AlertLogOut(time=x.at, text=x.text, who=x.actor, abnormal=x.abnormal or None) for x in logs],
             can=can,
             action_params=params,
+            automation_runs=automation_runs,
         )
 
     async def _log(

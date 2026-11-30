@@ -162,23 +162,31 @@ async def bind_event_expression(session, user, tree, fields, snapshot, event_def
                            metrics=metrics, object_identity=metric_identity)
 
 
+def dedupe_source(token, object_label, labels):
+    if token == "规则":
+        return "rule", "code"
+    if token in ("事件 ID", "事件ID", "eventId"):
+        return "event", "code"
+    if token in ("对象", "对象编号", "objectId") or token == object_label:
+        return "event", "object_id"
+    matches = [path for path, label in labels.items() if token in (path, label)]
+    if len(matches) != 1:
+        raise unavailable(f"规则去重字段「{token}」未唯一匹配事件身份或已声明的载荷字段")
+    return "payload", matches[0]
+
+
 def dedupe_spec(rule, event, fields):
     """Only explicit identity fields and exact metadata names; no inferred dimensions/date."""
     tokens = [part.strip() for part in rule.dedupe.split("+")]
+    labels = field_paths(fields)
     values = []
     for token in tokens:
-        if token == "规则":
-            value = rule.code
-        elif token in ("事件 ID", "事件ID", "eventId"):
-            value = event.code
-        elif token == (event.definition_snapshot or {}).get("object"):
-            value = event.object_id
+        source, key = dedupe_source(token, (event.definition_snapshot or {}).get("object"), labels)
+        if source != "payload":
+            value = getattr(rule if source == "rule" else event, key)
         else:
-            matches = [path for path, label in field_paths(fields).items() if token in (path, label)]
-            if len(matches) != 1:
-                raise unavailable("规则去重键尚未唯一映射真实事件身份字段")
             try:
-                value = payload_value(event.payload, matches[0], fields)
+                value = payload_value(event.payload, key, fields)
             except KeyError:
                 raise unavailable("规则去重字段缺少真实标量值") from None
         if value is None or isinstance(value, (list, dict)) or value == "":
@@ -523,6 +531,10 @@ async def _dispatch(session, user, *, rule_code, event_id, goal_origin=None):
     if not duplicate and ((bound.get("trigger") or {}).get("automation") or {}).get("enabled"):
         from app.modules.automation.rule_binding import start_from_rule
         action = {**action, **await start_from_rule(session, user, rule, event, alert,
+            origin={"kind": "event", "eventCode": event.code, **({"goalRuntime":goal_origin} if goal_origin else {})})}
+    if not duplicate and ((bound.get("trigger") or {}).get("aiGoal") or {}).get("enabled"):
+        from app.modules.qa.rule_goal_binding import start_goal_from_rule
+        action = {**action, **await start_goal_from_rule(session, user, rule, event, alert, values,
             origin={"kind": "event", "eventCode": event.code, **({"goalRuntime":goal_origin} if goal_origin else {})})}
     return {
         **result,

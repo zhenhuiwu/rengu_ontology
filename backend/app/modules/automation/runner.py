@@ -4,9 +4,11 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import traceback
 from datetime import timedelta
 
+import httpx
 from sqlalchemy import select
 
 from app.core.errors import AppError, Conflict
@@ -17,7 +19,8 @@ from app.modules.automation.service import execution_actor, execution_now, inval
 from app.modules.dynamic.models import ActionRun, ActionStatus, ReconcileResult
 
 logger = logging.getLogger(__name__)
-ACTIVE = ("running", "compensating", "waiting_action", "waiting_confirmation", "waiting_function", "waiting_children", "cancel_requested")
+ACTIVE = ("running", "compensating", "waiting_action", "waiting_confirmation", "waiting_approval",
+          "waiting_function", "waiting_children", "cancel_requested")
 SUCCESS = ("succeeded", "compensated")
 FUNCTION_LEASE = timedelta(minutes=3)
 
@@ -28,7 +31,458 @@ def check_flow_deadline(deadline):
 
 
 def _expired_forward(run):
-    return run.phase == "forward" and run.expires_at is not None and execution_now() >= run.expires_at
+    expires_at = getattr(run, "expires_at", None)
+    return run.phase == "forward" and expires_at is not None and execution_now() >= expires_at
+
+
+def _is_dry_run(run, dry_run: bool = False) -> bool:
+    if dry_run:
+        return True
+    origin = getattr(run, "origin", None)
+    if not isinstance(origin, dict):
+        return False
+    return bool(
+        origin.get("dryRun")
+        or origin.get("preview")
+        or origin.get("mode") in ("dry_run", "preview")
+    )
+
+
+_CONNECTOR_RESERVED_KEYS = frozenset({
+    "ok",
+    "degraded",
+    "dryRun",
+    "published",
+    "skippedExternal",
+    "idempotencyKey",
+    "protocol",
+    "fromCache",
+    "latencyMs",
+    "evidenceTier",
+    "fetchedAt",
+    "systemCode",
+    "operationCode",
+    "errorCode",
+    "errorMessage",
+    "payloadPreview",
+    "audit",
+    "data",
+    "unknownOutcome",
+})
+
+
+def _is_ambiguous_emit_error(exc: Exception) -> bool:
+    """True when an outbound `emit` failure leaves remote delivery outcome indeterminate (`结果未知`)."""
+    if isinstance(
+        exc,
+        (
+            httpx.TimeoutException,
+            httpx.TransportError,
+            asyncio.TimeoutError,
+            TimeoutError,
+            ConnectionError,
+            OSError,
+        ),
+    ):
+        return True
+    if isinstance(exc, AppError):
+        if exc.status_code in (502, 503, 504):
+            msg = str(exc.message or "")
+            m = re.search(r"HTTP\s+(\d{3})", msg)
+            if m and 400 <= int(m.group(1)) < 500:
+                return False
+            return True
+    return False
+
+
+def _block_unknown_emit(
+    run,
+    step,
+    sys_code: str,
+    op_code: str,
+    err_msg: str,
+    err_code: str = "AUTOMATION_EMIT_UNKNOWN",
+) -> None:
+    target = f"{sys_code}.{op_code}" if op_code else sys_code
+    run.state = step.state = "blocked_unknown"
+    run.error_code = step.error_code = str(err_code or "AUTOMATION_EMIT_UNKNOWN")[:64]
+    run.error_message = step.error_message = (
+        f"外部投递（{target}）结果未知（{str(err_msg)[:160]}），需对账确认对方是否已收到；流程不会自动重发或补偿"
+    )
+    run.finished_at = None
+    step.finished_at = None
+
+
+def _fail_connector_step(run, step, plan, rows, spec, connector_result: dict) -> dict:
+    step.result = bounded_json(connector_result)
+    err_code = str(connector_result.get("errorCode") or "AUTOMATION_CONNECTOR_FAILED")[:64]
+    err_msg = str(connector_result.get("errorMessage") or f"连接器步骤 {spec.target} 执行失败")[:240]
+    return compensate_failure(run, step, plan, rows, AppError(err_msg, code=err_code, status_code=502))
+
+
+async def _invoke_connector_isolated(session, fn, *args, **kwargs):
+    """Run connector operation inside a savepoint when available so DB errors never poison outer transaction."""
+    if hasattr(session, "begin_nested"):
+        async with session.begin_nested():
+            return await fn(session, *args, **kwargs)
+    return await fn(session, *args, **kwargs)
+
+
+def _format_emit_result(
+    *,
+    sys_code: str,
+    op_code: str,
+    idem_key: str,
+    attempt: int,
+    res: dict,
+) -> tuple[dict, dict]:
+    data = res.get("data")
+    ok = bool(res.get("ok", True))
+    audit_entry = {
+        "kind": "connectorEmit",
+        "systemCode": sys_code,
+        "operationCode": op_code,
+        "idempotencyKey": idem_key,
+        "attempt": attempt,
+        "status": "succeeded" if ok else "failed",
+        "protocol": res.get("protocol"),
+        "latencyMs": int(res.get("latencyMs") or 0),
+        "dryRun": False,
+        "at": execution_now().isoformat(),
+    }
+    if res.get("errorCode"):
+        audit_entry["errorCode"] = res["errorCode"]
+    if res.get("errorMessage"):
+        audit_entry["errorMessage"] = str(res["errorMessage"])[:240]
+    result_payload: dict = {
+        "ok": ok,
+        "published": ok,
+        "dryRun": False,
+        "idempotencyKey": idem_key,
+        "systemCode": sys_code,
+        "operationCode": op_code,
+        "protocol": res.get("protocol"),
+        "latencyMs": int(res.get("latencyMs") or 0),
+        "evidenceTier": res.get("evidenceTier"),
+        "fetchedAt": res.get("fetchedAt"),
+        "audit": audit_entry,
+        "data": data,
+    }
+    if res.get("errorCode"):
+        result_payload["errorCode"] = res["errorCode"]
+    if res.get("errorMessage"):
+        result_payload["errorMessage"] = res["errorMessage"]
+    if isinstance(data, dict):
+        for dk, dv in data.items():
+            if dk not in _CONNECTOR_RESERVED_KEYS:
+                result_payload[dk] = dv
+    return audit_entry, result_payload
+
+
+def _format_fetch_result(
+    *,
+    sys_code: str,
+    op_code: str,
+    attempt: int,
+    effective_dry_run: bool,
+    res: dict,
+) -> tuple[dict, dict]:
+    data = res.get("data")
+    ok = bool(res.get("ok", True))
+    degraded = bool(res.get("degraded", False))
+    fetch_audit = {
+        "kind": "connectorFetch",
+        "systemCode": sys_code,
+        "operationCode": op_code,
+        "attempt": attempt,
+        "ok": ok,
+        "degraded": degraded,
+        "fromCache": bool(res.get("fromCache", False)),
+        "protocol": res.get("protocol"),
+        "latencyMs": int(res.get("latencyMs") or 0),
+        "dryRun": effective_dry_run,
+        "at": execution_now().isoformat(),
+    }
+    if res.get("errorCode"):
+        fetch_audit["errorCode"] = res["errorCode"]
+    result_payload: dict = {
+        "ok": ok,
+        "degraded": degraded,
+        "dryRun": effective_dry_run,
+        "fromCache": bool(res.get("fromCache", False)),
+        "protocol": res.get("protocol"),
+        "latencyMs": int(res.get("latencyMs") or 0),
+        "evidenceTier": res.get("evidenceTier"),
+        "fetchedAt": res.get("fetchedAt"),
+        "systemCode": sys_code,
+        "operationCode": op_code,
+        "data": data,
+    }
+    if res.get("errorCode"):
+        result_payload["errorCode"] = res["errorCode"]
+    if res.get("errorMessage"):
+        result_payload["errorMessage"] = res["errorMessage"]
+    if isinstance(data, dict):
+        for dk, dv in data.items():
+            if dk not in _CONNECTOR_RESERVED_KEYS:
+                result_payload[dk] = dv
+    return fetch_audit, result_payload
+
+
+async def _verify_connector_step_target(session, step_kind: str, sys_code: str, op_code: str) -> None:
+    """Enforce that the target `ExtOperation` exists, is active, and matches step purpose (`fetch`/`probe` vs `emit`)."""
+    if not (hasattr(session, "scalar") and hasattr(session, "info") and session.info.get("ontology_id") is not None):
+        return
+    from app.modules.integration.models import ExtSystem, ExtSystemStatus
+    from app.modules.integration.protocol_transports import ExtOperation
+
+    oid = session.info["ontology_id"]
+    sys_row = await session.scalar(
+        select(ExtSystem).where(ExtSystem.ontology_id == oid, ExtSystem.code == sys_code)
+    )
+    if sys_row is None or sys_row.status == ExtSystemStatus.disabled:
+        raise invalid(f"外部系统 {sys_code} 不存在或已停用", "AUTOMATION_CONNECTOR_NOT_FOUND")
+    op = await session.scalar(
+        select(ExtOperation).where(
+            ExtOperation.ontology_id == oid,
+            ExtOperation.sys_id == sys_row.id,
+            ExtOperation.code == op_code,
+            ExtOperation.status == "active",
+        )
+    )
+    if op is None:
+        raise invalid(f"连接器操作 {sys_code}.{op_code} 不存在或已停用", "AUTOMATION_CONNECTOR_OP_NOT_FOUND")
+    if step_kind == "fetch" and op.purpose not in ("fetch", "probe"):
+        raise invalid(
+            f"fetch 步骤只能执行用途为 fetch 或 probe 的只读操作（当前 {sys_code}.{op_code} 为 {op.purpose}）",
+            "AUTOMATION_CONNECTOR_PURPOSE_INVALID",
+        )
+    if step_kind == "emit" and op.purpose != "emit":
+        raise invalid(
+            f"emit 步骤只能执行用途为 emit 的投递操作（当前 {sys_code}.{op_code} 为 {op.purpose}）",
+            "AUTOMATION_CONNECTOR_PURPOSE_INVALID",
+        )
+
+
+async def execute_connector_step(session, user, run, step, spec, context, *, dry_run: bool = False) -> dict:
+    """Execute an automation `fetch` or `emit` step via 4-protocol connectors with dry-run & idempotency guards."""
+    from app.modules.integration.protocol_transports import execute_connector_operation
+
+    if not spec.target or "." not in spec.target:
+        raise invalid("外部连接器步骤（fetch/emit）须指定「系统编码.操作编码」目标")
+    sys_code, op_code = (part.strip() for part in spec.target.split(".", 1))
+    if not sys_code or not op_code:
+        raise invalid("外部连接器步骤目标编码无效")
+
+    await _verify_connector_step_target(session, spec.kind, sys_code, op_code)
+
+    resolved_inputs = {key: resolve(binding, context) for key, binding in spec.params.items()}
+    bounded_json(resolved_inputs)
+    step.inputs = resolved_inputs
+    effective_dry_run = _is_dry_run(run, dry_run)
+    existing_history = list(getattr(step, "history", None) or [])
+
+    if spec.kind == "emit":
+        idem_key = (
+            str(resolved_inputs.get("idempotencyKey") or "").strip()
+            or hashlib.sha256(f"automation:{run.code}:{step.phase}:{step.step_key}".encode()).hexdigest()
+        )
+        if effective_dry_run:
+            audit_entry = {
+                "kind": "connectorEmitPreview",
+                "systemCode": sys_code,
+                "operationCode": op_code,
+                "idempotencyKey": idem_key,
+                "attempt": step.attempts,
+                "status": "preview",
+                "dryRun": True,
+                "published": False,
+                "skippedExternal": True,
+                "at": execution_now().isoformat(),
+            }
+            step.history = [*existing_history, audit_entry]
+            return {
+                "ok": True,
+                "dryRun": True,
+                "published": False,
+                "skippedExternal": True,
+                "idempotencyKey": idem_key,
+                "systemCode": sys_code,
+                "operationCode": op_code,
+                "payloadPreview": resolved_inputs,
+                "audit": audit_entry,
+                "data": {
+                    "dryRun": True,
+                    "published": False,
+                    "systemCode": sys_code,
+                    "operationCode": op_code,
+                },
+            }
+
+        prior_unknown = next(
+            (
+                item
+                for item in reversed(existing_history)
+                if isinstance(item, dict)
+                and item.get("kind") == "connectorEmit"
+                and not item.get("dryRun")
+                and item.get("idempotencyKey") == idem_key
+                and item.get("status") in ("unknown", "dispatching")
+            ),
+            None,
+        )
+        if prior_unknown is not None:
+            return {
+                "ok": False,
+                "unknownOutcome": True,
+                "published": None,
+                "dryRun": False,
+                "idempotencyKey": idem_key,
+                "systemCode": sys_code,
+                "operationCode": op_code,
+                "errorCode": "AUTOMATION_EMIT_UNKNOWN",
+                "errorMessage": str(prior_unknown.get("errorMessage") or "先前投递结果未知或中断，须先对账确认，禁止重复投递"),
+                "audit": prior_unknown,
+                "data": None,
+            }
+
+        prior_emit = next(
+            (
+                item
+                for item in reversed(existing_history)
+                if isinstance(item, dict)
+                and item.get("kind") == "connectorEmit"
+                and not item.get("dryRun")
+                and item.get("idempotencyKey") == idem_key
+                and item.get("status") == "succeeded"
+            ),
+            None,
+        )
+        if prior_emit is not None:
+            prior_result = getattr(step, "result", None)
+            if isinstance(prior_result, dict):
+                return {**prior_result, "idempotentReplay": True}
+            return {
+                "ok": True,
+                "published": True,
+                "dryRun": False,
+                "idempotentReplay": True,
+                "idempotencyKey": idem_key,
+                "systemCode": sys_code,
+                "operationCode": op_code,
+                "audit": prior_emit,
+                "data": prior_emit.get("data"),
+            }
+
+        emit_inputs = {**resolved_inputs, "idempotencyKey": idem_key}
+        try:
+            res = await _invoke_connector_isolated(
+                session,
+                execute_connector_operation,
+                user,
+                sys_code,
+                op_code,
+                emit_inputs,
+                caller_kind="automation_emit",
+                delivery_key=idem_key,
+                bypass_cache=True,
+                allowed_purposes=("emit",),
+            )
+        except Exception as exc:
+            if _is_ambiguous_emit_error(exc):
+                err_code = exc.code if isinstance(exc, AppError) else type(exc).__name__
+                err_msg = exc.message if isinstance(exc, AppError) else f"{type(exc).__name__}: {str(exc)[:180]}"
+                unknown_audit = {
+                    "kind": "connectorEmit",
+                    "systemCode": sys_code,
+                    "operationCode": op_code,
+                    "idempotencyKey": idem_key,
+                    "attempt": step.attempts,
+                    "status": "unknown",
+                    "errorCode": str(err_code)[:64],
+                    "errorMessage": str(err_msg)[:240],
+                    "dryRun": False,
+                    "at": execution_now().isoformat(),
+                }
+                step.history = [*existing_history, unknown_audit]
+                return {
+                    "ok": False,
+                    "unknownOutcome": True,
+                    "published": None,
+                    "dryRun": False,
+                    "idempotencyKey": idem_key,
+                    "systemCode": sys_code,
+                    "operationCode": op_code,
+                    "errorCode": "AUTOMATION_EMIT_UNKNOWN",
+                    "errorMessage": str(err_msg)[:240],
+                    "audit": unknown_audit,
+                    "data": None,
+                }
+            raise
+
+        audit_entry, result_payload = _format_emit_result(
+            sys_code=sys_code,
+            op_code=op_code,
+            idem_key=idem_key,
+            attempt=step.attempts,
+            res=res,
+        )
+        step.history = [*existing_history, audit_entry]
+        return result_payload
+
+    # `fetch`: read-only enrichment; safe during dry-run preview too.
+    try:
+        res = await _invoke_connector_isolated(
+            session,
+            execute_connector_operation,
+            user,
+            sys_code,
+            op_code,
+            resolved_inputs,
+            caller_kind="automation_fetch_dry_run" if effective_dry_run else "automation_fetch",
+            allowed_purposes=("fetch", "probe"),
+        )
+    except AppError as err:
+        if effective_dry_run and err.status_code not in (401, 403):
+            preview_audit = {
+                "kind": "connectorFetch",
+                "systemCode": sys_code,
+                "operationCode": op_code,
+                "attempt": step.attempts,
+                "ok": False,
+                "degraded": True,
+                "dryRun": True,
+                "errorCode": err.code,
+                "at": execution_now().isoformat(),
+            }
+            step.history = [*existing_history, preview_audit]
+            return {
+                "ok": False,
+                "degraded": True,
+                "dryRun": True,
+                "systemCode": sys_code,
+                "operationCode": op_code,
+                "errorCode": err.code,
+                "errorMessage": err.message,
+                "data": None,
+            }
+        raise
+    except (httpx.HTTPError, asyncio.TimeoutError, TimeoutError, ConnectionError, OSError) as exc:
+        raise AppError(
+            f"外部连接器取数失败（{type(exc).__name__}）",
+            code="AUTOMATION_FETCH_ERROR",
+            status_code=502,
+        ) from None
+
+    fetch_audit, result_payload = _format_fetch_result(
+        sys_code=sys_code,
+        op_code=op_code,
+        attempt=step.attempts,
+        effective_dry_run=effective_dry_run,
+        res=res,
+    )
+    step.history = [*existing_history, fetch_audit]
+    return result_payload
 
 
 def _linked_action(run, step, record):
@@ -170,17 +624,35 @@ def compensation_next(run, plan, rows):
             run.phase, run.cursor, run.state = "compensation", step.id, "compensating"
             run.finished_at = None
             return
-    unresolved = [
+    missing = [
         step.id
         for step in plan.steps
         if (step.kind == "action" and rows[("forward", step.id)].state == "succeeded" and not step.compensation)
-        or rows.get(("compensation", step.id)) is not None and rows[("compensation", step.id)].state == "compensation_incomplete"
     ]
+    failed = [row for (phase, _), row in rows.items()
+              if phase == "compensation" and row.state == "compensation_incomplete"]
     run.cursor, run.finished_at = None, execution_now()
-    run.state = "compensation_incomplete" if unresolved else "compensated"
-    if unresolved:
+    run.state = "compensation_incomplete" if missing or failed else "compensated"
+    reasons = []
+    if missing:
         run.error_code = "AUTOMATION_COMPENSATION_NOT_CONFIGURED"
-        run.error_message = f"以下成功动作没有配置业务补偿，未声称已撤销：{'、'.join(unresolved)}"
+        reasons.append(f"成功动作未配置补偿：{'、'.join(missing)}")
+    if failed:
+        run.error_code = "AUTOMATION_COMPENSATION_INCOMPLETE"
+        failed_names = [f"{row.step_key}（{row.error_message or '请查看子流程'}）" for row in failed]
+        reasons.append(f"未完成的补偿：{'、'.join(failed_names)}")
+    if reasons:
+        run.error_message = "；".join(reasons)
+
+
+def compensate_failure(run, step, plan, rows, error):
+    fail(run, step, error)
+    if run.phase == "compensation":
+        step.state = "compensation_incomplete"
+        compensation_next(run, plan, rows)
+    elif plan.failure == "compensate":
+        compensation_next(run, plan, rows)
+    return {"continue": run.state == "compensating"}
 
 
 def completed(run, step, spec, plan, rows, result):
@@ -327,7 +799,7 @@ async def dispatch_rejection(session, record):
     return None
 
 
-async def advance(session, code):
+async def advance(session, code, *, dry_run: bool = False):
     run = await locked_run(session, code, blocking=False)
     if run is None or run.state not in ACTIVE or not run.cursor:
         return None
@@ -374,12 +846,15 @@ async def advance(session, code):
             run.error_message = step.error_message = None
             return {"job": job.code, "queryOnly": job.state != "queued"}
         if step.action_run_id:
-            record = await session.scalar(
-                select(ActionRun)
-                .where(ActionRun.id == step.action_run_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
+            if hasattr(session, "scalar"):
+                record = await session.scalar(
+                    select(ActionRun)
+                    .where(ActionRun.id == step.action_run_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            else:
+                record = await session.get(ActionRun, step.action_run_id)
             if record is None:
                 raise invalid("关联动作记录不存在，需人工核查")
             if _expired_forward(run) and record.status in (ActionStatus.staged, ActionStatus.approving):
@@ -423,14 +898,8 @@ async def advance(session, code):
                     )
                     run.finished_at = step.finished_at = execution_now() if run.state == "expired" else None
                     return None
-                fail(
-                    run,
-                    step,
-                    invalid(record.fail_reason or "动作明确失败或已撤回", "AUTOMATION_ACTION_FAILED"),
-                )
-                if run.phase == "forward" and plan.failure == "compensate":
-                    compensation_next(run, plan, rows)
-                return {"continue": run.state == "compensating"}
+                return compensate_failure(run, step, plan, rows,
+                    invalid(record.fail_reason or "动作明确失败或已撤回", "AUTOMATION_ACTION_FAILED"))
             if state == "effects":
                 run.state = step.state = "blocked_effects"
                 run.error_code, run.error_message = (
@@ -459,7 +928,11 @@ async def advance(session, code):
         if step.kind in ("parallel", "foreach", "repeat"):
             from app.modules.automation import groups
             return await groups.advance(session, user, run, step, spec, plan, rows, context_of(run, rows))
-        if run.phase == "forward" and run.expires_at and execution_now() >= run.expires_at:
+        if step.kind == "approval":
+            from app.modules.automation import approvals
+
+            return await approvals.advance(session, run, step, spec.approval, plan, rows)
+        if _expired_forward(run):
             run.state, run.error_code, run.error_message = (
                 "expired",
                 "AUTOMATION_EXPIRED",
@@ -494,6 +967,115 @@ async def advance(session, code):
                 run.state = step.state = "waiting_function"
                 return {"job": job.code}
             return {"function": step.step_key}
+        if step.kind in ("fetch", "emit"):
+            defer = bool(isinstance(getattr(session, "info", None), dict) and session.info.get("automation_defer_connector"))
+            if defer:
+                if step.state == "running":
+                    if step.kind == "emit":
+                        sys_c, op_c = (spec.target.split(".", 1) if "." in (spec.target or "") else (spec.target or "", ""))
+                        _block_unknown_emit(run, step, sys_c.strip(), op_c.strip(), "外部投递执行中断，结果未知")
+                        return None
+                    if step.started_at and execution_now() - step.started_at < FUNCTION_LEASE:
+                        return None
+                    if step.attempts >= 3:
+                        raise invalid("外部取数步骤连续中断，已停止自动恢复", "AUTOMATION_FETCH_INTERRUPTED")
+                if not spec.target or "." not in spec.target:
+                    raise invalid("外部连接器步骤（fetch/emit）须指定「系统编码.操作编码」目标")
+                sys_code, op_code = (part.strip() for part in spec.target.split(".", 1))
+                if not sys_code or not op_code:
+                    raise invalid("外部连接器步骤目标编码无效")
+                await _verify_connector_step_target(session, spec.kind, sys_code, op_code)
+                resolved_inputs = {key: resolve(binding, context) for key, binding in spec.params.items()}
+                bounded_json(resolved_inputs)
+                step.inputs = resolved_inputs
+                effective_dry_run = _is_dry_run(run, dry_run)
+                existing_history = list(getattr(step, "history", None) or [])
+                idem_key = None
+                if spec.kind == "emit":
+                    idem_key = (
+                        str(resolved_inputs.get("idempotencyKey") or "").strip()
+                        or hashlib.sha256(f"automation:{run.code}:{step.phase}:{step.step_key}".encode()).hexdigest()
+                    )
+                    has_prior = effective_dry_run or any(
+                        isinstance(item, dict)
+                        and item.get("kind") == "connectorEmit"
+                        and not item.get("dryRun")
+                        and item.get("idempotencyKey") == idem_key
+                        and item.get("status") in ("succeeded", "unknown", "dispatching")
+                        for item in existing_history
+                    )
+                    if has_prior:
+                        step.attempts += 1
+                        step.started_at = execution_now()
+                        connector_result = await execute_connector_step(
+                            session, user, run, step, spec, context, dry_run=dry_run
+                        )
+                        if connector_result.get("unknownOutcome"):
+                            step.result = bounded_json(connector_result)
+                            _block_unknown_emit(
+                                run,
+                                step,
+                                sys_code,
+                                op_code,
+                                str(connector_result.get("errorMessage") or "外部投递结果未知"),
+                                str(connector_result.get("errorCode") or "AUTOMATION_EMIT_UNKNOWN"),
+                            )
+                            return None
+                        if not connector_result.get("ok", True):
+                            return _fail_connector_step(run, step, plan, rows, spec, connector_result)
+                        completed(run, step, spec, plan, rows, connector_result)
+                        return {"continue": True}
+                    step.attempts += 1
+                    step.started_at, step.state = execution_now(), "running"
+                    step.history = [
+                        *existing_history,
+                        {
+                            "kind": "connectorEmit",
+                            "systemCode": sys_code,
+                            "operationCode": op_code,
+                            "idempotencyKey": idem_key,
+                            "attempt": step.attempts,
+                            "status": "dispatching",
+                            "dryRun": False,
+                            "at": execution_now().isoformat(),
+                        },
+                    ]
+                else:
+                    step.attempts += 1
+                    step.started_at, step.state = execution_now(), "running"
+                return {
+                    "connector": {
+                        "stepId": step.step_key,
+                        "sysCode": sys_code,
+                        "opCode": op_code,
+                        "kind": spec.kind,
+                        "inputs": resolved_inputs,
+                        "idemKey": idem_key,
+                        "dryRun": effective_dry_run,
+                        "attempt": step.attempts,
+                    }
+                }
+
+            step.attempts += 1
+            step.started_at = execution_now()
+            connector_result = await execute_connector_step(
+                session, user, run, step, spec, context, dry_run=dry_run
+            )
+            if connector_result.get("unknownOutcome"):
+                step.result = bounded_json(connector_result)
+                _block_unknown_emit(
+                    run,
+                    step,
+                    str(connector_result.get("systemCode") or spec.target),
+                    str(connector_result.get("operationCode") or ""),
+                    str(connector_result.get("errorMessage") or "外部投递结果未知"),
+                    str(connector_result.get("errorCode") or "AUTOMATION_EMIT_UNKNOWN"),
+                )
+                return None
+            if not connector_result.get("ok", True):
+                return _fail_connector_step(run, step, plan, rows, spec, connector_result)
+            completed(run, step, spec, plan, rows, connector_result)
+            return {"continue": True}
         step.attempts += 1
         step.started_at = execution_now()
         if step.kind == "branch":
@@ -506,7 +1088,12 @@ async def advance(session, code):
         record = await create_action(session, user, run, step, call, context)
         step.state, run.state = "waiting_action", "waiting_action"
         return {"dispatch": record.code}
-    except (AppError, ValueError, TypeError, KeyError) as exc:
+    except (AppError, ValueError, TypeError, KeyError, httpx.HTTPError, asyncio.TimeoutError, TimeoutError, ConnectionError, OSError) as exc:
+        if step.kind == "emit" and _is_ambiguous_emit_error(exc):
+            sys_c, op_c = (spec.target.split(".", 1) if "." in (spec.target or "") else (spec.target or "", ""))
+            err_msg = exc.message if isinstance(exc, AppError) else f"{type(exc).__name__}: {str(exc)[:180]}"
+            _block_unknown_emit(run, step, sys_c.strip(), op_c.strip(), err_msg)
+            return None
         if (step.action_run_id or getattr(step, "function_job_id", None)
                 or isinstance(exc, AppError) and exc.status_code in (401, 403, 409)):
             # A permission/version failure is not evidence that an already staged external action failed.
@@ -516,10 +1103,7 @@ async def advance(session, code):
                 exc.message if isinstance(exc, AppError) else "步骤处置需核查，未推定外部失败或发起补偿"
             )
             return None
-        fail(run, step, exc)
-        if run.phase == "forward" and plan.failure == "compensate":
-            compensation_next(run, plan, rows)
-        return {"continue": run.state == "compensating"}
+        return compensate_failure(run, step, plan, rows, exc)
 
 
 async def linked_function_job(session, run, step, spec):
@@ -610,6 +1194,180 @@ async def execute_function(session, code, step_id):
             compensation_next(run, plan, rows)
 
 
+async def execute_deferred_connector(code: str, payload: dict, ontology_id: int) -> None:
+    """Execute external connector I/O WITHOUT holding `automation_run` FOR UPDATE / xact_lock, then commit outcome."""
+    from app.modules.integration.protocol_transports import execute_connector_operation
+
+    step_id = str(payload["stepId"])
+    sys_code = str(payload["sysCode"])
+    op_code = str(payload["opCode"])
+    kind = str(payload["kind"])
+    resolved_inputs = dict(payload.get("inputs") or {})
+    idem_key = payload.get("idemKey")
+    effective_dry_run = bool(payload.get("dryRun", False))
+    attempt = int(payload.get("attempt") or 1)
+
+    sessions = scoped_sessions(ontology_id)
+    io_res: dict | None = None
+    io_exc: Exception | None = None
+
+    # Phase 2: External I/O outside any automation_run lock. Catch errors inside session so ExtFetchAudit still commits.
+    async with sessions() as io_session, io_session.begin():
+        run_ro = await io_session.scalar(select(AutomationRun).where(AutomationRun.code == code))
+        if run_ro is None or run_ro.state not in ACTIVE or run_ro.cursor != step_id or run_ro.phase != "forward":
+            return
+        try:
+            user = await execution_actor(io_session, run_ro)
+            check_flow_deadline(run_ro.expires_at)
+            if kind == "emit":
+                emit_inputs = {**resolved_inputs, "idempotencyKey": idem_key}
+                io_res = await execute_connector_operation(
+                    io_session,
+                    user,
+                    sys_code,
+                    op_code,
+                    emit_inputs,
+                    caller_kind="automation_emit",
+                    delivery_key=idem_key,
+                    bypass_cache=True,
+                    allowed_purposes=("emit",),
+                )
+            else:
+                io_res = await execute_connector_operation(
+                    io_session,
+                    user,
+                    sys_code,
+                    op_code,
+                    resolved_inputs,
+                    caller_kind="automation_fetch_dry_run" if effective_dry_run else "automation_fetch",
+                    allowed_purposes=("fetch", "probe"),
+                )
+        except Exception as exc:
+            io_exc = exc
+
+    # Phase 3: Short locked transaction to persist outcome & advance durable cursor.
+    async with sessions() as session, session.begin():
+        run = await locked_run(session, code, blocking=True)
+        if run is None or run.state not in ACTIVE or run.cursor != step_id or run.phase != "forward":
+            return
+        plan, rows = plan_of(run), await step_rows(session, run)
+        step = rows[("forward", step_id)]
+        if step.state != "running":
+            return
+        spec = next(item for item in plan.steps if item.id == step_id)
+        existing_history = list(getattr(step, "history", None) or [])
+
+        if io_exc is not None:
+            if isinstance(io_exc, AppError) and io_exc.code == "AUTOMATION_EXPIRED":
+                run.state = step.state = "expired"
+                run.error_code = step.error_code = io_exc.code
+                run.error_message = step.error_message = io_exc.message
+                run.finished_at = step.finished_at = execution_now()
+                return
+            if kind == "emit" and _is_ambiguous_emit_error(io_exc):
+                err_code = io_exc.code if isinstance(io_exc, AppError) else type(io_exc).__name__
+                err_msg = io_exc.message if isinstance(io_exc, AppError) else f"{type(io_exc).__name__}: {str(io_exc)[:180]}"
+                unknown_audit = {
+                    "kind": "connectorEmit",
+                    "systemCode": sys_code,
+                    "operationCode": op_code,
+                    "idempotencyKey": idem_key,
+                    "attempt": attempt,
+                    "status": "unknown",
+                    "errorCode": str(err_code)[:64],
+                    "errorMessage": str(err_msg)[:240],
+                    "dryRun": False,
+                    "at": execution_now().isoformat(),
+                }
+                step.history = [*existing_history, unknown_audit]
+                step.result = bounded_json({
+                    "ok": False,
+                    "unknownOutcome": True,
+                    "published": None,
+                    "dryRun": False,
+                    "idempotencyKey": idem_key,
+                    "systemCode": sys_code,
+                    "operationCode": op_code,
+                    "errorCode": "AUTOMATION_EMIT_UNKNOWN",
+                    "errorMessage": str(err_msg)[:240],
+                    "audit": unknown_audit,
+                    "data": None,
+                })
+                _block_unknown_emit(run, step, sys_code, op_code, str(err_msg))
+                return
+            if isinstance(io_exc, AppError) and io_exc.status_code in (401, 403, 409):
+                run.state = step.state = "blocked_access"
+                run.error_code = step.error_code = io_exc.code
+                run.error_message = step.error_message = io_exc.message
+                run.finished_at = step.finished_at = None
+                return
+            if kind == "fetch" and isinstance(io_exc, AppError) and effective_dry_run:
+                preview_audit = {
+                    "kind": "connectorFetch",
+                    "systemCode": sys_code,
+                    "operationCode": op_code,
+                    "attempt": attempt,
+                    "ok": False,
+                    "degraded": True,
+                    "dryRun": True,
+                    "errorCode": io_exc.code,
+                    "at": execution_now().isoformat(),
+                }
+                step.history = [*existing_history, preview_audit]
+                _fail_connector_step(
+                    run,
+                    step,
+                    plan,
+                    rows,
+                    spec,
+                    {
+                        "ok": False,
+                        "degraded": True,
+                        "dryRun": True,
+                        "systemCode": sys_code,
+                        "operationCode": op_code,
+                        "errorCode": io_exc.code,
+                        "errorMessage": io_exc.message,
+                        "data": None,
+                    },
+                )
+                return
+            wrapped = (
+                io_exc
+                if isinstance(io_exc, AppError)
+                else AppError(
+                    f"外部连接器步骤执行失败（{type(io_exc).__name__}）",
+                    code="AUTOMATION_CONNECTOR_ERROR",
+                    status_code=502,
+                )
+            )
+            compensate_failure(run, step, plan, rows, wrapped)
+            return
+
+        assert io_res is not None
+        if kind == "emit":
+            audit_entry, result_payload = _format_emit_result(
+                sys_code=sys_code,
+                op_code=op_code,
+                idem_key=str(idem_key or ""),
+                attempt=attempt,
+                res=io_res,
+            )
+        else:
+            audit_entry, result_payload = _format_fetch_result(
+                sys_code=sys_code,
+                op_code=op_code,
+                attempt=attempt,
+                effective_dry_run=effective_dry_run,
+                res=io_res,
+            )
+        step.history = [*existing_history, audit_entry]
+        if not result_payload.get("ok", True):
+            _fail_connector_step(run, step, plan, rows, spec, result_payload)
+            return
+        completed(run, step, spec, plan, rows, result_payload)
+
+
 async def drive(code, ontology_id, *, ancestors=()):
     """Only dispatch this flow's committed action; the worker resumes the durable cursor later."""
     from app.modules.integration.execution import dispatch_run
@@ -618,6 +1376,8 @@ async def drive(code, ontology_id, *, ancestors=()):
     for _ in range(70):
         try:
             async with sessions() as session, session.begin():
+                if isinstance(getattr(session, "info", None), dict):
+                    session.info["automation_defer_connector"] = True
                 result = await advance(session, code)
                 origin = await session.scalar(select(AutomationRun.origin).where(AutomationRun.code == code)) if not result else None
             if not result:
@@ -629,6 +1389,8 @@ async def drive(code, ontology_id, *, ancestors=()):
             if result.get("function"):
                 async with sessions() as session, session.begin():
                     await execute_function(session, code, result["function"])
+            if result.get("connector"):
+                await execute_deferred_connector(code, result["connector"], ontology_id)
             if result.get("children"):
                 await asyncio.gather(*(drive(child, ontology_id, ancestors=(*ancestors, code)) for child in result["children"]))
             if result.get("job"):
@@ -716,6 +1478,13 @@ async def _preflight_action(session, action):
             if prior is None or prior.state != "succeeded" or prior.kind != prior_spec.kind:
                 raise Conflict("流程前置步骤尚未成功，未发送动作", code="AUTOMATION_STEP_CHANGED")
             await verify_function_result(session, run, prior, prior_spec)
+            if prior_spec.kind == "approval":
+                from app.modules.automation.approvals import state_of
+
+                approval, result = state_of(prior) or {}, prior.result or {}
+                if (result.get("decision") != "approve" or result.get("approved") is not True
+                        or not approval.get("assigneeId") or result.get("decidedBy") != approval["assigneeId"]):
+                    raise Conflict("原人工审批回执不可核验，未发送动作", code="AUTOMATION_APPROVAL_EVIDENCE")
             decision = True
             if prior_spec.kind == "branch":
                 decision = matches(prior_spec.condition, context)

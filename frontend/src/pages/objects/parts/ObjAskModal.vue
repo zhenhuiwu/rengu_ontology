@@ -7,6 +7,7 @@
 import { computed, ref, watch } from 'vue';
 import { SendOutlined } from '@ant-design/icons-vue';
 import ObjRef from '@/components/ObjRef.vue';
+import QaReplyText from '@/pages/qa/components/QaReplyText.vue';
 import { useReadonly } from '@/composables/useReadonly';
 import { usePreview } from '@/composables/usePreview';
 import { answerFor, type AskAnswer, type AskScope } from '@/mock/objects-qa';
@@ -64,7 +65,7 @@ const countText = computed(() => (props.scope.single ? '' : `共 ${fmtInt(props.
 </script>
 
 <template>
-  <a-modal v-model:open="open" :title="scope.single ? `对「${scope.single.title}」提问` : '用这批对象提问'" :width="'min(720px, 94vw)'" :body-style="{ maxHeight: '74vh', overflowY: 'auto' }" :footer="null" destroy-on-close>
+  <a-modal v-model:open="open" :title="scope.single ? `对「${scope.single.title}」提问` : '用这批对象提问'" :z-index="1085" :width="'min(720px, 94vw)'" :body-style="{ maxHeight: '74vh', overflowY: 'auto' }" :footer="null" destroy-on-close>
     <div class="oa">
       <div class="oa-scope">
         <span class="c-3">提问范围</span>
@@ -82,7 +83,7 @@ const countText = computed(() => (props.scope.single ? '' : `共 ${fmtInt(props.
       <template v-else-if="answer">
         <div class="oa-q"><span class="oa-q-bubble">{{ asked }}</span></div>
         <div class="oa-ans">
-          <p class="oa-text">{{ answer.text }}</p>
+          <QaReplyText class="oa-text" :text="answer.text" />
           <template v-if="answer.rows.length">
             <div class="t-12 c-3 oa-rows-title">{{ answer.rowsTitle }}</div>
             <div v-for="r in answer.rows" :key="r.id" class="oa-row">
@@ -125,7 +126,7 @@ const countText = computed(() => (props.scope.single ? '' : `共 ${fmtInt(props.
 .oa-row { display: flex; align-items: center; gap: 12px; height: 32px; border-bottom: var(--border); }
 .oa-row:last-of-type { border-bottom: none; }
 .oa-row-note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.oa-row-v { width: 80px; text-align: right; }
+.oa-row-v { flex: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .oa-basis { margin-top: 8px; }
 .oa-sugs { display: flex; flex-direction: column; gap: 8px; }
 .oa-sug-list { display: flex; flex-wrap: wrap; gap: 8px; }

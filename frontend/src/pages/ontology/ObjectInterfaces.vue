@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
-import Disclosure from '@/components/Disclosure.vue';
 import ActionMenu, { type ActionMenuItem } from '@/components/ActionMenu.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
 import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import TypeBadge from '@/components/TypeBadge.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 
@@ -428,35 +426,23 @@ const detailTabs: DetailTab[] = [
 const moreMenuItems = computed<ActionMenuItem[]>(() => [
   { key: 'library', label: '共享属性库' },
   { key: 'refresh', label: '刷新数据' },
-  { key: 'copy', label: '复制调用标识', disabled: !definition.value?.id },
   { key: 'delete', label: '删除对象接口', danger: true, disabled: readonly.value || busy.value || !definition.value },
 ]);
-
-async function copyIdentifier() {
-  if (!definition.value?.id) return;
-  try {
-    await navigator.clipboard?.writeText(definition.value.id);
-    message.success('已复制调用标识');
-  } catch {
-    message.info(`调用标识：${definition.value.id}`);
-  }
-}
 
 function onMoreSelect(key: string) {
   if (key === 'library') { libraryOpen.value = true; return; }
   if (key === 'refresh') { void refresh(); return; }
-  if (key === 'copy') { void copyIdentifier(); return; }
   if (key === 'delete' && definition.value) { void remove(definition.value); }
 }
 </script>
 
 <template>
-  <!-- 第 3 级：共享属性库子界面 -->
+  <!-- 宽档居中弹窗：共享属性库 -->
   <SharedPropertyLibraryDrawer v-model:open="libraryOpen" :readonly="readonly" @changed="handleLibraryChanged" />
 
-  <!-- 第 3 级：新建 / 编辑对象接口子界面 -->
-  <SubPage v-if="!libraryOpen && editorOpen" :title="`${edit ? '编辑' : '新建'}对象接口${edit && form.name ? ` · ${form.name}` : ''}`"
-    :back-label="edit ? '返回接口详情' : '返回对象接口'" :dirty="editorDirty" :saving="busy"
+  <!-- 宽档居中弹窗：新建 / 编辑对象接口 -->
+  <FormModal :open="editorOpen" size="wide" :title="`${edit ? '编辑' : '新建'}对象接口${edit && form.name ? ` · ${form.name}` : ''}`"
+    :dirty="editorDirty" :saving="busy"
     :can-save="!readonly && valid && !choiceLoading && !(!!formError && !choices.length)" :readonly="readonly"
     @back="close" @cancel="close" @save="save">
     <div class="oi-sub-wrap">
@@ -472,12 +458,6 @@ function onMoreSelect(key: string) {
             </a-form-item>
           </div>
           <a-form-item label="业务说明"><a-textarea v-model:value="form.description" :auto-size="{ minRows: 2, maxRows: 4 }" :maxlength="2000" /></a-form-item>
-          <Disclosure title="调用标识（高级）">
-            <a-form-item label="调用标识" class="oi-code-item">
-              <DefinitionCodeInput v-model:value="form.id" :disabled="edit || busy || readonly" />
-              <div v-if="form.id && !/^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/.test(form.id)" class="c-error t-12">仅允许字母、数字、下划线、点、冒号或连字符</div>
-            </a-form-item>
-          </Disclosure>
         </section>
 
         <section class="oi-section">
@@ -488,7 +468,7 @@ function onMoreSelect(key: string) {
           <a-select :value="undefined" class="oi-picker" show-search option-filter-prop="label" :loading="choiceLoading"
             :disabled="choiceLoading || busy" :options="availableProperties" placeholder="从共享属性库选择并加入接口"
             @change="pickSharedProp" />
-          <p v-if="!form.properties.length && !choiceLoading" class="c-3 oi-empty-note">尚未加入属性，可从上方选择已有共享属性或新建。</p>
+          <p v-if="!form.properties.length && !choiceLoading" class="c-3 oi-empty-note">暂无接口属性</p>
           <div v-for="(row, index) in selectedProperties" :key="row.propertyId" class="oi-prop-row">
             <div class="oi-prop-info">
               <span class="oi-row-title">{{ row.definition?.name || row.propertyId }}</span>
@@ -503,8 +483,8 @@ function onMoreSelect(key: string) {
       </a-form>
     </div>
 
-    <!-- 单层轻量弹窗：新建共享属性 -->
-    <a-modal :open="quickPropOpen" title="新建共享属性并加入接口" :width="'min(440px, 94vw)'"
+    <!-- 标准档居中弹窗：新建共享属性 -->
+    <a-modal :open="quickPropOpen" centered title="新建共享属性并加入接口" :width="'min(640px, 94vw)'" :z-index="1050"
       :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="创建并加入" :confirm-loading="quickPropBusy"
       :closable="!quickPropBusy" :mask-closable="false" :keyboard="!quickPropBusy"
       :cancel-button-props="{ disabled: quickPropBusy }" :ok-button-props="{ disabled: readonly || !quickPropValid || quickPropBusy }"
@@ -517,17 +497,11 @@ function onMoreSelect(key: string) {
           <a-form-item label="单位"><a-input v-model:value="quickProp.unit" :maxlength="32" placeholder="例如：℃、元、%" /></a-form-item>
         </div>
         <a-form-item label="说明"><a-textarea v-model:value="quickProp.description" :rows="2" :maxlength="2000" /></a-form-item>
-        <Disclosure title="调用标识（高级）">
-          <a-form-item label="调用标识" class="oi-code-item">
-            <DefinitionCodeInput v-model:value="quickProp.id" :disabled="quickPropBusy || readonly" />
-          </a-form-item>
-        </Disclosure>
       </a-form>
     </a-modal>
-  </SubPage>
+  </FormModal>
 
-  <template v-else-if="!libraryOpen">
-    <Teleport v-if="extraMounted" to="#page-extra">
+  <Teleport v-if="extraMounted" to="#page-extra">
       <a-button @click="libraryOpen = true">共享属性库</a-button>
       <a-button :disabled="readonly" @click="editDefinition()">新建接口</a-button>
     </Teleport>
@@ -590,10 +564,6 @@ function onMoreSelect(key: string) {
         </EntitySwitcher>
       </template>
 
-      <template v-if="definition?.resolvedProperties?.length" #status>
-        <span class="oi-chip">{{ definition.resolvedProperties.length }} 个属性</span>
-      </template>
-
       <template #actions>
         <a-button type="primary" :disabled="readonly || busy || !definition" @click="definition && editDefinition(definition)">编辑接口</a-button>
         <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
@@ -613,7 +583,7 @@ function onMoreSelect(key: string) {
             <a-table size="middle" :pagination="false" row-key="id" :data-source="definition.resolvedProperties.slice((propertyPage - 1) * propertyPaging.size.value, propertyPage * propertyPaging.size.value)" :columns="fitColumns(propColumns)" table-layout="fixed">
               <template #bodyCell="{ column, record }">
                 <TypeBadge v-if="column.key === 'type'" :type="record.type" :text="propertyTypeLabel(record.type)" />
-                <span v-else-if="column.key === 'required'" class="oi-req-chip">{{ record.required ? '必须' : '可选' }}</span>
+                <span v-else-if="column.key === 'required'" :class="record.required ? 'c-1' : 'c-3'">{{ record.required ? '必须' : '可选' }}</span>
               </template>
             </a-table>
           </div>
@@ -629,16 +599,11 @@ function onMoreSelect(key: string) {
         <AppPagination v-model:page="propertyPage" v-model:size="propertyPaging.size.value" :total="definition.resolvedProperties.length" unit="个" :empty="false" />
       </template>
     </DetailPage>
-  </template>
 </template>
 
 <style scoped>
 .oi-search { width: 220px; }
 .oi-row-title { color: var(--text-1); font-weight: 500; }
-.oi-chip, .oi-req-chip {
-  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
-  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
-}
 .oi-hero-desc { margin: 0 0 0 48px; color: var(--text-2); font-size: var(--font-body); line-height: 1.6; }
 :deep(.oi-click-row) { cursor: pointer; }
 .oi-inline-alert { margin: 12px 24px 0; }
@@ -649,7 +614,7 @@ function onMoreSelect(key: string) {
 .oi-tab-pane :deep(.ant-table-wrapper) { padding: 0 12px; }
 .oi-tab-pane :deep(.ant-table-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oi-inner-pad { flex: 1; min-height: 0; padding: 16px 24px; display: flex; flex-direction: column; }
-.oi-sub-wrap { max-width: 960px; padding: 16px 24px 36px; }
+.oi-sub-wrap { padding: 4px 2px 12px; }
 .oi-section { padding: 12px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
 .oi-section:last-child { border-bottom: 0; }
 .oi-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

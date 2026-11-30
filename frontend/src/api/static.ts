@@ -219,6 +219,44 @@ async function writeRelease(path: string, body: object): Promise<ReleaseResult> 
 }
 export const publishRelease = (note?: string, lockVersion?: number) => writeRelease('/releases', { note, lockVersion });
 export const publishFormalRelease = (lockVersion: number, note?: string) => writeRelease('/releases:formal', { lockVersion, note });
+export interface BranchReleaseReview {
+  branchId: string;
+  lockVersion: number;
+  choices: Record<string, Record<string, 'ours' | 'theirs'>>;
+  reviewDigest: string;
+}
+export interface ReleaseImpact {
+  resourceKind: string;
+  resourceId: string;
+  resourceName: string;
+  referenceKind: string;
+  referenceCode: string;
+  path: string;
+  reason: string;
+  remediation: string;
+}
+export interface ReleasePrecheck {
+  business?: import('./businessBaselines').BusinessGate | null;
+  impact: ReleaseImpact[];
+  quality: {
+    enabled: boolean;
+    passed: boolean;
+    code: string;
+    message: string;
+    runId?: string;
+    status?: 'queued' | 'running' | 'done' | 'failed';
+  };
+  blocked: boolean;
+}
+export function checkReleaseGate(review: { lockVersion: number } | BranchReleaseReview, run: boolean, signal: AbortSignal) {
+  const path = 'branchId' in review
+    ? `/delivery/branches/${encodeURIComponent(review.branchId)}/precheck`
+    : '/releases:precheck';
+  const body = 'branchId' in review
+    ? { lockVersion: review.lockVersion, choices: review.choices, reviewDigest: review.reviewDigest }
+    : { lockVersion: review.lockVersion };
+  return api.post<ReleasePrecheck>(path + (run ? '/run' : ''), body, { signal });
+}
 export const publishDraft = (id: string, lockVersion?: number) => writeRelease(`/change-requests/${encodeURIComponent(id)}:publish`, { lockVersion });
 /** POST /releases/{ver}:rollback：回滚最近一次发布（否则 409 ROLLBACK_NOT_LATEST） */
 export const rollbackRelease = (ver: string) => writeRelease(`/releases/${encodeURIComponent(ver)}:rollback`, {});
@@ -239,7 +277,15 @@ export const fetchMetricReadiness = (id: string, crId?: string) => {
 export const trialMetric = (id: string, crId?: string, options?: RequestOptions, days = 30, snapshot = false) =>
   api.post<MetricTrialResult>(`/metrics/${encodeURIComponent(id)}:trial`, snapshot ? { crId, snapshot: true } : { crId, days }, options);
 /** 发布 / 回滚成功后刷新顶栏版本号（同一后端前缀；versioning 不在真接口开关里时也能取到） */
-export const fetchCurrentAfterWrite = () => api.get<{ current: string | null; next: string; lockVersion: number; release: ReleaseResult | null }>('/releases/current');
+export const fetchCurrentAfterWrite = (signal?: AbortSignal) =>
+  api.get<{
+    current: string | null;
+    next: string;
+    lockVersion: number;
+    release: ReleaseResult | null;
+    formalCurrent?: string | null;
+    formalRelease?: ReleaseResult | null;
+  }>('/releases/current', { signal });
 
 // ---------------------------------------------------------------- 变更单（Releases.vue 列表 / 详情按钮，static-api.md §3.1）
 /** GET /change-requests?full=true 每行：mock ChangeRequest 原样 + detail（CRDetail）+ events（评审追加记录，新的在前） */
@@ -373,7 +419,7 @@ export function invalidateStaticAfterWrite(ver: string) {
   void fetchCurrentAfterWrite().then(current => {
     if (key !== staticContextKey() || app.ontologyVersion !== ver) return;
     app.ontologyVersion = current.current ?? ver;
-    app.ontologyPublishedAt = current.release?.publishedAt ?? app.ontologyPublishedAt;
+    app.ontologyPublishedAt = current.formalRelease?.publishedAt ?? app.ontologyPublishedAt;
     app.ontologyNextVersion = current.next;
   }).catch(() => undefined);
 }
@@ -405,7 +451,7 @@ export async function applyModelChange(target: { kind: TargetKind; id?: string; 
   void fetchCurrentAfterWrite().then(current => {
     if (key !== staticContextKey() || app.ontologyVersion !== result.ver) return;
     app.ontologyVersion = current.current ?? result.ver;
-    app.ontologyPublishedAt = current.release?.publishedAt ?? app.ontologyPublishedAt;
+    app.ontologyPublishedAt = current.formalRelease?.publishedAt ?? app.ontologyPublishedAt;
     app.ontologyNextVersion = current.next;
   }).catch(() => undefined);
   return result;

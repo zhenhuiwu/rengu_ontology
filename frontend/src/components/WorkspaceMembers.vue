@@ -113,7 +113,7 @@ const columns = [{ title: '成员', dataIndex: 'name' }, { title: '用户编号'
 </script>
 
 <template>
-  <a-drawer :open="true" :width="'min(760px, 100vw)'" :title="`${workspace.name} · 成员管理`" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" :body-style="{ display: 'flex', flexDirection: 'column', minHeight: 0 }" @close="close">
+  <a-modal :open="true" centered :width="'min(780px, 94vw)'" :title="`${workspace.name} · 成员管理`" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" :footer="null" :body-style="{ maxHeight: '74vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }" @cancel="close">
     <a-alert v-if="reason" :message="reason" type="info" show-icon class="wm-notice" />
     <a-tabs v-model:active-key="tab" class="wm-tabs"><a-tab-pane key="members" tab="成员" /><a-tab-pane key="objects" tab="对象权限" /></a-tabs>
     <template v-if="tab === 'members'">
@@ -140,7 +140,7 @@ const columns = [{ title: '成员', dataIndex: 'name' }, { title: '用户编号'
         <a-button type="primary" :disabled="readonly || !bindingChanged || saving" :loading="saving" @click="saveBindings">保存对象权限</a-button>
       </a-form></a-spin>
     </div>
-  </a-drawer>
+  </a-modal>
 </template>
 
 <style scoped>

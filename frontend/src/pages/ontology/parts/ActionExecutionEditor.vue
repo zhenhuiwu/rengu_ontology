@@ -147,18 +147,18 @@ onMounted(async () => {
     </a-alert>
     <a-form layout="vertical" class="execution-form" :disabled="disabled || loading">
       <template v-if="section === 'edits'">
-        <a-form-item label="操作" required><a-select v-model:value="model.op" :options="['修改','新建','删除','关联','解绑','函数'].map(value => ({value,label:value === '函数' ? '函数计算编辑（Function-backed）' : value}))" @change="model.obj = model.op === '函数' ? '*' : ''; reset()" /></a-form-item>
-        <a-form-item v-if="isFunction" label="目标对象范围" required><a-select v-model:value="model.obj" :options="[{value:'*',label:'多对象动态编辑批（*）'}, ...options.objects.map(o => ({value:o.id,label:o.name}))]" /></a-form-item>
+        <a-form-item label="操作" required><a-select v-model:value="model.op" :options="['修改','新建','删除','关联','解绑','函数'].map(value => ({value,label:value}))" @change="model.obj = model.op === '函数' ? '*' : ''; reset()" /></a-form-item>
+        <a-form-item v-if="isFunction" label="对象范围" required><a-select v-model:value="model.obj" :options="[{value:'*',label:'不限对象'}, ...options.objects.map(o => ({value:o.id,label:o.name}))]" /></a-form-item>
         <a-form-item v-else :label="isRelation ? '关系' : '对象类型'" required><a-select v-model:value="model.obj" :options="(isRelation ? options.relations : options.objects).map(o => ({value:o.id,label:o.name}))" :not-found-content="loading || error || isRelation ? undefined : '请先配置对象数据绑定和可修改属性'" @change="selectedObject" /></a-form-item>
       </template>
       <template v-else>
         <a-form-item label="副作用" required><a-select v-model:value="model.kind" :options="['通知','事件','Webhook'].map(value => ({value,label:value}))" @change="model.target = ''; reset()" /></a-form-item>
-        <a-form-item label="目标" required><a-select v-model:value="model.target" :options="model.kind === '事件' ? [...options.events.map(e => ({value:e.id,label:`${e.name} · ${e.id}`})), {value:'ActionExecuted',label:'标准执行成功事件'},{value:'ActionOutcomeUnknown',label:'标准结果未知事件'}] : options.targets.filter(t => t.actions.includes(action.id)).map(t => ({value:t.id,label:t.name}))" placeholder="选择已发布事件或已配置投递目标" @change="reset" /></a-form-item>
+        <a-form-item label="目标" required><a-select v-model:value="model.target" :options="model.kind === '事件' ? [...options.events.map(e => ({value:e.id,label:e.name})), {value:'ActionExecuted',label:'标准执行成功事件'},{value:'ActionOutcomeUnknown',label:'标准结果未知事件'}] : options.targets.filter(t => t.actions.includes(action.id)).map(t => ({value:t.id,label:t.name}))" placeholder="选择已发布事件或已配置投递目标" @change="reset" /></a-form-item>
         <a-form-item label="执行时机" required><a-select v-model:value="model.when" :options="[{value:'执行成功后',label:'执行成功后'},{value:'结果未知时',label:'结果未知时'}]" /></a-form-item>
         <p v-if="model.kind !== '事件' && !options.targets.length" class="form-note">尚无已启用的外部投递目标，请由管理员配置系统、目标路径及动作授权。</p>
       </template>
       <template v-if="!standard">
-        <a-form-item v-if="isFunction" label="绑定本体函数（返回 ont.edit 或 { edits: [...] }）" required>
+        <a-form-item v-if="isFunction" label="执行函数" required>
           <ActionValueSource v-model="functionSource" :params="params" :functions="options.functions" function-only />
         </a-form-item>
         <template v-else>
@@ -166,7 +166,7 @@ onMounted(async () => {
           <a-form-item v-if="isRelation" :label="`${model.op}目标对象`" required><a-select v-model:value="relationTarget" :options="toTargets" /></a-form-item>
           <template v-if="!isRelation && !isDelete">
             <div v-for="(row, index) in assignments" :key="index" class="assignment">
-              <a-select v-if="section === 'edits' || model.kind === '事件'" v-model:value="row.field" aria-label="映射字段" placeholder="选择属性/载荷字段" :options="fields.map(f => ({value:f.api,label:`${f.name}（${f.api}）`}))" />
+              <a-select v-if="section === 'edits' || model.kind === '事件'" v-model:value="row.field" aria-label="映射字段" placeholder="选择属性/载荷字段" :options="fields.map(f => ({value:f.api,label:f.name}))" />
               <a-input v-else v-model:value="row.field" aria-label="载荷字段名称" placeholder="载荷字段名称" />
               <ActionValueSource v-model="row.source" :params="params" :functions="options.functions" />
               <a-button danger type="text" @click="assignments.splice(index, 1)">删除</a-button>

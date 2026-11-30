@@ -1,18 +1,25 @@
 <script setup lang="ts">
-/** 模板预览抽屉（?tpl=T001）：说明、口径、卡片预览（simple 分页），底部“用此模板新建” */
+/** 模板预览抽屉（?tpl=T001）：说明、口径、卡片预览（simple 分页），内联展开“用此模板新建”（零嵌套弹窗）。 */
 import { computed, ref, watch } from 'vue';
 import { qaReal } from '@/api/qa';
+import { templateAccess } from '@/api/qaPages';
 import AppPagination from '@/components/AppPagination.vue';
 import CardPreview from './CardPreview.vue';
-import InfoTip from '../InfoTip.vue';
 import UseTemplatePop from './UseTemplatePop.vue';
 import type { QaTemplate, TplCreate } from '@/mock/qa-pages';
 
 const props = defineProps<{ tpl?: QaTemplate; readonly: boolean; reason: string }>();
 const emit = defineEmits<{ close: []; create: [TplCreate]; created: [string] }>();
 const real = qaReal();
-const SIZE = 6; const page = ref(1);
-watch(() => props.tpl?.id, () => { page.value = 1; });
+const SIZE = 6;
+const page = ref(1);
+const useOpen = ref(false);
+watch(() => props.tpl?.id, () => {
+  page.value = 1;
+  useOpen.value = false;
+});
+const blocked = computed(() => props.readonly || (real && !!props.tpl && !templateAccess(props.tpl).canCreate));
+const blockedReason = computed(() => props.reason || (real && props.tpl ? templateAccess(props.tpl).unavailableReason : ''));
 const cards = computed(() => (props.tpl?.cards ?? []).slice((page.value - 1) * SIZE, page.value * SIZE));
 const calibers = computed(() => [...new Set((props.tpl?.cards ?? []).map((c) => c.metric).filter(Boolean))]);
 </script>
@@ -20,21 +27,36 @@ const calibers = computed(() => [...new Set((props.tpl?.cards ?? []).map((c) => 
 <template>
   <a-drawer :open="!!tpl" :width="'min(760px, 100vw)'" @close="emit('close')">
     <template #title>
-      <span v-if="tpl" class="td-title"><span class="td-title-text" :title="tpl.name">模板预览 · {{ tpl.name }}</span><InfoTip :title="`${tpl.desc}。模板只含卡片结构和口径，不含数据；新建后按当前身份的数据权限取数。`" /></span>
+      <span v-if="tpl" class="td-title"><span class="td-title-text" :title="tpl.desc || tpl.name">模板预览 · {{ tpl.name }}</span></span>
     </template>
     <template #extra>
-      <UseTemplatePop v-if="tpl" :tpl="tpl" size="middle" primary :disabled="readonly" :reason="reason" @create="(e) => emit('create', e)" @created="(id) => emit('created', id)" />
+      <a-tooltip v-if="tpl" :title="blockedReason">
+        <a-button :type="useOpen ? 'default' : 'primary'" :disabled="blocked" @click="useOpen = !useOpen">
+          {{ useOpen ? '收起新建' : '用此模板新建' }}
+        </a-button>
+      </a-tooltip>
     </template>
     <div v-if="tpl" class="td">
+      <UseTemplatePop
+        v-if="useOpen"
+        inline
+        :tpl="tpl"
+        :disabled="readonly"
+        :reason="reason"
+        @close="useOpen = false"
+        @create="(e) => { useOpen = false; emit('create', e); }"
+        @created="(id) => { useOpen = false; emit('created', id); }"
+      />
       <div class="td-meta">
         <span><span class="c-3">场景</span> {{ tpl.scene }}</span>
         <span><span class="c-3">提供方</span> {{ tpl.provider }}</span>
         <span><span class="c-3">使用</span> <span class="num">{{ tpl.uses }}</span> 次</span>
         <span><span class="c-3">更新</span> <span class="num">{{ tpl.updatedAt }}</span></span>
       </div>
-      <div class="td-row"><span class="c-3 t-12">包含指标</span><a-tag v-for="c in calibers" :key="c">{{ c }}</a-tag></div>
+      <div v-if="templateAccess(tpl).pageType === 'workshop'">页面类型 · 操作页</div>
+      <div v-if="calibers.length || templateAccess(tpl).pageType !== 'workshop'" class="td-row"><span class="c-3 t-12">包含指标</span><a-tag v-for="c in calibers" :key="c">{{ c }}</a-tag></div>
       <div class="td-grid"><CardPreview v-for="(c, i) in cards" :key="c.key" :card="c" :structure-only="real" :index="(page - 1) * SIZE + i + 1" /></div>
-      <AppPagination v-model:page="page" variant="simple" :total="tpl.cards.length" :size="SIZE" unit="张卡片" />
+      <AppPagination v-model:page="page" variant="simple" :total="tpl.cards.length" :size="SIZE" unit="张卡片" :empty="templateAccess(tpl).pageType !== 'workshop'" />
     </div>
   </a-drawer>
 </template>

@@ -27,7 +27,7 @@ import { ApiError } from '@/api/http';
 import { qaReal, listFeedbacks, getFeedback, qaRequestOptions, feedbackToSynonym, feedbackToCert, ignoreFeedback, reopenFeedback, type QaFeedback } from '@/api/qa';
 import { qaLive as live, qaFallBackIfDown } from '@/pages/qa/qaFallback';
 import CrTag from './CrTag.vue';
-import InfoTip from '../../qa/InfoTip.vue';
+import InfoTip from '@/components/InfoTip.vue';
 import StartChangeModal from '../parts/StartChangeModal.vue';
 import { useDraftView, allDrafts } from '../parts/useDraftView';
 
@@ -224,7 +224,6 @@ const isCr = (s?: string) => !!s && s.startsWith('CR-');
     <a-input-search v-model:value="kw" allow-clear placeholder="搜索问题或用户" class="qt-kw" />
     <a-select v-model:value="stF" allow-clear placeholder="状态" class="qt-sel" :options="STATUSES.map((s) => ({ value: s, label: s }))" />
     <a-select v-model:value="kF" allow-clear placeholder="建议修正" class="qt-sel" :options="['同义词', '认证问答'].map((s) => ({ value: s, label: s }))" />
-    <span class="t-12 c-3 qt-hint">同义词改动生成变更单，随整版发布生效</span>
   </div>
   <div class="qt-table paged-scroll">
     <a-table :locale="{ emptyText: '没有符合条件的反馈' }" size="small" row-key="id" :columns="cols" :data-source="paged.items" :loading="listLoading" :pagination="false" :custom-row="rowProps">

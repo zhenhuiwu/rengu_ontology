@@ -168,14 +168,14 @@ function addDowngrade() {
               <p v-if="!draft[section.key].length" class="gov-empty">尚未声明</p>
             </section>
           </div>
-          <AppPagination v-model:page="vocabularyPage" :size="vocabularySize" :total="draft[vocabularyKind].length" variant="simple" unit="项定义" :empty="false" /></div>
+          <AppPagination v-model:page="vocabularyPage" v-model:size="vocabularySize" :total="draft[vocabularyKind].length" variant="full" unit="项定义" :empty="false" /></div>
         </a-tab-pane>
         <a-tab-pane key="grants" tab="角色授权">
           <div class="gov-paged-panel">
-          <div class="gov-section"><span class="gov-note">配置角色使用受保护数据的用途和操作范围。</span><a-button type="primary" :disabled="locked" @click="addGrant">添加授权</a-button></div>
+          <div class="gov-section"><span /><a-button type="primary" :disabled="locked" @click="addGrant">添加授权</a-button></div>
           <div ref="grantViewport" class="gov-table-viewport"><a-table size="small" table-layout="fixed" row-key="index" :pagination="false" :columns="grantColumns" :data-source="grantRows.slice((grantPage - 1) * grantSize, grantPage * grantSize)">
             <template #bodyCell="{ column, record }"><span v-if="column.key === 'role'">{{ vocabularyName(document?.roles ?? [], record.role) }}</span><span v-else-if="column.key === 'purposes'">{{ vocabularyNames(draft.purposes, record.purposes) }}</span><span v-else-if="column.key === 'classes'" :title="vocabularyNames(draft.classes, record.classes)">{{ vocabularyNames(draft.classes, record.classes) }}</span><span v-else-if="column.key === 'level'" class="c-2">{{ vocabularyName(draft.levels, record.level) }}</span><span v-else-if="column.key === 'operations'">{{ grantOperationText(record.operations) }}</span><a-button v-else-if="column.key === 'edit'" type="link" size="small" :disabled="locked" @click="grantIndex = record.index">编辑</a-button></template>
-          </a-table></div><AppPagination v-model:page="grantPage" :size="grantSize" :total="grantRows.length" variant="simple" unit="项授权" :empty="false" /></div>
+          </a-table></div><AppPagination v-model:page="grantPage" v-model:size="grantSize" :total="grantRows.length" variant="full" unit="项授权" :empty="false" /></div>
         </a-tab-pane>
         <a-tab-pane key="resources" tab="资源保护">
           <div class="gov-resource">
@@ -196,11 +196,11 @@ function addDowngrade() {
               </div>
               <a-button danger :disabled="locked" @click="removeResource">移除本资源策略</a-button>
             </a-form>
-            <p v-else class="gov-empty">选择或添加资源策略</p>
+            <p v-else class="gov-empty">未选择资源</p>
           </div>
         </a-tab-pane>
         <a-tab-pane key="downgrades" tab="允许的降级">
-          <div class="gov-paged-panel"><div class="gov-section"><span class="c-3">资源须单独选用规则并填写依据</span><a-button :disabled="locked" @click="addDowngrade">添加规则</a-button></div><div ref="downgradeViewport" class="gov-table-viewport">
+          <div class="gov-paged-panel"><div class="gov-section"><span /><a-button :disabled="locked" @click="addDowngrade">添加规则</a-button></div><div ref="downgradeViewport" class="gov-table-viewport">
           <div v-for="(rule, index) in draft.downgrades.slice((downgradePage - 1) * downgradeSize, downgradePage * downgradeSize)" :key="index" class="gov-card gov-fields gov-downgrade-row">
             <a-form-item label="原等级"><a-select v-model:value="rule.from_level" allow-clear :disabled="locked" :options="options(draft.levels)" @clear="rule.from_level = null" /></a-form-item>
             <a-form-item label="允许降至"><a-select v-model:value="rule.to_level" allow-clear :disabled="locked" :options="options(draft.levels)" @clear="rule.to_level = null" /></a-form-item>
@@ -223,12 +223,12 @@ function addDowngrade() {
               <template v-else-if="column.key === 'state'"><span :class="record.unresolved ? 'c-error' : 'c-2'" :title="record.unresolved ? '依赖未确认，拒绝访问' : '按角色用途校验'">{{ record.unresolved ? '依赖待确认' : '按角色用途校验' }}</span></template>
               <template v-else-if="column.key === 'op'"><button type="button" class="ui-text-btn" :aria-label="`查看${resourceName(record.id)}的依赖与决策诊断`" @click="openDiagnosis(record.id)">诊断</button></template>
             </template>
-          </a-table></div><AppPagination v-model:page="effectivePage" :size="effectiveSize" :total="effectiveRows.length" variant="simple" unit="个资源" :empty="false" /></div>
+          </a-table></div><AppPagination v-model:page="effectivePage" v-model:size="effectiveSize" :total="effectiveRows.length" variant="full" unit="个资源" :empty="false" /></div>
         </a-tab-pane>
       </a-tabs>
     </a-spin>
     <footer v-if="dirty && document" class="gov-savebar"><span>当前策略的修改尚未保存</span><a-space><a-button :disabled="saving" @click="resetDraft">放弃修改</a-button><a-button type="primary" :disabled="locked" :loading="saving" @click="save">保存策略</a-button></a-space></footer>
-    <a-drawer :open="grantIndex !== null" :title="currentGrant?.role ? '编辑角色授权' : '添加角色授权'" :width="'min(560px, 100vw)'" @close="grantIndex = null">
+    <a-modal :open="grantIndex !== null" centered :title="currentGrant?.role ? '编辑角色授权' : '添加角色授权'" :width="'min(600px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" @cancel="grantIndex = null">
       <a-form v-if="currentGrant" layout="vertical" :disabled="locked">
         <a-form-item label="角色" required><a-select v-model:value="currentGrant.role" show-search option-filter-prop="label" :options="options(document?.roles ?? [])" /></a-form-item>
         <a-form-item label="数据用途"><a-select v-model:value="currentGrant.purposes" mode="multiple" max-tag-count="responsive" :options="options(draft.purposes)" /></a-form-item>
@@ -237,8 +237,8 @@ function addDowngrade() {
         <a-form-item label="允许操作"><a-select v-model:value="currentGrant.operations" mode="multiple" max-tag-count="responsive" :options="operationOptions" /></a-form-item>
         <a-form-item label="明文权限"><a-checkbox v-model:checked="currentGrant.unmask">允许明文、筛选、聚合及外发</a-checkbox></a-form-item>
       </a-form>
-      <template #footer><div class="gov-editor-footer"><a-button danger type="text" :disabled="locked" @click="removeGrant">移除授权</a-button><a-button type="primary" @click="grantIndex = null">完成</a-button></div><p class="gov-note">完成编辑后，在页面底部保存当前策略。</p></template>
-    </a-drawer>
+      <template #footer><div class="gov-editor-footer"><a-button danger type="text" :disabled="locked" @click="removeGrant">移除授权</a-button><a-button type="primary" @click="grantIndex = null">完成</a-button></div></template>
+    </a-modal>
     <a-drawer v-model:open="diagnosisOpen" title="策略生效模拟与依赖诊断" :width="'min(720px, 100vw)'" :z-index="1000">
       <div class="gov-diag">
         <a-form layout="vertical" class="gov-diag-grid">
@@ -262,9 +262,7 @@ function addDowngrade() {
             <div v-if="decisions[currentDiagnosis.id]" class="gov-decision">
               <a-tag :color="decisions[currentDiagnosis.id].allowed ? 'green' : 'red'">{{ decisions[currentDiagnosis.id].allowed ? '用途策略允许' : '用途策略拒绝' }}</a-tag>
               <span>{{ decisions[currentDiagnosis.id].reason || `返回策略 ${decisions[currentDiagnosis.id].mask}` }}</span>
-              <span class="t-12 c-3">页面、对象及行级权限仍独立校验</span>
             </div>
-            <p v-else class="t-12 c-3 gov-diag-note">请选择核对角色与用途，以查看实时访问判决。</p>
             <a-descriptions :column="2" bordered size="small">
               <a-descriptions-item label="资源">{{ resourceName(currentDiagnosis.id) }}</a-descriptions-item>
               <a-descriptions-item label="状态"><a-tag :color="currentDiagnosis.unresolved ? 'red' : 'green'">{{ currentDiagnosis.unresolved ? '依赖未确认，拒绝访问' : '按角色用途校验' }}</a-tag></a-descriptions-item>
@@ -308,10 +306,10 @@ function addDowngrade() {
 .gov-sub-pill { height:28px; padding:0 10px; border:1px solid transparent; border-radius:var(--radius); background:transparent; color:var(--text-2); font:inherit; font-size:var(--font-caption); cursor:pointer; }
 .gov-sub-pill:hover { color:var(--text-1); background:var(--surface-subtle); }
 .gov-sub-pill.on { color:var(--brand-chip-text, var(--brand)); background:var(--brand-bg); border-color:color-mix(in srgb, var(--brand) 30%, transparent); font-weight:500; }
-.gov-table-viewport { flex:1; min-width:0; min-height:0; }
+.gov-table-viewport { flex:1; min-width:0; min-height:0; overflow:auto; }
 .gov-tools,.gov-section { display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .gov-section { margin-bottom:16px; }.gov-section h3 { margin:0; font-size:var(--font-section); font-weight:var(--fw-strong); }
-.gov-vocab { display:flex; flex-direction:column; max-width:840px; }
+.gov-vocab { display:flex; flex-direction:column; }
 .gov-card { min-width:0; margin-bottom:var(--space-4); }
 .gov-vocab .gov-card { border-bottom:var(--border); padding:0 0 var(--space-4); }
 .gov-empty { margin:0; padding:32px 16px; color:var(--g8); text-align:center; }
@@ -326,7 +324,7 @@ function addDowngrade() {
 .gov-list { display:flex; flex-direction:column; min-width:0; min-height:0; border-right:var(--border); padding-right:16px; }
 .gov-list-toolbar { display:grid; gap:12px; padding-bottom:12px; }
 .gov-resource-list { min-height:0; flex:1; overflow:auto; }
-.gov-resource-form { max-width:880px; overflow:auto; padding-right:8px; }
+.gov-resource-form { overflow:auto; padding-right:8px; }
 .gov-resource-button { min-height:40px; width:100%; padding:10px 12px; font:inherit; text-align:left; border:0; border-radius:5px; background:transparent; color:inherit; cursor:pointer; margin-bottom:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .gov-resource-button.selected { background:var(--brand-bg); color:var(--g10); font-weight:var(--fw-strong); }
 .gov-resource-button:focus-visible { outline:2px solid var(--brand); outline-offset:-2px; }

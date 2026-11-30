@@ -119,10 +119,11 @@ async def status_value(session, code):
     sub = await cdc.subscription(session, code) if ready else None
     source = await session.scalar(select(Datasource).where(Datasource.code == binding.datasource_code)) if binding else None
     obj = await session.scalar(select(ObjectType).where(ObjectType.code == code)) if sub and binding else None
-    return subscription_status(binding, source, sub, obj, ready)
+    from app.jobs.observability import scheduler_observation
+    return subscription_status(binding, source, sub, obj, ready, await scheduler_observation(session, 'cdc'))
 
 
-def subscription_status(binding, source, sub, obj, ready=True):
+def subscription_status(binding, source, sub, obj, ready=True, worker=None):
     """The same saved-state interpretation serves individual and paginated diagnostics."""
     supported, support_code, support_error = _source_support(source)
     mismatch = bool(sub and (not binding or binding.lock_version != sub.binding_version))
@@ -158,7 +159,8 @@ def subscription_status(binding, source, sub, obj, ready=True):
         'migrationRequired': not ready, 'version': binding.lock_version if binding else None,
         'subscriptionVersion': sub.binding_version if sub else None,
         'heartbeatAt': sub.heartbeat_at if sub else None, 'leaseUntil': sub.lease_until if sub else None,
-        'workerActive': bool(supported and sub and sub.enabled and heartbeat and not restart),
+        'workerActive': bool(supported and sub and sub.enabled and heartbeat and not restart
+                             and (worker is None or worker['active'])),
         'pendingAckCount': len(sub.pending_ack or []) if sub else 0,
         'pendingCount': sub.pending_count if sub else None,
         'lastSourceEventAt': sub.last_source_event_at if sub else None,
@@ -176,7 +178,8 @@ def subscription_status(binding, source, sub, obj, ready=True):
         'sourceGeneration': sub.capture.get('generation') if sub else None,
         'bootstrapFenced': bool(sub and sub.capture.get('bootstrapFenced')),
         'appliedCount': sub.applied_count if sub else 0,
-        'workerHeartbeatAt': cdc._last_heartbeat, 'workerError': cdc._last_error}
+        'workerHeartbeatAt': (worker or {}).get('lastHeartbeat'), 'workerError': (worker or {}).get('error'),
+        'schedulerActive': (worker or {}).get('active'), 'schedulerBasis': (worker or {}).get('basis')}
 
 
 @router.get('/external-read-bindings/{code}/cdc')

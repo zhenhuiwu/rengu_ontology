@@ -67,7 +67,7 @@ def annotation_schema(annotation: str) -> dict:
             "Dict": "object",
         }
         label = name(kind)
-        if label == "Any":
+        if label in ("Any", "object"):
             return {}
         if label in scalar:
             return {"type": scalar[label]}

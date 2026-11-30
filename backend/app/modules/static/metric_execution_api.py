@@ -19,8 +19,9 @@ from app.core.schema import ApiModel, display_time
 from app.db.session import SessionDep
 from app.modules.admin.api_keys import require_api_scope
 from app.modules.data.secrets import decrypt_password, encrypt_password
-from app.modules.qa.metric_query import MetricQueryIn
+from app.modules.qa.metric_query import MetricQueryIn, public_metric_rows
 from app.modules.qa.readonly import shared_local_reads
+from app.modules.static.metric_drill import DrilldownIn, run_drilldown
 from app.modules.static.metric_execution_contract import capture_execution_contract, resolve_metric_revision, validate_execution_contract
 from app.modules.static.metric_execution_models import MetricInputSnapshot
 from app.modules.static.metric_inputs import MAX_INPUT_BYTES, authorization, canonical, decode_value, unavailable
@@ -37,7 +38,7 @@ class ReplayIn(ApiModel):
     size: int = Field(10, strict=True, ge=1, le=200)
 
 
-async def available(session, request, user):
+def authorize_request(session, request, user):
     if not request.headers.get("X-Ontology-Id"):
         raise unavailable("执行输入接口必须显式携带X-Ontology-Id")
     check_func(user, "metrics", "view")
@@ -45,6 +46,10 @@ async def available(session, request, user):
     purpose = session.info["data_purpose"]
     if purpose and (len(purpose) > 128 or any(ord(char) < 32 for char in purpose)):
         raise unavailable("数据用途必须为有效的128字符以内编码")
+
+
+async def available(session, request, user):
+    authorize_request(session, request, user)
     if not await session.scalar(text("SELECT to_regclass('public.metric_input_snapshot') IS NOT NULL")):
         raise AppError("指标输入快照存储尚未升级，请应用gap_0064后重新捕获；旧执行没有历史输入",
                        code="METRIC_INPUT_STORAGE_UNAVAILABLE", status_code=503)
@@ -58,8 +63,27 @@ def public(row):
 
 def paged(result, page, size):
     start = (page - 1) * size
-    return {**result, "rows": result["rows"][start:start + size], "total": len(result["rows"]),
+    return {**result, "rows": public_metric_rows(result["rows"][start:start + size]), "total": len(result["rows"]),
             "page": page, "size": size}
+
+
+@router.post("/metrics/{id}/drilldown", openapi_extra=readonly_extra("history", "preview"))
+async def metric_drilldown(id: str, body: DrilldownIn, request: Request, session: SessionDep,
+                           user: CurrentUserDep, ctx: ViewContextDep):
+    from app.modules.qa.service import effective_viewer
+
+    if body.execution_id:
+        await available(session, request, user)
+    else:
+        authorize_request(session, request, user)
+    if ctx.ver and body.query.release_version and ctx.ver != body.query.release_version:
+        raise unavailable("页面历史版本与下钻查询发布版本不一致")
+    viewer = (await effective_viewer(session, user, ctx))[2] if ctx.preview_as else user
+    if body.execution_id and viewer.id != user.id:
+        raise Forbidden("固定执行输入属于实际捕获账号")
+    session.info["governance_user"] = viewer
+    result = await run_drilldown(session, viewer, id, body, release_version=ctx.ver)
+    return {**result, "historical": result["historical"] or ctx.read_only}
 
 
 @router.post("/metrics/{id}/executions", openapi_extra=readonly_extra("history"))
@@ -138,10 +162,7 @@ async def list_executions(id: str, request: Request, session: SessionDep, user: 
             "scope": "当前调用者与用途下最近100次真实捕获；未捕获历史无法重建"}
 
 
-@router.post("/metrics/{id}/executions/{execution_id}/replay", openapi_extra=readonly_extra("history"))
-async def replay_metric(id: str, execution_id: str, body: ReplayIn, request: Request, session: SessionDep,
-                        user: CurrentUserDep):
-    await available(session, request, user)
+async def load_execution(id, execution_id, session, user):
     row = await session.scalar(select(MetricInputSnapshot).where(
         MetricInputSnapshot.id == execution_id, MetricInputSnapshot.ontology_id == require_ontology_id(session),
         MetricInputSnapshot.metric_code == id, MetricInputSnapshot.actor_id == user.id,
@@ -166,8 +187,16 @@ async def replay_metric(id: str, execution_id: str, body: ReplayIn, request: Req
         raise unavailable("执行输入身份或授权证明不完整")
     if set(payload["params"]) != {"days", "period", "snapshot", "at", "timezone", "group_by", "filters"}:
         raise unavailable("固定执行参数合同不完整，不能使用当前配置补造历史")
+    await validate_execution_contract(session, user, payload["definition"])
+    return payload, row
+
+
+@router.post("/metrics/{id}/executions/{execution_id}/replay", openapi_extra=readonly_extra("history"))
+async def replay_metric(id: str, execution_id: str, body: ReplayIn, request: Request, session: SessionDep,
+                        user: CurrentUserDep):
+    await available(session, request, user)
+    payload, row = await load_execution(id, execution_id, session, user)
     metric = payload["definition"]
-    await validate_execution_contract(session, user, metric)
     session.info["metric_input_replay"] = payload["inputs"]
     session.info["metric_read_as_of"] = payload.get("asOf")
     try:

@@ -122,7 +122,19 @@ const groupedItems = computed(() => {
   return Array.from(groups.entries()).map(([group, rows]) => ({ group, rows }));
 });
 
-const showGroupPills = computed(() => props.groupOptions.length > 2 && props.groupOptions.length <= 8);
+const normalizedGroupOptions = computed(() => {
+  const seen = new Set<string>();
+  const out: { value: string; label: string }[] = [];
+  for (const opt of props.groupOptions) {
+    const value = (opt.value ?? '').trim();
+    const label = value ? (opt.label?.trim() || value) : '全部';
+    if (seen.has(value)) continue;
+    seen.add(value);
+    out.push({ value, label });
+  }
+  return out;
+});
+const showGroupPills = computed(() => normalizedGroupOptions.value.length > 2 && normalizedGroupOptions.value.length <= 8);
 const effectiveTotal = computed(() => props.total ?? props.items.length);
 const showPagination = computed(() => effectiveTotal.value > props.size || props.page > 1);
 
@@ -201,14 +213,14 @@ defineExpose({ close });
 
           <nav v-if="showGroupPills" class="es-pills" aria-label="按分组筛选">
             <button
-              v-for="opt in groupOptions"
+              v-for="opt in normalizedGroupOptions"
               :key="opt.value"
               type="button"
               class="es-pill"
               :class="{ active: groupFilter === opt.value }"
               @click="emit('update:groupFilter', opt.value)"
             >
-              {{ opt.value ? opt.label : '全部' }}
+              {{ opt.label }}
             </button>
           </nav>
 
@@ -322,14 +334,14 @@ defineExpose({ close });
 
     <nav v-if="showGroupPills" class="es-pills" aria-label="按分组筛选">
       <button
-        v-for="opt in groupOptions"
+        v-for="opt in normalizedGroupOptions"
         :key="opt.value"
         type="button"
         class="es-pill"
         :class="{ active: groupFilter === opt.value }"
         @click="emit('update:groupFilter', opt.value)"
       >
-        {{ opt.value ? opt.label : '全部' }}
+        {{ opt.label }}
       </button>
     </nav>
 
@@ -518,14 +530,11 @@ defineExpose({ close });
   flex: none;
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  gap: 1px;
-  padding: 6px 6px;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--divider-subtle);
 }
-.es-pills::-webkit-scrollbar { display: none; }
 .es-pill {
   flex: none;
   height: 23px;
@@ -617,10 +626,6 @@ defineExpose({ close });
 .es-popover .ant-popover-inner {
   background: var(--surface-panel);
   border: var(--card-border);
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
-}
-html[data-chrome="navy"] .es-popover .ant-popover-inner {
-  background: #212d4b;
-  box-shadow: 0 18px 42px rgba(6, 10, 22, 0.48);
+  box-shadow: var(--overlay-shadow);
 }
 </style>

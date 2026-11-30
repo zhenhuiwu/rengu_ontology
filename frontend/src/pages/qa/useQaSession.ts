@@ -87,7 +87,7 @@ const draft = ref('');
 watch(draft, () => { draftVersion++; }, { flush: 'sync' });
 const questionLimit = 500;
 const questionLength = computed(() => [...draft.value.trim()].length);
-export const chartRequests = ref<Record<string, { type: 'bar' | 'line' }>>({});
+export const chartRequests = ref<Record<string, { type: 'bar' | 'line' | 'pie' }>>({});
 if (real) {
   watch(contextKey, () => {
     ++loadSeq; ++sendSeq; ++createSeq; detailRequest?.abort(); sendRequest?.abort();

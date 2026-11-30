@@ -113,6 +113,19 @@ async def test_only_navigation_memory_generation_selects_json_mode():
     assert "response_format" not in calls[1]
 
 
+async def test_preview_stream_falls_back_only_when_parameter_is_rejected():
+    value, calls = client([status_error(400, {"param": "stream", "code": "unsupported_parameter"})])
+
+    async def unexpected(_):
+        pytest.fail("a non-streaming response cannot produce a partial draft")
+
+    assert await llm.timed_generate_json(value, PROMPT, on_content=unexpected) == '{"queryPlan":{}}'
+    assert calls[0]["stream"] is True and "stream" not in calls[1]
+    assert calls[1]["response_format"] == {"type": "json_object"}
+    await llm.timed_generate_json(value, PROMPT, on_content=unexpected)
+    assert "stream" not in calls[2]
+
+
 @pytest.mark.parametrize("content", [
     "按照目录继续规划，不要猜测字段。",
     "Return one JSON object using only catalog fields.",

@@ -68,6 +68,10 @@ def build_lineage(catalog, definitions):
                 properties.setdefault((obj["id"], name), set()).add(pk)
             sources = [s for s in definitions.get("sources", []) if obj.get("source") in (s["id"], s["name"])]
             table, column = obj.get("table") or "", prop.get("source") or ""
+            if not sources and obj.get("governedTable"):
+                sources = [{"id": "managed", "name": "平台受控存储"}]
+                table = obj["governedTable"]
+                column = column or prop["api"]
             if not definitions.get("sourceVisible"):
                 continue
             if (
@@ -360,12 +364,78 @@ def build_lineage(catalog, definitions):
                     edge(pk, ek, "request", "actions.httpMapping.request.params")
                 else:
                     unresolved(target, "actions.httpMapping.request.params")
+
+    # Explicit Object-to-Object LinkType edges, ObjectInterfaces, BusinessConditions, and Functions
+    for rel in definitions.get("relations", []):
+        src_obj = identity("object", rel["from"])
+        dst_obj = identity("object", rel["to"])
+        if src_obj in nodes and dst_obj in nodes:
+            edge(src_obj, dst_obj, "relates", f"关系：{rel.get('name') or rel['id']}")
+            src_prop = property_key(rel["from"], rel.get("fromProp"))
+            dst_prop = property_key(rel["to"], rel.get("toProp"))
+            if src_prop and dst_prop:
+                edge(src_prop, dst_prop, "relates", f"关联键：{rel.get('name') or rel['id']}")
+
+    for iface in catalog.get("interfaces", []):
+        impls = [m for m in iface.get("implementations", []) if m.get("objectType") in allowed["objects"]]
+        if not impls:
+            continue
+        ik = node("interface", iface["id"], iface["name"], version=iface.get("lockVersion"))
+        for m in impls:
+            ok = identity("object", m["objectType"])
+            if ok in nodes:
+                edge(ok, ik, "implements", "实现共享接口")
+
+    for cond in catalog.get("conditions", []):
+        obj_code = cond.get("objectType")
+        if obj_code and obj_code not in allowed["objects"]:
+            continue
+        ck = node("condition", cond["id"], cond.get("name") or cond["id"], version=cond.get("version"))
+        if obj_code and identity("object", obj_code) in nodes:
+            edge(identity("object", obj_code), ck, "reads", "业务条件主体对象")
+        try:
+            from app.modules.semantics import engine as sem_engine
+
+            if isinstance(cond.get("expression"), dict):
+                for res in sem_engine.resources(cond["expression"]).values():
+                    if res.kind == "field" and obj_code:
+                        pk = property_key(obj_code, res.id)
+                        if pk:
+                            edge(pk, ck, "reads", "业务条件引用属性")
+                    elif res.kind == "metric" and res.id in metric_keys:
+                        edge(metric_keys[res.id], ck, "reads", "业务条件引用指标")
+        except Exception:
+            pass
+
+    for fn in catalog.get("functions", []):
+        if (fn.get("machine") or {}).get("unavailable"):
+            continue
+        fk = node("function", fn["id"], fn.get("title") or fn["name"], version=fn.get("version"))
+        for inp in fn.get("inputs") or []:
+            if not isinstance(inp, dict):
+                continue
+            target_obj = inp.get("objectType")
+            if target_obj and identity("object", target_obj) in nodes:
+                edge(identity("object", target_obj), fk, "reads", "函数输入对象")
+                continue
+            arg_name = str(inp.get("name") or "")
+            for oid, pub_obj in allowed["objects"].items():
+                pk_prop = next((p["api"] for p in pub_obj.get("properties", []) if p.get("pk")), None)
+                if pk_prop and arg_name == pk_prop:
+                    edge(identity("object", oid), fk, "reads", "函数按主键读取对象")
+
+    for action in definitions.get("actions", []):
+        act_node = action_keys.get(action["id"])
+        obj_node = identity("object", action.get("object")) if action.get("object") else None
+        if act_node and obj_node and obj_node in nodes:
+            edge(obj_node, act_node, "contains", "动作所属目标对象")
+
     return {
         "nodes": list(nodes.values()),
         "edges": list(edges.values()),
         "unresolved": list(issues.values()),
         "scope": "current",
-        "notes": ["仅展示当前身份可见定义的显式依赖，不代表历史数据流或分类分级传播。"],
+        "notes": ["仅展示当前身份可见定义的显式本体图谱与血缘依赖，不代表历史数据流或分类分级传播。"],
     }
 
 
@@ -376,11 +446,11 @@ async def current_lineage(session, user, request=None, *, _catalog=None):
     from app.common.ontology import require_ontology_id
     from app.core.errors import AppError
     from app.modules.action.models import ActionType
-    from app.modules.data.models import Datasource, ExternalReadBinding
+    from app.modules.data.models import Datasource, ExternalReadBinding, GovernedBinding
     from app.modules.dynamic.rules_models import Rule
     from app.modules.integration.models import ExtSystem
     from app.modules.static.capabilities import capabilities
-    from app.modules.static.models import Metric, ObjectType
+    from app.modules.static.models import DefStatus, LinkType, Metric, ObjectType
 
     oid = require_ontology_id(session)
     if user.ontology_id != oid:
@@ -391,7 +461,16 @@ async def current_lineage(session, user, request=None, *, _catalog=None):
         key: [r["id"] for r in catalog.get(key, []) if r.get("rowAccess") != "none"]
         for key in ("objects", "metrics", "rules", "actions")
     }
-    definitions = {"objects": [], "metrics": [], "rules": [], "actions": [], "sources": [], "systems": []}
+    definitions = {"objects": [], "relations": [], "metrics": [], "rules": [], "actions": [], "sources": [], "systems": []}
+    governed_tables = {
+        gb.object_code: gb.table_name
+        for gb in await session.scalars(
+            select(GovernedBinding).where(
+                GovernedBinding.ontology_id == oid,
+                GovernedBinding.object_code.in_(ids["objects"]),
+            )
+        )
+    }
     view_objects = set(await session.scalars(select(ExternalReadBinding.object_code).where(
         ExternalReadBinding.ontology_id == oid, ExternalReadBinding.object_code.in_(ids["objects"]),
         ExternalReadBinding.declared_unique_key.is_not(None),
@@ -404,6 +483,7 @@ async def current_lineage(session, user, request=None, *, _catalog=None):
                 "id": obj.code,
                 "source": obj.datasource_name,
                 "table": obj.source_table,
+                "governedTable": governed_tables.get(obj.code),
                 "sourceUnresolved": obj.code in view_objects,
                 "properties": [
                     {
@@ -416,6 +496,22 @@ async def current_lineage(session, user, request=None, *, _catalog=None):
                 ],
             }
         )
+    if user.func.get("link-types", "none") in ("view", "manage") and ids["objects"]:
+        obj_set = set(ids["objects"])
+        for rel in await session.scalars(
+            select(LinkType).where(LinkType.ontology_id == oid, LinkType.status == DefStatus.published)
+        ):
+            if rel.from_code in obj_set and rel.to_code in obj_set:
+                definitions["relations"].append(
+                    {
+                        "id": rel.code,
+                        "name": rel.display_name,
+                        "from": rel.from_code,
+                        "to": rel.to_code,
+                        "fromProp": rel.from_prop,
+                        "toProp": rel.to_prop,
+                    }
+                )
     for metric in await session.scalars(
         select(Metric).where(Metric.ontology_id == oid, Metric.code.in_(ids["metrics"]))
     ):

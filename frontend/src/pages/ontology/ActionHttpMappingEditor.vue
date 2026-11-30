@@ -4,7 +4,7 @@ import InfoTip from '@/components/InfoTip.vue';
 import { definitionChoices, definitionContext, definitionProperties, type DefinitionOption, type DefinitionProperty } from '@/api/definitionForms';
 import { getLifecycle, type LifecycleDto } from '@/api/dynamic';
 import type { HttpLifecycleContract } from '@/api/integration';
-const props = defineProps<{ modelValue: any; params: { api: string; name: string }[]; objectFields?: string[]; targetObject?: string }>();
+const props = defineProps<{ modelValue: any; params: { api: string; name: string }[]; objectFields?: Array<string | { api: string; name: string }>; targetObject?: string }>();
 const emit = defineEmits<{ 'update:modelValue': [value: any] }>();
 const mapping = computed({ get: () => props.modelValue, set: value => emit('update:modelValue', value) });
 const lifecycle = computed<HttpLifecycleContract | undefined>(() => mapping.value?.lifecycle);
@@ -62,8 +62,10 @@ function setConcurrency(mode: 'state' | 'etag') {
 const sources = computed(() => [
   ...[['ontologyId', '本体编号'], ['actionRunId', '动作记录编号'], ['actionType', '动作类型'], ['typeVersion', '动作定义标识'], ['idemKey', '幂等键'], ['objKind', '对象类型'], ['objId', '对象编号']].map(([value, label]) => ({ value, label })),
   { value: '__fixed', label: '固定值' },
-  ...(props.objectFields ?? []).map(v => ({ value: `object.${v}`, label: `对象属性：${v}` })),
-  ...props.params.map(p => ({ value: `params.${p.api}`, label: `参数：${p.name}（${p.api}）` })),
+  ...(props.objectFields ?? []).map(v => typeof v === 'string'
+    ? { value: `object.${v}`, label: `对象属性：${v}` }
+    : { value: `object.${v.api}`, label: `对象属性：${v.name}` }),
+  ...props.params.map(p => ({ value: `params.${p.api}`, label: `参数：${p.name}` })),
 ]);
 function enable(on: boolean) {
   mapping.value = on ? { request: [{ target: '', source: 'objId' }], response: { status: '', receiptId: '', reason: '', code: '', success: 'SUCCESS', failed: 'FAILED', unknown: 'UNKNOWN' } } : null;
@@ -105,10 +107,10 @@ defineExpose({ validate });
             <label>目标对象<a-select aria-label="生命周期目标对象" :value="lifecycle.objectType" :options="objects.map(item => ({value:item.id,label:item.name}))" :disabled="!!targetObject" show-search option-filter-prop="label" @change="selectLifecycleObject" /></label>
             <label>生命周期绑定<div class="version-control"><a-input :value="lifecycle.lifecycleVersion ? '已绑定生命周期定义' : '未选择'" disabled /><a-button v-if="plan?.version && plan.version !== lifecycle.lifecycleVersion" @click="lifecycle.lifecycleVersion = plan.version">采用当前定义</a-button></div></label>
             <label>目标状态来源<a-select aria-label="目标状态来源" :value="'param' in lifecycle.to ? 'param' : 'value'" :options="[{value:'value',label:'固定状态'},{value:'param',label:'动作参数'}]" @change="(kind: string) => lifecycle!.to = kind === 'param' ? {param:''} : {value:''}" /></label>
-            <label v-if="'value' in lifecycle.to">目标状态<a-select v-model:value="lifecycle.to.value" aria-label="生命周期目标状态" :options="plan?.states.map(state => ({value:state.key,label:`${state.name}（${state.key}）`})) ?? []" /></label>
+            <label v-if="'value' in lifecycle.to">目标状态<a-select v-model:value="lifecycle.to.value" aria-label="生命周期目标状态" :options="plan?.states.map(state => ({value:state.key,label:state.name})) ?? []" /></label>
             <label v-else>状态参数<a-select v-model:value="lifecycle.to.param" aria-label="生命周期状态参数" :options="params.map(param => ({value:param.api,label:param.name}))" /></label>
             <label>并发校验<a-select aria-label="生命周期并发校验" :value="lifecycle.concurrency.mode" :options="[{value:'state',label:'期望状态条件'},{value:'etag',label:'强版本 If-Match'}]" @change="setConcurrency" /></label>
-            <label v-if="lifecycle.concurrency.mode === 'etag'">版本属性<a-select v-model:value="lifecycle.concurrency.versionProperty" aria-label="生命周期版本属性" :options="properties.filter(field => ['integer','int','string'].includes(field.type)).map(field => ({value:field.api,label:`${field.name}（${field.api}）`}))" /></label>
+            <label v-if="lifecycle.concurrency.mode === 'etag'">版本属性<a-select v-model:value="lifecycle.concurrency.versionProperty" aria-label="生命周期版本属性" :options="properties.filter(field => ['integer','int','string'].includes(field.type)).map(field => ({value:field.api,label:field.name}))" /></label>
           </div>
           <a-alert v-if="lifecycleIssue" class="lifecycle-issue" :type="lifecycleBusy ? 'info' : 'warning'" :message="lifecycleIssue" show-icon />
         </template>

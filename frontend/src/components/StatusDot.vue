@@ -28,13 +28,10 @@ withDefaults(defineProps<{ tone?: StatusTone; text: string }>(), { tone: 'normal
   white-space: nowrap;
 }
 .sd-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); flex: none; }
-.sd-draft, .sd-warning { background: rgba(212, 107, 8, 0.1); color: var(--warning); }
+.sd-draft, .sd-warning { background: var(--warning-chip-bg); color: var(--warning); }
 .sd-draft .sd-dot, .sd-warning .sd-dot { background: var(--warning); }
-.sd-error { background: rgba(207, 19, 34, 0.1); color: var(--error); }
+.sd-error { background: var(--error-chip-bg); color: var(--error); }
 .sd-error .sd-dot { background: var(--error); }
 .sd-running { background: var(--brand-chip-bg); color: var(--brand-chip-text); }
 .sd-running .sd-dot { background: var(--brand); }
-html[data-chrome="navy"] .sd-draft,
-html[data-chrome="navy"] .sd-warning { background: rgba(251, 191, 36, 0.14); color: #fcd34d; }
-html[data-chrome="navy"] .sd-error { background: rgba(248, 113, 113, 0.15); color: #fca5a5; }
 </style>

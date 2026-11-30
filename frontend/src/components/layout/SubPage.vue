@@ -98,16 +98,12 @@ const emit = defineEmits<{ back: []; cancel: []; save: [] }>();
   display: inline-flex;
   align-items: center;
   height: 22px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: 999px;
-  background: rgba(212, 107, 8, 0.12);
+  background: var(--warning-chip-bg);
   color: var(--warning);
   font-size: var(--font-caption);
   font-weight: 500;
-}
-html[data-chrome="navy"] .sp-dirty {
-  background: rgba(251, 191, 36, 0.14);
-  color: #fcd34d;
 }
 .sp-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .sp-actions :deep(.ant-btn) { height: 32px; padding-inline: 14px; border-radius: 7px; font-size: 13px; }

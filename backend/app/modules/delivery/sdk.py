@@ -129,9 +129,18 @@ def endpoint(value, method):
 
 def generate(catalog):
     objects, actions = catalog.get("objects", []), catalog.get("actions", [])
+    interfaces = catalog.get("interfaces", [])
     functions, metrics = catalog.get("functions", []), catalog.get("metrics", [])
     events = [value for value in catalog.get("events", []) if (value.get("ingest") or {}).get("accepting") and endpoint(value.get("ingest"), "POST")]
-    action_endpoints = {value["id"]: {key: selected for key, method in (("execute", "POST"), ("run", "GET")) if (selected := endpoint((value.get("machine") or {}).get(key), method))} for value in actions}
+    action_endpoints = {
+        value["id"]: {
+            "version": value.get("version"),
+            "object": value.get("object") or None,
+            **{key: selected for key, method in (("execute", "POST"), ("run", "GET")) if (selected := endpoint((value.get("machine") or {}).get(key), method))},
+        }
+        for value in actions
+    }
+    interface_endpoints = {value["id"]: selected for value in interfaces if (selected := endpoint(value.get("query"), "POST"))}
     function_endpoints = {value["id"]: {"version": value.get("version"), **{key: selected for key, method in (("invoke", "POST"), ("submit", "POST"), ("status", "GET"), ("query", "POST"), ("cancel", "POST")) if (selected := endpoint((value.get("machine") or {}).get(key), method))}} for value in functions}
     metric_endpoints = {value["id"]: selected for value in metrics if (selected := endpoint(value.get("query"), "POST"))}
     event_endpoints = {value["id"]: endpoint(value["ingest"], "POST") for value in events}
@@ -145,12 +154,16 @@ def generate(catalog):
     for obj in objects:
         fields = "; ".join(f"{quoted(p['api'])}?: {ts_type(p.get('type'))} | null" for p in obj.get("properties", []))
         lines.append(f"  {quoted(obj['id'])}: {{ {fields} }};")
+    lines.extend(["}", "export interface InterfaceRows {"])
+    for iface in interfaces:
+        fields = "; ".join(f"{quoted(p['id'])}{'' if p.get('required') else '?'}: {ts_type(p.get('type'))} | null" for p in iface.get("properties", []))
+        lines.append(f"  {quoted(iface['id'])}: {{ {fields} }};")
     lines.extend(["}", "export interface ActionParams {"])
     for action in actions:
         lines.append(f"  {quoted(action['id'])}: {field_type(action.get('params', []))};")
     lines.extend(["}", "export interface ActionObjects {"])
     for action in actions:
-        lines.append(f"  {quoted(action['id'])}: {quoted(action['object']) if action.get('object') else 'string'};")
+        lines.append(f"  {quoted(action['id'])}: {quoted(action['object']) if action.get('object') else 'null'};")
     lines.extend(["}", "export interface FunctionInputs {"])
     for fn in functions:
         kind = schema_type(fn["inputSchema"]) if isinstance(fn.get("inputSchema"), dict) else field_type(fn.get("inputs", []))
@@ -173,16 +186,23 @@ def generate(catalog):
     lines.extend([
         "}",
         "export type ObjectKind = keyof ObjectRows;",
+        "export type InterfaceKind = keyof InterfaceRows;",
         "export type ActionKind = keyof ActionParams;",
         "export type FunctionKind = keyof FunctionInputs;",
         f"export type SyncFunctionKind = {union([quoted(key) for key, value in function_endpoints.items() if value.get('invoke') and value.get('version')])};",
         f"export type AsyncFunctionKind = {union([quoted(key) for key, value in function_endpoints.items() if value.get('submit') and value.get('version')])};",
         "export type MetricKind = keyof MetricDimensions;",
         "export type EventKind = keyof EventPayloads;",
-        "export type ActionTarget<K extends ActionKind> = { objKind: ActionObjects[K]; objId: string } | { obj_kind: ActionObjects[K]; obj_id: string };",
+        "export type ActionTarget<K extends ActionKind> = ActionObjects[K] extends null ? ({ objKind?: string | null; objId: string } | { obj_kind?: string | null; obj_id: string }) : ({ objKind: ActionObjects[K]; objId: string } | { obj_kind: ActionObjects[K]; obj_id: string });",
         "export type Filters<K extends ObjectKind> = Partial<{ [P in keyof ObjectRows[K]]: Exclude<ObjectRows[K][P], null>[] | { min?: Exclude<ObjectRows[K][P], null>; max?: Exclude<ObjectRows[K][P], null> } }>;",
         "export interface Query<K extends ObjectKind> { kw?: string; filters?: Filters<K>; sort?: keyof ObjectRows[K] | `-${keyof ObjectRows[K] & string}`; page?: number; size?: number; }",
         "export interface Page<T> { items: Array<{ id: string; title: string; values: T }>; total: number; page: number; size: number; bound?: boolean; boundProps?: string[]; dataSource?: Json | null; consistency?: Json; facets?: Json[]; }",
+        "export interface InterfaceFilter { propertyId: string; op: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'notIn' | 'isNull' | 'notNull'; value?: Json; }",
+        "export interface InterfaceConditions { logic?: 'and' | 'or'; items: Array<InterfaceFilter | InterfaceConditions>; }",
+        "export interface InterfaceSort { propertyId: string; direction?: 'asc' | 'desc'; }",
+        "export interface InterfaceAggregate { id: string; op: 'count' | 'sum' | 'avg' | 'min' | 'max'; propertyId?: string | null; }",
+        "export interface InterfaceSearch { page?: number; size?: number; filters?: InterfaceFilter[]; where?: InterfaceConditions | null; sort?: InterfaceSort[]; groupBy?: string[]; aggregates?: InterfaceAggregate[]; }",
+        "export interface InterfacePage<T> { interfaceId: string; interfaceVersion: number; items: Array<{ objectType: string; id: string; values: T | Record<string, Json> }>; total: number; page: number; size: number; grouped: boolean; columns: Json[]; sources: Json[]; consistency?: Json; }",
         "export type CollectionPage = { [K in ObjectKind]: Page<ObjectRows[K]> & { collectionId: string; collectionVersion: number; objectType: K } }[ObjectKind];",
         "export interface CollectionQuery { kw?: string; filters?: Record<string, Scalar[] | { min?: Scalar; max?: Scalar }>; sort?: string; page?: number; size?: number; }",
         "export interface ActionRun { runId: string; status: string; outcome?: string; [key: string]: unknown; }",
@@ -192,8 +212,10 @@ def generate(catalog):
         "export interface MetricResult { id: string; version: string; rows: Array<{ date?: string; value?: string | null; [key: string]: Json | undefined }>; total: number; page: number; size: number; dataCutoff?: string | null; scope?: string; [key: string]: unknown; }",
         "export interface EventEnvelope<K extends EventKind> { eventId: string; occurredAt: string; source: string; objectType: EventObjects[K]; objectId: string; payload: EventPayloads[K]; dedupKey?: string; traceId?: string; }",
         "interface Endpoint { method: 'GET' | 'POST'; path: string; }",
+        "interface ActionEndpoints { version?: string | null; object?: string | null; execute?: Endpoint; run?: Endpoint; }",
         "interface FunctionEndpoints { version?: string | null; invoke?: Endpoint; submit?: Endpoint; status?: Endpoint; query?: Endpoint; cancel?: Endpoint; }",
-        f"const actionEndpoints: Record<string, {{ execute?: Endpoint; run?: Endpoint }}> = {quoted(action_endpoints)};",
+        f"const actionEndpoints: Record<string, ActionEndpoints> = {quoted(action_endpoints)};",
+        f"const interfaceEndpoints: Record<string, Endpoint> = {quoted(interface_endpoints)};",
         f"const functionEndpoints: Record<string, FunctionEndpoints> = {quoted(function_endpoints)};",
         f"const metricEndpoints: Record<string, Endpoint> = {quoted(metric_endpoints)};",
         f"const eventEndpoints: Record<string, Endpoint> = {quoted(event_endpoints)};",
@@ -213,12 +235,15 @@ def generate(catalog):
         "  private operation(value: Endpoint | undefined): Endpoint { if (!value) throw new Error('Operation is not advertised by this capability catalog'); return value; }",
         "  capabilities(signal?: AbortSignal): Promise<Json> { return this.request('/api/ontology/v1/meta/capabilities', undefined, undefined, signal); }",
         "  query<K extends ObjectKind>(objectType: K, query: Query<K> = {}, signal?: AbortSignal): Promise<Page<ObjectRows[K]>> { return this.request('/api/ontology/v1/machine/objects:query', { objectType, ...query, withFacets: false }, undefined, signal); }",
+        "  searchInterface<K extends InterfaceKind>(interfaceId: K, search: InterfaceSearch = {}, signal?: AbortSignal): Promise<InterfacePage<InterfaceRows[K]>> { const operation = this.operation(interfaceEndpoints[interfaceId]); return this.request(operation.path, search, undefined, signal); }",
         "  collection(id: string, query: CollectionQuery = {}, signal?: AbortSignal): Promise<CollectionPage> { return this.request(`/api/ontology/v1/collections/${encodeURIComponent(id)}/query`, query, undefined, signal); }",
-        "  execute<K extends ActionKind>(action: K, object: ActionTarget<K>, params: ActionParams[K], idempotencyKey: string, signal?: AbortSignal): Promise<ActionRun> {",
+        "  execute<K extends ActionKind>(action: K, object: ActionTarget<K>, params: ActionParams[K], idempotencyKey: string, signal?: AbortSignal, expectedTypeVersion?: string): Promise<ActionRun> {",
         "    if (!idempotencyKey.trim()) throw new Error('Idempotency-Key is required');",
-        "    const operation = this.operation(actionEndpoints[action]?.execute);",
-        "    const target = 'objId' in object ? object : { objKind: object.obj_kind, objId: object.obj_id };",
-        "    return this.request(operation.path, { ...target, params }, idempotencyKey, signal);",
+        "    const definition = actionEndpoints[action]; const operation = this.operation(definition?.execute);",
+        "    const rawKind = 'objId' in object ? object.objKind : object.obj_kind;",
+        "    const objId = 'objId' in object ? object.objId : object.obj_id;",
+        "    const version = expectedTypeVersion ?? definition?.version ?? undefined;",
+        "    return this.request(operation.path, { ...(rawKind ? { objKind: rawKind } : {}), objId, ...(version ? { expectedTypeVersion: version } : {}), params }, idempotencyKey, signal);",
         "  }",
         "  run(runId: string, signal?: AbortSignal, action?: ActionKind): Promise<ActionRun> {",
         "    const operations = Object.values(actionEndpoints).map(value => value.run).filter((value): value is Endpoint => !!value);",

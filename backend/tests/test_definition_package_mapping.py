@@ -166,6 +166,30 @@ async def test_branch_edit_hides_snapshot_after_another_module_permission_is_wit
 
 
 @pytest.mark.asyncio
+async def test_branch_edit_preserves_unchanged_legacy_simulation(monkeypatch):
+    from app.modules.delivery import router
+
+    key = "action/example"
+    original = {"desc": "旧说明", "simulation": ""}
+    row = SimpleNamespace(code="BR-test", name="test", state="open", lock_version=1, receipt={},
+                          base={key: {"target": "action", "draft": original}}, changes={})
+
+    async def get_row(*args):
+        return row
+
+    async def flush():
+        return None
+
+    monkeypatch.setattr(service, "access", lambda *args: None)
+    monkeypatch.setattr(service, "get_row", get_row)
+    body = router.BranchChangeIn(lockVersion=1, key=key, patch={**original, "desc": "新说明"})
+    user = SimpleNamespace(func={"action-types": "manage"})
+    await router.change_branch(row.code, body, SimpleNamespace(flush=flush), user)
+
+    assert row.changes[key] == {"desc": "新说明", "simulation": ""}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["reuse", "update"])
 async def test_install_rechecks_reviewed_dependency_before_reusing_or_updating(monkeypatch, mode):
     key = "metric/sales"

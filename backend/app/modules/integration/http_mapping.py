@@ -50,9 +50,10 @@ def validate_mapping(value, params):
     if len({response["success"], response["failed"], response["unknown"]}) != 3:
         raise invalid()
 
-def request_body(mapping, payload, object_values=None):
+def request_body(mapping, payload, object_values=None, *, optional_params=()):
     if mapping is None:
         return payload
+    optional = set(optional_params or ())
     result = {}
     for row in mapping["request"]:
         if "value" in row:
@@ -62,6 +63,8 @@ def request_body(mapping, payload, object_values=None):
         if source.startswith("params."):
             name = source[7:]
             if name not in payload["params"]:
+                if name in optional:
+                    continue
                 raise invalid()
             result[row["target"]] = payload["params"][name]
         elif source.startswith("object."):

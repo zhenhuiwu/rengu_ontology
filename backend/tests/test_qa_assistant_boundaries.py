@@ -60,6 +60,52 @@ def test_ai_action_target_evidence_is_literal_without_identity_sentence_patterns
         assert not action_target_source(source, {"by": "id", "value": value, "quote": quote})
 
 
+def test_action_target_source_accepts_exact_filled_input_reply_and_keeps_boundaries():
+    from app.modules.qa.dynamic_ctx import action_target_source
+    from app.modules.qa.intent import parse_action_plan
+
+    clarified = "调用 直-9C反潜直升机01 航速提升至25节\n用户补充：南海双舰协同搜潜想定-第2轮实时"
+    filled = [{"question": "请指定要下发到哪个推演房间？", "value": "南海双舰协同搜潜想定-第2轮实时", "questionTurnId": "S1-T001"}]
+    target = {"by": "name", "value": "南海双舰协同搜潜想定-第2轮实时", "quote": "南海双舰协同搜潜想定-第2轮实时"}
+
+    # Bare option value fails without filled_inputs, succeeds with exact server-rehydrated filled_inputs.
+    assert not action_target_source(clarified, target)
+    assert action_target_source(clarified, target, filled_inputs=filled)
+    assert action_target_source(
+        clarified + "\n用户补充：25",
+        target,
+        filled_inputs=[*filled, {"question": "航速？", "value": "25", "questionTurnId": "S1-T002"}],
+    )
+
+    # Negated / cherry-picked / boundary-violating values remain rejected even with filled_inputs.
+    negated = "调整航速\n用户补充：不是RM-88001"
+    assert not action_target_source(
+        negated,
+        {"by": "id", "value": "RM-88001", "quote": "RM-88001"},
+        filled_inputs=[{"question": "哪个房间？", "value": "不是RM-88001"}],
+    )
+    assert not action_target_source(
+        "调整设备\n用户补充：12",
+        {"by": "id", "value": "1", "quote": "12"},
+        filled_inputs=[{"question": "哪个设备？", "value": "12"}],
+    )
+
+    catalog = [{
+        "id": "adjust_speed",
+        "name": "调整航速",
+        "version": "v4",
+        "targetKind": "SimuRoomRuntime",
+        "params": [{"api": "speedKn", "name": "航速", "type": "number", "required": True}],
+    }]
+    proposal, problem = parse_action_plan(
+        {"type": "adjust_speed", "target": target, "params": {"speedKn": 25}, "reason": "按补充房间执行"},
+        catalog,
+        question=clarified,
+        filled_inputs=filled,
+    )
+    assert problem is None and proposal is not None and proposal["target"] == target
+
+
 @pytest.fixture
 def ai_target_reader(monkeypatch):
     from app.modules.qa import dynamic_ctx, explore_api

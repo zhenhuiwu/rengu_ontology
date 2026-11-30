@@ -161,7 +161,7 @@ const switcherItems = computed<EntitySwitcherItem[]>(() => list.value.map((row) 
 }));
 const groupFilterOptions = computed(() => GROUPS.value.map((g) => ({ value: g, label: g === '全部' ? '全部分类' : g })));
 const switcherGroup = computed({ get: () => group.value === '全部' ? '' : group.value, set: (v: string) => { group.value = v || '全部'; } });
-const switcherGroupOptions = computed(() => [{ value: '', label: '全部' }, ...GROUPS.value.filter(g => g !== '全部').map(g => ({ value: g, label: g }))]);
+const switcherGroupOptions = computed(() => [{ value: '', label: '全部' }, ...Array.from(new Set(GROUPS.value.map(g => g.trim()).filter(g => g && g !== '全部'))).map(g => ({ value: g, label: g }))]);
 function catalogRowProps(record: { id: string }) {
   return { onClick: () => pick(record.id), class: 'mt-click-row' };
 }
@@ -314,22 +314,10 @@ const deletion = useDefinitionDelete('metric', {
 });
 
 const moreMenuItems = computed<ActionMenuItem[]>(() => [
-  { key: 'copy', label: '复制调用标识', disabled: !cur.value.api },
   ...(isStaticReal() ? [{ key: 'delete', label: '删除指标', danger: true, disabled: !deletion.allowed.value || deletion.busy.value, tip: readonly.value ? reason.value : deletion.error.value }] : []),
 ]);
 
-async function copyIdentifier() {
-  if (!cur.value.api) return;
-  try {
-    await navigator.clipboard?.writeText(cur.value.api);
-    message.success('已复制调用标识');
-  } catch {
-    message.info(`调用标识：${cur.value.api}`);
-  }
-}
-
 function onMoreSelect(key: string) {
-  if (key === 'copy') { void copyIdentifier(); return; }
   if (key === 'delete') deletion.run();
 }
 
@@ -349,11 +337,10 @@ useAssistantCurrentDefinition('metric', () => activeId.value, () => readonly.val
     :new-target="!!cr.head.value?.targets.find((t) => t.kind === 'metric' && t.id === cur.id)?.isNew"
     :back-label="newDefinition || !activeId ? '返回指标口径' : '返回指标详情'" @saved="definitionSaved" />
 
-  <!-- 第 3 级：指标查询子界面 -->
+  <!-- 宽档居中弹窗：指标查询 -->
   <MetricsQueryDrawer v-if="queryOpen" v-model:open="queryOpen" :id="cur.id" :name="cur.name" :dimensions="RELATION_PLAN?.dimensions" />
 
-  <template v-if="!definitionOpen && !queryOpen">
-    <Teleport v-if="extraMounted" to="#page-extra">
+  <Teleport v-if="extraMounted" to="#page-extra">
       <a-tooltip :title="readonly ? reason : ''">
         <a-button :disabled="readonly" @click="!readonly && (isStaticReal() ? openDefinition(true) : openChange('新建指标'))">新建指标</a-button>
       </a-tooltip>
@@ -431,7 +418,6 @@ useAssistantCurrentDefinition('metric', () => activeId.value, () => readonly.val
       </template>
 
       <template #status>
-        <span v-if="cur.group" class="mt-group-chip">{{ cur.group }}</span>
         <StatusDot :tone="statusTone(shownStatus(cur))" :text="shownStatus(cur)" />
       </template>
 
@@ -440,7 +426,7 @@ useAssistantCurrentDefinition('metric', () => activeId.value, () => readonly.val
         <a-tooltip v-if="isStaticReal()" :title="readonly ? reason : ''">
           <a-button type="primary" :disabled="readonly" @click="openDefinition()">编辑口径</a-button>
         </a-tooltip>
-        <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+        <ActionMenu v-if="moreMenuItems.length" :items="moreMenuItems" @select="onMoreSelect" />
       </template>
 
       <template v-if="headerFacts.length" #meta>
@@ -474,13 +460,6 @@ useAssistantCurrentDefinition('metric', () => activeId.value, () => readonly.val
                   <button type="button" class="ui-text-btn mt-link-gap" @click="tab = 'dims'">查看明细</button>
                 </template>
                 <span v-else class="mt-muted">暂未配置</span>
-              </dd>
-            </div>
-            <div class="mt-kv-row">
-              <dt>调用标识</dt>
-              <dd class="mt-code-cell">
-                <code class="num">{{ cur.api || '—' }}</code>
-                <button v-if="cur.api" type="button" class="ui-text-btn" @click="copyIdentifier">复制</button>
               </dd>
             </div>
           </dl>
@@ -548,7 +527,6 @@ useAssistantCurrentDefinition('metric', () => activeId.value, () => readonly.val
         <AppPagination v-else v-model:page="refPage" v-model:size="refSize" :total="isStaticReal() ? referenceRows.total.value : REFS.length" unit="条" :empty="false" />
       </template>
     </DetailPage>
-  </template>
 
   <StartChangeModal v-model:open="changeOpen" :target-name="changeTarget" @ok="start" />
 </template>
@@ -560,14 +538,10 @@ useAssistantCurrentDefinition('metric', () => activeId.value, () => readonly.val
 :deep(.mt-click-row) { cursor: pointer; }
 .mt-inline-alert { margin: 12px 24px 0; }
 .mt-draft-banner { margin-bottom: 8px; }
-.mt-group-chip {
-  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
-  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
-}
 .mt-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
 .mt-fact-label { color: var(--text-3); }
 .mt-fact-val { color: var(--text-2); }
-.mt-def-pane { max-width: 1040px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.mt-def-pane { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
 .mt-section { padding: 10px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
 .mt-section:last-child { border-bottom: 0; }
 .mt-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }

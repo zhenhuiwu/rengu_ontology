@@ -9,6 +9,7 @@ export const goalPhases: Record<string,string> = {
   unknown:'结果未知，待对账', queued:'等待处理', running:'处理中', paused:'已暂停',
   budget_exhausted:'已到任务限额', failed:'处理失败', completed:'本轮已结束', waiting_input:'等待补充',
   waiting_action:'等待运行结果',waiting_data:'等待业务数据变化',waiting_time_window:'等待开始时间',
+  read_rate_limited:'等待运行额度恢复', waiting_effect_observation:'等待新的业务观测',
   retrying:'模型暂未响应，稍后继续',
   observing:'核对实际状态与预计变化',effect_mismatch:'实际效果尚未核实',
 };
@@ -21,7 +22,7 @@ export const goalTools: Record<string,string> = {
   submit_function:'提交异步计算',start_automation:'启动已有流程',query_relation:'核对或遍历关系',
   evaluate_rule:'评估规则条件',run_rule:'执行规则效果',execute_action:'执行业务动作',
   read_office:'核对设备与工单',search_members:'查找可办理人员',office_operation:'处理维修工单',
-  read_evidence:'查阅已取得证据',read_scope:'读取原目标范围',
+  read_evidence:'查阅已取得证据',read_scope:'读取原目标范围',fetch_connector:'获取外部实时信息',
   inspect_state:'核验实际状态',inspect_operation:'检查操作条件与预计变化',
 };
 export function goalStatus(task:ReadTask) {

@@ -88,7 +88,7 @@ def parse_relation_plan(metric):
     ids = set()
     for measure in measures:
         if (not isinstance(measure, dict)
-                or set(measure) != {"id", "aggregation", "expression", "grain", "allocation"}
+                or set(measure) - {"filter"} != {"id", "aggregation", "expression", "grain", "allocation"}
                 or not _name(measure["id"]) or measure["id"] in ids
                 or not isinstance(measure["aggregation"], str) or measure["aggregation"] not in AGGREGATIONS
                 or not isinstance(measure["allocation"], str) or measure["allocation"] not in {"exclusive", "per_group"}):
@@ -105,6 +105,9 @@ def parse_relation_plan(metric):
                 raise invalid("只有贡献行数count允许省略表达式")
         elif not isinstance(expression, str) or not expression.strip() or len(expression) > 4000:
             raise invalid("度量表达式须为明确的受控行表达式")
+        predicate = measure.get("filter")
+        if predicate is not None and (not isinstance(predicate, str) or not predicate.strip() or len(predicate) > 4000):
+            raise invalid("度量过滤须为明确的受控条件表达式")
     if not isinstance(dimensions, list) or len(dimensions) > 6:
         raise invalid("关系指标最多定义6个维度")
     dimension_ids = set()
@@ -183,6 +186,7 @@ def _requested_fields(metric, plan, codes, edges, definitions):
     metadata = {row.get("k"): row.get("v") for row in metric.get("def", []) or [] if isinstance(row, dict)}
     execution = metric.get("execDef") or {}
     expressions = [measure["expression"] for measure in plan.measures if measure["expression"] is not None]
+    expressions.extend("1 WHERE " + measure["filter"] for measure in plan.measures if measure.get("filter"))
     expressions.extend(dimension["field"] for dimension in plan.dimensions)
     time_field = execution.get("timeField", metadata.get("时间字段"))
     if time_field:
@@ -251,11 +255,14 @@ async def _context(session, user, metric):
     from app.modules.qa.object_source import configured_bindings
     as_of = session.info.get("metric_read_as_of")
     configured = set(codes.values()) if as_of is not None else set(bindings(oid)) | {item["objectType"] for item in configured_bindings(oid)}
+    # A native governed projection already knows its tenant predicate, row policy, published column
+    # mapping and supplemental joins. Use its scoped statement as the input to the SQLAlchemy plan.
+    configured.update(g.object_type for g in available if g.projection is not None and g.storage_kind in ("local", "mirror"))
     deployed = {code: (await _bind(session, code, as_of=as_of))[1] for code in set(codes.values()) if code in configured}
     if any(binding is None for binding in deployed.values()):
         raise invalid("配置式对象来源当前不可用，不能借用其他映射")
     def local_binding(binding):
-        return binding is not None and (binding.source is None or getattr(binding.source, "storage_kind", None) == "history")
+        return binding is not None and (binding.source is None or getattr(binding.source, "storage_kind", None) in ("history", "local", "mirror"))
     bound_local = any(local_binding(binding) for binding in deployed.values())
     all_bound_local = all(local_binding(deployed.get(code)) for code in codes.values())
     requested = _requested_fields(metric, plan, codes, edges, definitions)
@@ -283,14 +290,14 @@ async def _context(session, user, metric):
             missing = sorted(selected - set(binding.out))
             if missing:
                 raise invalid(f"对象{code}的别名{alias}缺少公开API读取映射字段（{', '.join(missing)}）")
-            statement = await binding.stmt(user)
+            statement = await binding.stmt(user, metric_read=True)
             aliases[alias] = statement.with_only_columns(
                 binding.id_col.label("__id"), *(binding.cols[key].label(key) for key in sorted(selected)),
                 maintain_column_froms=True,
             ).subquery(alias)
             primary[alias] = aliases[alias].c.__id
-            mapping = SimpleNamespace(binding=binding, table=aliases[alias], name=binding.base.name,
-                                      object_type=code, storage_kind="history" if as_of else "local", source_metadata=getattr(binding.source, "source_metadata", None) or {
+            mapping = SimpleNamespace(binding=binding, table=aliases[alias], name=mapping.name if mapping else binding.base.name,
+                                      object_type=code, storage_kind=getattr(binding.source, "storage_kind", "local"), source_metadata=getattr(binding.source, "source_metadata", None) or {
                                           "kind": "configured_local", "objectType": code, "table": binding.base.name,
                                           "sourceType": "PostgreSQL", "readMode": "sql",
                                       })
@@ -371,8 +378,15 @@ async def _context(session, user, metric):
             row.numeric(value)
         if measure["aggregation"] in {"min", "max"} and not isinstance(value.type, (Numeric, Integer, String, Date, DateTime)):
             raise invalid("最小值和最大值需要可排序的标量来源")
-        aggregate_refs.update(row.references)
-        measures.append({**measure, "value": value, "references": set(row.references)})
+        references = set(row.references)
+        aggregate_refs.update(references)
+        row.references.clear()
+        measure_predicate = None
+        if measure.get("filter"):
+            tree = parse_formula("1 WHERE " + measure["filter"], normalize_separators=True)
+            measure_predicate = row.predicate(tree.args["where"].this)
+        filter_refs.update(row.references)
+        measures.append({**measure, "value": value, "references": references, "predicate": measure_predicate})
     result = ResultFormula({measure["id"]: literal(1, type_=Integer() if measure["aggregation"] in {"count", "count_distinct"}
                                                  else Numeric() if measure["aggregation"] == "avg" else measure["value"].type)
                             for measure in measures})
@@ -491,7 +505,9 @@ def _checks(context, conditions=()):
     return checks
 
 
-def _measure_query(context, measure, groups, conditions, temporal, *, constant_bucket=False):
+def _measure_grain(context, measure, groups, conditions, temporal):
+    if measure.get("predicate") is not None:
+        conditions = [*conditions, measure["predicate"]]
     needed = {alias for alias, _ in measure["references"]} | set(measure["grain"])
     # SQL expressions can nest CASE, arithmetic and predicates several levels deep.
     needed.update(_expression_aliases(context, [*groups, *conditions, *([temporal] if temporal is not None else [])]))
@@ -521,15 +537,21 @@ def _measure_query(context, measure, groups, conditions, temporal, *, constant_b
             *(memberships.c[column.name] for column in identities)
         ).having(func.count() > 1)
         checks.append(("RELATION_GRAIN_MULTIPLE_GROUPS", exists(query)))
+    return unique, checks
+
+
+def _measure_query(context, measure, groups, conditions, temporal, *, constant_bucket=False):
+    unique, checks = _measure_grain(context, measure, groups, conditions, temporal)
     value = unique.c.v
     operation = measure["aggregation"]
     aggregate = (func.count(distinct(value)) if operation == "count_distinct" else
                  func.avg(value, type_=Numeric()) if operation == "avg" else
                  {"sum": func.sum, "count": func.count, "min": func.min, "max": func.max}[operation](value))
-    output_keys = ([groups[0].label("g0")] if constant_bucket else [unique.c.g0]) + [unique.c[column.name] for column in keys[1:]]
+    keys = [unique.c[f"g{index}"] for index in range(len(groups))]
+    output_keys = [groups[0].label("g0"), *keys[1:]] if constant_bucket else keys
     aggregate_keys = keys[1:] if constant_bucket else keys
     query = select(*output_keys, aggregate.label(measure["id"]), func.max(unique.c.cutoff).label("cutoff")).group_by(
-        *(unique.c[column.name] for column in aggregate_keys)
+        *aggregate_keys
     )
     return query.cte(), checks
 
@@ -540,9 +562,27 @@ def _aligned_measures(measures, queries):
             for measure, query in zip(measures, queries, strict=True)}
 
 
+async def read_relation_statement(session, user, context, statement, timezone):
+    if context["sourceMode"] == "fixed_inputs":
+        dialect = postgresql.dialect()
+        dialect._backslash_escapes = False
+        sql = str(statement.compile(dialect=dialect, compile_kwargs={"literal_binds": True}))
+        await session.execute(select(func.set_config("TimeZone", str(timezone), True)))
+        return (await (await session.connection()).exec_driver_sql(sql)).mappings().all()
+    if context["sourceMode"] == "bound_local":
+        from app.modules.qa.readonly import LocalReader, local_read
+
+        actual = [mapping.source_metadata for mapping in context["mappings"].values()]
+        read_sources = [] if session.info.get("metric_read_as_of") is not None else actual
+        async with local_read(session) as connection:
+            return (await LocalReader(session, connection, read_sources, actual_sources=actual).execute(statement)).mappings().all()
+    sql = str(statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    return (await run_guarded(await session.connection(), sql, user, session=session)).mappings().all()
+
+
 async def evaluate_relation_metric(session, user, metric, *, days, period, at=None, timezone=None, snapshot=False,
                                    object_kind=None, object_identity=None, _history=False, _visible_start=None,
-                                   group_by=None, filters=None):
+                                   group_by=None, filters=None, _drill=None):
     context = await _context(session, user, metric)
     from app.modules.static.metric_inputs import prepare_inputs
     context = await prepare_inputs(session, user, metric, context)
@@ -611,6 +651,9 @@ async def evaluate_relation_metric(session, user, metric, *, days, period, at=No
         groups.append(cast(context["primary"][object_alias], String))
         if object_identity is not None:
             conditions.append(groups[-1] == object_identity)
+    if _drill is not None:
+        _drill.update(context=context, groups=groups, conditions=conditions, timezone=window_timezone,
+                      formula=metric["formula"], group_by=group_by, object_alias=object_alias, temporal=temporal)
     sources = []
     for mapping in context["mappings"].values():
         metadata = dict(mapping.source_metadata or {"objectType": mapping.object_type, "table": mapping.name,
@@ -648,24 +691,7 @@ async def evaluate_relation_metric(session, user, metric, *, days, period, at=No
     statement = select(*result.c, *validation.c).select_from(validation.outerjoin(result, true())).order_by(
         *(result.c[f"g{index}"] for index in range(len(groups)))
     ).limit(MAX_GROUPS + 1)
-    if context["sourceMode"] == "fixed_inputs":
-        dialect = postgresql.dialect()
-        dialect._backslash_escapes = False
-        sql = str(statement.compile(dialect=dialect, compile_kwargs={"literal_binds": True}))
-        await session.execute(select(func.set_config("TimeZone", str(window_timezone), True)))
-        result_rows = (await (await session.connection()).exec_driver_sql(sql)).mappings().all()
-    elif context["sourceMode"] == "bound_local":
-        from app.modules.qa.readonly import LocalReader, local_read
-
-        historical = session.info.get("metric_read_as_of") is not None
-        read_sources = [] if historical else [g.source_metadata for g in governed_tables(require_ontology_id(session), session).values()
-                                              if g.source_metadata]
-        actual = [mapping.source_metadata for mapping in context["mappings"].values()] if historical else None
-        async with local_read(session) as connection:
-            result_rows = (await LocalReader(session, connection, read_sources, actual_sources=actual).execute(statement)).mappings().all()
-    else:
-        sql = str(statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
-        result_rows = (await run_guarded(await session.connection(), sql, user, session=session)).mappings().all()
+    result_rows = await read_relation_statement(session, user, context, statement, window_timezone)
     for record in result_rows:
         for index, (reason, _) in enumerate(checks):
             if record[f"check_{index}"]:

@@ -14,6 +14,7 @@ class Settings(BaseSettings):
 
     env: Literal["dev", "test", "prod"] = "dev"
     app_name: str = "rengu_ontology backend"
+    model_copy_workspace_pairs: list[tuple[int, int]] = Field(default_factory=list)
     agent_public_ontology_ids: list[Annotated[int, Field(gt=0, strict=True)]] = Field(default_factory=list)
     legacy_unscoped_ontology_ids: frozenset[Annotated[int, Field(gt=0, strict=True)]] = Field(default_factory=frozenset)
     # 接口前缀按模块：/api/<module>/v1（例如 /api/ontology/v1、/api/qa/v1），见 app/api.py
@@ -32,17 +33,36 @@ class Settings(BaseSettings):
     ready_timeout_s: float = Field(3, gt=0, le=30)
     function_jobs_enabled: bool = True
     goal_worker_concurrency: int = Field(4, ge=1, le=20)
-    # 工程化默认精简：关闭每次 ORM 查询的密级血缘重解析与强制行级默认拒绝；需要重型治理时显式开启。
-    governance_policy_enabled: bool = False
-    row_level_default_deny: bool = False
+    goal_read_limit: int = Field(512, ge=1, le=2_147_483_647)
+    qa_auto_exploration_rounds: int = Field(24, ge=2)
+    assistant_queue_concurrency: int = Field(4, ge=1, le=16)
+    # 工程化默认：dev/test 保持兼容，prod 环境默认启用治理与行级最小权限（显式配置优先级最高）。
+    governance_policy_enabled: bool | None = None
+    row_level_default_deny: bool | None = None
     embedded_workers_enabled: bool = True
+    # Windows launcher may hand its evaluation queue to a separately deployed consumer.
+    packaged_qa_eval_enabled: bool | None = None
+    # 生产多副本部署时设为 false，可将 mirror/cdc/functions/authoring/assistant_queue 全部解耦至独立 worker。
+    api_background_loops_enabled: bool | None = None
+    # 登录/改密持久限流参数（可按环境调优；test 环境默认不拦截，除非单测显式开启）。
+    login_rate_limit_enabled: bool = True
+    login_rate_limit_window_s: int = Field(900, ge=60, le=86400)
+    login_rate_limit_ip_max: int = Field(20, ge=1, le=500)
+    login_rate_limit_account_max: int = Field(10, ge=1, le=200)
+    # 允许连接的大模型/外部推理主机白名单（逗号分隔，如 127.0.0.1,ollama.internal）。
+    llm_allowed_hosts: str | None = None
+    # 受信任反向代理 CIDR 列表（供 Uvicorn --forwarded-allow-ips 与部署模板使用）。
+    trusted_proxies: str = "127.0.0.1,172.16.0.0/12"
     # 兼容现有模型环境变量，也可从本项目被忽略的 .env 读取。
     llm_api_key: SecretStr | None = Field(None, validation_alias="DASHSCOPE_API_KEY")
     qa_llm_provider: Literal["openai", "ollama"] = Field("openai", validation_alias="QA_LLM_PROVIDER")
     qa_llm_model: str | None = Field(None, validation_alias="QA_LLM_MODEL")
+    qa_llm_fast_model: str | None = Field(None, validation_alias="QA_LLM_FAST_MODEL")
+    qa_embedding_model: str | None = Field(None, validation_alias="QA_EMBEDDING_MODEL")
     qa_llm_base_url: str | None = Field(None, validation_alias="QA_LLM_BASE_URL")
     qa_llm_timeout_s: float | None = Field(None, validation_alias="QA_LLM_TIMEOUT_S")
     auto_llm_model: str | None = Field(None, validation_alias="AUTO_ONTOLOGY_LLM_MODEL")
+    auto_llm_fast_model: str | None = Field(None, validation_alias="AUTO_ONTOLOGY_LLM_FAST_MODEL")
     auto_llm_provider: Literal["openai", "ollama"] = Field(
         "openai", validation_alias="AUTO_ONTOLOGY_LLM_PROVIDER"
     )
@@ -53,6 +73,7 @@ class Settings(BaseSettings):
     # JSON workspace-id -> token.
     internal_event_tokens: SecretStr | None = None
     rule_replay_signing_key: SecretStr | None = None
+    ds_secret_key: SecretStr | None = None
     # Explicit opt-in plus per-system HTTP paths/credentials; only put real values in ignored .env.
     integration_real_connect: bool = False
     integration_adapters: SecretStr | None = None
@@ -101,6 +122,26 @@ class Settings(BaseSettings):
         if self.fixed_now is not None:
             return self.fixed_now
         return DEV_FIXED_NOW if self.env == "test" else None
+
+    @property
+    def effective_governance_enabled(self) -> bool:
+        if self.governance_policy_enabled is not None:
+            return bool(self.governance_policy_enabled)
+        return self.env == "prod"
+
+    @property
+    def effective_row_level_default_deny(self) -> bool:
+        if self.row_level_default_deny is not None:
+            return bool(self.row_level_default_deny)
+        return self.env == "prod"
+
+    @property
+    def effective_api_background_loops_enabled(self) -> bool:
+        if self.api_background_loops_enabled is not None:
+            return bool(self.api_background_loops_enabled)
+        if self.env == "prod" and not self.embedded_workers_enabled:
+            return False
+        return True
 
 
 # 前端 mock 的“现在”：2026-10-25 15:42 北京时间

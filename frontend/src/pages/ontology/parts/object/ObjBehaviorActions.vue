@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import InfoTip from '@/components/InfoTip.vue';
 /**
  * 对象类型 · 行为 · 动作：作用在该对象上的动作类型（来自动作类型目录，按 ACTION_OBJ_KIND 归到对象），
  * 下方是动作中心里该对象的动作（待确认 / 执行记录），点编号去动作中心处理。
@@ -12,6 +11,7 @@ import { QuestionCircleOutlined } from '@ant-design/icons-vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { usePagedQuery } from '@/composables/usePagedQuery';
+import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
 import { paginate } from '@/mock/paginate';
 import { ACTION_TYPES, paramsOf as mockParams, runStats as mockStats, type ActionParam, type ActionType } from '@/mock/actionEvent';
 import { ACTIONS, ACTION_OBJ_KIND, OBJ_KIND_LABEL, hasObjRef, waitingText, type ActionRecord, type ActionStatus, type SysId } from '@/mock/actions';
@@ -145,9 +145,9 @@ const actLink = (a: ActionRow) => ({ path: '/use/ops/actions', query: { tab: a.s
 const sourceText = (a: ActionRow) => (a.source.type === '规则' ? `规则 ${a.source.ruleId}` : a.source.type === '告警' ? `告警 ${a.source.alertId}` : a.source.type === '问数' ? `问数 ${a.source.session}`
   : a.source.type === '推演' ? `情景推演 · ${a.source.scenarioId}` : '手动');
 const typePage = ref(1);
-const typeSize = ref(10);
+const typeSize = ref(DEFAULT_PAGE_SIZE);
 const activeView = ref<'types' | 'records'>('types');
-watch(() => props.objectId, () => { typePage.value = 1; });
+watch([() => props.objectId, typeSize], () => { typePage.value = 1; });
 const pagedTypes = computed(() => types.value.slice((typePage.value - 1) * typeSize.value, typePage.value * typeSize.value));
 const typeRowProps = (r: ActionType) => ({ onClick: () => void setOpen(r.id) });
 
@@ -180,7 +180,6 @@ const recCols = [
         </div>
         <span class="ba-sp" />
         <template v-if="activeView === 'types'">
-          <InfoTip :text="`在“动作类型”页维护动作${histRo ? `（${reason}）` : ''}`" />
           <RouterLink class="t-13" to="/build/ontology/action-types">去动作类型</RouterLink>
         </template>
         <template v-else>
@@ -207,6 +206,7 @@ const recCols = [
               <template v-else-if="column.key === 'drives'">
                 <span v-if="real && !lc" class="c-3">未配置生命周期</span>
                 <span v-else-if="drives(record).length" :title="drives(record).map((t) => `${t.id} ${trName(t)}`).join('、')">{{ drives(record).map((t) => `${t.id} ${trName(t)}`).join('、') }}</span>
+                <span v-else-if="(record as ActionType & { stateChange?: string }).stateChange" :title="(record as ActionType & { stateChange?: string }).stateChange">{{ (record as ActionType & { stateChange?: string }).stateChange }}</span>
                 <span v-else class="c-3">不改{{ objName }}状态</span>
               </template>
               <template v-else-if="column.key === 'usedBy'">
@@ -227,7 +227,7 @@ const recCols = [
           </a-table>
         </div>
         <div class="ba-foot-pager">
-          <AppPagination v-model:page="typePage" v-model:size="typeSize" variant="full" :total="types.length" :default-size="10" unit="个" :empty="false" />
+          <AppPagination v-model:page="typePage" v-model:size="typeSize" variant="full" :total="types.length" unit="个" :empty="false" />
         </div>
       </template>
 
@@ -333,8 +333,8 @@ const recCols = [
   color: var(--text-3);
   font-size: 11px;
 }
-.ba-subtab.active .ba-badge { background: rgba(255, 255, 255, 0.18); color: currentColor; }
-.ba-badge.warn { background: rgba(212, 107, 8, 0.14); color: var(--warning); }
+.ba-subtab.active .ba-badge { background: var(--soft-chip-bg); color: currentColor; }
+.ba-badge.warn { background: var(--warning-chip-bg); color: var(--warning); }
 .ba-tools { display: inline-flex; align-items: center; gap: 8px; }
 .ba-sp { flex: 1; }
 .ba-table-wrap { flex: 1; min-height: 0; min-width: 0; overflow: auto; }

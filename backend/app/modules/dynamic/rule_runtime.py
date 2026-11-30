@@ -5,7 +5,6 @@ import hashlib
 import hmac
 import io
 import json
-import os
 import re
 import tokenize
 from collections.abc import Mapping
@@ -44,20 +43,13 @@ def anchor_scope(user, definition, body):
 def sign_anchor(payload, scope):
     # Separate this signing domain from datasource encryption; reloads/workers share the protected key.
     configured = get_settings().rule_replay_signing_key
-    raw = (
-        configured.get_secret_value().strip()
-        if configured
-        else os.environ.get("RENGU_DS_SECRET_KEY", "").strip()
-    )
-    if not raw:
-        raise AppError(
-            "未配置规则试跑签名密钥，无法固定分页",
-            code="RULE_ANCHOR_KEY_UNAVAILABLE",
-            status_code=503,
-        )
-    key = hmac.new(
-        raw.split(",")[0].strip().encode(), b"rengu:rules:replay-anchor:v1", hashlib.sha256
-    ).digest()
+    if configured and configured.get_secret_value().strip():
+        material = configured.get_secret_value().strip().split(",")[0].strip().encode()
+    else:
+        from app.modules.data.secrets import signing_key_material
+
+        material = signing_key_material()
+    key = hmac.new(material, b"rengu:rules:replay-anchor:v1", hashlib.sha256).digest()
     return hmac.new(key, f"{scope}|{payload}".encode(), hashlib.sha256).hexdigest()
 
 

@@ -9,6 +9,62 @@ from app.modules.qa import discovery_answer, explore_api, ontology_readiness, re
 from app.modules.static.models import ObjectStatus
 
 
+@pytest.mark.asyncio
+async def test_exact_missing_primary_key_never_samples_unrelated_records(monkeypatch):
+    sample = AsyncMock()
+    monkeypatch.setattr(discovery_answer, "call", sample)
+    for args in ({"filters": {"code": {"op": "eq", "value": "missing"}}},
+                 {"objectIds": ["missing"], "kw": "label"}):
+        assert await discovery_answer._maybe_zero_row_hints(
+            None, None, None, None, {"objectType": "asset", **args},
+            {"complete": True, "rows": [], "primaryKey": "code"}, {}, None, "", None,
+        ) is None
+    sample.assert_not_awaited()
+
+
+def test_only_cited_answer_text_streams_after_metadata_and_secrets_are_withheld():
+    records = [{"tool": "query_objects", "arguments": {}, "result": {"rows": []}}]
+    graph = {"subgraph": None}
+    start = '{"kind":"answer","basis":"data","evidence":[1],"tableFrom":1,"resetContext":false,"text":"'
+    preview = discovery_answer._preview_text
+    assert preview(start + "数据", records, graph) == "数据"
+    assert preview(start + '数据\\n来自对象', records, graph) == "数据\n来自对象"
+    assert preview(start.replace("[1]", "[2]") + "错误", records, graph) == ""
+    assert preview('{"kind":"tools","calls":[{"arguments":{"text":"工具参数', records, graph) == ""
+    assert preview('{"kind":"answer","text":"缺少证据', records, graph) == ""
+    assert preview(start + "结果 rg_liv", records, graph) == "结果 "
+    assert preview(start + "结果 rg_live_abc", records, graph) == ""
+    assert preview(start + '结果","kind":"tool"}', records, graph) == ""
+
+
+@pytest.mark.asyncio
+async def test_streaming_reply_clears_failed_draft_and_returns_only_validated_answer():
+    observed = []
+    start = '{"kind":"answer","basis":"knowledge","evidence":[],"tableFrom":null,"resetContext":false,"text":"'
+
+    async def publish(text):
+        observed.append(text)
+
+    class Model:
+        attempts = 0
+
+        async def generate_json_stream(self, prompt, *, on_content):
+            self.attempts += 1
+            if self.attempts == 1:
+                await on_content(start + "旧草稿")
+                return start + '旧草稿","evidence":[99]}'
+            await on_content(start + "新")
+            await on_content(start + "新答复")
+            return start + '新答复"}'
+
+    result = await discovery_answer.answer(
+        SimpleNamespace(info={"assistant_text_delta": publish}), None, Model(),
+        SimpleNamespace(func={}), "如何理解业务术语？",
+    )
+    assert observed == ["旧草稿", "", "新", "新答复"]
+    assert result[1]["answer"]["text"] == "新答复"
+
+
 def subject():
     props = [SimpleNamespace(api_name=name, is_pk=name == "id", is_sensitive=False,
                              visibility="normal", source_column=name) for name in ("id", "state")]

@@ -89,11 +89,19 @@ async def test_db_role_union_and_revocation_without_config_bypass(authorized):
     assert before.is_ontology_admin and before.func["releases"] == "manage"
     await session.execute(delete(SysRoleMember).where(SysRoleMember.user_id == admin.id))
     resolved = await resolve_user(session, admin.code)
-    assert resolved.roles == () and resolved.func == {}
-    assert resolved.is_ontology_admin == (resolved.func.get("releases") == "manage")
-    assert not resolved.is_ontology_admin
+    assert resolved.roles == () and resolved.platform_func == {}
+    # Owner keeps workspace owner grants even without platform SysRoleMember rows.
+    assert resolved.is_ontology_admin and resolved.func["releases"] == "manage"
+    # Demoting from owner revokes workspace owner bypass cleanly.
+    owner_member = await session.scalar(
+        select(OntologyMember).where(OntologyMember.ontology_id == 1, OntologyMember.user_id == admin.id)
+    )
+    owner_member.role = "editor"
+    await session.flush()
+    demoted = await resolve_user(session, admin.code)
+    assert demoted.roles == () and demoted.func == {} and not demoted.is_ontology_admin
     with pytest.raises(Forbidden):
-        check_func(resolved, "releases", "manage")
+        check_func(demoted, "releases", "manage")
 
 
 @pytest.mark.parametrize(

@@ -11,16 +11,18 @@ from app.common.row_filter import apply_row_filter
 from app.core.errors import AppError, NotFound
 from app.modules.action.models import ActionType, TypeStatus
 from app.modules.integration.action_edits import (
+    CREATE_PLACEHOLDER_ID,
     declared_text,
     execution_definition,
     existing_row,
     external_webhook,
+    is_create_only_action,
     mapping_json,
     object_binding,
     object_operation,
     relation_binding,
 )
-from app.modules.integration.execution import submit_adapter
+from app.modules.integration.execution import resolve_mcp_action_operation, submit_adapter
 from app.modules.integration.models import ExtSystem
 
 
@@ -47,8 +49,10 @@ async def launch_definition(session, user, catalog, code, *, identity=None):
         if declared and declared_text(edit.get("field")):
             continue  # 外部 Webhook 声明效果：本地不执行，也不绑定本地对象
         mapping_json(edit.get("field"))
-        if edit.get("op") == "关联":
+        if edit.get("op") in ("关联", "解绑"):
             await relation_binding(session, edit.get("obj"))
+        elif edit.get("op") == "函数" and edit.get("obj") in ("*", None, ""):
+            continue
         else:
             await object_binding(session, edit.get("obj"))
     from app.modules.action.execution_options import action_operation_objects
@@ -64,7 +68,7 @@ async def launch_definition(session, user, catalog, code, *, identity=None):
                 raise AppError("审批人仅有只读权限")
             for affected in affected_objects:
                 await object_operation(session, approver, affected, definition)
-            if identity is not None:
+            if identity is not None and not (is_create_only_action(definition) and identity in ("", CREATE_PLACEHOLDER_ID)):
                 await existing_row(session, approver, obj, governed, identity, lock=False)
         except AppError:
             raise AppError(
@@ -74,18 +78,13 @@ async def launch_definition(session, user, catalog, code, *, identity=None):
         system = await session.scalar(select(ExtSystem).where(ExtSystem.code == run.sys_code))
         if system is None:
             raise AppError("外部系统不存在", code="ACTION_EXECUTOR_UNAVAILABLE", status_code=503)
-        try:
-            if system.endpoint.startswith('database://'):
-                from app.modules.integration.source_database import execution_available
-                await execution_available(session, user, system, definition)
-            else:
-                submit_adapter(system, definition)  # validates local configuration only
-        except AppError as exc:
-            if system.endpoint.startswith('database://') or exc.code == "INTEGRATION_TLS_CONFIG_INVALID":
-                raise
-            raise AppError(
-                "外部动作执行通道未配置或不可用", code="ACTION_EXECUTOR_UNAVAILABLE", status_code=503
-            ) from None
+        if system.endpoint.startswith('database://'):
+            from app.modules.integration.source_database import execution_available
+            await execution_available(session, user, system, definition)
+        elif getattr(system, "protocol", "http_rest") == "mcp_client":
+            await resolve_mcp_action_operation(session, system, definition)
+        else:
+            submit_adapter(system, definition)
     return definition, obj, governed
 
 
@@ -113,6 +112,7 @@ async def options(session, user, catalog):
                 "name": action.name,
                 "version": action.version,
                 "kind": action.target_kind,
+                "createOnly": bool(definition and is_create_only_action(definition)),
                 "available": reason is None,
                 "reason": reason,
                 "params": [
@@ -121,6 +121,7 @@ async def options(session, user, catalog):
                 if definition
                 else [],
                 "approval": action.approval,
+                "prefetchEnrichments": action.prefetch_enrichments_json or [],
             }
         )
     return result
@@ -147,7 +148,9 @@ async def targets(session, user, catalog, code, kw, page):
     identities = identity_rows(governed).subquery()
     id_col = row_identity_column(governed, source)
     statement = select(identity.label("identity"), label.label("label")).where(
-        id_col.in_(select(identities.c.row_id).where(identities.c.identity == identity))
+        identity.is_not(None),
+        identity != "",
+        id_col.in_(select(identities.c.row_id).where(identities.c.identity == identity)),
     )
     columns = source_columns(governed, source) if mirrored else governed.columns
     statement = await apply_row_filter(statement, user, governed.object_type, columns, governed.links)
@@ -166,7 +169,15 @@ async def targets(session, user, catalog, code, kw, page):
     p = page.clamp(total)
     rows = (await session.execute(statement.order_by(identity).offset(p.offset).limit(p.size))).all()
     return Page[dict].of(
-        [{"id": value, "label": label if label == value else f"{label}（{value}）"} for value, label in rows],
+        [
+            {
+                "id": value,
+                "label": value
+                if not (display := (str(label).strip() if label is not None else "")) or display == value
+                else f"{display}（{value}）",
+            }
+            for value, label in rows
+        ],
         total,
         page,
     )

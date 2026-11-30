@@ -32,6 +32,67 @@ def valid_index(name):
     return isinstance(name, str) and len(name.encode("utf-8")) <= 255 and bool(re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", name))
 
 
+def valid_index_pattern(pattern):
+    """Validate an allowlisted multi-index glob or data stream pattern (never system `.`-prefixed, never bare `*`)."""
+    return (
+        isinstance(pattern, str)
+        and bool(pattern)
+        and len(pattern.encode("utf-8")) <= 255
+        and not pattern.startswith(".")
+        and ".." not in pattern
+        and bool(re.fullmatch(r"[a-z0-9][a-z0-9_.*?-]*", pattern))
+    )
+
+
+def _glob_within_allowlist(target: str, allow_pattern: str) -> bool:
+    """Verify `target` (concrete index or glob pattern) is strictly contained within `allow_pattern`."""
+    from fnmatch import fnmatchcase
+
+    allow = (allow_pattern or "").strip()
+    if not allow:
+        return False
+    if allow == "*":
+        return valid_index(target) or valid_index_pattern(target)
+    # Require `target` to share the non-wildcard prefix & suffix of `allow` so a broader wildcard can never escape!
+    first_wild = min((i for i, ch in enumerate(allow) if ch in "*?"), default=len(allow))
+    prefix = allow[:first_wild]
+    if prefix and not target.startswith(prefix):
+        return False
+    last_wild = max((i for i, ch in enumerate(allow) if ch in "*?"), default=-1)
+    suffix = allow[last_wild + 1 :] if last_wild >= 0 else ""
+    if suffix and not target.endswith(suffix):
+        return False
+    return fnmatchcase(target, allow)
+
+
+def resolve_dynamic_template_target(cfg, template_spec, index=None) -> str:
+    """Validate and resolve a `dynamic_template` ES index glob or data stream prefix against allowlists."""
+    spec = template_spec if isinstance(template_spec, dict) else {}
+    raw_target = (
+        index
+        or spec.get("indexPattern")
+        or spec.get("pattern")
+        or (f"{spec['dataStreamPrefix']}*" if isinstance(spec.get("dataStreamPrefix"), str) and spec["dataStreamPrefix"].strip() and "*" not in spec["dataStreamPrefix"] else spec.get("dataStreamPrefix"))
+        or (f"{spec['indexPrefix']}*" if isinstance(spec.get("indexPrefix"), str) and spec["indexPrefix"].strip() and "*" not in spec["indexPrefix"] else spec.get("indexPrefix"))
+    )
+    target = str(raw_target or "").strip()
+    if not valid_index_pattern(target):
+        raise ElasticsearchError("Elasticsearch 动态模板索引模式无效或指向系统索引")
+
+    ds_scope = _pattern(cfg)
+    if not _glob_within_allowlist(target, ds_scope):
+        raise ElasticsearchError("动态模板索引模式超出数据源授权范围")
+
+    allowlist = []
+    if isinstance(spec.get("allowedPattern"), str) and spec["allowedPattern"].strip():
+        allowlist.append(spec["allowedPattern"].strip())
+    if isinstance(spec.get("allowedPatterns"), list):
+        allowlist.extend(str(p).strip() for p in spec["allowedPatterns"] if isinstance(p, str) and p.strip())
+    if allowlist and not any(_glob_within_allowlist(target, pat) for pat in allowlist):
+        raise ElasticsearchError("动态模板索引模式不在声明的白名单范围内")
+    return target
+
+
 def field_name(path: str) -> str:
     if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", path) and not path.startswith("__es_"):
         return path
@@ -64,7 +125,7 @@ def _schema(schema):
         raise ElasticsearchError("Elasticsearch schema 必须为 elasticsearch")
 
 
-async def _request(cfg, method, path, *, body=None, params=None):
+async def _request(cfg, method, path, *, body=None, params=None, ndjson: str | None = None):
     from app.modules.data import connector
     if not connector.permitted("Elasticsearch", cfg):
         raise ElasticsearchError("未授权连接此 Elasticsearch 数据源")
@@ -76,6 +137,8 @@ async def _request(cfg, method, path, *, body=None, params=None):
     host = f"[{pinned}]" if ":" in pinned else pinned
     authority = f"[{original}]" if ":" in original else original
     headers = {"Host": f"{authority}:{port}", "Accept": "application/json"}
+    if ndjson is not None:
+        headers["Content-Type"] = "application/x-ndjson"
     extensions = {}
     if cfg.get("ssl"):
         extensions["sni_hostname"] = original
@@ -83,8 +146,9 @@ async def _request(cfg, method, path, *, body=None, params=None):
     try:
         async with httpx.AsyncClient(timeout=connector.CONNECT_TIMEOUT_S, verify=ssl.create_default_context(),
                                      trust_env=False, follow_redirects=False, auth=auth) as client:
+            req_kwargs = {"content": ndjson.encode("utf-8")} if ndjson is not None else {"json": body}
             async with client.stream(method, f"{'https' if cfg.get('ssl') else 'http'}://{host}:{port}{path}",
-                                     headers=headers, extensions=extensions, json=body, params=params) as response:
+                                     headers=headers, extensions=extensions, params=params, **req_kwargs) as response:
                 if response.status_code in (401, 403):
                     raise ElasticsearchError("Elasticsearch 认证失败或只读权限不足")
                 if response.status_code == 404:
@@ -128,7 +192,20 @@ async def list_schemas(cfg):
     return [SCHEMA]
 
 
-async def _mappings(cfg, index=None):
+async def _mappings(cfg, index=None, *, binding_mode: str = "static", template_spec=None):
+    if binding_mode == "dynamic_template":
+        pattern = resolve_dynamic_template_target(cfg, template_spec, index=index)
+        target = quote(pattern, safe="*")
+        result = await _request(cfg, "GET", f"/{target}/_mapping", params={"expand_wildcards": "open", "allow_no_indices": "true"})
+        ds_scope = _pattern(cfg)
+        result = {
+            name: value
+            for name, value in result.items()
+            if valid_index(name) and _glob_within_allowlist(name, ds_scope)
+        }
+        if len(result) > MAX_INDICES:
+            raise ElasticsearchError("Elasticsearch 动态模板匹配索引数量超过上限，请缩小索引范围")
+        return result
     if index is not None:
         _scope(cfg, index)
     target = _index_path(index) if index is not None else quote(_pattern(cfg), safe="*")
@@ -182,7 +259,19 @@ def _specs(mapping):
     return out
 
 
-async def field_specs(cfg, index):
+async def field_specs(cfg, index, *, binding_mode: str = "static", template_spec=None):
+    if binding_mode == "dynamic_template":
+        mappings = await _mappings(cfg, index, binding_mode="dynamic_template", template_spec=template_spec)
+        merged = {"_id": {"path": "_id", "type": "keyword", "kind": "string", "json": False, "exact": "_id"}}
+        for _idx_name, entry in sorted(mappings.items()):
+            specs = _specs(entry.get("mappings") or {})
+            for fname, fspec in specs.items():
+                if fname not in merged:
+                    merged[fname] = fspec
+                elif merged[fname]["kind"] != fspec["kind"]:
+                    # Mark conflicting exact pushdown unavailable across heterogeneous rollover indices
+                    merged[fname] = {**merged[fname], "exact": None, "exactUnavailableReason": "多索引字段类型存在差异，仅允许原值投影"}
+        return merged
     return _specs((await _mappings(cfg, index))[index].get("mappings") or {})
 
 
@@ -213,26 +302,56 @@ async def inspect_tables(cfg, schema, tables):
     return [_table(index, await field_specs(cfg, index)) for index in tables]
 
 
-async def search(cfg, index, body, params=None):
+async def search(cfg, index, body, params=None, *, binding_mode: str = "static", template_spec=None):
     if not isinstance(body, dict):
         raise ElasticsearchError("Elasticsearch 查询体必须为 JSON 对象")
-    if index is None:
+    extra_params = {**(params or {}), "allow_partial_search_results": "false"}
+    if binding_mode == "dynamic_template":
+        target = resolve_dynamic_template_target(cfg, template_spec, index=index)
+        path = f"/{quote(target, safe='*')}/_search"
+        extra_params.setdefault("expand_wildcards", "open")
+        extra_params.setdefault("ignore_unavailable", "true")
+    elif index is None:
         if not isinstance(body.get("pit"), dict) or not body["pit"].get("id"):
             raise ElasticsearchError("跨索引查询需要已授权的读取快照")
         path = "/_search"
     else:
         _scope(cfg, index)
         path = f"/{_index_path(index)}/_search"
-    result = await _request(cfg, "POST", path, body=body, params={**(params or {}), "allow_partial_search_results": "false"})
+    result = await _request(cfg, "POST", path, body=body, params=extra_params)
     _complete(result)
     if not isinstance(result.get("hits"), dict) or not isinstance(result["hits"].get("hits"), list):
         raise ElasticsearchError("Elasticsearch 查询响应缺少完整文档结果")
     return result
 
 
+async def msearch(cfg, searches: list[tuple[str, dict]]) -> list[dict]:
+    """Batched read-only Elasticsearch `_msearch` across validated target indices/patterns."""
+    if not searches:
+        return []
+    ds_scope = _pattern(cfg)
+    lines: list[str] = []
+    for target, query_body in searches:
+        if not (valid_index(target) or valid_index_pattern(target)):
+            raise ElasticsearchError(f"Elasticsearch 批量查询目标非法：{target}")
+        if not _glob_within_allowlist(target, ds_scope):
+            raise ElasticsearchError(f"所选索引 {target} 不在数据源授权范围内")
+        if not isinstance(query_body, dict):
+            raise ElasticsearchError("Elasticsearch 查询体必须为 JSON 对象")
+        header = {"index": target, "ignore_unavailable": True, "allow_no_indices": True}
+        lines.append(json.dumps(header, ensure_ascii=False, separators=(",", ":")))
+        lines.append(json.dumps(query_body, ensure_ascii=False, separators=(",", ":")))
+    ndjson = "\n".join(lines) + "\n"
+    data = await _request(cfg, "POST", "/_msearch", ndjson=ndjson)
+    responses = data.get("responses")
+    if not isinstance(responses, list):
+        raise ElasticsearchError("Elasticsearch 批量查询响应缺少 responses 列表")
+    return responses
+
+
 def project_hit(hit, specs, columns):
     source = hit.get("_source")
-    if not isinstance(source, dict):
+    if not isinstance(source, dict) and any(name != "_id" for name in columns):
         raise ElasticsearchError("Elasticsearch 文档缺少 _source，未返回不完整对象")
     row = {}
     for name in columns:

@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.core.errors import AppError, Conflict
 from app.core.schema import ApiModel
-from app.modules.admin.model_settings import load_model_runtime
+from app.modules.admin.model_settings import chat_provider_options, load_model_runtime
 from app.modules.qa.llm import DashScopeLLM, QaLlmUnavailable
 from app.modules.qa.query_context import runtime_fingerprint
 from app.modules.static.capabilities import capabilities
@@ -547,6 +547,7 @@ async def plan(session, row, records, reserve_model, *, mode=None, user=None):
         runtime.value.base_url,
         runtime.value.timeout_sec,
         before_dispatch=before_dispatch,
+        **chat_provider_options(runtime),
     )
     try:
         messages = prompt(row, records, mode=mode)

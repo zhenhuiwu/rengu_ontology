@@ -55,7 +55,7 @@ const conditions = read('pages/ontology/BusinessConditions.vue');
 for (const tab of ['核验对象', '观察记录', '条件定义']) assert.ok(conditions.includes(tab));
 assert.match(conditions, /<CatalogPage/);
 assert.match(conditions, /<DetailPage/);
-assert.match(conditions, /<SubPage/);
+assert.match(conditions, /<FormModal/);
 for (const control of ["control(selected, 'publish')", "control(selected, 'delete')", 'copyReference', 'nextObjects', 'next']) assert.ok(conditions.includes(control));
 assert.match(read('components/GroupedTabs.vue'), /font-size: var\(--font-body\)/);
 console.log('Platform design passed: exact original palettes, 14px body typography, shared surfaces, styles and working definition tabs.');

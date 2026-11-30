@@ -130,7 +130,8 @@ async def metric_variant_index(session: AsyncSession, ver: str | None = None) ->
 # ---------------------------------------------------------------- 输出形状
 
 
-def prop_meta(p: Property) -> Obj:
+def prop_meta(p: Property, *, is_es: bool = False) -> Obj:
+    is_es_id = is_es and ((getattr(p, "source_column", None) or p.api_name) == "_id" or bool(p.is_pk))
     return {
         "key": p.api_name,
         "name": p.display_name,
@@ -138,10 +139,13 @@ def prop_meta(p: Property) -> Obj:
         "group": p.prop_group,
         "searchable": p.searchable and not p.is_sensitive and p.visibility != "hidden",
         "filterable": facetable(p),
-        "sortable": p.sortable
-        and not p.is_sensitive
-        and p.visibility != "hidden"
-        and p.data_type != LONG_TEXT,
+        "sortable": (
+            not is_es_id
+            and p.sortable
+            and not p.is_sensitive
+            and p.visibility != "hidden"
+            and p.data_type != LONG_TEXT
+        ),
         "listed": p.list_visible and not p.is_sensitive and p.visibility != "hidden",
         "desc": p.description or "",
         "listWidth": p.list_width,
@@ -153,7 +157,9 @@ def prop_meta(p: Property) -> Obj:
         "title": p.is_title,
         "sensitive": p.is_sensitive,
         "enumName": p.enum_name,
-        "facetKind": facet_kind(p) if facetable(p) else None,
+        "facetKind": None if is_es_id else (facet_kind(p) if facetable(p) else None),
+        "derivation": getattr(p, "derivation_json", None),
+        "timeseriesSpec": getattr(p, "timeseries_spec_json", None),
     }
 
 
@@ -210,6 +216,7 @@ class ExplorerService:
             for m in all_metrics
             if m.code in variants and (dim_names & set(m.dims or []) or o.display_name in (m.dims or []))
         ]
+        is_es = bool(binding and getattr(binding.source, "is_elasticsearch", False))
         return {
             "id": o.code,
             "api": o.api_name,
@@ -217,7 +224,7 @@ class ExplorerService:
             "titleProp": title,
             "pkProp": next((p.api_name for p in props if p.is_pk), None),
             "kwPlaceholder": " / ".join(searchable),
-            "properties": [prop_meta(p) for p in visible],
+            "properties": [prop_meta(p, is_es=is_es) for p in visible],
             "hiddenCount": len(props) - len(visible),
             "sampleQuestions": [q.get("q") for q in (o.sample_questions or []) if isinstance(q, dict)],
             "scopeQuestions": [] if binding and binding.source and binding.source.is_dm else scoped_questions(binding, props),
@@ -230,7 +237,6 @@ class ExplorerService:
         }
 
     async def _historical_meta(self, code: str, ver: str) -> Obj:
-        from app.modules.qa.explore_api import _bind, scoped_questions
         from app.modules.versioning.repo import ReleaseRepo
 
         release = await ReleaseRepo(self.session).by_ver_or_404(ver)
@@ -238,7 +244,6 @@ class ExplorerService:
         obj = (snapshot.get("objectTypes") or {}).get(code)
         if obj is None:
             raise NotFound("该版本中对象类型不存在", details={"id": code, "ver": ver})
-        _, binding = await _bind(self.session, code, ver)
         props = [
             Property(
                 api_name=api,
@@ -251,6 +256,8 @@ class ExplorerService:
                 is_sensitive=bool(p.get("sensitive")),
                 enum_name=p.get("enumName"),
                 description=p.get("desc") or "",
+                derivation_json=p.get("derivation"),
+                timeseries_spec_json=p.get("timeseriesSpec"),
                 **snapshot_flags(code, p, n, require_ontology_id(self.session)),
             )
             for n, (api, p) in enumerate((snapshot.get("properties", {}).get(code) or {}).items())
@@ -272,9 +279,8 @@ class ExplorerService:
             "properties": [prop_meta(p) for p in visible],
             "hiddenCount": len(props) - len(visible),
             "sampleQuestions": [q.get("q") for q in obj.get("qs", []) if isinstance(q, dict)],
-            "scopeQuestions": scoped_questions(binding, props),
-            "hasData": binding is not None,
-            "dataVersion": "current",
+            "scopeQuestions": [],
+            "dataVersion": ver,
             "metrics": [
                 {
                     "id": m["id"],

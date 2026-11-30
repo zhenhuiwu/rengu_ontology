@@ -200,8 +200,33 @@ def evaluate(text: str, references: dict[tuple[str, str], Any], *, semantics=1) 
                 "False",
                 "None",
             ):
-                bare_literals.add(token.string)
-                parts.append(repr(token.string))
+                prev_str = tokens[i - 1].string if i > 0 else ""
+                if ("上下文对象API", token.string) in references and prev_str not in (
+                    "=",
+                    "==",
+                    "!=",
+                    "≠",
+                    "in",
+                    "∈",
+                    "∉",
+                    "[",
+                    ",",
+                    "{",
+                ):
+                    key = f"_ref_{len(values)}"
+                    value = references[("上下文对象API", token.string)]
+                    if semantics == 2 and value is MISSING:
+                        pass
+                    elif semantics == 2 and isinstance(value, Decimal):
+                        if not value.is_finite() or len(str(value)) > 256:
+                            raise Unavailable("条件数值不是有界有限数")
+                    else:
+                        bounded(value)
+                    values[key] = value
+                    parts.append(key)
+                else:
+                    bare_literals.add(token.string)
+                    parts.append(repr(token.string))
             else:
                 parts.append(token.string)
             i += 1

@@ -237,6 +237,36 @@ async def search(case, **body):
     return response.json()
 
 
+async def test_goal_scalar_aggregation_executes_once_even_on_empty_or_later_pages(source_case, monkeypatch):
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock
+
+    from app.common.auth import resolve_user
+    from app.modules.qa import goal_reads
+    from app.modules.qa.explore_api import Bound
+
+    case = source_case
+    user = await resolve_user(case.session, "U010001")
+    read = Bound.read
+    executed = []
+
+    @asynccontextmanager
+    async def count_statements(bound, session):
+        async with read(bound, session) as reader:
+            execute = AsyncMock(wraps=reader.execute)
+            yield SimpleNamespace(execute=execute)
+            executed.append(execute.await_count)
+
+    monkeypatch.setattr(Bound, "read", count_statements)
+    request = {"objectType": case.obj.code, "aggregates": [{"op": "count", "name": "n"}],
+               "objectIds": ["absent"], "size": 1}
+    for page, expected in [(1, [{"n": 0}]), (2, [])]:
+        result = await goal_reads.objects(case.session, user, {**request, "page": page})
+        assert result["rows"] == expected
+        assert result["total"] == 1 and result["totalExact"] and result["nextPage"] is None
+    assert executed == [1, 1]
+
+
 async def test_real_binding_pagination_filters_facets_sort_and_aggregate(source_case):
     case = source_case
     first = await search(case, sort="amount")

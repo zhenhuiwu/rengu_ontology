@@ -61,7 +61,27 @@ export interface BuildConversationRequest {
 export interface BuildConversationReply { message: string; plan?: BuildPlan }
 export interface StoredBuildMessage extends BuildConversationTurn { seq: number; planId?: string | null; source: string; error?: BuildStep['error'] | null; pending?: boolean; requestId?: string }
 export interface BuildConversationSummary { id: string; title: string; version: number; messageCount: number }
-export interface BuildOrigin { kind?: 'qa_answer' | 'qa_goal'; sessionId?: string; turnId?: string; taskId?: string; question?: string; objects?: string[] }
+export interface BuildOrigin {
+  kind?: 'qa_answer' | 'qa_goal';
+  sessionId?: string;
+  turnId?: string;
+  taskId?: string;
+  question?: string;
+  objects?: string[];
+  askedAt?: string;
+  hasWriteOperation?: boolean;
+  lastContinuation?: { key?: string; sessionId?: string; turnId?: string; releaseId?: number | null; at?: string };
+}
+export interface BuildReturnResult {
+  mode: 'answer' | 'restore_task';
+  sessionId?: string | null;
+  taskId?: string | null;
+  turnId?: string | null;
+  sourceTurnId?: string | null;
+  replayed: boolean;
+  turn?: Record<string, unknown> | null;
+  task?: Record<string, unknown> | null;
+}
 export interface StoredBuildConversation extends BuildConversationSummary { messages: StoredBuildMessage[]; nextBefore: number | null; plan: BuildPlan | null; replyError?: BuildStep['error'] | null; origin?: BuildOrigin }
 export interface CreateBuildConversation { clientKey: string; title?: string; planId?: string; history?: (BuildConversationTurn & { planId?: string })[] }
 export interface SendBuildMessage { prompt: string; requestId: string; version: number; selected?: BuildConversationRequest['selected']; planId?: string; lockVersion?: number }
@@ -75,6 +95,7 @@ export const converseBuildPlan = (body: BuildConversationRequest) => api.post<Bu
 export const createBuildConversation = (body: CreateBuildConversation) => api.post<StoredBuildConversation>('/assistant/conversations', body);
 export const buildFromAnswer = (sessionId: string, turnId: string) => api.post<StoredBuildConversation>('/assistant/conversations:from-answer', { sessionId, turnId });
 export const buildFromGoal = (taskId: string) => api.post<StoredBuildConversation>('/assistant/conversations:from-goal', { taskId });
+export const returnBuildToQuestion = (id: string) => api.post<BuildReturnResult>(`/assistant/conversations/${encodeURIComponent(id)}:return-to-question`, {});
 export const listBuildConversations = (after = 0, planId?: string) => api.get<{ items: BuildConversationSummary[]; nextAfter: number | null; recentId?: string | null }>('/assistant/conversations', { query: { after, planId } });
 export const getBuildConversation = (id: string, before = 0) => api.get<StoredBuildConversation>(`/assistant/conversations/${encodeURIComponent(id)}`, { query: { before } });
 export const sendBuildMessage = (id: string, body: SendBuildMessage) => api.post<StoredBuildConversation>(`/assistant/conversations/${encodeURIComponent(id)}/messages`, body);

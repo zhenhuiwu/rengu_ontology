@@ -13,7 +13,7 @@ import StatusDot from '@/components/StatusDot.vue';
 import CatalogPage from '@/components/layout/CatalogPage.vue';
 import DetailPage, { type DetailTab } from '@/components/layout/DetailPage.vue';
 import EntitySwitcher, { type EntitySwitcherItem } from '@/components/layout/EntitySwitcher.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import ObjRef from '@/components/ObjRef.vue';
 import AppPagination from '@/components/AppPagination.vue';
 import { DEFAULT_PAGE_SIZE, useAdaptivePageSize } from '@/composables/useAdaptivePageSize';
@@ -550,23 +550,11 @@ const detailTabs = computed<DetailTab[]>(() => [
 
 const moreMenuItems = computed<ActionMenuItem[]>(() => [
   ...(canStop.value ? [{ key: 'stop', label: '停用本条知识' }] : []),
-  { key: 'copy', label: '复制知识标识', disabled: !cur.value?.id },
   ...(isStaticReal() ? [{ key: 'delete', label: '删除业务知识', danger: true, disabled: !deletion.allowed.value || deletion.busy.value, tip: readonly.value ? reason.value : deletion.error.value }] : []),
 ]);
 
-async function copyIdentifier() {
-  if (!cur.value?.id) return;
-  try {
-    await navigator.clipboard?.writeText(cur.value.id);
-    message.success('已复制知识标识');
-  } catch {
-    message.info(`知识标识：${cur.value.id}`);
-  }
-}
-
 function onMoreSelect(key: string) {
   if (key === 'stop') { void stop(); return; }
-  if (key === 'copy') { void copyIdentifier(); return; }
   if (key === 'delete') deletion.run();
 }
 
@@ -578,9 +566,9 @@ useAssistantCurrentDefinition('knowledge', () => activeId.value, () => readonly.
 </script>
 
 <template>
-  <!-- 第 3 级：新建或编辑业务知识子界面 -->
-  <SubPage v-if="newOpen || (editing && cur)" :title="newOpen ? '新建业务知识' : `编辑知识 · ${view.name}`"
-    :back-label="newOpen ? '返回业务知识' : '返回知识详情'" :dirty="newOpen ? newDirty : dirty" :saving="saving"
+  <!-- 宽档居中弹窗：新建或编辑业务知识 -->
+  <FormModal :open="Boolean(newOpen || (editing && cur))" size="wide" :title="newOpen ? '新建业务知识' : `编辑知识 · ${view.name}`"
+    :dirty="newOpen ? newDirty : dirty" :saving="saving"
     :can-save="newOpen ? (!saving && !candidateLoading && !candidateError) : (!saving && dirty && !(isStaticReal() && (candidateLoading || !!candidateError)))"
     @back="newOpen ? cancelNew() : cancelEdit()" @cancel="newOpen ? cancelNew() : cancelEdit()" @save="newOpen ? saveNew() : save()">
     <div class="gl-sub-wrap">
@@ -610,11 +598,10 @@ useAssistantCurrentDefinition('knowledge', () => activeId.value, () => readonly.
         </a-form-item>
       </a-form>
     </div>
-  </SubPage>
+  </FormModal>
 
   <!-- 第 1 / 2 级 -->
-  <template v-else>
-    <Teleport v-if="extraMounted" to="#page-extra">
+  <Teleport v-if="extraMounted" to="#page-extra">
       <a-tooltip :title="readonly ? reason : ''">
         <a-button :disabled="readonly" @click="openChange('新建业务知识', true)">新建知识</a-button>
       </a-tooltip>
@@ -689,7 +676,6 @@ useAssistantCurrentDefinition('knowledge', () => activeId.value, () => readonly.
       </template>
 
       <template #status>
-        <span v-if="cur" class="gl-type-chip">{{ view.type }}</span>
         <StatusDot v-if="cur" :tone="statusTone(shownStatus(cur))" :text="shownStatus(cur)" />
       </template>
 
@@ -699,7 +685,7 @@ useAssistantCurrentDefinition('knowledge', () => activeId.value, () => readonly.
         <a-button v-else-if="!isStaticReal() && !draft && cur" type="primary" @click="openChange(cur.name)">发起变更</a-button>
         <a-button v-else-if="!isStaticReal() && draft && !isDraft" type="primary" @click="setView('draft')">继续编辑草稿</a-button>
         <a-tooltip v-else :title="editTip"><a-button type="primary" :disabled="!canEdit" @click="beginEdit">编辑知识</a-button></a-tooltip>
-        <ActionMenu :items="moreMenuItems" @select="onMoreSelect" />
+        <ActionMenu v-if="moreMenuItems.length" :items="moreMenuItems" @select="onMoreSelect" />
       </template>
 
       <template v-if="cur" #meta>
@@ -728,13 +714,6 @@ useAssistantCurrentDefinition('knowledge', () => activeId.value, () => readonly.
           <div class="gl-kv-row gl-kv-wide"><dt>同义词</dt><dd>{{ view.synonyms.join('、') || '—' }}</dd></div>
           <div v-if="view.type === '财务日历' || !!view.period" class="gl-kv-row"><dt>生效期</dt><dd>{{ view.period || '—' }}</dd></div>
           <div class="gl-kv-row"><dt>负责人</dt><dd>{{ view.owner || '—' }}</dd></div>
-          <div class="gl-kv-row">
-            <dt>知识标识</dt>
-            <dd class="gl-code-cell">
-              <code class="num">{{ cur.id }}</code>
-              <button type="button" class="ui-text-btn" @click="copyIdentifier">复制</button>
-            </dd>
-          </div>
         </dl>
       </section>
     </div>
@@ -814,10 +793,9 @@ useAssistantCurrentDefinition('knowledge', () => activeId.value, () => readonly.
         <AppPagination v-else v-model:page="rpage" v-model:size="REF_PAGE" :total="refTotal" unit="项" :empty="false" />
       </template>
     </DetailPage>
-  </template>
 
-  <!-- 单层轻量抽屉（560px） -->
-  <a-drawer v-if="cur" v-model:open="tryOpen" :title="`解析试测 · ${view.name}`" :width="'min(560px, 100vw)'">
+  <!-- 标准档居中弹窗：解析试测 -->
+  <a-modal v-if="cur" v-model:open="tryOpen" centered :title="`解析试测 · ${view.name}`" :width="'min(640px, 94vw)'" :footer="null">
     <div class="gl-try">
       <a-alert v-if="isStaticReal() && trialError" type="error" :message="trialError" show-icon />
       <div class="gl-try-in">
@@ -834,9 +812,9 @@ useAssistantCurrentDefinition('knowledge', () => activeId.value, () => readonly.
           <span :class="r.cls ?? 'c-1'">{{ r.v }}</span>
         </div>
       </div>
-      <div v-else class="c-3">输入问句后点击“解析”。</div>
+      <div v-else class="c-3">暂无解析结果</div>
     </div>
-  </a-drawer>
+  </a-modal>
 
   <StartChangeModal v-model:open="changeOpen" :target-name="pendingNewCr && creating ? `${changeTarget}（重试保留草稿 ${pendingNewCr}）` : changeTarget" :title-placeholder="creating ? '例如：新增术语“前置仓”' : undefined" @ok="start" />
 </template>
@@ -846,10 +824,6 @@ useAssistantCurrentDefinition('knowledge', () => activeId.value, () => readonly.
 .gl-st-sel { width: 120px; }
 .gl-search-input { width: 220px; }
 .gl-row-title { color: var(--text-1); font-weight: 500; }
-.gl-type-chip {
-  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
-  background: var(--soft-chip-bg); color: var(--text-2); font-size: 12px; font-weight: 500;
-}
 :deep(.gl-click-row) { cursor: pointer; }
 .gl-inline-alert { margin: 12px 24px 0; }
 .gl-alert { margin-bottom: 8px; }
@@ -858,7 +832,7 @@ useAssistantCurrentDefinition('knowledge', () => activeId.value, () => readonly.
 .gl-fact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; padding: 2px 0; }
 .gl-fact-label { color: var(--text-3); }
 .gl-fact-val { color: var(--text-2); }
-.gl-def-pane, .gl-sub-wrap { max-width: 980px; padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+.gl-def-pane, .gl-sub-wrap { padding: 16px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
 .gl-section { padding: 10px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); display: flex; flex-direction: column; gap: 12px; }
 .gl-section:last-child { border-bottom: 0; }
 .gl-h3 { margin: 0; font-size: var(--font-section); line-height: var(--line-section); font-weight: 600; color: var(--text-1); }

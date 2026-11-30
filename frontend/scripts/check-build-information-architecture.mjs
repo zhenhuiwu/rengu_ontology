@@ -14,9 +14,11 @@ for (const file of files) {
   if (file.includes('ActionTypes') || file.includes('EventTypes') || file.includes('RealFunctions')) {
     assert.match(descriptor.template.content, /<CatalogPage/);
     assert.match(descriptor.template.content, /<DetailPage/);
-    assert.match(descriptor.template.content, /<SubPage/);
+    assert.match(descriptor.template.content, /<FormModal/);
     assert.doesNotMatch(descriptor.template.content, /:open="secondaryOpen"|class="secondary-tabs"|1180px/);
-    const detail = descriptor.template.content.slice(descriptor.template.content.indexOf('<DetailPage'));
+    const detailStart = descriptor.template.content.indexOf('<DetailPage');
+    const detailEnd = descriptor.template.content.indexOf('</DetailPage>', detailStart);
+    const detail = descriptor.template.content.slice(detailStart, detailEnd > detailStart ? detailEnd : undefined);
     assert.doesNotMatch(detail, /<EChart/);
   }
 }

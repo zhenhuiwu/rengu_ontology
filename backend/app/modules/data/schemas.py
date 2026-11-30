@@ -3,15 +3,31 @@
 密码只写：DatasourceCreate / DatasourceUpdate 有 password，输出模型没有。
 """
 
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
-from pydantic import Field, StringConstraints, field_validator, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from app.core.schema import ApiModel, CodeId, DateTimeMin, DisplayDate
 from app.modules.data.models import DsRunResult, DsStatus, DsSyncMode, DsType
 
 Str = Annotated[str, StringConstraints(strip_whitespace=True)]
 Required = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+BindingMode = Literal["static", "dynamic_template"]
+
+
+def _normalize_ds_type(value: Any) -> Any:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if cleaned.lower() in ("iotdb", "apache_iotdb", "apache iotdb"):
+            return DsType.iotdb
+    return value
+
+
+class ExternalBindingSpec(ApiModel):
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+    binding_mode: BindingMode = "static"
+    template_spec: dict[str, Any] | None = None
 
 
 def normalize_dm_mode(value: str | None) -> str | None:
@@ -80,8 +96,10 @@ class DatasourceOut(ApiModel):
     runs: list[DsRun]
     table_count: int
     created_at: DisplayDate
+    is_external: bool = False
     note: str | None = None
     ref_only: DsRefOnly | None = None
+    tsdb_config: dict[str, Any] | None = None
 
 
 class DsTableOut(ApiModel):
@@ -116,15 +134,21 @@ class _DsWriteBase(ApiModel):
     owner: Str = ""
     mode: DsSyncMode = DsSyncMode.incremental
     cron: Str = "0 * * * *"
+    tsdb_config: dict[str, Any] | None = None
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def normalize_type(cls, value: Any) -> Any:
+        return _normalize_ds_type(value)
 
     @model_validator(mode="after")
     def require_database_for_other_types(self):
-        if self.type == DsType.elasticsearch:
+        if self.type in (DsType.elasticsearch, DsType.iotdb):
             # Default normalization must not become an explicit field update on legacy PUTs.
             if "ssl" not in self.model_fields_set:
                 object.__setattr__(self, "ssl", False)
             if not getattr(self, "database", ""):
-                object.__setattr__(self, "database", "*")
+                object.__setattr__(self, "database", "root.**" if self.type == DsType.iotdb else "*")
             if "mode" not in self.model_fields_set:
                 object.__setattr__(self, "mode", DsSyncMode.manual)
             if self.mode == DsSyncMode.manual:
@@ -151,7 +175,7 @@ class DatasourceCreate(_DsWriteBase):
 
     @model_validator(mode="after")
     def default_manual_for_mirror_sources(self):
-        if self.type in (DsType.postgresql, DsType.elasticsearch):
+        if self.type in (DsType.postgresql, DsType.elasticsearch, DsType.iotdb):
             if self.mode != DsSyncMode.manual:
                 raise ValueError("该数据源不支持同步计划或 CDC")
             self.cron = "-"
@@ -182,14 +206,22 @@ class DsTestIn(ApiModel):
     erp_system: Str | None = None
     app_id: Str | None = None
     ssl: bool = True
+    tsdb_config: dict[str, Any] | None = None
     mock_fail: bool = Field(False, description="兼容旧调用保留；真实测试忽略，不影响连接结果")
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def normalize_type(cls, value: Any) -> Any:
+        return _normalize_ds_type(value)
 
     @model_validator(mode="after")
     def dm_tls_default(self):
-        if self.type in (DsType.dm8, DsType.elasticsearch) and "ssl" not in self.model_fields_set:
+        if self.type in (DsType.dm8, DsType.elasticsearch, DsType.iotdb) and "ssl" not in self.model_fields_set:
             self.ssl = False
         if self.type == DsType.elasticsearch and not self.database:
             self.database = "*"
+        if self.type == DsType.iotdb and not self.database:
+            self.database = "root.**"
         return self
 
     @field_validator("compat_mode")

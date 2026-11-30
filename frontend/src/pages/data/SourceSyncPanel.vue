@@ -8,6 +8,7 @@ import { currentApiContext } from '@/api/http';
 import { cancelObjectMirror, getObjectMirror, startObjectMirror } from '@/api/datasources';
 import { listSourceSync, type SourceSyncHealth } from '@/api/sourceSync';
 import { useAdaptivePageSize, type PageSizeMode } from '@/composables/useAdaptivePageSize';
+import { usePolling } from '@/composables/usePolling';
 import { useReadonly } from '@/composables/useReadonly';
 import { useConfirmStore } from '@/stores/confirm';
 import { useAppStore } from '@/stores/app';
@@ -45,6 +46,13 @@ function observationText(row: SourceSyncHealth) {
   const state = row.cdc.positionObservation?.state;
   if (row.cdc.captureMode === 'trigger') return state === 'caught_up' ? '观测时无待处理变更' : state === 'behind' ? '观测时有待处理变更' : '队列状态未测得';
   return state === 'caught_up' ? '已追至观测水位' : state === 'behind' ? '尚有日志待追赶' : '增量水位未测得';
+}
+function overlayText(row: SourceSyncHealth) {
+  const ov = row.overlay;
+  if (!ov?.editable) return '';
+  if (ov.conflictRows > 0) return `冲突 ${ov.conflictRows}`;
+  const total = ov.editedRows + ov.createdRows + ov.deletedRows;
+  return total > 0 ? `本地覆盖 ${total}` : '用户编辑优先';
 }
 const time = (value?: string | null) => value ? formatDateTime(value) : '—';
 const hasActive = computed(() => rows.value.some(row => row.cdc.enabled || ['running', 'queued'].includes(row.mirror.status)));
@@ -87,8 +95,15 @@ async function load(poll = false) {
   } catch (e) { if (n === sequence && key === context()) error.value = e instanceof Error ? e.message : '同步状态加载失败'; }
   finally { if (n === sequence) { loading.value = false; refreshing.value = false; } if (polling === n) polling = undefined; }
 }
-const timer = setInterval(() => { if (!document.hidden && hasActive.value) void load(true); }, 4000);
-onScopeDispose(() => { disposed = true; ++sequence; ++querySequence; clearInterval(timer); clearTimeout(searchTimer); });
+usePolling(
+  () => load(true),
+  {
+    intervalMs: 4000,
+    enabled: () => hasActive.value && ready.value && !queryPending.value,
+    resetKey: () => `${context()}:${props.datasourceId}:${page.value}:${size.value}:${query.value}`,
+  },
+);
+onScopeDispose(() => { disposed = true; ++sequence; ++querySequence; clearTimeout(searchTimer); });
 function refresh() { loadKey = ''; return load(); }
 function diagnose(row: SourceSyncHealth) { selectedId.value = row.objectId; drawer.value = true; }
 async function act(action: SourceSyncHealth['actions'][number], row: SourceSyncHealth) {
@@ -128,7 +143,7 @@ defineExpose({ refresh });
     <div ref="viewport" class="sync-viewport"><a-table size="small" :loading="loading" :pagination="false" :data-source="rows" row-key="objectId" table-layout="fixed" :columns="fitColumns([{ title: '对象', key: 'object', width: 145 }, { title: '来源表', key: 'sourceTable', width: 165 }, { title: '读取状态', key: 'read', width: 170 }, { title: '增量捕获', key: 'cdc', width: 175 }, { title: '最近核验', key: 'checkedAt', width: 152 }, { title: '镜像写入', key: 'updatedAt', width: 152 }, { title: '操作', key: 'action', width: 220 }]).map(column => ({ ...column, ellipsis: true }))"><template #bodyCell="{ column, record }">
       <button v-if="column.key === 'object'" type="button" class="sync-name" :title="record.name" @click="diagnose(record)">{{ record.name }}</button>
       <span v-else-if="column.key === 'sourceTable'" class="sync-muted sync-ellipsis num" :title="record.source.objectTable || record.objectId">{{ record.source.objectTable || record.objectId }}</span>
-      <span v-else-if="column.key === 'read'" class="sync-inline" :title="record.issues[0]?.message"><a-badge :status="readStatusColor(record)" :text="readStatusLabel(record)" /><span v-if="record.issues.length" class="sync-muted sync-ellipsis">· {{ record.issues[0].message }}</span></span>
+      <span v-else-if="column.key === 'read'" class="sync-inline" :title="record.issues[0]?.message || overlayText(record)"><a-badge :status="readStatusColor(record)" :text="readStatusLabel(record)" /><a-tag v-if="record.overlay?.editable" :color="record.overlay.conflictRows > 0 ? 'warning' : 'blue'" class="sync-overlay-tag">{{ overlayText(record) }}</a-tag><span v-if="record.issues.length" class="sync-muted sync-ellipsis">· {{ record.issues[0].message }}</span></span>
       <span v-else-if="column.key === 'cdc'" class="sync-inline" :title="observationText(record)"><span>{{ record.binding.declaredUniqueKey ? '视图镜像' : phases[record.cdc.phase] || record.cdc.phase }}</span><span class="sync-muted sync-ellipsis">· {{ observationText(record) }}</span></span>
       <span v-else-if="column.key === 'checkedAt'" class="num">{{ time(record.mirror.dataCheckedAt) }}</span>
       <span v-else-if="column.key === 'updatedAt'" class="sync-muted num">{{ time(record.mirror.dataUpdatedAt) }}</span>
@@ -153,6 +168,7 @@ defineExpose({ refresh });
 .sync-name:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
 .sync-inline { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; overflow: hidden; }
 .sync-inline > :first-child { flex: none; }
+.sync-overlay-tag { flex: none; margin: 0; font-size: 12px; line-height: 18px; padding-inline: 5px; }
 .sync-ellipsis { display:block; max-width:100%; min-width:0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sync-row-actions { display: flex; flex-wrap: nowrap; white-space: nowrap; gap: 0 4px; }
 .sync-row-actions :deep(.ant-btn) { padding: 0 4px; }

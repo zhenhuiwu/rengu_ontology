@@ -21,20 +21,27 @@ async def test_environment_and_prepared_run_freeze_current_engine_version(monkey
 
     user = SimpleNamespace(id="U-eval", tenant_id=None, roles=[], func={}, row_filters={}, attrs={},
                            ontology_role="owner")
-    session = SimpleNamespace(info={"ontology_id": 17}, scalars=AsyncMock(
+    caller_scope = {"governance_user": object(), "composition_viewer": object()}
+    session = SimpleNamespace(info={"ontology_id": 17, **caller_scope}, scalars=AsyncMock(
         return_value=SimpleNamespace(all=lambda: [])))
     model = SimpleNamespace(value=SimpleNamespace(model_dump=Mock(return_value={})),
                             source="test", key_source="test", lock_version=1)
     monkeypatch.setattr(auth, "resolve_user", AsyncMock(return_value=user))
     monkeypatch.setattr(sql_guard, "ensure_governed_tables", AsyncMock())
     monkeypatch.setattr(model_settings, "load_model_runtime", AsyncMock(return_value=model))
-    monkeypatch.setattr(query_context, "runtime_fingerprint", AsyncMock(return_value="permission"))
+    async def fingerprint(target, principal):
+        assert principal is user
+        assert all(target.info[key] is user for key in caller_scope)
+        return "permission"
+
+    monkeypatch.setattr(query_context, "runtime_fingerprint", fingerprint)
     monkeypatch.setattr(quality, "definition_snapshot", AsyncMock(return_value={}))
     monkeypatch.setattr(dialects, "get_adapter", lambda _session: SimpleNamespace(xact_lock=AsyncMock()))
     monkeypatch.setattr(ReleaseRepo, "latest", AsyncMock(return_value=None))
 
     current = await quality.environment_snapshot(session, user)
-    assert current["evaluationEngineVersion"] == quality.EVALUATION_ENGINE_VERSION == 2
+    assert current["evaluationEngineVersion"] == quality.EVALUATION_ENGINE_VERSION
+    assert all(session.info[key] is value for key, value in caller_scope.items())
     run = SimpleNamespace(execution_context={"userId": user.id})
     await quality.prepare_run(session, user, run)
     assert run.execution_context["evaluationEngineVersion"] == current["evaluationEngineVersion"]
@@ -57,8 +64,8 @@ async def test_release_gate_requires_current_engine_even_when_other_snapshots_ma
         context.pop("evaluationEngineVersion")
     else:
         context["evaluationEngineVersion"] = version
-    run = SimpleNamespace(code="ER-version", execution_context=context, total=1, passed=1)
-    session = SimpleNamespace(info={}, scalars=AsyncMock(side_effect=[
+    run = SimpleNamespace(code="ER-version", execution_context=context, total=1, passed=1, status=RunStatus.done)
+    session = SimpleNamespace(info={"ontology_id": 17}, scalars=AsyncMock(side_effect=[
         SimpleNamespace(all=lambda: [question]), SimpleNamespace(all=lambda: [run])]))
     gate = SimpleNamespace(enabled=True, config={"questionIds": [question.code], "userId": "U-eval"})
     monkeypatch.setattr(quality, "gate_row", AsyncMock(return_value=gate))
@@ -70,6 +77,32 @@ async def test_release_gate_requires_current_engine_even_when_other_snapshots_ma
     assert result["code"] == ("QA_EVAL_GATE_PASSED" if result["passed"] else "QA_EVAL_GATE_STALE")
     if not result["passed"]:
         assert "引擎版本" in result["message"]
+
+
+@pytest.mark.parametrize("receipt_for_candidate", [False, True])
+async def test_merge_gate_accepts_only_the_reviewed_candidate(monkeypatch, receipt_for_candidate):
+    from app.common import auth
+
+    candidate = {"branchId": "BR-test", "reviewDigest": "review", "headId": 4}
+    question = SimpleNamespace(code="EQ-core", question="reviewed", expect={})
+    frozen = [{"id": question.code, "question": question.question, "expectedPlan": {}, "expectedDigest": digest({})}]
+    environment = dict.fromkeys(quality.ENVIRONMENT_KEYS, "frozen")
+    run = SimpleNamespace(code="ER-core", status=RunStatus.done, total=1, passed=1, execution_context={
+        **environment, "userId": "U-core", "questionIds": [question.code], "questionSetDigest": digest(frozen),
+        "releaseCandidate": candidate if receipt_for_candidate else None,
+        "candidateDefinitionDigest": "staged-definitions" if receipt_for_candidate else None,
+        "finishedAt": clock.now().isoformat(), "evaluationResults": {question.code: {"status": "pass"}},
+    })
+    session = SimpleNamespace(info={"ontology_id": 17}, scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [question])))
+    monkeypatch.setattr(quality, "gate_row", AsyncMock(return_value=SimpleNamespace(
+        enabled=True, config={"userId": "U-core", "questionIds": [question.code]},
+    )))
+    monkeypatch.setattr(auth, "resolve_user", AsyncMock())
+    monkeypatch.setattr(quality, "environment_snapshot", AsyncMock(return_value=environment))
+    monkeypatch.setattr(quality, "candidates", AsyncMock(return_value=[run]))
+
+    assert (await quality.check_release_quality(session, candidate=candidate, required=True))["passed"] is receipt_for_candidate
+    assert (await quality.check_release_quality(session, required=True))["passed"] is not receipt_for_candidate
 
 
 @pytest.mark.parametrize("version", [None, 1])

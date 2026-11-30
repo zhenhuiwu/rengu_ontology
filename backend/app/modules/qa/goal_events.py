@@ -3,9 +3,11 @@
 import json
 import re
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import cast, exists, func, or_, select
+from croniter import CroniterBadCronError, CroniterBadDateError, croniter
+from sqlalchemy import and_, cast, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.common.auth import check_func, resolve_user
@@ -114,7 +116,9 @@ async def event_schema(session, user, code, *, legacy_contract=None):
     from app.modules.versioning.repo import ReleaseRepo
 
     await resource_catalog.definition(session, user, "events", code)
-    release = await ReleaseRepo(session).current()
+    if row is None:
+        raise NotFound("当前空间没有此业务事件")
+    release = await ReleaseRepo(session).latest()
     raw = (release.snapshot or {}).get("eventTypes", {}).get(code) if release else None
     if not raw or raw.get("version") != row.version:
         raise Conflict("事件定义尚未进入当前正式发布", code="GOAL_EVENT_UNPUBLISHED")
@@ -174,32 +178,75 @@ async def own(session, user, code, *, lock=False):
     return row
 
 
+SCHEDULE_EVENT_TYPE = "__schedule__"
+
+
+def validate_schedule(cron: str | None, timezone: str) -> tuple[str, ZoneInfo]:
+    try:
+        zone = ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        raise AppError("请选择有效时区", code="GOAL_SCHEDULE_INVALID", status_code=422) from None
+    expr = (cron or "").strip()
+    if len(expr.split()) != 5 or not croniter.is_valid(expr):
+        raise AppError("定时表达式必须为有效的五段 cron（如 0 * * * *）", code="GOAL_SCHEDULE_INVALID", status_code=422)
+    if re.search(r"(?<![A-Za-z])[rh](?=\W|$)", expr, re.IGNORECASE):
+        raise AppError("定时表达式不能包含随机或散列占位符", code="GOAL_SCHEDULE_INVALID", status_code=422)
+    try:
+        croniter(expr, task_service.now().astimezone(zone)).get_next(datetime)
+    except (CroniterBadDateError, CroniterBadCronError, ValueError, OverflowError):
+        raise AppError("定时表达式没有可计算的后续执行时间", code="GOAL_SCHEDULE_INVALID", status_code=422) from None
+    return expr, zone
+
+
+def next_schedule_slot(cron: str, timezone: str, after: datetime) -> datetime:
+    expr, zone = validate_schedule(cron, timezone)
+    return croniter(expr, after.astimezone(zone)).get_next(datetime).astimezone(UTC)
+
+
+def prev_schedule_slot(cron: str, timezone: str, at: datetime) -> datetime:
+    expr, zone = validate_schedule(cron, timezone)
+    return croniter(expr, (at + timedelta(microseconds=1)).astimezone(zone)).get_prev(datetime).astimezone(UTC)
+
+
+def schedule_slot_expired(catchup_minutes: int, slot: datetime, at: datetime) -> bool:
+    delay = at - slot
+    return delay > timedelta(minutes=catchup_minutes) if catchup_minutes else delay >= timedelta(minutes=1)
+
+
 def public(row):
+    kind = (row.definition or {}).get("kind", "event")
+    next_run_at = (
+        (row.contract or {}).get("nextAt")
+        if kind == "schedule" and row.enabled and row.retired_at is None
+        else None
+    )
     return {
         "id": row.code,
         "name": row.name,
+        "kind": kind,
         "owner": row.owner_code,
         "eventType": row.event_type,
         "enabled": row.enabled,
         "version": row.lock_version,
+        "nextRunAt": next_run_at,
         "definition": {**{k: v for k, v in row.definition.items() if k != "startIds"}, "enabled": row.enabled},
         "retired": row.retired_at is not None,
         "lastError": row.last_error,
     }
 
 
-async def save(session, user, value, *, key=None, code=None):
-    from app.modules.event.models import Event
-
-    check_func(user, "rules", "manage")
-    await goal_runtime.profile(session, user)
-    body = TriggerInput.model_validate(value)
-    previous = await own(session, user, code) if code else None
-    schema = await event_schema(session, user, body.event_type,
-                                legacy_contract=previous.contract if previous and previous.contract.get("native") else None)
+async def validate_event_trigger(session, user, body: TriggerInput, schema: dict) -> None:
+    """Validate event-trigger businessKey, watchFields, filters (with payload./object. prefixes), and template placeholders."""
+    template = body.template.model_dump(mode="json", by_alias=True)
     permitted = allowed_fields(schema)
     if body.business_key not in permitted:
-        raise AppError("业务标识须选择已声明事件字段", code="GOAL_TEMPLATE_INVALID", status_code=422)
+        if body.business_key in schema["fields"]:
+            raise AppError(
+                f"业务标识 {body.business_key} 缺少前缀，请写为 payload.{body.business_key}",
+                code="GOAL_TEMPLATE_INVALID",
+                status_code=422,
+            )
+        raise AppError("业务标识须选择已声明事件字段（objectId 或 payload.<字段名>）", code="GOAL_TEMPLATE_INVALID", status_code=422)
     for field in body.watch_fields:
         if field not in schema["fields"]:
             raise AppError("监听字段不属于事件合同", code="GOAL_TEMPLATE_INVALID", status_code=422)
@@ -211,11 +258,21 @@ async def save(session, user, value, *, key=None, code=None):
         )
     object_fields = schema["fields"]
     if any(field.startswith("object.") for field in body.filters) and not schema["native"]:
-        definition = await resource_catalog.definition(session, user, "objects", schema["object"])
-        object_fields = {p["api"]: p["type"] for p in definition["properties"]}
+        obj_def = await resource_catalog.definition(session, user, "objects", schema["object"])
+        object_fields = {p["api"]: p["type"] for p in obj_def["properties"]}
     for field, expected in body.filters.items():
         if not field.startswith("object.") and field not in permitted:
-            raise AppError("触发条件引用了未声明字段", code="GOAL_TEMPLATE_INVALID", status_code=422)
+            if field in schema["fields"]:
+                raise AppError(
+                    f"事件载荷过滤字段 {field} 缺少前缀，请写为 payload.{field}",
+                    code="GOAL_TEMPLATE_INVALID",
+                    status_code=422,
+                )
+            raise AppError(
+                f"触发条件引用了未声明字段 {field}（事件载荷字段须写为 payload.<字段名>，对象字段写为 object.<字段名>）",
+                code="GOAL_TEMPLATE_INVALID",
+                status_code=422,
+            )
         if field.startswith("object.") and field[7:] not in object_fields:
             raise AppError("当前对象条件引用了不可读字段", code="GOAL_TEMPLATE_INVALID", status_code=422)
         condition = expected if isinstance(expected, dict) else {"op": "eq", "value": expected}
@@ -233,19 +290,18 @@ async def save(session, user, value, *, key=None, code=None):
             raise AppError("触发比较条件无效", code="GOAL_TEMPLATE_INVALID", status_code=422)
         types = object_fields if field.startswith("object.") else schema["fields"]
         type_ = types.get(field.split(".", 1)[-1], "string")
-        value = condition["value"]
-        values = value if condition["op"] == "between" and isinstance(value, list) else [value]
-        if value is not None and (
+        filter_val = condition["value"]
+        values = filter_val if condition["op"] == "between" and isinstance(filter_val, list) else [filter_val]
+        if filter_val is not None and (
             (
-                type_ in ("integer", "int", "number", "decimal", "float")
+                type_ in ("integer", "int", "number", "decimal", "float", "整数", "数值", "小数")
                 and any(type(v) not in (int, float) for v in values)
             )
-            or (type_ in ("boolean", "bool") and any(type(v) is not bool for v in values))
+            or (type_ in ("boolean", "bool", "布尔") and any(type(v) is not bool for v in values))
         ):
             raise AppError(
                 "触发条件须保持声明的数值或布尔类型", code="GOAL_TEMPLATE_INVALID", status_code=422
             )
-    template = body.template.model_dump(mode="json", by_alias=True)
     for part in (
         template["mode"],
         template.get("deliverable"),
@@ -260,7 +316,67 @@ async def save(session, user, value, *, key=None, code=None):
     refs = PLACEHOLDER.findall(json.dumps(template, ensure_ascii=False))
     if set(refs) - permitted:
         raise AppError("目标模板引用了未声明事件字段", code="GOAL_TEMPLATE_INVALID", status_code=422)
-    definition = body.model_dump(mode="json", by_alias=True, exclude={"expected_version"})
+
+
+async def save(session, user, value, *, key=None, code=None):
+    from app.modules.event.models import Event
+
+    check_func(user, "rules", "manage")
+    await goal_runtime.profile(session, user)
+    body = TriggerInput.model_validate(value)
+    previous = await own(session, user, code) if code else None
+    template = body.template.model_dump(mode="json", by_alias=True)
+    if body.kind == "schedule":
+        if body.interval_seconds is not None:
+            validate_schedule("* * * * *", body.timezone)
+            expr = None
+        else:
+            expr, _ = validate_schedule(body.cron, body.timezone)
+        if PLACEHOLDER.findall(json.dumps(template, ensure_ascii=False)):
+            raise AppError(
+                "定时目标模板不能包含事件字段占位符", code="GOAL_TEMPLATE_INVALID", status_code=422
+            )
+        for scope in body.template.scope:
+            await resource_catalog.definition(session, user, "objects", scope.object_type)
+            if scope.collection:
+                from app.modules.delivery.collections import target as validate_collection
+
+                await validate_collection(session, user, scope.collection.model_dump(), scope.object_type)
+        if body.interval_seconds is not None:
+            next_at = (
+                (task_service.now() + timedelta(seconds=body.interval_seconds)).isoformat()
+                if body.enabled
+                else None
+            )
+            schema = {
+                "kind": "schedule",
+                "intervalSeconds": body.interval_seconds,
+                "timezone": body.timezone,
+                "nextAt": next_at,
+            }
+        else:
+            next_at = next_schedule_slot(expr, body.timezone, task_service.now()).isoformat() if body.enabled else None
+            schema = {
+                "kind": "schedule",
+                "cron": expr,
+                "timezone": body.timezone,
+                "nextAt": next_at,
+            }
+        event_type = SCHEDULE_EVENT_TYPE
+        definition = body.model_dump(mode="json", by_alias=True, exclude={"expected_version"})
+        if expr is not None:
+            definition["cron"] = expr
+        definition["eventType"] = event_type
+    else:
+        schema = await event_schema(
+            session,
+            user,
+            body.event_type,
+            legacy_contract=previous.contract if previous and previous.contract.get("native") else None,
+        )
+        await validate_event_trigger(session, user, body, schema)
+        event_type = body.event_type
+        definition = body.model_dump(mode="json", by_alias=True, exclude={"expected_version"})
     if code is None:
         code = "GT-" + task_service.scoped_key(user.ontology_id, user.id, key)[:24]
         await get_adapter(session).xact_lock(session, "goal.trigger." + code)
@@ -274,7 +390,7 @@ async def save(session, user, value, *, key=None, code=None):
             owner_code=user.id,
             created_by=user.id,
             name=body.name,
-            event_type=body.event_type,
+            event_type=event_type,
             enabled=body.enabled,
             definition={},
             contract={},
@@ -285,11 +401,12 @@ async def save(session, user, value, *, key=None, code=None):
         row = await own(session, user, code, lock=True)
         if row.retired_at or row.lock_version != body.expected_version:
             raise Conflict("绑定已删除或版本变化", code="VERSION_CONFLICT")
-    definition["startIds"] = {
-        "outbox": await session.scalar(select(func.max(OutboxEvent.id))) or 0,
-        "events": await session.scalar(select(func.max(Event.id))) or 0,
-    }
-    row.name, row.enabled, row.event_type = body.name, body.enabled, body.event_type
+    if body.kind == "event":
+        definition["startIds"] = {
+            "outbox": await session.scalar(select(func.max(OutboxEvent.id))) or 0,
+            "events": await session.scalar(select(func.max(Event.id))) or 0,
+        }
+    row.name, row.enabled, row.event_type = body.name, body.enabled, event_type
     row.definition, row.contract, row.data_purpose, row.last_error = (
         definition,
         schema,
@@ -527,6 +644,18 @@ async def _process(session, binding, event, receipt=None):
             await observe(session, task, event)
             receipt.task_id, receipt.state = task.id, "created"
             receipt.error, binding.last_error = None, None
+            from app.modules.notifications import service as notifications
+            from app.modules.qa.wakeup import notify_task
+
+            await notifications.goal_triggered(
+                session,
+                actor.id,
+                task.code,
+                binding.name,
+                spec.goal,
+                event_key=event["key"],
+            )
+            notify_task(actor.ontology_id)
     except (AppError, ValueError, KeyError, TypeError) as error:
         receipt.state = "blocked"
         receipt.error = error.message if isinstance(error, AppError) else "事件内容与固定目标模板不匹配"
@@ -559,7 +688,8 @@ async def observe(session, task, event):
         config["world"] = {**config["world"], "invalidated": True,
                            "invalidatedBy": event["key"]}
     if task.state == "waiting_action":
-        task.next_wake_at = task_service.now()
+        if not config.get("rateWait"):
+            task.next_wake_at = task_service.now()
     elif (
         task.state == "waiting_input"
         and config.get("phase") == "clarifying"
@@ -578,7 +708,6 @@ async def observe(session, task, event):
         and not config.get("cancelRequested")
         and not config.get("waiting")
         and not task_service.budget_error(task)
-        and task.reads_used < task_service.operation_limit(task, "read")
     ):
         try:
             await task_service.require_workers_enabled(session)
@@ -616,15 +745,28 @@ async def wake_existing(session, event, *, owner=None):
         for kind, code in list(targets)
         if kind == "office.ticket" and mapping.get("tickets")
     )
+    runtime = QaTask.context["goalRuntime"]
+    passive_wait = and_(
+        QaTask.state.in_(("waiting_action", "queued", "running")),
+        QaTask.context["readOnlyConstraint"].as_boolean().is_(True),
+        runtime["phase"].as_string().in_(("waiting_data", "verifying", "monitoring")),
+    )
     predicates = [
         or_(
             cast(QaTask.context["goalRuntime"]["scope"], JSONB).contains(
                 [{"objectType": kind, "objectIds": [code]}]
             ),
+            cast(QaTask.context["goalRuntime"]["scope"], JSONB).contains(
+                [{"objectType": kind, "dynamic": True}]
+            ),
             cast(QaTask.context["goalRuntime"]["observationSubjects"], JSONB).contains(
                 [{"objectType": kind, "objectIds": [code]}]
             ),
             cast(QaTask.context["goalRuntime"]["observationObjectTypes"], JSONB).contains([kind]),
+            # A fixed read-only acceptance subject wakes a verification without disclosing the event payload.
+            and_(passive_wait, cast(runtime["passiveWaitSubjects"], JSONB).contains(
+                [{"objectType": kind, "objectId": code}]
+            )),
         )
         for kind, code in targets
     ]
@@ -654,7 +796,281 @@ def watched_object_types(configs):
         result.update(config.get("observationObjectTypes", []))
         result.update(scope["objectType"] for scope in
                       [*config.get("scope", []), *config.get("observationSubjects", [])])
+        if context.get("readOnlyConstraint") is True and config.get("phase") in ("waiting_data", "verifying", "monitoring"):
+            result.update(subject["objectType"] for subject in config.get("passiveWaitSubjects", []))
     return result
+
+
+async def recover_passive_waits(session, *, event_only_types=()):
+    """Rearm older waits or waits whose previously live event source has stopped."""
+    runtime = QaTask.context["goalRuntime"]
+    stamp = task_service.now()
+    reasons = [~cast(runtime, JSONB).has_key("dataPollIntervalSeconds")]
+    if event_only_types:
+        offline = set(event_only_types) - await goal_runtime.streaming_event_objects(session, event_only_types, stamp)
+        if offline:
+            reasons.append(and_(
+                runtime["dataPollIntervalSeconds"].as_integer().is_(None),
+                QaTask.next_wake_at > stamp,
+                or_(*(cast(runtime["passiveWaitSubjects"], JSONB).contains([{"objectType": code}])
+                      for code in sorted(offline))),
+            ))
+    rows = await session.scalars(select(QaTask).where(
+        QaTask.state == "waiting_action",
+        QaTask.context["origin"]["triggerId"].as_string().is_(None),
+        runtime["phase"].as_string() == "waiting_data",
+        or_(
+            runtime["acceptance"]["kind"].as_string().is_not(None),
+            runtime["watchCriteria"]["kind"].as_string().is_not(None),
+        ),
+        runtime["waiting"].as_string().is_(None),
+        or_(*reasons),
+    ).order_by(QaTask.id).limit(100).with_for_update(skip_locked=True))
+    added_types = set()
+    for task in rows:
+        config = dict(task.context["goalRuntime"])
+        is_read_only = goal_runtime.monitor_read_only_data(task, config)
+        if not goal_runtime.monitor_data_pollable(task, config):
+            continue
+        watched_by_goal = bool(
+            config.get("scope") or config.get("observationSubjects") or config.get("observationObjectTypes")
+        )
+        task.next_wake_at = await goal_runtime.data_wait_due_at(
+            session,
+            config,
+            first_check=True,
+            stamp=stamp,
+            event_listener=is_read_only or watched_by_goal,
+            register_passive=is_read_only,
+        )
+        if is_read_only:
+            added_types.update(subject["objectType"] for subject in config.get("passiveWaitSubjects", []))
+        task.context = {**task.context, "goalRuntime": config}
+    await session.flush()
+    return added_types
+
+
+async def _process_schedule(
+    session,
+    binding,
+    slot: datetime,
+    at: datetime,
+    *,
+    event_key: str | None = None,
+    receipt=None,
+    coalesced_from: str | None = None,
+    ignore_expiry: bool = False,
+):
+    key = event_key or f"schedule:{slot.isoformat()}"
+    await get_adapter(session).xact_lock(session, f"goal.trigger.schedule.{binding.id}.{digest(key)}")
+    await session.refresh(binding, with_for_update=True)
+    payload = {
+        "kind": "schedule",
+        "key": key,
+        "scheduledAt": slot.isoformat(),
+        "triggeredAt": at.isoformat(),
+        "cron": (binding.definition or {}).get("cron"),
+        "timezone": (binding.definition or {}).get("timezone", "Asia/Shanghai"),
+        **({"coalescedFrom": coalesced_from} if coalesced_from else {}),
+    }
+    if receipt is None:
+        receipt = await session.scalar(
+            select(GoalTriggerReceipt).where(
+                GoalTriggerReceipt.trigger_id == binding.id, GoalTriggerReceipt.event_key == key
+            )
+        )
+        if receipt is not None:
+            return receipt
+        receipt = GoalTriggerReceipt(
+            trigger_id=binding.id,
+            event_key=key,
+            business_key=binding.code,
+            state="received",
+            payload=payload,
+            created_by=binding.owner_code,
+            created_at=at,
+        )
+        session.add(receipt)
+        await session.flush()
+    try:
+        async with session.begin_nested():
+            if binding.retired_at or (not binding.enabled and not ignore_expiry):
+                receipt.state = "ignored_disabled"
+                return receipt
+            definition = binding.definition or {}
+            if not ignore_expiry and schedule_slot_expired(definition.get("catchupMinutes", 0), slot, at):
+                receipt.state = "ignored_expired"
+                receipt.error = "已超过重启补偿范围，已跳过本轮"
+                return receipt
+            actor = await resolve_user(session, binding.owner_code)
+            session.info["data_purpose"] = binding.data_purpose
+            await goal_runtime.profile(session, actor)
+            check_func(actor, "rules", "view")
+            await task_service.require_workers_enabled(session)
+            await get_adapter(session).xact_lock(session, f"goal.trigger.key.{binding.id}.{digest(binding.code)}")
+            if definition.get("overlap", "skip") == "skip":
+                existing = await session.scalar(
+                    select(QaTask)
+                    .where(
+                        QaTask.owner_code == actor.id,
+                        QaTask.context["origin"]["triggerId"].as_string() == binding.code,
+                        QaTask.state.not_in(("completed", "cancelled", "budget_exhausted")),
+                    )
+                    .order_by(QaTask.id.desc())
+                    .limit(1)
+                )
+                if existing is not None:
+                    receipt.task_id = existing.id
+                    receipt.state = "ignored_overlap"
+                    receipt.error = "上一轮定时目标仍在运行，已跳过本轮"
+                    return receipt
+            count = await session.scalar(
+                select(func.count())
+                .select_from(GoalTriggerReceipt)
+                .where(
+                    GoalTriggerReceipt.trigger_id == binding.id,
+                    GoalTriggerReceipt.business_key == binding.code,
+                    GoalTriggerReceipt.state == "created",
+                    GoalTriggerReceipt.created_at >= at - timedelta(seconds=definition.get("windowSeconds", 600)),
+                )
+            )
+            if count >= definition.get("maxStartsPerWindow", 100):
+                raise Conflict("短时间触发过于频繁，已停止新建定时目标", code="GOAL_EVENT_RATE")
+            template = deepcopy(definition["template"])
+            deadline_minutes = definition.get("deadlineMinutes")
+            if deadline_minutes is not None:
+                template["deadline"] = (at + timedelta(minutes=int(deadline_minutes))).isoformat()
+            spec = GoalInput.model_validate(template)
+            origin = {
+                "kind": "schedule",
+                "triggerId": binding.code,
+                "scheduledAt": slot.isoformat(),
+                "eventId": key,
+                "businessKey": binding.code,
+                "triggerVersion": binding.lock_version,
+            }
+            task, _ = await task_service.create(
+                session,
+                actor,
+                spec.goal,
+                None,
+                digest([binding.code, key]),
+                task_type="goal-agent-v1",
+                runtime_goal=spec.model_dump(mode="json", by_alias=True, exclude={"goal"}),
+                origin=origin,
+            )
+            receipt.task_id, receipt.state = task.id, "created"
+            receipt.error, binding.last_error = None, None
+            from app.modules.notifications import service as notifications
+            from app.modules.qa.wakeup import notify_queue, notify_task
+
+            await notifications.goal_triggered(
+                session,
+                actor.id,
+                task.code,
+                binding.name,
+                spec.goal,
+                event_key=key,
+            )
+            notify_queue(actor.ontology_id)
+            notify_task(actor.ontology_id)
+    except (AppError, ValueError, KeyError, TypeError) as error:
+        receipt.state = "blocked"
+        receipt.error = error.message if isinstance(error, AppError) else "定时目标模板不可执行，请核对配置"
+        binding.last_error = receipt.error
+    return receipt
+
+
+async def discover_schedules(session, bindings):
+    at = task_service.now()
+    count = 0
+    for candidate in bindings:
+        definition = candidate.definition or {}
+        if definition.get("kind") != "schedule" or not candidate.enabled or candidate.retired_at is not None:
+            continue
+        next_raw = (candidate.contract or {}).get("nextAt")
+        if not next_raw:
+            continue
+        try:
+            planned = datetime.fromisoformat(next_raw)
+        except ValueError:
+            continue
+        if planned > at:
+            continue
+        binding = await session.scalar(
+            select(GoalTrigger).where(GoalTrigger.id == candidate.id).with_for_update(skip_locked=True)
+        )
+        if binding is None or not binding.enabled or binding.retired_at is not None:
+            continue
+        bdef = binding.definition or {}
+        bcontract = binding.contract or {}
+        if bdef.get("kind") != "schedule" or not bcontract.get("nextAt"):
+            continue
+        planned = datetime.fromisoformat(bcontract["nextAt"])
+        if planned > at:
+            continue
+        interval_s = bdef.get("intervalSeconds")
+        if interval_s is not None:
+            step_seconds = max(15, min(3600, int(interval_s)))
+            slot = at
+            next_due = at + timedelta(seconds=step_seconds)
+            binding.contract = {**bcontract, "nextAt": next_due.isoformat()}
+            await _process_schedule(
+                session,
+                binding,
+                slot,
+                at,
+                ignore_expiry=True,
+            )
+            count += 1
+            continue
+        cron = bdef.get("cron")
+        tz = bdef.get("timezone", "Asia/Shanghai")
+        try:
+            latest = prev_schedule_slot(cron, tz, at)
+            next_due = next_schedule_slot(cron, tz, at)
+        except AppError as error:
+            binding.last_error = error.message
+            continue
+        slot = latest if latest >= planned else planned
+        binding.contract = {**bcontract, "nextAt": next_due.isoformat()}
+        await _process_schedule(
+            session,
+            binding,
+            slot,
+            at,
+            coalesced_from=planned.isoformat() if slot > planned else None,
+        )
+        count += 1
+    return count
+
+
+async def run_schedule_now(session, user, code, *, key):
+    check_func(user, "rules", "manage")
+    await goal_runtime.profile(session, user)
+    binding = await own(session, user, code, lock=True)
+    if binding.retired_at is not None:
+        raise Conflict("已删除的绑定无法执行", code="GOAL_TRIGGER_RETIRED")
+    if (binding.definition or {}).get("kind") != "schedule":
+        raise AppError("仅定时触发支持手动立即执行", code="GOAL_TRIGGER_NOT_SCHEDULE", status_code=422)
+    at = task_service.now()
+    receipt = await _process_schedule(
+        session,
+        binding,
+        at,
+        at,
+        event_key=f"manual:{key}",
+        ignore_expiry=True,
+    )
+    task_code = None
+    if receipt.task_id is not None:
+        task_code = await session.scalar(select(QaTask.code).where(QaTask.id == receipt.task_id))
+    return {
+        "id": receipt.id,
+        "state": receipt.state,
+        "error": receipt.error,
+        "taskId": task_code,
+    }
 
 
 async def discover(session):
@@ -663,15 +1079,32 @@ async def discover(session):
     if not await goal_runtime.schema_ready(session):
         return 0
     settings = await session.scalar(select(GoalProfile))
-    if not settings or not settings.enabled:
+    if settings is not None and not settings.enabled:
         return 0
-    await initialize_cursors(session)
     bindings = list(await session.scalars(select(GoalTrigger).where(GoalTrigger.retired_at.is_(None))))
-    watched = watched_object_types(await session.scalars(select(QaTask.context).where(
+    contexts = list(await session.scalars(select(QaTask.context).where(
         QaTask.context["goalRuntime"].as_string().is_not(None),
         QaTask.state.not_in(("completed", "cancelled", "budget_exhausted")),
     )))
-    count = 0
+    watched = watched_object_types(contexts)
+    data_waits = [
+        context["goalRuntime"] for context in contexts
+        if not (context.get("origin") or {}).get("triggerId")
+        and context["goalRuntime"].get("phase") == "waiting_data"
+        and (context["goalRuntime"].get("acceptance") or context["goalRuntime"].get("watchCriteria"))
+    ]
+    event_only_types = {
+        subject["objectType"] for config in data_waits
+        if "dataPollIntervalSeconds" in config and config["dataPollIntervalSeconds"] is None
+        for subject in config.get("passiveWaitSubjects", [])
+    }
+    if event_only_types or any("dataPollIntervalSeconds" not in config for config in data_waits):
+        watched.update(await recover_passive_waits(session, event_only_types=event_only_types))
+    if settings is None and not bindings and not watched:
+        return 0
+    await initialize_cursors(session)
+    count = await discover_schedules(session, bindings)
+    event_bindings = [b for b in bindings if (b.definition or {}).get("kind", "event") == "event"]
     for source, model in (("outbox", OutboxEvent), ("events", Event)):
         cursor = await session.scalar(
             select(GoalEventCursor).where(GoalEventCursor.source == source).with_for_update(skip_locked=True)
@@ -688,7 +1121,7 @@ async def discover(session):
         if source == "outbox":
             statement = statement.where(OutboxEvent.topic.in_([*NATIVE, "semantics.fact.changed"]))
         else:
-            relevant = [b for b in bindings if not b.contract.get("native")]
+            relevant = [b for b in event_bindings if not b.contract.get("native")]
             if not relevant and not watched:
                 continue
             types = select(EventType.id).where(or_(
@@ -732,7 +1165,7 @@ async def discover(session):
                     "triggerChain": [],
                 }
                 await wake_existing(session, event)
-            for binding in bindings:
+            for binding in event_bindings:
                 if event["type"] != "semantics.fact.changed" and binding.event_type == event["type"] and row.id > binding.definition.get(
                     "startIds", {}
                 ).get(source, 0):
@@ -752,5 +1185,18 @@ async def retry(session, user, code, receipt_id):
     )
     if receipt is None or receipt.state not in ("blocked", "received"):
         raise Conflict("此触发记录无需重试或已处理", code="GOAL_EVENT_RETRY_BLOCKED")
-    await _process(session, binding, receipt.payload, receipt)
-    return {"id": receipt.id, "state": receipt.state, "error": receipt.error, "taskId": receipt.task_id}
+    if (binding.definition or {}).get("kind") == "schedule":
+        at = task_service.now()
+        scheduled_raw = (receipt.payload or {}).get("scheduledAt")
+        slot = datetime.fromisoformat(scheduled_raw) if scheduled_raw else at
+        await _process_schedule(
+            session, binding, slot, at, event_key=receipt.event_key, receipt=receipt, ignore_expiry=True
+        )
+    else:
+        await _process(session, binding, receipt.payload, receipt)
+    task_code = (
+        await session.scalar(select(QaTask.code).where(QaTask.id == receipt.task_id))
+        if receipt.task_id is not None
+        else None
+    )
+    return {"id": receipt.id, "state": receipt.state, "error": receipt.error, "taskId": task_code}

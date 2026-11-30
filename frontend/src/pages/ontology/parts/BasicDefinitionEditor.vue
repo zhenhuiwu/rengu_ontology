@@ -47,7 +47,7 @@ onBeforeUnmount(() => { revision++; });
 
 <template>
   <a-tooltip :title="reason"><a-button :disabled="!allowed" @click="edit">编辑基本信息</a-button></a-tooltip>
-  <a-modal :open="open" title="编辑基本信息" ok-text="保存" cancel-text="取消" :confirm-loading="saving" :closable="!saving" :mask-closable="false" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" :ok-button-props="{ disabled: !allowed || !dirty || !form.name.trim() }" @ok="save" @cancel="closeGuard(() => { open = false; })">
+  <a-modal :open="open" centered title="编辑基本信息" ok-text="保存" cancel-text="取消" :confirm-loading="saving" :closable="!saving" :mask-closable="false" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" :ok-button-props="{ disabled: !allowed || !dirty || !form.name.trim() }" @ok="save" @cancel="closeGuard(() => { open = false; })">
     <a-alert v-if="error" type="error" :message="error" show-icon />
     <a-form layout="vertical" :disabled="!allowed">
       <a-form-item label="名称" required><a-input v-model:value="form.name" aria-label="定义名称" :maxlength="120" /></a-form-item>

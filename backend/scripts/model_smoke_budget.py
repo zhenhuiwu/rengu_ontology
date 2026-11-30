@@ -38,7 +38,7 @@ async def configured_runtime():
     from sqlalchemy.engine import make_url
 
     from app.modules.admin.model_settings import ModelRuntime, ModelValue
-    from app.modules.data.secrets import _DEV_SEED, PREFIX
+    from app.modules.data.secrets import _BUILTIN_KEY, PREFIX
 
     primary = dotenv_values(BACKEND / ".env")
     alternate = dotenv_values(Path("D:/项目/palantir-ontology/auto-ontology/.env"))
@@ -72,16 +72,9 @@ async def configured_runtime():
     key = primary.get("DASHSCOPE_API_KEY") or ""
     key_source = "environment"
     if row and row["secret_enc"]:
-        import base64
-
-        # The test datasource uses a different process key: decrypt main settings only with the
-        # original ignored deployment key, without temporarily mutating process os.environ.
+        # Decrypt main settings using configured override key if present, else platform built-in key.
         raw = (primary.get("RENGU_DS_SECRET_KEY") or "").strip()
-        if not raw and primary.get("RENGU_ENV") == "prod":
-            raise blocked("主配置缺少解密材料，未用测试数据源密钥替代")
-        keys = [part.strip().encode() for part in raw.split(",") if part.strip()] or [
-            base64.urlsafe_b64encode(hashlib.sha256(_DEV_SEED).digest())
-        ]
+        keys = [part.strip().encode() for part in raw.split(",") if part.strip()] or [_BUILTIN_KEY]
         try:
             stored = row["secret_enc"]
             if not stored.startswith(PREFIX):

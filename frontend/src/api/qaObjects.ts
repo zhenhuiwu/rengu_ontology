@@ -43,20 +43,57 @@ export const getActions = (kind: string, id: string) => api.get<ObjAction[]>(`/o
 /* —— 通用对象搜索 / 详情（generic-object-explorer.md；qa-api.md 第 6.1 节 X1–X3）：按静态元数据 + qa 种子绑定取行 —— */
 export type ExploreFilter = string[] | { min?: string | number | null; max?: string | number | null };
 export interface ExploreQuery { kw?: string; filters?: Record<string, ExploreFilter> }
-export interface ExploreRow { id: string; title: string; values: Record<string, unknown> }
+export interface ExploreRow { id: string; title: string; values: Record<string, unknown>; pendingFields?: string[] }
 export type ExploreFacet =
   | { key: string; kind: 'enum'; values: { value: string; count: number }[] }
   | { key: string; kind: 'range'; min: string | number | null; max: string | number | null };
 /** bound=false：这个类型没在 qa 种子里绑定物理表（页面显示“未接入数据”）；boundProps：有列的属性 */
-export type ExploreResult = PageResult<ExploreRow> & { titleProp: string; bound: boolean; boundProps: string[]; facets: ExploreFacet[]; canExport?: boolean; dataVersion?: 'current'; mirrorCompleteness?: 'partial' | 'full' | null };
+export type ExploreResult = PageResult<ExploreRow> & { titleProp: string; bound: boolean; boundProps: string[]; facets: ExploreFacet[]; canExport?: boolean; dataVersion?: 'current' | `history:${string}`; mirrorCompleteness?: 'partial' | 'full' | null };
 /** X1 搜索：kw 只查可搜索属性；filters 枚举=数组、范围={min,max}；sort 前缀 '-' 降序；facets 是过渡分面（静态 /facets 上线后去掉） */
-export const exploreSearch = (type: string, b: ExploreQuery & { sort?: string; page: number; size: number; withFacets?: boolean }, signal?: AbortSignal) =>
+export const exploreSearch = (type: string, b: ExploreQuery & { sort?: string; page: number; size: number; withFacets?: boolean; includePendingOverlay?: boolean }, signal?: AbortSignal) =>
   api.post<ExploreResult>(`/object-types/${encodeURIComponent(type)}/search`, b, { signal });
+export interface ExploreTimeseriesSpec {
+  property: string;
+  label?: string;
+  unit?: string;
+  datasourceCode: string;
+  pathOrTable: string;
+  measurements?: string[];
+  agg?: string;
+  defaultWindow?: string;
+  eagerLatest?: boolean;
+}
+export interface ExploreTimeseriesLatest {
+  datasourceCode: string;
+  pathOrTable: string;
+  unit?: string;
+  latest?: Record<string, unknown> | null;
+  rows?: Record<string, unknown>[];
+  unavailable?: boolean;
+}
+export type ExploreDetailRow = ExploreRow & {
+  titleProp: string;
+  bound: boolean;
+  boundProps: string[];
+  mirrorCompleteness?: 'partial' | 'full' | null;
+  derivedValues?: Record<string, { value: unknown; fnCode?: string; fnVersion?: string; computedAt?: string; stale?: boolean }>;
+  timeseriesSpecs?: ExploreTimeseriesSpec[];
+  timeseriesLatest?: Record<string, ExploreTimeseriesLatest>;
+};
 /** X2 详情（范围外 403 OUT_OF_SCOPE，不存在 / 未接入 404） */
-export const exploreGet = (type: string, id: string) =>
-  api.get<ExploreRow & { titleProp: string; bound: boolean; boundProps: string[]; mirrorCompleteness?: 'partial' | 'full' | null }>(`/object-types/${encodeURIComponent(type)}/objects/${encodeURIComponent(id)}`);
+export const exploreGet = (
+  type: string,
+  id: string,
+  opts?: boolean | { includeTimeseries?: boolean },
+) => {
+  const includeTimeseries = typeof opts === 'boolean' ? opts : Boolean(opts?.includeTimeseries);
+  return api.get<ExploreDetailRow>(
+    `/object-types/${encodeURIComponent(type)}/objects/${encodeURIComponent(id)}`,
+    includeTimeseries ? { query: { includeTimeseries: true } } : undefined,
+  );
+};
 
-export interface ExploreRelation { linkId: string; label: string; other: string; items: ExploreRow[]; total: number; page: number; size: number; state: 'ok' | 'unbound' | 'unsupported' }
+export interface ExploreRelation { linkId: string; label: string; other: string; thisProp?: string; otherProp?: string; otherFilterable?: boolean; items: ExploreRow[]; total: number; page: number; size: number; state: 'ok' | 'unbound' | 'unsupported' }
 export const exploreRelated = (type: string, id: string, query: { link?: string; page?: number; size?: number } = {}) =>
   api.get<ExploreRelation[]>(`/object-types/${encodeURIComponent(type)}/objects/${encodeURIComponent(id)}/related`, { query });
 

@@ -36,8 +36,12 @@ def after_receipt(result, receipt):
             )
         ):
             node.update(status="unverifiable", reason="缺少原操作完成之后的镜像发布观测，不能用旧值证明效果")
+            if boundary is not None:
+                node["receiptFreshnessPending"] = True
         if any(child.get("status") == "unverifiable" for child in node.get("children", [])):
             node["status"] = "unverifiable"
+        if any(child.get("receiptFreshnessPending") for child in node.get("children", [])):
+            node["receiptFreshnessPending"] = True
 
     visit(result)
     return result
@@ -49,24 +53,6 @@ def specification(config):
         {"kind": "all", "children": [value, *config["planVerification"]]}
         if value and config.get("planVerification")
         else value
-    )
-
-
-def verification_reads(config, effects=None):
-    def leaves(node):
-        if not node:
-            return 0
-        if node.get("children"):
-            return sum(leaves(child) for child in node["children"])
-        if node.get("kind") == "condition":
-            from app.modules.qa.resource_catalog import digest
-            key = digest(Acceptance.model_validate(node).model_dump(mode="json",by_alias=True))
-            return config.get("acceptanceReadCosts",{}).get(key,1)
-        return 1
-
-    # Observation and final acceptance must both remain possible after a business write.
-    return 2 * leaves(specification(config)) + sum(
-        leaves(item) for item in (effects if isinstance(effects, list) else [effects])
     )
 
 
@@ -225,6 +211,12 @@ async def inspect_action(session, user, arguments, *, forecast=False):
             projection["status"] = "invalid"
             projection["issues"] = [{"code": "ACTION_PRECONDITION_FAILED", "message": row.get("fail", "当前提交条件未满足")} for row in check.get("failed", [])]
         result["projection"] = {**projection, "purpose": "operation_projection", "hypothetical": True}
+        if result.get("externalWrite") and check["passed"] and projection.get("status") == "unverifiable":
+            result["readyToExecute"] = True
+            result["executionHint"] = (
+                "前置提交条件已通过；外部写回动作无本地静态推演合同属正常现象，不阻断执行，"
+                "请勿重复调用 inspect_operation，可直接提交 plan 执行 execute_action 并通过实时查询或 kind=connector 验收。"
+            )
         if model.get("outcomes"):
             result["expectedChangesOnSuccess"] = result["expectedChanges"]
             result["expectedChanges"], result["verification"] = [], None
@@ -244,7 +236,13 @@ async def inspect_office(session, user, task, arguments):
     if not any(
         s["objectType"] == "office.asset" and call.asset_id in s["objectIds"] for s in config["scope"]
     ):
-        raise AppError("设备不在原目标范围内", code="GOAL_WRITE_SCOPE", status_code=403)
+        raise AppError(
+            "设备不在原目标范围内",
+            code="GOAL_WRITE_SCOPE",
+            status_code=403,
+            details={"suggestedScope": [{"objectType": "office.asset", "objectIds": [str(call.asset_id)]}]}
+            if call.asset_id else None,
+        )
     observed = await office.read_scope(
         session, user, {"assetIds": [call.asset_id]}, config.get("officeTargets")
     )
@@ -300,7 +298,7 @@ async def inspect(session, user, task, tool, arguments, *, forecast=False):
 
 
 async def after_step(
-    session, task, config, *, plan_step=None, source_step=None, effects=None, bootstrap=False
+    session, task, config, *, plan_step=None, source_step=None, effects=None, bootstrap=False, effect_states=None
 ):
     """Persist observation before advancing; it is independently reclaimable after a restart."""
     await task_service.add_agent_step(
@@ -313,6 +311,7 @@ async def after_step(
             "effects": deepcopy(effects),
             "eventRevision": config.get("eventRevision", 0),
             "bootstrap": bootstrap,
+            **({"effectStates": effect_states} if effect_states else {}),
         },
     )
     task.state, config["phase"] = "queued", "observing"
@@ -323,11 +322,14 @@ async def observe(session, user, task, parameters, reserve_read=None):
 
     result = await verify(session, user, task, reserve_read)
     effects = parameters.get("effects")
+    revision = task.context["goalRuntime"].get("eventRevision", 0)
     effect_result = None
     if effects:
+        states = (parameters.get("effectStates") or []) if parameters.get("eventRevision") == revision else []
         children = [
-            await verify(session, user, task, reserve_read, criteria=spec, state={}, include_plan=False)
-            for spec in (effects if isinstance(effects, list) else [effects])
+            await verify(session, user, task, reserve_read, criteria=spec,
+                         state=states[index] if index < len(states) else {}, include_plan=False)
+            for index, spec in enumerate(effects if isinstance(effects, list) else [effects])
         ]
         statuses = {child["status"] for child in children}
         effect_result = {
@@ -339,6 +341,9 @@ async def observe(session, user, task, parameters, reserve_read=None):
             if "pending" in statuses
             else "satisfied",
         }
+        due = [child["nextCheckAt"] for child in children if child.get("nextCheckAt")]
+        if due:
+            effect_result["nextCheckAt"] = min(due)
     if effect_result and parameters.get("sourceStep"):
         from sqlalchemy import select
         from app.modules.qa.task_models import QaTaskStep
@@ -354,5 +359,5 @@ async def observe(session, user, task, parameters, reserve_read=None):
     return {
         "goal": result,
         "effects": effect_result,
-        "eventRevision": task.context["goalRuntime"].get("eventRevision", 0),
+        "eventRevision": revision,
     }

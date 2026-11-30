@@ -14,11 +14,11 @@ from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, or_, select
 
 from app.common.audit import audit
-from app.common.auth import CurrentUserDep, require_func
+from app.common.auth import CurrentUserDep, check_func, require_func
 from app.common.context import ViewContextDep, check_writable
 from app.common.ontology import require_ontology_id
 from app.common.pagination import PageParams
@@ -51,7 +51,8 @@ from app.modules.qa.models import (
     TurnKind,
     TurnStatus,
 )
-from app.modules.qa.schemas import PageFullOut, ShareOut, SubOut
+from app.modules.qa.schemas import PageFullOut, ShareOut, SubOut, WorkshopConfig, WorkshopWidgets, check_workshop_widgets
+from app.modules.qa.workshop_config import validate_config, visible_config, workshop_catalog
 
 pages = APIRouter(dependencies=[Depends(require_func("qa-pages", "view"))])
 
@@ -98,6 +99,34 @@ class PageCreateIn(ApiModel):
     scope: str | None = Field(default=None, max_length=60)
     template: TplRef | None = None
     source_session_id: str | None = Field(default=None, min_length=1, max_length=64)
+    page_type: Literal["report", "workshop"] = "report"
+    workshop: WorkshopConfig | None = None
+
+    @model_validator(mode="after")
+    def compatible_source(self):
+        if (self.page_type == "workshop") != (self.workshop is not None):
+            raise ValueError("创建操作页时须提供编排配置")
+        if self.workshop is not None and (self.template or self.source_session_id):
+            raise ValueError("模板、问数报告和操作页编排须选择一种创建来源")
+        return self
+
+
+class WorkshopUpdate(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    lock_version: int = Field(ge=1, strict=True)
+    workshop: WorkshopConfig
+
+
+class WorkshopLayoutUpdate(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    lock_version: int = Field(ge=1, strict=True)
+    widgets: WorkshopWidgets
+
+    @field_validator("widgets")
+    @classmethod
+    def valid_widgets(cls, widgets):
+        check_workshop_widgets(widgets)
+        return widgets
 
 
 class PageRenameIn(ApiModel):
@@ -192,6 +221,25 @@ async def _load(session, user, ctx, pid: str, need: Literal["edit", "owner"]) ->
     )
 
 
+async def workshop_viewer(session, user, ctx):
+    actor = await execution.current_viewer(session, user)
+    pk, account, viewer = await svc.effective_viewer(session, actor, ctx)
+    check_func(viewer, "qa-pages", "view")
+    session.info["governance_user"] = viewer
+    return pk, account, viewer
+
+
+async def visible_workshop_page(session, user, ctx, pid):
+    pk, account, viewer = await workshop_viewer(session, user, ctx)
+    repo = r.PageRepo(session)
+    page = await repo.detail(pid)
+    if page is None or page.workshop is None or not await repo.is_visible(
+        page.id, repo.visible_clause(pk, account.dept, include_shared=True)
+    ):
+        raise NotFound("操作页不存在或不可访问")
+    return page, viewer
+
+
 async def _out(session, pid: str, user, ctx) -> PageFullOut:
     session.expire_all()  # 关系集合重新加载（cards / members / subscription）
     p = await r.PageRepo(session).detail(pid)
@@ -261,6 +309,15 @@ def _next_code(codes: list[str]) -> str:
     summary="P2 新建页面",
 )
 async def create_page(body: PageCreateIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
+    return await _create_page(body, session, user, ctx)
+
+
+async def create_workshop_page(session, user, ctx, name, workshop, source_ref=None):
+    body = PageCreateIn(name=name, page_type="workshop", workshop=workshop)
+    return await _create_page(body, session, user, ctx, source_ref=source_ref)
+
+
+async def _create_page(body, session, user, ctx, *, source_ref=None, definition_only=False):
     check_writable(ctx.ver, ctx.preview_as)
     user = await execution.current_viewer(session, user)
     if user.ontology_role not in ("owner", "editor"):
@@ -291,6 +348,11 @@ async def create_page(body: PageCreateIn, session: SessionDep, user: CurrentUser
         allow_export=True,
         views=0,
     )
+    if body.workshop is not None:
+        validate_config(body.workshop, await workshop_catalog(session, user, launch=False))
+        p.workshop = body.workshop.model_dump(by_alias=True, mode="json", exclude_none=True)
+        if source_ref:
+            p.source_kind, p.source_ref = PageSourceKind.workbench, source_ref[:200]
     if body.template is not None:
         if body.source_session_id:
             raise execution.unavailable("不能同时从模板和会话创建页面")
@@ -304,10 +366,14 @@ async def create_page(body: PageCreateIn, session: SessionDep, user: CurrentUser
             raise execution.unavailable("模板须保留原卡片条件与口径，仅支持手动刷新")
         if body.scope not in (None, "", "当前数据权限"):
             raise execution.unavailable("模板不能用范围名称替换原查询条件")
-        caches, as_of = await execution.execute_cards(session, user, t.cards)
-        permission = await execution.fingerprint(session, user)
+        if t.workshop is not None:
+            p.workshop = deepcopy(t.workshop)
+            caches, permission = [{} for _ in t.cards], None
+        else:
+            caches, as_of = await execution.execute_cards(session, user, t.cards)
+            permission = await execution.fingerprint(session, user)
+            p.last_refresh, p.data_as_of = now, as_of
         p.source_kind, p.source_ref = PageSourceKind.template, f"模板「{t.name}」"
-        p.last_refresh, p.data_as_of = now, as_of
         p.cards = [
             QaPageCard(
                 card_key=f"{code}-C{i}",
@@ -337,10 +403,15 @@ async def create_page(body: PageCreateIn, session: SessionDep, user: CurrentUser
                     QaTurn.session_id == source.id,
                     QaTurn.kind.in_((TurnKind.answer, TurnKind.empty)),
                     QaTurn.status == TurnStatus.done,
-                    QaTurn.sql_text.is_not(None),
                     QaTurn.is_seed.is_(False),
-                    QaTurn.release_id.is_not(None),
-                    QaTurn.answered_ver.is_not(None),
+                    or_(
+                        (
+                            (QaTurn.sql_text.is_not(None) | QaTurn.snapshot["answer"]["table"]["metricDrill"].is_not(None))
+                            & QaTurn.release_id.is_not(None)
+                            & QaTurn.answered_ver.is_not(None)
+                        ),
+                        QaTurn.snapshot["answer"]["vizBlocks"].is_not(None),
+                    ),
                 )
                 .order_by(QaTurn.seq.desc())
                 .limit(execution.MAX_CARDS)
@@ -354,7 +425,7 @@ async def create_page(body: PageCreateIn, session: SessionDep, user: CurrentUser
         skipped = 0
         for turn in turns:
             try:
-                plan = deepcopy(await execution.turn_plan(session, turn, release))
+                options = await card_execution_from_turn(session, turn, release)
             except AppError as error:
                 if error.code != "PAGE_EXECUTION_UNAVAILABLE":
                     raise
@@ -366,10 +437,9 @@ async def create_page(body: PageCreateIn, session: SessionDep, user: CurrentUser
                     card_key=f"{code}-C{i}",
                     sort_order=i,
                     title=(turn.question or source.title)[:60],
-                    viz=CardViz.table,
                     source_turn_id=turn.id,
-                    sem_plan={"execution": plan},
                     result_cache={},
+                    **options,
                 )
             )
         if not cards:
@@ -397,7 +467,45 @@ async def create_page(body: PageCreateIn, session: SessionDep, user: CurrentUser
         target=code,
         detail={"name": name, "template": body.template and body.template.id},
     )
-    return await _out(session, code, user, ctx)
+    return code if definition_only else await _out(session, code, user, ctx)
+
+
+@pages.get("/workshop/catalog")
+async def workshop_resources(request: Request, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
+    _, _, viewer = await workshop_viewer(session, user, ctx)
+    catalog = await workshop_catalog(session, viewer, request, launch=not ctx.read_only)
+    if ctx.read_only:
+        catalog["actions"] = [{**action, "canExecute": False} for action in catalog["actions"]]
+    return catalog
+
+
+@pages.put("/pages/{pid}/workshop", response_model=PageFullOut, response_model_exclude_none=True)
+async def save_workshop(pid: str, body: WorkshopUpdate | WorkshopLayoutUpdate,
+                        session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep):
+    await store_workshop(pid, body, session, user, ctx)
+    return await _out(session, pid, user, ctx)
+
+
+async def store_workshop(pid, body, session, user, ctx):
+    pk, page = await _load(session, user, ctx, pid, "edit")
+    if body.lock_version != page.lock_version:
+        raise VersionConflict(details={"expected": body.lock_version, "actual": page.lock_version})
+    if isinstance(body, WorkshopLayoutUpdate):
+        if page.workshop is None:
+            raise NotFound("操作页不存在", details={"id": pid})
+        page.workshop = {**page.workshop, "widgets": body.widgets}
+    else:
+        catalog = await workshop_catalog(session, user, launch=False)
+        if page.workshop is not None:
+            owns_scope = page.owner_id == pk and page.source_kind != PageSourceKind.template
+            _, hidden = await visible_config(session, user, page.workshop, owner=owns_scope, catalog=catalog)
+            if hidden:
+                raise Forbidden("当前账号只能调整页面组件，无法替换受限的页面配置")
+        validate_config(body.workshop, catalog)
+        page.workshop = body.workshop.model_dump(by_alias=True, mode="json", exclude_none=True)
+    await session.flush()
+    await audit(session, user, action="qa.page.workshop", target=pid, detail={"widgets": page.workshop["widgets"]})
+    return page
 
 
 # ---------------------------------------------------------------- P4 / P5 / P6
@@ -492,8 +600,40 @@ def _metric_of(label: str | None) -> tuple[str, int | None]:
     return (m[1], int(m[2])) if m else ((label or "").strip(), None)
 
 
-def card_from_turn(t: QaTurn, title: str) -> dict[str, Any]:
-    """把回答中持久化的结果表冻结为卡片（前 5 行）。"""
+_VIZ_BLOCK_TO_CARD_VIZ = {
+    "metric_tree": CardViz.metric_tree,
+    "metric_network": CardViz.metric_network,
+    "metric_container_map": CardViz.metric_container_map,
+    "timeseries": CardViz.timeseries,
+}
+
+
+def _select_turn_viz_block(ans: dict[str, Any], table_id: str | None = None) -> dict[str, Any] | None:
+    blocks = ans.get("vizBlocks")
+    if not isinstance(blocks, list) or not blocks:
+        return None
+    pinnable = [
+        b for b in blocks
+        if isinstance(b, dict) and b.get("kind") in _VIZ_BLOCK_TO_CARD_VIZ and isinstance(b.get("query"), dict)
+    ]
+    if not pinnable:
+        return None
+    if table_id:
+        if table_id.startswith("viz:"):
+            idx_str = table_id[4:]
+            if idx_str.isdigit() and 0 <= int(idx_str) < len(blocks):
+                cand = blocks[int(idx_str)]
+                if isinstance(cand, dict) and cand.get("kind") in _VIZ_BLOCK_TO_CARD_VIZ and isinstance(cand.get("query"), dict):
+                    return cand
+        for b in pinnable:
+            if b.get("kind") == table_id:
+                return b
+        return None
+    return pinnable[0]
+
+
+def card_from_turn(t: QaTurn, title: str, *, table_id: str | None = None) -> dict[str, Any]:
+    """把回答中持久化的结果表或可视化块冻结为卡片。"""
     ans = (t.snapshot or {}).get("answer") or {}
     card = ans.get("card")
     plan = {
@@ -502,6 +642,16 @@ def card_from_turn(t: QaTurn, title: str) -> dict[str, Any]:
         "period": ans.get("period"),
         "region": ans.get("region"),
     }
+    viz_block = _select_turn_viz_block(ans, table_id=table_id)
+    if viz_block is not None and (table_id or not ans.get("table")):
+        return {
+            "viz": _VIZ_BLOCK_TO_CARD_VIZ[viz_block["kind"]],
+            "metric_name": None,
+            "metric_code": None,
+            "metric_version": None,
+            "sem_plan": plan,
+            "result_cache": {},
+        }
     if card in {"main", "store"} and not ans.get("table"):
         raise AppError(
             "这一轮未保存真实结果表，请重新提问后固定",
@@ -511,6 +661,15 @@ def card_from_turn(t: QaTurn, title: str) -> dict[str, Any]:
         )
     res = svc.turn_result(t)
     if res is None:
+        if viz_block is not None:
+            return {
+                "viz": _VIZ_BLOCK_TO_CARD_VIZ[viz_block["kind"]],
+                "metric_name": None,
+                "metric_code": None,
+                "metric_version": None,
+                "sem_plan": plan,
+                "result_cache": {},
+            }
         raise AppError(
             "这一轮回答没有可固定的结果",
             code="TURN_NOT_PINNABLE",
@@ -532,6 +691,67 @@ def card_from_turn(t: QaTurn, title: str) -> dict[str, Any]:
     }
 
 
+async def card_execution_from_turn(session, turn, release, *, table_id=None):
+    ans = (turn.snapshot or {}).get("answer") or {}
+    viz_block = _select_turn_viz_block(ans, table_id=table_id)
+    if viz_block is not None and (table_id or not ans.get("table")):
+        kind = viz_block["kind"]
+        card_viz = _VIZ_BLOCK_TO_CARD_VIZ[kind]
+        if kind in ("metric_tree", "metric_network", "metric_container_map"):
+            exec_plan = {
+                "kind": execution.METRIC_SYSTEM_PLAN_KIND,
+                "query": deepcopy(viz_block["query"]),
+                **({"releaseId": release.id, "releaseVer": release.ver} if release is not None else {}),
+            }
+            execution.metric_system_query(exec_plan)
+            return {"viz": card_viz, "sem_plan": {"execution": exec_plan}}
+        exec_plan = {
+            "kind": execution.TIMESERIES_PLAN_KIND,
+            "query": deepcopy(viz_block["query"]),
+            **({"releaseId": release.id, "releaseVer": release.ver} if release is not None else {}),
+        }
+        execution.timeseries_query(exec_plan)
+        return {"viz": card_viz, "sem_plan": {"execution": exec_plan}}
+
+    original = await execution.ReleaseRepo(session).by_ver(turn.answered_ver) if turn.answered_ver else None
+    table = ans.get("table") or {}
+    metric_plan = execution.metric_plan_from_turn(turn, original, table_id=table_id)
+    if metric_plan is not None:
+        metric_id, query = execution.metric_query(metric_plan)
+        version = int(query.metric_version[1:])
+        scalar = query.snapshot and not query.group_by and len(table.get("items") or []) == 1
+        return {"viz": CardViz.kpi if scalar else CardViz.table, "metric_code": metric_id,
+                "metric_version": version if version <= 2**31 - 1 else None,
+                "sem_plan": {"execution": deepcopy(metric_plan)}}
+    sql_plan = await execution.turn_plan(session, turn, release)
+    proofs = table.get("metricDrill") or {}
+    anchors = {key: value for key, value in proofs.items()
+               if isinstance(value, dict) and value.get("sourceColumns") and not value.get("executionId")}
+    return {"viz": CardViz.table, "sem_plan": {
+        "execution": deepcopy(sql_plan), **({"metricColumns": deepcopy(anchors)} if anchors else {})}}
+
+
+async def add_page_card(session, page, user, **fields):
+    if len(page.cards) >= execution.MAX_CARDS:
+        raise execution.unavailable(f"一个页面最多{execution.MAX_CARDS}张卡片")
+    pid = page.code
+    nums = [int(match[1]) for card in page.cards if (match := re.fullmatch(rf"{re.escape(pid)}-C(\d+)", card.card_key))]
+    key = f"{pid}-C{(max(nums) if nums else 0) + 1}"
+    order = max((card.sort_order for card in page.cards), default=0) + 1
+    card = QaPageCard(card_key=key, sort_order=order, **fields)
+    actor = await execution.current_viewer(session, user)
+    caches, as_of = await execution.execute_cards(session, actor, [card])
+    card.result_cache = caches[0]
+    card.perm_fingerprint = await execution.fingerprint(session, actor)
+    page.cards.append(card)
+    page.scope = "原卡片条件 · 当前数据权限"
+    page.last_refresh, page.data_as_of = clock.now(), as_of
+    if page.status != PageStatus.refresh_failed:
+        page.status, page.status_note = _status_of(page.cards)
+    await session.flush()
+    return key
+
+
 @pages.post(
     "/pages/{pid}/cards",
     status_code=201,
@@ -551,26 +771,234 @@ async def pin_card(pid: str, body: PinIn, session: SessionDep, user: CurrentUser
     )
     if t is None:
         raise NotFound("轮次不存在", details={"id": body.turn_id})
-    f = card_from_turn(t, body.title)
-    if len(p.cards) >= execution.MAX_CARDS:
-        raise execution.unavailable(f"一个页面最多{execution.MAX_CARDS}张卡片")
+    f = card_from_turn(t, body.title, table_id=body.table_id)
     release = await execution.ReleaseRepo(session).latest()
-    f["sem_plan"] = {"execution": deepcopy(await execution.turn_plan(session, t, release))}
-    nums = [int(m[1]) for c in p.cards if (m := re.fullmatch(rf"{re.escape(pid)}-C(\d+)", c.card_key))]
-    key = f"{pid}-C{(max(nums) if nums else 0) + 1}"
-    order = (max((c.sort_order for c in p.cards), default=0)) + 1
-    card = QaPageCard(card_key=key, sort_order=order, title=body.title.strip(), source_turn_id=t.id, **f)
-    actor = await execution.current_viewer(session, user)
-    caches, as_of = await execution.execute_cards(session, actor, [card])
-    card.result_cache = caches[0]
-    card.perm_fingerprint = await execution.fingerprint(session, actor)
-    p.cards.append(card)
-    p.scope = "原卡片条件 · 当前数据权限"
-    p.last_refresh, p.data_as_of = clock.now(), as_of
-    if p.status != PageStatus.refresh_failed:
-        p.status, p.status_note = _status_of(p.cards)
-    await session.flush()
+    f.update(await card_execution_from_turn(session, t, release, table_id=body.table_id))
+    key = await add_page_card(session, p, user, title=body.title.strip(), source_turn_id=t.id, **f)
     await audit(session, user, action="qa.page.pin", target=pid, detail={"turn": body.turn_id, "card": key})
+    return await _out(session, pid, user, ctx)
+
+
+_CARD_VIZ_ALIASES: dict[str, CardViz] = {
+    "指标卡": CardViz.kpi,
+    "单值卡": CardViz.kpi,
+    "kpi": CardViz.kpi,
+    "折线图": CardViz.line,
+    "line": CardViz.line,
+    "柱状图": CardViz.bar,
+    "bar": CardViz.bar,
+    "表格": CardViz.table,
+    "table": CardViz.table,
+    "指标树": CardViz.metric_tree,
+    "metric_tree": CardViz.metric_tree,
+    "指标网络": CardViz.metric_network,
+    "metric_network": CardViz.metric_network,
+    "指标容器图": CardViz.metric_container_map,
+    "metric_container_map": CardViz.metric_container_map,
+    "时序图": CardViz.timeseries,
+    "timeseries": CardViz.timeseries,
+}
+
+_ALL_VIZ_LITERAL = Literal[
+    "指标卡", "单值卡", "表格", "折线图", "柱状图",
+    "kpi", "table", "line", "bar",
+    "指标树", "指标网络", "指标容器图", "时序图",
+    "metric_tree", "metric_network", "metric_container_map", "timeseries",
+]
+
+
+def _resolve_card_viz(raw: str | None, *, default: CardViz) -> CardViz:
+    if raw is None:
+        return default
+    hit = _CARD_VIZ_ALIASES.get(str(raw).strip())
+    if hit is None:
+        raise AppError("不支持的卡片可视化形态", code="VALIDATION_FAILED", status_code=422)
+    return hit
+
+
+class PinVizCardIn(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=60)
+    viz: _ALL_VIZ_LITERAL
+    query: dict[str, Any] = Field(default_factory=dict)
+
+
+@pages.post(
+    "/pages/{pid}/viz-cards",
+    status_code=201,
+    response_model=PageFullOut,
+    response_model_exclude_none=True,
+    summary="固定指标体系、时序图或指标可视化卡片到页面",
+)
+async def pin_viz_card(
+    pid: str, body: PinVizCardIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep
+):
+    from app.modules.static.metric_execution_contract import resolve_metric_revision
+
+    title = body.title.strip()
+    if not title:
+        raise EmptyInput("卡片标题不能为空", details={"field": "title"})
+    await get_adapter(session).xact_lock(session, f"qa.page.cards.{pid}")
+    _, page = await _load(session, user, ctx, pid, "edit")
+    release = await execution.ReleaseRepo(session).latest()
+    viz_enum = _resolve_card_viz(body.viz, default=CardViz.metric_tree)
+    query_copy = deepcopy(body.query)
+    extra_fields: dict[str, Any] = {}
+    if viz_enum.value in execution.METRIC_SYSTEM_VIZ:
+        query_copy.setdefault("mode", execution.VIZ_TO_SYSTEM_MODE[viz_enum.value])
+        plan = {
+            "kind": execution.METRIC_SYSTEM_PLAN_KIND,
+            "query": query_copy,
+            **({"releaseId": release.id, "releaseVer": release.ver} if release is not None else {}),
+        }
+        execution.metric_system_query(plan)
+    elif viz_enum == CardViz.timeseries:
+        plan = {
+            "kind": execution.TIMESERIES_PLAN_KIND,
+            "query": query_copy,
+            **({"releaseId": release.id, "releaseVer": release.ver} if release is not None else {}),
+        }
+        execution.timeseries_query(plan)
+    else:
+        if release is None:
+            raise execution.unavailable("当前本体没有可执行版本")
+        metric_id = str(query_copy.get("metricId") or query_copy.get("metric_id") or "").strip()
+        metric_version = str(query_copy.get("metricVersion") or query_copy.get("metric_version") or "").strip()
+        if not metric_id or not metric_version or not re.fullmatch(r"v[1-9][0-9]{0,14}", metric_version):
+            raise AppError("标准指标可视化卡片须提供有效的 metricId 和 metricVersion", code="VALIDATION_FAILED", status_code=422)
+        metric = await resolve_metric_revision(session, user, metric_id, metric_version)
+        period = str(query_copy.get("period") or ("day" if viz_enum in (CardViz.line, CardViz.bar) else "none"))
+        snapshot = bool(query_copy["snapshot"]) if "snapshot" in query_copy else (period == "none")
+        m_query: dict[str, Any] = {
+            "metricVersion": metric_version,
+            "snapshot": snapshot,
+            "period": period if period in ("none", "day", "week", "month") else "day",
+            "groupBy": list(query_copy.get("groupBy") or []),
+        }
+        if isinstance(query_copy.get("filters"), dict) and query_copy["filters"]:
+            m_query["filters"] = deepcopy(query_copy["filters"])
+        if not snapshot:
+            m_query["days"] = int(query_copy.get("days") or 90)
+        plan = {
+            "kind": execution.METRIC_PLAN_KIND,
+            "metricId": metric["id"],
+            "query": m_query,
+            "releaseId": release.id,
+            "releaseVer": release.ver,
+        }
+        number = int(metric_version[1:])
+        name = metric.get("name") or metric["id"]
+        extra_fields.update(
+            metric_name=name[:64],
+            metric_code=metric["id"],
+            metric_version=number if number <= 2**31 - 1 else None,
+        )
+    key = await add_page_card(
+        session,
+        page,
+        user,
+        title=title,
+        viz=viz_enum,
+        sem_plan={"execution": plan},
+        result_cache={},
+        **extra_fields,
+    )
+    await audit(session, user, action="qa.page.pin_viz", target=pid, detail={"viz": viz_enum.value, "card": key})
+    return await _out(session, pid, user, ctx)
+
+
+class PinMetricIn(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    viz: _ALL_VIZ_LITERAL | None = None
+    title: str | None = Field(default=None, max_length=60)
+    metric_id: str | None = Field(default=None, min_length=1, max_length=64)
+    metric_version: str | None = Field(default=None, pattern=r"^v[1-9][0-9]{0,14}$")
+    period: Literal["none", "day", "week", "month"] = "none"
+    root_metric_code: str | None = Field(default=None, max_length=64)
+    container_codes: list[str] | None = Field(default=None, max_length=32)
+    timeseries_spec: dict[str, Any] | None = None
+
+
+@pages.post("/pages/{pid}/metric-cards", status_code=201, response_model=PageFullOut,
+            response_model_exclude_none=True)
+async def pin_metric_card(pid: str, body: PinMetricIn, session: SessionDep, user: CurrentUserDep,
+                          ctx: ViewContextDep):
+    from app.modules.static.metric_execution_contract import resolve_metric_revision
+
+    await get_adapter(session).xact_lock(session, f"qa.page.cards.{pid}")
+    _, page = await _load(session, user, ctx, pid, "edit")
+    release = await execution.ReleaseRepo(session).latest()
+    snapshot = body.period == "none"
+    viz_enum = _resolve_card_viz(body.viz, default=CardViz.kpi if snapshot else CardViz.table)
+
+    if viz_enum.value in execution.METRIC_SYSTEM_VIZ:
+        query_copy: dict[str, Any] = {
+            "mode": execution.VIZ_TO_SYSTEM_MODE[viz_enum.value],
+        }
+        if body.root_metric_code or body.metric_id:
+            query_copy["rootMetricCode"] = body.root_metric_code or body.metric_id
+        if body.container_codes:
+            query_copy["containerCodes"] = list(body.container_codes)
+        if body.period != "none":
+            query_copy["period"] = body.period
+        plan = {
+            "kind": execution.METRIC_SYSTEM_PLAN_KIND,
+            "query": query_copy,
+            **({"releaseId": release.id, "releaseVer": release.ver} if release is not None else {}),
+        }
+        execution.metric_system_query(plan)
+        card_title = (body.title or "").strip()[:60] or viz_enum.value
+        key = await add_page_card(
+            session,
+            page,
+            user,
+            title=card_title,
+            viz=viz_enum,
+            sem_plan={"execution": plan},
+            result_cache={},
+        )
+        await audit(session, user, action="qa.page.pin_viz", target=pid, detail={"viz": viz_enum.value, "card": key})
+        return await _out(session, pid, user, ctx)
+
+    if viz_enum == CardViz.timeseries:
+        if not isinstance(body.timeseries_spec, dict) or not body.timeseries_spec:
+            raise AppError("时序图卡片须提供 timeseriesSpec 配置", code="VALIDATION_FAILED", status_code=422)
+        plan = {
+            "kind": execution.TIMESERIES_PLAN_KIND,
+            "query": deepcopy(body.timeseries_spec),
+            **({"releaseId": release.id, "releaseVer": release.ver} if release is not None else {}),
+        }
+        execution.timeseries_query(plan)
+        card_title = (body.title or "").strip()[:60] or str(body.timeseries_spec.get("pathOrTable") or "时序图")[:60]
+        key = await add_page_card(
+            session,
+            page,
+            user,
+            title=card_title,
+            viz=viz_enum,
+            sem_plan={"execution": plan},
+            result_cache={},
+        )
+        await audit(session, user, action="qa.page.pin_viz", target=pid, detail={"viz": viz_enum.value, "card": key})
+        return await _out(session, pid, user, ctx)
+
+    if not body.metric_id or not body.metric_version:
+        raise AppError("固定指标卡片须提供 metricId 和 metricVersion", code="VALIDATION_FAILED", status_code=422)
+    if release is None:
+        raise execution.unavailable("当前本体没有可执行版本")
+    metric = await resolve_metric_revision(session, user, body.metric_id, body.metric_version)
+    query: dict[str, Any] = {"metricVersion": body.metric_version, "snapshot": snapshot, "period": body.period, "groupBy": []}
+    if not snapshot:
+        query["days"] = 90
+    plan = {"kind": execution.METRIC_PLAN_KIND, "metricId": metric["id"], "query": query,
+            "releaseId": release.id, "releaseVer": release.ver}
+    number = int(body.metric_version[1:])
+    name = metric.get("name") or metric["id"]
+    card_title = (body.title or "").strip()[:60] or name[:60]
+    key = await add_page_card(session, page, user, title=card_title, metric_name=name[:64], metric_code=metric["id"],
+                              metric_version=number if number <= 2**31 - 1 else None, viz=viz_enum,
+                              sem_plan={"execution": plan}, result_cache={})
+    await audit(session, user, action="qa.page.pin_metric", target=pid, detail={"metricId": metric["id"], "viz": viz_enum.value, "card": key})
     return await _out(session, pid, user, ctx)
 
 
@@ -804,7 +1232,7 @@ async def save_as_template(
     pid: str, body: SaveTemplateIn, session: SessionDep, user: CurrentUserDep, ctx: ViewContextDep
 ):
     _, p = await _load(session, user, ctx, pid, "owner")
-    can_create, reason = await execution.template_capability(session, p)
+    can_create, reason = await execution.template_capability(session, p, include_workshop=True)
     if not can_create:
         raise execution.unavailable(reason)
     name, scene = body.name.strip(), body.scene.strip()
@@ -820,6 +1248,7 @@ async def save_as_template(
         provider=user.name,
         official=False,
         uses=0,
+        workshop=deepcopy(p.workshop),
         created_by=user.id,
         cards=[
             QaTemplateCard(
@@ -867,6 +1296,15 @@ async def export_page(pid: str, session: SessionDep, user: CurrentUserDep, ctx: 
     release = await execution.ReleaseRepo(session).latest()
     for card in p.cards:
         plan = await execution.validate_plan(card, release, session)
+        if plan.get("kind") == execution.METRIC_PLAN_KIND:
+            await execution.authorize_metric_export(session, viewer, plan)
+            continue
+        if plan.get("kind") == execution.METRIC_SYSTEM_PLAN_KIND:
+            await execution.authorize_metric_system_export(session, viewer, plan)
+            continue
+        if plan.get("kind") == execution.TIMESERIES_PLAN_KIND:
+            await execution.authorize_timeseries_access(session, viewer, plan, operation="export")
+            continue
         tree = assert_single_select(plan["sql"])
         normalize_read_identifiers(tree, governed)
         await check_sql(session, viewer, tree, governed, output_operation="export")
@@ -986,7 +1424,7 @@ async def update_template(
     await session.flush()
     await insert_audit(session, actor=f"{user.name}（{user.id}）", action="编辑页面模板", target=tid,
                        ip=request.client.host if request.client else "", created_by=user.id)
-    can_create, reason = await execution.template_capability(session, row)
+    can_create, reason = await execution.template_capability(session, row, include_workshop=True)
     from app.modules.qa.schemas import TemplateOut
 
     return TemplateOut.model_validate({**svc.template_out(row), "can_manage": True,

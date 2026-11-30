@@ -33,6 +33,13 @@ async def publish_definition(ctx: Ctx, code: str, rows: list[CrItem]) -> set[str
             runtime_mode=values.get("runtimeMode", "local"),
             remote=values.get("remote"),
             llm=values.get("llm"),
+            logic_flow=values.get("logicFlow"),
+            logic_steps=values.get("logicSteps"),
+            model_key=values.get("modelKey"),
+            capability_kind=values.get("capabilityKind"),
+            bound_object_types=values.get("boundObjectTypes") or [],
+            execution_profile=values.get("executionProfile"),
+            ai_usage_hint=values.get("aiUsageHint") or "",
             job_timeout_s=(values.get("remote") or {}).get("jobTimeoutS"),
         )
         execution = execution_fields(body, require_ontology_id(ctx.session))
@@ -42,7 +49,12 @@ async def publish_definition(ctx: Ctx, code: str, rows: list[CrItem]) -> set[str
             raise ValueError("入参最多 32 个")
         inputs = [ParamIn.model_validate(p).model_dump(exclude_none=True) for p in values["inputs"]]
         output = ParamIn.model_validate(values["output"]).model_dump(exclude_none=True)
-        if [(p["name"], p["type"]) for p in inputs] != [(p["name"], p["type"]) for p in inferred_inputs]:
+        if body.runtime_mode == "local":
+            if [(p["name"], p["type"]) for p in inputs] != [(p["name"], p["type"]) for p in inferred_inputs]:
+                raise ValueError("参数定义与代码签名不一致")
+        elif len(inputs) != len(inferred_inputs) or {p["name"]: p["type"] for p in inputs} != {
+            p["name"]: p["type"] for p in inferred_inputs
+        }:
             raise ValueError("参数定义与代码签名不一致")
         if output["type"] != inferred_output["type"]:
             raise ValueError("出参类型与代码签名不一致")

@@ -185,7 +185,7 @@ async def _search_interface(id, body, session, user, ctx, readers):
     fields = {p["id"]: p for p in contract["resolvedProperties"]}
     conditions = [*body.filters, *(leaves(body.where) if body.where else [])]
     validate_filters(conditions, fields, canonical_type)
-    from app.modules.qa.interface_results import validate_query, materialize
+    from app.modules.qa.interface_results import _can_pushdown_pg, materialize, validate_query
     query_keys = validate_query(body, fields)
     await ensure_governed_tables(session)
     governed = governed_tables(require_ontology_id(session), session)
@@ -214,8 +214,9 @@ async def _search_interface(id, body, session, user, ctx, readers):
         if body.aggregates:
             from app.modules.governance.policy import enforce
             from app.modules.static.lineage import identity
-            resources = [identity("object", code), *[identity("property", code, mapping[item.property_id])
-                         for item in body.aggregates if item.property_id in mapping]]
+            aggregated = {*body.group_by, *(item.property_id for item in body.aggregates)}
+            resources = [identity("object", code), *[identity("property", code, mapping[key])
+                         for key in aggregated if key in mapping]]
             await enforce(session, viewer, resources, "aggregate", unmasked=True)
         bound.check([mapping[c.property_id] for c in conditions if c.property_id in mapping], "筛选")
         bound.check([mapping[c.property_id] for c in body.sort if c.property_id in mapping], "排序")
@@ -230,11 +231,11 @@ async def _search_interface(id, body, session, user, ctx, readers):
         if not getattr(bound.source, "is_elasticsearch", False):
             stmt = stmt.order_by(bound.id_col)
         reader = await readers.enter_async_context(bound.read(session))
-        count = (await reader.execute(select(func.count()).select_from(stmt.order_by(None).subquery()))).scalar_one()
-        segments.append((code, mapping, bound, stmt, int(count), reader))
+        segments.append((code, mapping, bound, stmt, reader))
         sources.append({"objectType": code, **(getattr(bound.source, "source_metadata", None)
                                               or getattr(bound.source, "mirror_metadata", None) or {})})
-    if body.sort or body.aggregates:
+    cross_source = len(segments) > 1 and not _can_pushdown_pg(segments, fields, query_keys)
+    if body.sort or body.aggregates or cross_source:
         result = await materialize(session, viewer, body, fields, segments)
         for column in result["columns"]:
             column["filterable"] = bool(segments) and filterable.get(column["key"], False)
@@ -244,13 +245,20 @@ async def _search_interface(id, body, session, user, ctx, readers):
         if row.lock_version != version or (current_release.id if current_release else 0) != release_id:
             raise AppError("接口在查询期间已变化，请刷新后重试", code="VERSION_CONFLICT", status_code=409)
         from app.modules.data.external_mirror import display_source_metadata, read_consistency
-        sources = [{"objectType": code, **(getattr(reader, "source_metadata", None) or source)} for (code, _, _, _, _, reader), source in zip(segments, sources, strict=True)]
+        sources = [{"objectType": code, **(getattr(reader, "source_metadata", None) or source)} for (code, _, _, _, reader), source in zip(segments, sources, strict=True)]
+        if result.get("executionEngine") == "duckdb":
+            from app.modules.ontology_algebra.federated import sources_complete
+
+            complete = sources_complete(sources, [segment[2] for segment in segments])
+            result.update(sourceComplete=complete, totalExact=complete)
         return {**result, "interfaceId": id, "interfaceVersion": version,
                 "sources": [display_source_metadata(source) for source in sources], "consistency": read_consistency(sources)}
-    total = sum(segment[4] for segment in segments)
+    counts = [int((await reader.execute(select(func.count()).select_from(stmt.order_by(None).subquery()))).scalar_one())
+              for _, _, _, stmt, reader in segments]
+    total = sum(counts)
     page = min(body.page, max(1, -(-total // body.size)))
     offset, remaining, items = (page - 1) * body.size, body.size, []
-    for code, mapping, bound, stmt, count, reader in segments:
+    for (code, mapping, bound, stmt, reader), count in zip(segments, counts, strict=True):
         if offset >= count:
             offset -= count
             continue
@@ -271,7 +279,7 @@ async def _search_interface(id, body, session, user, ctx, readers):
     if row.lock_version != version or (current_release.id if current_release else 0) != release_id:
         raise AppError("接口在查询期间已变化，请刷新后重试", code="VERSION_CONFLICT", status_code=409)
     from app.modules.data.external_mirror import display_source_metadata, read_consistency
-    sources = [{"objectType": code, **(getattr(reader, "source_metadata", None) or source)} for (code, _, _, _, _, reader), source in zip(segments, sources, strict=True)]
+    sources = [{"objectType": code, **(getattr(reader, "source_metadata", None) or source)} for (code, _, _, _, reader), source in zip(segments, sources, strict=True)]
     return {"interfaceId": id, "interfaceVersion": version, "items": items, "total": total, "page": page, "size": body.size,
             "columns": [{"key": key, "title": field["name"], "type": field["type"],
                          "filterable": bool(segments) and filterable[key], "sortable": bool(segments) and sortable[key]} for key, field in fields.items()],

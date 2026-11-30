@@ -77,6 +77,7 @@ async def test_member_and_machine_permissions_keep_their_explicit_configuration(
     member = replace(owner(), ontology_role="editor", func={"object-search": "view"})
     assert not is_ontology_owner(member)
     assert (await row_filter(member, "Asset"))["deny"]
+    monkeypatch.setattr("app.core.config.get_settings", lambda: SimpleNamespace(governance_policy_enabled=True))
     monkeypatch.setattr(policy, "load_definition", AsyncMock(return_value={"resources": [{}], "levels": [], "grants": []}))
     monkeypatch.setattr(policy, "policy_states", AsyncMock(return_value={}))
     monkeypatch.setattr(policy, "policy_roles", AsyncMock(return_value=set()))

@@ -165,25 +165,24 @@ onBeforeUnmount(() => { if(statusConfirming.value) confirm.settle(false); alive 
       </a-table>
     </div>
     <footer class="user-footer">
-      <a-tooltip :trigger="['hover', 'focus']" title="账号开通、角色和本体成员分别管理。开通登录后仍需授予本体访问权限，停用前须处理已有审批。"><span class="user-help" tabindex="0">账号与权限说明</span></a-tooltip>
       <a-pagination v-model:current="page" size="small" :total="total" :page-size="size" :show-size-changer="false" :show-total="() => `共 ${total} 个账号`" />
     </footer>
-    <a-drawer :open="editor" :title="edited ? '编辑账号' : '新建账号'" :width="'min(520px, 100vw)'" :closable="!busy" :mask-closable="false" :keyboard="!busy" @close="closeEditor">
+    <a-modal :open="editor" centered :title="edited ? '编辑账号' : '新建账号'" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" :closable="!busy" :mask-closable="false" :keyboard="!busy" @cancel="closeEditor">
       <a-alert v-if="modalError" :message="modalError" type="error" show-icon />
       <a-form layout="vertical" :disabled="busy || !canManage" class="user-editor">
         <h3 class="admin-section-title">基本资料</h3>
         <a-form-item label="姓名" required><a-input v-model:value="form.name" :maxlength="64" placeholder="输入用户姓名" /></a-form-item>
-        <a-form-item label="登录账号（邮箱）" required :extra="edited ? '账号创建后固定，姓名和部门可继续维护。' : undefined"><a-input v-model:value="form.account" :disabled="!!edited" :maxlength="128" autocomplete="off" placeholder="name@example.com" /></a-form-item>
+        <a-form-item label="登录账号（邮箱）" required><a-input v-model:value="form.account" :disabled="!!edited" :maxlength="128" autocomplete="off" placeholder="name@example.com" /></a-form-item>
         <a-form-item label="部门" required><a-input v-model:value="form.dept" :maxlength="128" placeholder="输入所属部门" /></a-form-item>
-        <section class="user-permission-fields"><h3 class="admin-section-title">访问权限</h3><a-form-item label="角色" required><a-select v-model:value="form.role" :disabled="!options.canAssignRole" :options="options.roles.map(r=>({value:r.name,label:r.name}))" placeholder="选择角色" /></a-form-item><p class="admin-muted">访问具体本体还需要该本体的成员权限。</p></section>
+        <section class="user-permission-fields"><h3 class="admin-section-title">访问权限</h3><a-form-item label="角色" required><a-select v-model:value="form.role" :disabled="!options.canAssignRole" :options="options.roles.map(r=>({value:r.name,label:r.name}))" placeholder="选择角色" /></a-form-item></section>
       </a-form>
       <template #footer><div class="user-editor-footer"><span v-if="!edited" class="admin-muted">创建后继续设置初始密码</span><a-button :disabled="busy" @click="closeEditor">取消</a-button><a-button type="primary" :loading="busy" @click="save">{{ edited ? '保存修改' : '创建账号' }}</a-button></div></template>
-    </a-drawer>
+    </a-modal>
     <a-drawer :open="!!details" title="账号详情" :width="'min(480px, 100vw)'" @close="details = null">
       <template v-if="details"><div class="user-detail-heading"><h2>{{ details.name }}</h2><p>{{ details.account }}</p></div><dl class="user-detail-fields"><div><dt>部门</dt><dd>{{ details.dept || '—' }}</dd></div><div><dt>角色</dt><dd>{{ details.role || '—' }}</dd></div><div><dt>账号状态</dt><dd>{{ details.status }}</dd></div><div><dt>登录凭据</dt><dd>{{ credentialLabel(details) }}</dd></div><div><dt>最近登录</dt><dd>{{ details.lastLogin || '暂无登录记录' }}</dd></div><div><dt>创建时间</dt><dd>{{ details.createdAt || '—' }}</dd></div><div><dt>用户编号</dt><dd class="num">{{ details.id }}</dd></div></dl></template>
       <template v-if="details && canManage" #footer><div class="user-editor-footer"><a-button @click="details && edit(details)">编辑账号</a-button><a-button :disabled="!options.canAssignRole || details.id === auth.user?.code || details.status === '停用'" @click="details && passwords(details)">{{ details.loginEnabled ? '重置密码' : '开通登录' }}</a-button></div></template>
     </a-drawer>
-    <a-modal :open="!!credential" :title="credential?.loginEnabled ? '重置登录密码' : '开通账号登录'" ok-text="设置初始密码" :confirm-loading="busy" :closable="!busy" :mask-closable="false" :keyboard="!busy" :cancel-button-props="{disabled:busy}" @ok="savePassword" @cancel="closePassword">
+    <a-modal :open="!!credential" centered :title="credential?.loginEnabled ? '重置登录密码' : '开通账号登录'" ok-text="设置初始密码" :confirm-loading="busy" :closable="!busy" :mask-closable="false" :keyboard="!busy" :cancel-button-props="{disabled:busy}" @ok="savePassword" @cancel="closePassword">
       <p>{{ credential?.name }} · {{ credential?.account }}</p><p class="c-3">原登录会话将失效；该用户下次登录必须修改初始密码。</p>
       <a-alert v-if="modalError" :message="modalError" type="error" show-icon />
       <a-form layout="vertical" :disabled="busy || !canManage"><a-form-item label="初始密码" required><a-input-password v-model:value="password" autocomplete="new-password" /></a-form-item><a-form-item label="再次输入" required><a-input-password v-model:value="confirmation" autocomplete="new-password" /></a-form-item></a-form>
@@ -204,9 +203,7 @@ onBeforeUnmount(() => { if(statusConfirming.value) confirm.settle(false); alive 
 .user-identity { display:block; min-width:0; }
 .user-name { display:block; font-weight:500; max-width:100%; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .user-credential { display:block; color:var(--text-2); font-size:var(--font-caption,12px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.user-footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:10px 16px; border-top:1px solid var(--line-subtle,var(--g5)); flex:none; }
-.user-help { font-size:var(--font-caption,12px);color:var(--text-3);cursor:help; }
-.user-help:focus-visible { outline:2px solid var(--brand);outline-offset:3px; }
+.user-footer { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px 16px; padding:10px 16px; border-top:1px solid var(--line-subtle,var(--g5)); flex:none; }
 .user-editor { padding-block:var(--space-1); }
 .user-editor :deep(.ant-alert) { margin-bottom:var(--space-4); }
 .user-permission-fields { margin-top:var(--space-5); padding-top:var(--space-5); border-top:var(--border); }

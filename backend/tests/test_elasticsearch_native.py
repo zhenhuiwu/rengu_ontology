@@ -66,6 +66,35 @@ def test_detail_pages_reuse_snapshot_cursor(monkeypatch):
     assert search.await_args.args[2]['search_after'] == [1]
 
 
+@pytest.mark.asyncio
+async def test_federation_stream_keeps_projection_and_filter_across_pit_batches(monkeypatch):
+    query = plan("SELECT _id, score FROM documents WHERE status = 'active'")
+    table = Table('documents', MetaData(), Column('_id', String), Column('status', String), Column('score', String))
+    table.info['elasticsearch'] = {'datasource': 'offline', 'index': 'documents'}
+    governed = SimpleNamespace(table=table, name=table.name, ontology_id=11, projection=query.governed.projection,
+                               source_metadata={'objectType': 'Document'})
+    session = SimpleNamespace(info={})
+    source = native.NativeSource(session, governed, {})
+    source.snapshot_context = {}, query.specs, {'pitId': 'offline', 'readSnapshotId': 'read', 'snapshotStartedAt': ''}
+    validate = AsyncMock()
+    search = AsyncMock(side_effect=[
+        {'hits': {'hits': [{'_id': 'a', '_source': {'score': 10}, 'sort': [1]},
+                          {'_id': 'b', '_source': {'score': 20}, 'sort': [2]}]}},
+        {'hits': {'hits': [{'_id': 'c', '_source': {'score': 30}, 'sort': [3]}]}},
+    ])
+    monkeypatch.setattr(native, '_validate_single_values', validate)
+    monkeypatch.setattr(native, '_search', search)
+    monkeypatch.setattr(native, 'MAX_RESULT', 1)
+    stmt = select(table.c._id, table.c.score).where(table.c.status == 'active')
+    batches = [batch async for batch in source.stream_rows(stmt, 2)]
+    assert batches == [[{'_id': 'a', 'score': 10}, {'_id': 'b', 'score': 20}], [{'_id': 'c', 'score': 30}]]
+    first, second = [call.args[2] for call in search.await_args_list]
+    assert first['query'] == second['query'] == query.where
+    assert first['_source'] == second['_source'] == ['score']
+    assert 'search_after' not in first and second['search_after'] == [2]
+    assert validate.await_count == 1 and source.source_metadata['readSnapshotId'] == 'read'
+
+
 def test_null_negation_preserves_sql_unknown():
     query = plan("SELECT _id FROM documents WHERE NOT(status = 'active')")
     assert 'exists' in str(query.where)

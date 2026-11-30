@@ -1,31 +1,36 @@
 <script setup lang="ts">
-import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
-import Disclosure from '@/components/Disclosure.vue';
-import StatusDot, { type StatusTone } from '@/components/StatusDot.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import StatusDot from '@/components/StatusDot.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
-import { currentApiContext } from '@/api/http';
+import { currentApiContext, isApiError } from '@/api/http';
 import { useReadonly } from '@/composables/useReadonly';
 import { useAppStore } from '@/stores/app';
+import { usePreviewStore } from '@/stores/preview';
 import { confirmDiscard, useUnsavedGuard } from '@/composables/useUnsavedGuard';
-import { reviewFields } from '@/pages/ops/actionReview';
-import { listAutomations, getAutomation, getAutomationMeta, createAutomation, saveAutomation, listAutomationRuns, getAutomationRun, startAutomation, controlAutomationRun, automationActionControl, type AutomationDefinition, type AutomationSummary, type AutomationPlan, type AutomationStep, type AutomationBinding, type AutomationActionCall, type AutomationMeta, type AutomationRunSummary, type AutomationRun, type AutomationStepRun, type AutomationParam } from '@/api/automations';
+import { listAutomations, getAutomation, getAutomationMeta, createAutomation, saveAutomation, listAutomationRuns, getAutomationRun, startAutomation, controlAutomationRun, automationActionControl, decideAutomationApproval, type AutomationDefinition, type AutomationSummary, type AutomationPlan, type AutomationStep, type AutomationBinding, type AutomationActionCall, type AutomationMeta, type AutomationRunSummary, type AutomationRun, type AutomationStepRun, type AutomationParam, type AutomationApprovalDecision } from '@/api/automations';
 import type { FunctionSchema } from '@/api/functions';
+import { queryExtSystems } from '@/api/integration';
+import { isConnectorsReal, listAllFetchOperations, listConnectorOperations, type ExtOperation } from '@/api/connectors';
 import AppPagination from '@/components/AppPagination.vue';
 import Lineage from '../Lineage.vue';
 import FunctionJobs from '@/pages/functions/FunctionJobs.vue';
 import AutomationBindingEditor from './AutomationBindingEditor.vue';
 import AutomationValueEditor from './AutomationValueEditor.vue';
 import AutomationGroupEditor from './AutomationGroupEditor.vue';
-import { flowStates, initialValue, literal, newStep, planErrors, requiredPreviousSteps, valueTypes } from './automationPlan';
+import AutomationCanvas from './AutomationCanvas.vue';
+import AutomationRunStep from './AutomationRunStep.vue';
+import WorkshopObjectSelect from '@/pages/qa/pages/WorkshopObjectSelect.vue';
+import { qaReal } from '@/api/qa';
+import { flowStates, flowTone as stateTone, showFlowValue as show, initialValue, literal, newStep, planErrors, requiredPreviousSteps, stepKinds, valueTypes } from './automationPlan';
 
 const open = defineModel<boolean>('open', { required: true });
-const props = defineProps<{ runId?: string; collectionTarget?: { id: string; name: string; version: number } }>();
+const props = defineProps<{ runId?: string; automationId?: string; triggerLabel?: string; collectionTarget?: { id: string; name: string; version: number } }>();
 const { readonly } = useReadonly();
 const app = useAppStore();
+const preview = usePreviewStore();
 const executionPaused = computed(() => app.workspace?.workersPaused === true);
 const pauseMessage = '当前本体自动化已暂停；启用后才能发起或继续流程';
 const TYPE_DISPLAY: Record<string, string> = {
@@ -42,10 +47,21 @@ const emptyMeta = (): AutomationMeta => ({ objects: [], actions: [], functions: 
 const meta = ref<AutomationMeta>(emptyMeta()), metaError = ref('');
 const error = ref(''), busy = ref(false), loading = ref(false), creating = ref(false);
 const form = reactive({ code: '', name: '', enabled: false, definition: { inputs: [], steps: [], failure: 'stop', validitySeconds: 3600 } as AutomationPlan });
+const selectedStepId = ref('');
+const inspectedSteps = computed(() => form.definition.steps.flatMap((step, index) => step.id === selectedStepId.value ? [{ step, index }] : []));
+const approverOptions = computed(() => (meta.value.approvers ?? []).map(person => ({ value: person.id, label: person.name })));
+const definitionTrigger = computed(() => form.code === props.automationId ? props.triggerLabel : undefined);
+function aiStepIds(definition: AutomationPlan | null) {
+  return definition?.steps.flatMap(step => step.kind === 'function'
+    && meta.value.functions.some(item => item.id === step.target && item.version === step.version && item.runtimeMode === 'llm') ? [step.id] : []) ?? [];
+}
+watch(() => form.definition.steps.map(step => step.id), ids => {
+  if (!ids.includes(selectedStepId.value)) selectedStepId.value = ids[0] ?? '';
+}, { immediate: true, flush: 'sync' });
 const original = ref(''), boundContext = ref('');
 const formText = () => JSON.stringify(form);
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
-const dirty = computed(() => open.value && !!original.value && formText() !== original.value);
+const dirty = computed(() => open.value && !!original.value && (formText() !== original.value || !!draftConnectorParamKey.value.trim()));
 useUnsavedGuard(dirty);
 const context = () => JSON.stringify(currentApiContext());
 const blocked = computed(() => readonly.value || busy.value || loading.value || boundContext.value !== context());
@@ -53,14 +69,63 @@ const issues = computed(() => {
   if (!creating.value && !selected.value) return [];
   const errors = planErrors(form.definition);
   if (!form.name.trim()) errors.unshift('请填写流程名称');
-  if (!/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(form.code)) errors.unshift('流程编码须以英文字母开头，仅含字母、数字、下划线或连字符，最多48字');
   return errors;
 });
-let seq = 0, listSeq = 0, runSeq = 0, metaSeq = 0, disposed = false, poll: ReturnType<typeof setTimeout> | undefined;
+let seq = 0, listSeq = 0, runSeq = 0, metaSeq = 0, connSeq = 0, disposed = false, poll: ReturnType<typeof setTimeout> | undefined;
 const visible = (key: string) => !disposed && open.value && key === context();
 const active = (request: number, key: string) => visible(key) && request === seq;
 function stopPoll() { if (poll) clearTimeout(poll); poll = undefined; }
-onBeforeUnmount(() => { disposed = true; seq++; listSeq++; runSeq++; metaSeq++; detailSeq++; stopPoll(); });
+onBeforeUnmount(() => { disposed = true; seq++; listSeq++; runSeq++; metaSeq++; connSeq++; detailSeq++; stopPoll(); });
+
+const connectorSystems = ref<{ id: string; name: string }[]>([]);
+const connectorOps = ref<ExtOperation[]>([]);
+const connectorLoading = ref(false);
+const draftSysByStep = reactive<Record<string, string>>({});
+const draftConnectorParamKey = ref('');
+
+async function loadConnectorCatalog() {
+  if (!isConnectorsReal()) {
+    connectorSystems.value = [];
+    connectorOps.value = [];
+    return;
+  }
+  const request = ++connSeq, key = context();
+  connectorLoading.value = true;
+  try {
+    const [sysRes, fetchRes] = await Promise.allSettled([
+      queryExtSystems(1, 100),
+      listAllFetchOperations(),
+    ]);
+    if (!visible(key) || request !== connSeq) return;
+    const nonDbSystems = sysRes.status === 'fulfilled'
+      ? sysRes.value.items.filter(s => !s.endpoint?.startsWith('database://')).map(s => ({ id: s.id, name: s.name }))
+      : [];
+    const opMap = new Map<string, ExtOperation>();
+    if (fetchRes.status === 'fulfilled') {
+      for (const op of fetchRes.value.items ?? []) {
+        opMap.set(`${op.sysCode}.${op.code}`, op);
+      }
+    }
+    if (nonDbSystems.length) {
+      const perSys = await Promise.allSettled(nonDbSystems.map(s => listConnectorOperations(s.id)));
+      if (!visible(key) || request !== connSeq) return;
+      for (const res of perSys) {
+        if (res.status !== 'fulfilled') continue;
+        for (const op of res.value.items ?? []) {
+          opMap.set(`${op.sysCode}.${op.code}`, op);
+        }
+      }
+    }
+    const sysMap = new Map(nonDbSystems.map(s => [s.id, s]));
+    for (const op of opMap.values()) {
+      if (!sysMap.has(op.sysCode)) sysMap.set(op.sysCode, { id: op.sysCode, name: op.sysCode });
+    }
+    connectorSystems.value = [...sysMap.values()];
+    connectorOps.value = [...opMap.values()];
+  } finally {
+    if (request === connSeq) connectorLoading.value = false;
+  }
+}
 
 async function close() {
   if (busy.value || (dirty.value && !(await confirmDiscard()))) return;
@@ -106,7 +171,7 @@ async function select(id: string, force = false) {
 async function create() {
   if (blocked.value || (dirty.value && !(await confirmDiscard()))) return;
   ++seq; detailSeq++; runSeq++; stopPoll(); selected.value = null; creating.value = true; tab.value = 'definition'; run.value = null; error.value = '';
-  const definition: AutomationPlan = { inputs: [{ api: 'objectId', name: '目标对象编号', type: 'string', required: true }], steps: [], failure: 'stop', validitySeconds: 3600 };
+  const definition: AutomationPlan = { inputs: [{ api: 'objectId', name: '目标对象编号', type: 'string', required: true }], steps: [], failure: 'compensate', validitySeconds: 3600 };
   definition.steps.push(newStep([]));
   if (props.collectionTarget) {
     definition.inputs = [];
@@ -117,7 +182,11 @@ async function create() {
   if (props.collectionTarget) form.name = `${props.collectionTarget.name}批量流程`;
 }
 async function save() {
+  commitDraftConnectorParam();
   if (blocked.value || !dirty.value || issues.value.length) return;
+  if (creating.value && !/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(form.code)) {
+    form.code = createDefinitionCode('flow');
+  }
   const request = ++seq, key = context(), before = formText(); busy.value = true; error.value = '';
   try {
     const body = { name: form.name.trim(), enabled: form.enabled, definition: clone(form.definition) };
@@ -132,14 +201,155 @@ function addInput() {
   while (form.definition.inputs.some(input => input.api === `input_${n}`)) n++;
   form.definition.inputs.push({ api: `input_${n}`, name: `输入 ${n}`, type: 'string', required: true });
 }
+function addStep() {
+  const step = newStep(form.definition.steps);
+  form.definition.steps.push(step);
+  selectedStepId.value = step.id;
+}
+function connectStep(id: string, path: 'next' | 'otherwise', to: string) {
+  if (blocked.value) return;
+  const index = form.definition.steps.findIndex(item => item.id === id);
+  const step = form.definition.steps[index];
+  if (!step || (path === 'otherwise' && (step.kind !== 'branch' || !to))) return;
+  if (to && to !== '__end__' && form.definition.steps.findIndex(item => item.id === to) <= index) return;
+  step[path] = to || null;
+}
 function changeKind(step: AutomationStep, kind: AutomationStep['kind']) {
   step.kind = kind; step.target = ''; step.version = ''; step.params = {}; step.compensation = null;
+  delete draftSysByStep[step.id];
   step.objectId = kind === 'action' ? literal() : null;
   step.condition = kind === 'branch' ? { left: literal(), op: 'eq', right: literal() } : null;
   step.otherwise = kind === 'branch' ? '__end__' : null;
   step.calls = ['parallel', 'foreach', 'repeat'].includes(kind) ? [{ target: '', version: 1, inputs: {} }] : [];
   step.items = kind === 'foreach' ? literal([]) : null; step.collection = null;
   step.repeatCount = 1; step.concurrency = kind === 'parallel' ? 4 : 1;
+  step.approval = kind === 'approval' ? { assigneeId: '', timeoutSeconds: 300 } : null;
+}
+function connectorTargetParts(step: AutomationStep): { sysCode: string; opCode: string } {
+  const raw = step.target ?? '';
+  const dot = raw.indexOf('.');
+  if (dot > 0) return { sysCode: raw.slice(0, dot), opCode: raw.slice(dot + 1) };
+  return { sysCode: draftSysByStep[step.id] ?? '', opCode: '' };
+}
+function opsForStepKind(kind: AutomationStep['kind'], sysCode?: string): ExtOperation[] {
+  return connectorOps.value.filter((op) => {
+    const purposeOk = kind === 'emit' ? op.purpose === 'emit' : (op.purpose === 'fetch' || op.purpose === 'probe');
+    return purposeOk && (!sysCode || op.sysCode === sysCode);
+  });
+}
+function selectedConnectorOp(step: AutomationStep): ExtOperation | undefined {
+  const { sysCode, opCode } = connectorTargetParts(step);
+  if (!sysCode || !opCode) return undefined;
+  return connectorOps.value.find((op) => op.sysCode === sysCode && op.code === opCode);
+}
+function connectorSystemOptions(step: AutomationStep) {
+  const matchingSys = new Set(opsForStepKind(step.kind).map((op) => op.sysCode));
+  const sorted = [...connectorSystems.value].sort((a, b) => (matchingSys.has(a.id) ? 0 : 1) - (matchingSys.has(b.id) ? 0 : 1));
+  const options = sorted.map((s) => ({
+    value: s.id,
+    label: `${s.name}（${s.id}）${matchingSys.has(s.id) ? '' : ' · 暂无匹配操作'}`,
+  }));
+  const currentSys = connectorTargetParts(step).sysCode;
+  if (currentSys && !options.some((o) => o.value === currentSys)) {
+    options.unshift({ value: currentSys, label: `${currentSys}（已保存）` });
+  }
+  return options;
+}
+function connectorOpOptions(step: AutomationStep) {
+  const { sysCode, opCode } = connectorTargetParts(step);
+  const ops = sysCode ? opsForStepKind(step.kind, sysCode) : [];
+  const options = ops.map((op) => ({
+    value: op.code,
+    label: `${op.name}（${op.code} · ${op.purpose}）`,
+  }));
+  if (opCode && !options.some((o) => o.value === opCode)) {
+    options.unshift({ value: opCode, label: `${opCode}（已保存）` });
+  }
+  return options;
+}
+function initConnectorParamsFromOp(step: AutomationStep, op: ExtOperation | undefined) {
+  const nextParams: Record<string, AutomationBinding> = {};
+  const schema = op?.inputSchema as FunctionSchema | undefined;
+  const props = schema?.properties ?? {};
+  for (const [key, field] of Object.entries(props)) {
+    if (form.definition.inputs.some((input) => input.api === key)) {
+      nextParams[key] = { source: 'input', path: key };
+    } else if (contextPaths.value.some((ctx) => ctx.value === key)) {
+      nextParams[key] = { source: 'context', path: key };
+    } else if (field?.enum?.length) {
+      nextParams[key] = { source: 'literal', value: field.enum[0] };
+    } else {
+      nextParams[key] = literal(initialValue(field?.type ?? 'string'));
+    }
+  }
+  step.params = nextParams;
+}
+function chooseConnectorSystem(step: AutomationStep, rawSys: unknown) {
+  const sysCode = typeof rawSys === 'string' ? rawSys : '';
+  draftSysByStep[step.id] = sysCode;
+  const ops = sysCode ? opsForStepKind(step.kind, sysCode) : [];
+  if (ops[0]) {
+    step.target = `${sysCode}.${ops[0].code}`;
+    initConnectorParamsFromOp(step, ops[0]);
+  } else {
+    step.target = '';
+    step.params = {};
+  }
+}
+function chooseConnectorOp(step: AutomationStep, rawOp: unknown) {
+  const opCode = typeof rawOp === 'string' ? rawOp : '';
+  const sysCode = connectorTargetParts(step).sysCode;
+  if (!sysCode || !opCode) {
+    step.target = '';
+    step.params = {};
+    return;
+  }
+  step.target = `${sysCode}.${opCode}`;
+  const op = connectorOps.value.find((item) => item.sysCode === sysCode && item.code === opCode);
+  initConnectorParamsFromOp(step, op);
+}
+function connectorParameters(step: AutomationStep): (TypedParam & { custom?: boolean })[] {
+  const op = selectedConnectorOp(step);
+  const schema = op?.inputSchema as FunctionSchema | undefined;
+  const required = new Set(schema?.required ?? []);
+  const declared = Object.entries(schema?.properties ?? {}).map(([key, field]) => ({
+    key,
+    name: field?.description ? `${key}（${field.description}）` : key,
+    type: field?.type ?? 'string',
+    required: required.has(key),
+    enum: field?.enum ?? field?.items?.enum,
+    literalType: field?.type,
+    multiple: field?.type === 'array',
+    custom: false,
+  }));
+  const extras = Object.keys(step.params)
+    .filter((key) => !declared.some((row) => row.key === key))
+    .map((key) => ({ key, name: key, type: '自定义入参', required: false, custom: true }));
+  return [...declared, ...extras];
+}
+function addCustomConnectorParam(step: AutomationStep) {
+  const key = draftConnectorParamKey.value.trim();
+  if (!key) return;
+  if (!step.params[key]) {
+    step.params[key] = form.definition.inputs.some((input) => input.api === key)
+      ? { source: 'input', path: key }
+      : contextPaths.value.some((ctx) => ctx.value === key)
+        ? { source: 'context', path: key }
+        : literal('');
+  }
+  draftConnectorParamKey.value = '';
+}
+function commitDraftConnectorParam() {
+  const current = inspectedSteps.value[0]?.step;
+  if (current && ['fetch', 'emit'].includes(current.kind) && draftConnectorParamKey.value.trim()) {
+    addCustomConnectorParam(current);
+  }
+}
+function removeConnectorParam(step: AutomationStep, key: string) {
+  delete step.params[key];
+}
+function setEscalation(step: AutomationStep, value: unknown) {
+  if (step.approval) step.approval.escalateTo = typeof value === 'string' ? value : null;
 }
 const inputPaths = computed(() => form.definition.inputs.map(input => ({ value: input.api, label: input.name })));
 const contextPaths = computed(() => {
@@ -153,6 +363,13 @@ function schemaPaths(schema: FunctionSchema | null | undefined, root: string, de
   if (!schema || depth >= 7) return [];
   return Object.entries(schema.properties ?? {}).flatMap(([key, child]) => [{ value: `${root}.${key}`, label: `${root}.${key}` }, ...schemaPaths(child, `${root}.${key}`, depth + 1)]);
 }
+const stepOutputFields: Partial<Record<AutomationStep['kind'], string[]>> = {
+  branch: ['matched'],
+  approval: ['decision', 'approved', 'decidedBy', 'decidedAt'],
+  action: ['status', 'runId', 'receiptId', 'params'],
+  fetch: ['data', 'ok', 'degraded', 'fromCache', 'protocol', 'fetchedAt', 'latencyMs'],
+  emit: ['ok', 'published', 'idempotencyKey', 'data', 'protocol', 'latencyMs'],
+};
 function stepPaths(index: number, compensation = false) {
   const required = requiredPreviousSteps(form.definition).get(form.definition.steps[index].id) ?? new Set<string>();
   return form.definition.steps.slice(0, index + (compensation ? 1 : 0)).filter(step => required.has(step.id)).flatMap(step => {
@@ -161,7 +378,34 @@ function stepPaths(index: number, compensation = false) {
       const fn = meta.value.functions.find(item => item.id === step.target && item.version === step.version);
       return [...roots, { value: `${step.id}.output`, label: `${step.name} · 函数输出` }, ...schemaPaths(fn?.outputSchema, `${step.id}.output`).map(item => ({ ...item, label: `${step.name} · ${item.value}` }))];
     }
-    return [...roots, ...(step.kind === 'branch' ? ['matched'] : step.calls?.length ? ['outputs', 'children', 'total', 'completed'] : ['status', 'runId', 'receiptId', 'params']).map(key => ({ value: `${step.id}.${key}`, label: `${step.name} · ${key}` }))];
+    if (step.kind === 'fetch' || step.kind === 'emit') {
+      const fields = stepOutputFields[step.kind] ?? ['data', 'ok'];
+      const op = selectedConnectorOp(step);
+      const seen = new Set<string>(fields.map(k => `${step.id}.${k}`));
+      const extra: { value: string; label: string }[] = [];
+      for (const item of schemaPaths(op?.outputSchema as FunctionSchema | undefined, `${step.id}.data`)) {
+        if (!seen.has(item.value)) {
+          seen.add(item.value);
+          extra.push({ value: item.value, label: `${step.name} · ${item.value}` });
+        }
+      }
+      if (op?.responseExtract && typeof op.responseExtract === 'object' && !Array.isArray(op.responseExtract)) {
+        for (const key of Object.keys(op.responseExtract as Record<string, unknown>)) {
+          const p = `${step.id}.data.${key}`;
+          if (/^[A-Za-z0-9_]+$/.test(key) && !seen.has(p)) {
+            seen.add(p);
+            extra.push({ value: p, label: `${step.name} · ${p}` });
+          }
+        }
+      }
+      return [
+        ...roots,
+        ...fields.map(key => ({ value: `${step.id}.${key}`, label: `${step.name} · ${key}` })),
+        ...extra,
+      ];
+    }
+    const fields = stepOutputFields[step.kind] ?? ['outputs', 'children', 'total', 'completed'];
+    return [...roots, ...fields.map(key => ({ value: `${step.id}.${key}`, label: `${step.name} · ${key}` }))];
   });
 }
 function targetValue(call: Pick<AutomationActionCall, 'target' | 'version'> | AutomationStep) { return JSON.stringify([call.target ?? '', call.version ?? '']); }
@@ -169,35 +413,67 @@ function targetOptions(kind: string, call: Pick<AutomationActionCall, 'target' |
   const available = kind === 'function' ? meta.value.functions.filter(item => !!item.version) : meta.value.actions;
   const options = available.map(item => ({
     value: JSON.stringify([item.id, item.version]),
-    label: `${('title' in item && item.title) || item.name}${'runtimeMode' in item && item.runtimeMode === 'remote_job' ? ' · 异步任务' : ''}${'resourceLabels' in item && item.resourceLabels?.length ? ' · ' + item.resourceLabels.join(' / ') : ''}`,
+    label: `${('title' in item && item.title) || item.name}${'runtimeMode' in item && item.runtimeMode === 'llm' ? ' · AI 语义函数' : 'runtimeMode' in item && item.runtimeMode === 'remote_job' ? ' · 异步任务' : ''}${'resourceLabels' in item && item.resourceLabels?.length ? ' · ' + item.resourceLabels.join(' / ') : ''}`,
   }));
   return call.target && !options.some(item => item.value === targetValue(call)) ? [{ value: targetValue(call), label: `${call.target}（已保存绑定）` }, ...options] : options;
 }
-function parameters(kind: string, call: Pick<AutomationActionCall, 'target' | 'version' | 'params'> | AutomationStep): (AutomationParam & { key: string })[] {
-  const target = kind === 'function' ? meta.value.functions.find(item => item.id === call.target && item.version === call.version) : meta.value.actions.find(item => item.id === call.target && item.version === call.version);
+function actionTarget(call: Pick<AutomationActionCall, 'target' | 'version'> | AutomationStep) {
+  return meta.value.actions.find(item => item.id === call.target && item.version === call.version);
+}
+function objectRef(code: string | undefined) {
+  if (!code) return undefined;
+  return { type: meta.value.objects.find(item => [item.id, item.api, item.name].includes(code))?.id };
+}
+interface TypedParam extends AutomationParam {
+  key: string;
+  literalType?: string;
+  multiple?: boolean;
+  objectRef?: { type?: string };
+}
+function parameters(kind: string, call: Pick<AutomationActionCall, 'target' | 'version' | 'params'> | AutomationStep): TypedParam[] {
+  const target = kind === 'function' ? meta.value.functions.find(item => item.id === call.target && item.version === call.version) : actionTarget(call);
   const declared = target ? ('inputs' in target ? target.inputs : target.params) : [];
-  const rows = declared.map(param => ({ ...param, key: kind === 'function' ? param.name : param.api || param.name }));
+  const rows = declared.map(param => {
+    const key = kind === 'function' ? param.name : param.api || param.name;
+    const schema = target && 'inputs' in target ? target.inputSchema?.properties?.[key] : undefined;
+    const reference = /^对象引用(?:列表)?\s*·\s*(.+)$/.exec(param.type);
+    return {
+      ...param, key, enum: param.enum ?? schema?.enum ?? schema?.items?.enum,
+      literalType: schema?.type ?? ({ 数值: 'number', 数字: 'number', 整数: 'integer', 是非: 'boolean', 布尔: 'boolean' } as Record<string, string>)[param.type]
+        ?? valueTypes.find(item => item.value === param.type)?.value,
+      objectRef: objectRef(param.objectType || reference?.[1]),
+      multiple: schema?.type === 'array' || param.type.includes('列表'),
+    };
+  });
   return [...rows, ...Object.keys(call.params).filter(key => !rows.some(row => row.key === key)).map(key => ({ key, name: key, type: '原绑定' }))];
+}
+function initialParameter(param: TypedParam): AutomationBinding {
+  if (param.objectRef || param.enum?.length) return { source: 'literal', value: param.multiple ? [] : undefined };
+  return literal(initialValue(param.literalType ?? param.type));
 }
 function chooseTarget(kind: string, call: AutomationStep | AutomationActionCall, value: string) {
   const available = kind === 'function' ? meta.value.functions : meta.value.actions;
   const item = available.find(row => JSON.stringify([row.id, row.version]) === value);
   if (!item?.version) return;
+  const previous = actionTarget(call)?.defaultObjectId;
   call.target = item.id; call.version = item.version; call.params = {};
-  for (const param of parameters(kind, call)) call.params[param.key] = form.definition.inputs.some(input => input.api === param.key) ? { source: 'input', path: param.key } : literal(initialValue(param.type));
-  if (kind === 'action' && (!call.objectId || (call.objectId.source === 'literal' && call.objectId.value === ''))) call.objectId = form.definition.inputs.some(input => input.api === 'objectId') ? { source: 'input', path: 'objectId' } : literal();
+  for (const param of parameters(kind, call)) call.params[param.key] = form.definition.inputs.some(input => input.api === param.key) ? { source: 'input', path: param.key } : initialParameter(param);
+  if (kind === 'action') {
+    const defaultId = actionTarget(call)?.defaultObjectId;
+    if (defaultId) call.objectId = literal(defaultId);
+    else if (!call.objectId || (call.objectId.source === 'literal' && (!call.objectId.value || call.objectId.value === previous))) {
+      call.objectId = form.definition.inputs.some(input => input.api === 'objectId') ? { source: 'input', path: 'objectId' } : { source: 'literal' };
+    }
+  }
 }
 function chooseCompensationTarget(step: AutomationStep, value: string) {
   if (step.compensation) chooseTarget('action', step.compensation, value);
 }
-function toggleParam(call: AutomationStep | AutomationActionCall, key: string, type: string, checked: boolean) {
-  if (checked) call.params[key] = literal(initialValue(type)); else delete call.params[key];
+function toggleParam(call: AutomationStep | AutomationActionCall, param: TypedParam, checked: boolean) {
+  if (checked) call.params[param.key] = initialParameter(param); else delete call.params[param.key];
 }
-function toggleCompensationParam(step: AutomationStep, key: string, type: string, checked: boolean) {
-  if (step.compensation) toggleParam(step.compensation, key, type, checked);
-}
-function nextOptions(index: number) {
-  return [{ value: '', label: '按顺序进入下一步' }, { value: '__end__', label: '结束流程' }, ...form.definition.steps.slice(index + 1).map(step => ({ value: step.id, label: step.name || `步骤 ${index + 2}` }))];
+function toggleCompensationParam(step: AutomationStep, param: TypedParam, checked: boolean) {
+  if (step.compensation) toggleParam(step.compensation, param, checked);
 }
 function compensation(step: AutomationStep, checked: boolean) {
   step.compensation = checked ? { target: '', version: '', objectId: step.objectId ? clone(step.objectId) : literal(), params: {} } : null;
@@ -211,14 +487,26 @@ type RunDetail = Omit<AutomationRun, 'inputs' | 'definition'> & {
   expiredCompensation?: { available: boolean; reason: string };
   compensationRecovery?: { state: 'expired'; expiresAt: string | null };
 };
-function childRuns(step: AutomationStepRun): { id: string; name: string; state: string }[] {
-  if (!['parallel', 'foreach', 'repeat'].includes(step.kind) || !step.result || typeof step.result !== 'object') return [];
-  const value = (step.result as { children?: unknown }).children;
-  return Array.isArray(value) ? value.filter(item => item && typeof item.id === 'string') : [];
-}
 const runs = ref<AutomationRunSummary[]>([]), runPage = ref(1), runTotal = ref(0), run = ref<RunDetail | null>(null), runsLoading = ref(false), runLoading = ref(false);
 const runLocked = computed(() => blocked.value || runLoading.value);
+const approvalLocked = computed(() => busy.value || loading.value || runLoading.value || boundContext.value !== context()
+  || app.viewMode === 'history' || preview.active || !!app.workspaceError);
 const runView = ref<'details' | 'lineage'>('details');
+const runNode = ref<{ id: string; phase: AutomationStepRun['phase'] }>();
+const runSteps = computed(() => {
+  const steps = run.value?.steps ?? [], node = runNode.value;
+  return node ? steps.filter(step => step.id === node.id && step.phase === node.phase) : steps;
+});
+const runTrigger = computed(() => {
+  const origin = run.value?.origin;
+  if (origin?.eventId) return `事件 · ${origin.eventId}`;
+  if (origin?.ruleId) return `规则 · ${origin.ruleId}`;
+  if (origin?.parentRunId) return '父流程触发';
+  return origin?.kind === 'goal' ? '目标触发' : '手动触发';
+});
+function inspectRunStep(id: string, phase: AutomationStepRun['phase'] = 'forward') {
+  runNode.value = { id, phase };
+}
 const selectedJobId = ref('');
 const runNotice = computed(() => {
   if (!run.value?.errorMessage) return null;
@@ -246,31 +534,84 @@ async function loadRuns() {
 let detailSeq = 0, detailApplied = 0;
 async function loadRun(id: string, quiet = false) {
   const switching = run.value?.id !== id;
-  if (switching) { runView.value = 'details'; run.value = null; }
+  if (switching) { runView.value = 'details'; runNode.value = undefined; run.value = null; }
   const key = context(), owner = selected.value?.id, request = ++detailSeq; stopPoll(); if (!quiet) { runLoading.value = true; error.value = ''; }
   try {
     const result = await getAutomationRun(id);
     if (!visible(key) || request !== detailSeq || owner !== selected.value?.id || result.id !== id) return;
     run.value = result; detailApplied++; syncRunSummary(result);
-    if (['running', 'compensating', 'waiting_children', 'waiting_action', 'waiting_confirmation', 'waiting_function', 'cancel_requested'].includes(result.state)) {
+    if (['running', 'compensating', 'waiting_children', 'waiting_action', 'waiting_confirmation', 'waiting_approval', 'waiting_function', 'cancel_requested'].includes(result.state)) {
       poll = setTimeout(() => { if (visible(key) && !busy.value && run.value?.id === id) void loadRun(id, true); }, 2500);
     }
-  } catch (cause) { if (visible(key) && request === detailSeq) error.value = (cause as Error).message; }
+  } catch (cause) {
+    if (visible(key) && request === detailSeq) {
+      if (isApiError(cause) && [401, 403, 404].includes(cause.status)) {
+        run.value = null;
+        runNode.value = undefined;
+      }
+      error.value = (cause as Error).message;
+    }
+  }
   finally { if (request === detailSeq) runLoading.value = false; }
 }
 const startOpen = ref(false), runInputs = ref<Record<string, unknown>>({});
+const hasInput = (api: string) => Object.prototype.hasOwnProperty.call(runInputs.value, api);
+// A workflow input is an object selector only when all direct action-target uses
+// agree on the same visible, version-pinned object type.
+const launchObjectTypes = computed(() => {
+  const result = new Map<string, string>();
+  const plan = selected.value?.definition;
+  const access = app.workspace?.functionPermissions;
+  if (!plan || !qaReal() || (access && !['view','manage'].includes(access['object-search']))) return result;
+  const candidates = new Map<string, Set<string | undefined>>();
+  for (const step of plan.steps) {
+    for (const call of [step.kind === 'action' ? step : undefined, step.compensation]) {
+      const binding = call?.objectId;
+      if (!call || binding?.source !== 'input' || !binding.path) continue;
+      const types = candidates.get(binding.path) ?? new Set<string | undefined>();
+      const target = actionTarget(call);
+      const kind = !target?.defaultObjectId && target?.object;
+      const matches = kind ? meta.value.objects.filter(obj => obj.id === kind) : [];
+      types.add(matches.length === 1 ? matches[0].id : undefined);
+      candidates.set(binding.path, types);
+    }
+  }
+  for (const input of plan.inputs) {
+    const types = candidates.get(input.api);
+    if (!types || types.size !== 1 || !['string','integer','number'].includes(input.type)) continue;
+    const [type] = types;
+    if (type) result.set(input.api, type);
+  }
+  return result;
+});
+function selectLaunchObject(api: string, type: string, value?: string | string[]) {
+  let id: string | number | undefined = typeof value === 'string' ? value : undefined;
+  if (id !== undefined && type !== 'string') {
+    const number = Number(id);
+    if (!Number.isSafeInteger(number) || String(number) !== id) {
+      runInputs.value[api] = undefined;
+      message.error('该对象编号不能按此流程声明的数字类型传入');
+      return;
+    }
+    id = number;
+  }
+  runInputs.value[api] = id;
+}
+const missingLaunchObject = computed(() => [...launchObjectTypes.value.keys()].some(
+  key => hasInput(key) && (runInputs.value[key] == null || runInputs.value[key] === '')));
 let startKey = '', startIntent = '';
 function launch() {
   if (blocked.value || dirty.value || !selected.value?.enabled) return;
   if (executionPaused.value) { error.value = pauseMessage; return; }
-  runInputs.value = Object.fromEntries(selected.value.definition.inputs.filter(input => input.required).map(input => [input.api, initialValue(input.type)]));
+  runInputs.value = Object.fromEntries(selected.value.definition.inputs.filter(input => input.required)
+    .map(input => [input.api, launchObjectTypes.value.has(input.api) ? undefined : initialValue(input.type)]));
   startOpen.value = true;
 }
 function toggleInput(api: string, type: string, checked: boolean) {
-  if (checked) runInputs.value[api] = initialValue(type); else delete runInputs.value[api];
+  if (checked) runInputs.value[api] = launchObjectTypes.value.has(api) ? undefined : initialValue(type); else delete runInputs.value[api];
 }
 async function start() {
-  if (blocked.value || !selected.value) return;
+  if (blocked.value || !selected.value || missingLaunchObject.value) return;
   if (executionPaused.value) { error.value = pauseMessage; return; }
   const request = ++seq, id = selected.value.id, version = selected.value.version, key = context();
   const intent = JSON.stringify([id, version, runInputs.value]);
@@ -285,7 +626,6 @@ async function start() {
   finally { if (request === seq) busy.value = false; }
 }
 const activeStep = (step: AutomationStepRun) => !!run.value && run.value.cursor === step.id && run.value.phase === step.phase;
-const hasInput = (api: string) => Object.prototype.hasOwnProperty.call(runInputs.value, api);
 const canResume = computed(() => {
   if (!run.value) return false;
   if (['blocked_access', 'running', 'compensating', 'waiting_children', 'waiting_action', 'waiting_function'].includes(run.value.state) || run.value.errorCode === 'AUTOMATION_CHILD_FAILED') return true;
@@ -295,67 +635,143 @@ const canResume = computed(() => {
 const canCompensate = computed(() => run.value?.phase === 'forward' && (
   run.value.state === 'failed' || (run.value.state === 'expired' && run.value.expiredCompensation?.available === true)
 ));
-async function runOperation(operation: 'resume' | 'retry-step' | 'compensate' | 'cancel', step?: AutomationStepRun, action?: 'confirm-action' | 'query-action' | 'restore-effects') {
-  if (runLocked.value || !run.value || (step && !activeStep(step))) return;
-  if (executionPaused.value && operation !== 'cancel' && action !== 'query-action' && action !== 'restore-effects') { error.value = pauseMessage; return; }
+const canRetry = computed(() => {
+  const current = run.value;
+  if (!current) return false;
+  if (current.state === 'compensation_incomplete') return current.steps.some(step =>
+    step.phase === 'compensation' && step.kind === 'action' && step.state === 'compensation_incomplete' && step.attempts < 3);
+  return current.state === 'failed' && current.errorCode !== 'AUTOMATION_CHILD_FAILED'
+    && !current.errorCode?.startsWith('AUTOMATION_APPROVAL_') && current.steps.find(activeStep)?.kind !== 'approval';
+});
+async function mutateRun(invoke: (id: string) => Promise<AutomationRun>, locked = runLocked.value) {
+  if (locked || !run.value) return;
   const request = ++seq, id = run.value.id, key = context(); busy.value = true; error.value = ''; stopPoll();
+  detailSeq++;
   try {
-    if (action && step) await automationActionControl(id, action, step.id, step.phase);
-    else await controlAutomationRun(id, operation);
+    await invoke(id);
     if (!active(request, key) || id !== run.value?.id) return;
     await Promise.all([loadRun(id), loadRuns()]);
-  } catch (cause) { if (active(request, key)) error.value = (cause as Error).message; }
+  } catch (cause) {
+    if (active(request, key) && id === run.value?.id) {
+      await loadRun(id, true);
+      if (active(request, key)) error.value = (cause as Error).message;
+    }
+  }
   finally { if (request === seq) busy.value = false; }
 }
-function show(value: unknown): string {
-  if (value == null) return '—';
-  if (Array.isArray(value)) return value.map(show).join('、');
-  if (typeof value === 'object') return Object.entries(value).map(([key, item]) => `${key}：${show(item)}`).join('；');
-  return String(value);
+function runOperation(operation: 'resume' | 'retry-step' | 'compensate' | 'cancel', step?: AutomationStepRun, action?: 'confirm-action' | 'query-action' | 'restore-effects') {
+  if (step && !activeStep(step)) return;
+  if (executionPaused.value && operation !== 'cancel' && action !== 'query-action' && action !== 'restore-effects') { error.value = pauseMessage; return; }
+  return mutateRun(id => action && step
+    ? automationActionControl(id, action, step.id, step.phase)
+    : controlAutomationRun(id, operation));
 }
-const stateTone = (state: string): StatusTone => (
-  ['succeeded', 'compensated'].includes(state) ? 'normal'
-    : ['failed', 'blocked_unknown', 'compensation_incomplete'].includes(state) ? 'error'
-      : ['running', 'compensating'].includes(state) ? 'running' : 'warning'
-);
+function runDecision(step: AutomationStepRun, decision: AutomationApprovalDecision, comment: string) {
+  if (!activeStep(step) || !step.approval?.canDecide || executionPaused.value) return;
+  return mutateRun(id => decideAutomationApproval(id, step.id, decision, comment || undefined), approvalLocked.value);
+}
 watch([kw, page], () => { if (open.value) void loadList(); });
 watch(kw, () => { page.value = 1; });
 watch(runPage, () => { if (open.value) void loadRuns(); });
 watch(open, async value => {
-  if (!value) { selectedJobId.value = ''; seq++; listSeq++; runSeq++; metaSeq++; detailSeq++; stopPoll(); startOpen.value = false; busy.value = false; loading.value = false; runLoading.value = false; listLoading.value = false; runsLoading.value = false; return; }
+  if (!value) { selectedJobId.value = ''; seq++; listSeq++; runSeq++; metaSeq++; connSeq++; detailSeq++; stopPoll(); startOpen.value = false; busy.value = false; loading.value = false; runLoading.value = false; listLoading.value = false; runsLoading.value = false; draftConnectorParamKey.value = ''; return; }
   const request = seq, key = context();
   boundContext.value = context(); error.value = ''; meta.value = emptyMeta();
   const runId = props.runId || run.value?.id; run.value = null; if (props.runId) tab.value = 'runs';
-  await Promise.all([loadMeta(), ...(props.runId ? [loadRun(props.runId)] : [loadList(), loadRuns(), ...(runId ? [loadRun(runId)] : [])])]);
+  await Promise.all([loadMeta(), loadConnectorCatalog(), ...(props.runId ? [loadRun(props.runId)] : [loadList(), loadRuns(), ...(runId ? [loadRun(runId)] : [])])]);
   if (active(request, key) && props.runId) return;
   if (active(request, key) && props.collectionTarget) { await create(); return; }
+  if (active(request, key) && props.automationId) {
+    if (selected.value?.id !== props.automationId) await select(props.automationId, true);
+    return;
+  }
   if (active(request, key) && definitions.value.length && !selected.value && !creating.value) await select(definitions.value[0].id, true);
 }, { immediate: true });
+watch(() => props.automationId, id => {
+  if (open.value && !props.runId && id && id !== selected.value?.id) void select(id);
+});
+watch(() => props.runId, id => {
+  if (open.value && id && id !== run.value?.id) void loadRun(id);
+});
+watch(selectedStepId, () => { draftConnectorParamKey.value = ''; });
 watch(context, () => {
-  selectedJobId.value = ''; seq++; listSeq++; runSeq++; metaSeq++; detailSeq++; stopPoll();
+  selectedJobId.value = ''; seq++; listSeq++; runSeq++; metaSeq++; connSeq++; detailSeq++; stopPoll();
   selected.value = null; creating.value = false; original.value = ''; run.value = null; runs.value = []; runTotal.value = 0; runPage.value = 1;
   startOpen.value = false; runInputs.value = {}; definitions.value = []; meta.value = emptyMeta(); metaError.value = '';
+  connectorSystems.value = []; connectorOps.value = []; draftConnectorParamKey.value = '';
+  for (const k of Object.keys(draftSysByStep)) delete draftSysByStep[k];
   busy.value = false; loading.value = false; runLoading.value = false; listLoading.value = false; runsLoading.value = false;
   error.value = '当前本体或版本已切换；请关闭后重新打开流程编排。';
 });
 </script>
 
 <template>
-  <SubPage v-if="open" :title="props.runId ? '流程运行详情' : '自动化编排'"
-    :back-label="props.runId ? '返回详情' : '返回上一页'"
+  <a-drawer v-if="props.runId" :open="open" title="流程运行详情" :width="'min(920px, 100vw)'" @close="close">
+    <div class="flow-sub-wrap flow-drawer-wrap">
+      <a-alert v-if="error || metaError" type="error" :message="error || metaError" show-icon class="flow-alert" />
+      <div class="flow-run-detail" :class="{ 'lineage-active': runView === 'lineage' }">
+        <a-spin v-if="runLoading" />
+        <template v-if="run">
+          <div class="flow-run-toolbar">
+            <div class="flow-run-title">
+              <a-button v-if="run.origin?.parentRunId" type="link" @click="loadRun(run.origin.parentRunId)">返回父流程</a-button>
+              <strong>{{ run.name }}</strong>
+              <StatusDot :tone="stateTone(run.state)" :text="flowStates[run.state] || run.state" />
+            </div>
+            <a-space wrap>
+              <a-button :type="runView === 'details' ? 'primary' : 'default'" @click="runView = 'details'">运行详情</a-button>
+              <a-button :type="runView === 'lineage' ? 'primary' : 'default'" @click="runView = 'lineage'">运行血缘</a-button>
+              <a-button :disabled="busy" @click="loadRun(run.id)">刷新状态</a-button>
+            </a-space>
+          </div>
+          <div v-if="runView === 'lineage'" class="flow-runtime-lineage"><Lineage :key="run.id" :runtime-root="{ kind: 'automation', runId: run.id }" /></div>
+          <template v-else>
+            <a-alert v-if="run.valuesUnavailable" type="warning" :message="run.valuesUnavailable" show-icon />
+            <a-alert v-if="runNotice" :type="runNotice.type" :message="runNotice.message" show-icon />
+            <dl class="flow-record">
+              <dt>运行编号</dt><dd class="num">{{ run.id }}</dd>
+              <dt>正向有效期</dt><dd>{{ run.expiresAt || '不限' }}</dd>
+              <dt>输入</dt><dd>{{ show(run.inputs) }}</dd>
+            </dl>
+            <AutomationCanvas v-if="run.definition" :key="run.id" :plan="run.definition" :run-steps="run.steps"
+              :selected-id="runNode?.id ?? run.cursor ?? undefined" :selected-phase="runNode?.phase ?? run.phase"
+              :ai-step-ids="aiStepIds(run.definition)" :trigger-label="runTrigger" @select="inspectRunStep" />
+            <a-button v-if="runNode" size="small" class="flow-clear-inspection" @click="runNode = undefined">查看全部步骤</a-button>
+            <a-empty v-if="runNode && !runSteps.length" description="此步骤尚无回执" />
+            <AutomationRunStep v-for="step in runSteps" :key="`${step.phase}:${step.id}`"
+              :step="step" :active="activeStep(step)" :locked="runLocked" :approval-locked="approvalLocked" :execution-paused="executionPaused" :approvers="meta.approvers"
+              @decide="(decision, comment) => runDecision(step, decision, comment)"
+              @action="runOperation('resume', step, $event)" @resume="runOperation('resume')" @job="selectedJobId = $event" @child="loadRun($event)" />
+          </template>
+        </template>
+        <a-empty v-else-if="!runLoading" description="未找到运行记录" />
+      </div>
+    </div>
+  </a-drawer>
+
+  <!-- 自动化编排工作台：居中宽弹窗 -->
+  <FormModal v-else :open="open" size="workspace" title="自动化编排"
     :dirty="dirty" :saving="busy" :can-save="!blocked && dirty && !issues.length && !metaError"
-    :readonly="!!props.runId || readonly || tab === 'runs'" save-text="保存流程"
-    @back="close" @cancel="cancelEdit" @save="save">
-    <template v-if="!props.runId" #actions>
-      <a-button :disabled="busy || loading" @click="loadList(); loadMeta()">刷新目录</a-button>
+    :readonly="readonly || tab === 'runs'" save-text="保存流程"
+    @cancel="close" @save="save">
+    <template #actions>
+      <a-button :disabled="busy || loading" @click="loadList(); loadMeta(); loadConnectorCatalog()">刷新目录</a-button>
       <a-button :disabled="blocked" @click="create">新建流程</a-button>
+      <a-button v-if="dirty && !readonly && tab === 'definition'" :disabled="busy" @click="cancelEdit">还原修改</a-button>
       <a-button v-if="selected && !creating" :disabled="blocked || dirty || !selected.enabled || executionPaused" @click="launch">运行当前流程</a-button>
+      <span v-if="!readonly && dirty && tab === 'definition' && issues.length" class="flow-save-issue" role="status">
+        {{ issues[0] }}
+        <a-popover v-if="issues.length > 1" trigger="click" placement="top">
+          <template #content><ul class="flow-issues"><li v-for="issue in issues" :key="issue">{{ issue }}</li></ul></template>
+          <a-button type="link" size="small">查看全部 {{ issues.length }} 项</a-button>
+        </a-popover>
+      </span>
     </template>
 
     <div class="flow-sub-wrap">
       <a-alert v-if="error || metaError" type="error" :message="error || metaError" show-icon class="flow-alert" />
-      <div class="flow-layout" :class="{ 'flow-standalone': props.runId }">
-        <aside v-if="!props.runId" class="flow-list">
+      <div class="flow-layout">
+        <aside class="flow-list">
           <a-input-search v-model:value="kw" placeholder="搜索流程名称..." allow-clear :disabled="busy" />
           <a-spin :spinning="listLoading">
             <div class="flow-list-items">
@@ -374,19 +790,19 @@ watch(context, () => {
         </aside>
 
         <div class="flow-main">
-          <template v-if="creating || selected || props.runId">
-            <div v-if="!props.runId" class="flow-heading">
+          <template v-if="creating || selected">
+            <div class="flow-heading">
               <strong>{{ creating ? '新建流程' : selected?.name }}</strong>
               <StatusDot v-if="selected" :tone="selected.enabled ? 'normal' : 'draft'" :text="selected.enabled ? '已启用' : '已停用'" />
             </div>
-            <a-tabs v-if="!props.runId" v-model:active-key="tab" class="flow-tabs">
-              <a-tab-pane key="definition" tab="步骤定义" />
+            <a-tabs v-model:active-key="tab" class="flow-tabs">
+              <a-tab-pane key="definition" tab="流程画布" />
               <a-tab-pane key="runs" tab="运行记录" :disabled="!selected" />
             </a-tabs>
 
             <div v-if="tab === 'definition'" class="flow-editor">
               <a-spin v-if="loading" />
-              <fieldset :disabled="blocked" class="flow-fields">
+              <fieldset class="flow-fields">
                 <div class="flow-form-grid">
                   <label>流程名称<a-input v-model:value="form.name" :disabled="blocked" :maxlength="120" /></label>
                   <label>失败处理<a-select v-model:value="form.definition.failure" :disabled="blocked" :options="[{ value: 'stop', label: '停止并保留现场' }, { value: 'compensate', label: '执行已配置补偿' }]" /></label>
@@ -394,34 +810,18 @@ watch(context, () => {
                   <label class="flow-switch-field">保存后启用<a-switch v-model:checked="form.enabled" :disabled="blocked" /></label>
                 </div>
 
-                <Disclosure title="调用标识（高级）">
-                  <template #extra><span class="num">{{ form.code || '自动生成' }}</span></template>
-                  <div class="flow-code-wrap">
-                    <span class="flow-code-label">流程编码</span>
-                    <DefinitionCodeInput v-model:value="form.code" :disabled="blocked || !creating" :maxlength="48" />
+                <section class="flow-composer">
+                  <div class="flow-graph">
+                    <a-button class="flow-add-step" :disabled="blocked || form.definition.steps.length >= 32" @click="addStep">+ 添加步骤</a-button>
+                    <AutomationCanvas :key="form.code" :plan="form.definition" :selected-id="selectedStepId"
+                      :ai-step-ids="aiStepIds(form.definition)" :editable="!blocked" :trigger-label="definitionTrigger"
+                      @select="selectedStepId = $event" @connect="connectStep" />
                   </div>
-                </Disclosure>
-
-                <section class="flow-section">
-                  <header>
-                    <strong>流程输入</strong>
-                    <a-button size="small" :disabled="blocked || form.definition.inputs.length >= 40" @click="addInput">添加输入</a-button>
-                  </header>
-                  <div v-for="(input, index) in form.definition.inputs" :key="index" class="flow-input-row">
-                    <a-input v-model:value="input.name" placeholder="名称" aria-label="输入名称" :disabled="blocked" :maxlength="80" />
-                    <a-input v-model:value="input.api" placeholder="编码" aria-label="输入编码" :disabled="blocked" :maxlength="40" />
-                    <a-select v-model:value="input.type" :options="valueTypes" :disabled="blocked" aria-label="输入类型" />
-                    <a-checkbox v-model:checked="input.required" :disabled="blocked">必填</a-checkbox>
-                    <a-button size="small" :disabled="blocked" @click="form.definition.inputs.splice(index, 1)">移除</a-button>
-                  </div>
-                </section>
-
-                <div class="flow-step-list">
-                  <article v-for="(step, index) in form.definition.steps" :key="step.id" class="flow-step">
+                  <article v-for="{ step, index } in inspectedSteps" :key="step.id" class="flow-step">
                     <header class="flow-step-head">
                       <span class="flow-index">{{ index + 1 }}</span>
                       <a-input v-model:value="step.name" :disabled="blocked" :maxlength="120" aria-label="步骤名称" />
-                      <a-select :value="step.kind" :options="[{ value: 'action', label: '业务动作' }, { value: 'function', label: '纯计算函数' }, { value: 'branch', label: '条件分支' }, { value: 'parallel', label: '并行汇合' }, { value: 'foreach', label: '集合逐项' }, { value: 'repeat', label: '有限循环' }]" :disabled="blocked" aria-label="步骤类型" @change="changeKind(step, $event)" />
+                      <a-select :value="step.kind" :options="stepKinds" :disabled="blocked" aria-label="步骤类型" @change="changeKind(step, $event)" />
                       <a-button :disabled="blocked" size="small" @click="form.definition.steps.splice(index, 1)">移除</a-button>
                     </header>
 
@@ -429,17 +829,100 @@ watch(context, () => {
                       <label class="flow-field-label">{{ step.kind === 'action' ? '动作' : '函数' }}
                         <a-select :value="step.target ? targetValue(step) : undefined" :options="targetOptions(step.kind, step)" :disabled="blocked" show-search option-filter-prop="label" placeholder="从当前本体能力目录选择" @change="chooseTarget(step.kind, step, $event)" />
                       </label>
-                      <div v-if="step.kind === 'action' && step.objectId" class="flow-map">
+                      <div v-if="step.kind === 'action' && step.objectId && !actionTarget(step)?.defaultObjectId" class="flow-map">
                         <label>目标对象编号</label>
-                        <AutomationBindingEditor v-model="step.objectId" :inputs="inputPaths" :steps="stepPaths(index)" :context="contextPaths" :allow-subpath="true" :disabled="blocked" />
+                        <AutomationBindingEditor v-model="step.objectId" :inputs="inputPaths" :steps="stepPaths(index)" :context="contextPaths"
+                          :object-ref="objectRef(actionTarget(step)?.object)" :allow-subpath="true" :disabled="blocked" />
                       </div>
                       <div v-for="param in parameters(step.kind, step)" :key="param.key" class="flow-map">
                         <label>
-                          <a-checkbox :checked="!!step.params[param.key]" :disabled="blocked || !!param.required" @change="toggleParam(step, param.key, param.type, $event.target.checked)">{{ param.name }}</a-checkbox>
+                          <a-checkbox :checked="!!step.params[param.key]" :disabled="blocked || !!param.required" @change="toggleParam(step, param, $event.target.checked)">{{ param.name }}</a-checkbox>
                           <small>{{ formatType(param.type) }}{{ param.required ? ' · 必填' : '' }}</small>
                         </label>
-                        <AutomationBindingEditor v-if="step.params[param.key]" v-model="step.params[param.key]" :inputs="inputPaths" :steps="stepPaths(index)" :context="contextPaths" :allow-subpath="true" :disabled="blocked" />
+                        <AutomationBindingEditor v-if="step.params[param.key]" v-model="step.params[param.key]" :inputs="inputPaths" :steps="stepPaths(index)" :context="contextPaths"
+                          :literal-type="param.literalType" :literal-choices="param.enum" :object-ref="param.objectRef"
+                          :multiple="param.multiple" :allow-subpath="true" :disabled="blocked" />
                       </div>
+                    </template>
+
+                    <template v-else-if="['fetch', 'emit'].includes(step.kind)">
+                      <label class="flow-field-label">外部系统
+                        <a-select
+                          :value="connectorTargetParts(step).sysCode || undefined"
+                          :options="connectorSystemOptions(step)"
+                          :loading="connectorLoading"
+                          :disabled="blocked"
+                          show-search
+                          option-filter-prop="label"
+                          placeholder="选择外部系统"
+                          @change="chooseConnectorSystem(step, $event)"
+                        />
+                      </label>
+                      <label class="flow-field-label">{{ step.kind === 'fetch' ? '信息获取操作（fetch / probe）' : '消息发送操作（emit）' }}
+                        <a-select
+                          :value="connectorTargetParts(step).opCode || undefined"
+                          :options="connectorOpOptions(step)"
+                          :loading="connectorLoading"
+                          :disabled="blocked || !connectorTargetParts(step).sysCode"
+                          show-search
+                          option-filter-prop="label"
+                          :placeholder="step.kind === 'fetch' ? '选择只读获取操作' : '选择消息投递操作'"
+                          @change="chooseConnectorOp(step, $event)"
+                        />
+                      </label>
+                      <div v-if="selectedConnectorOp(step)" class="flow-conn-meta">
+                        <a-tag color="blue">{{ selectedConnectorOp(step)!.protocol }}</a-tag>
+                        <span class="num t-12 c-3">{{ step.target }}</span>
+                        <span v-if="selectedConnectorOp(step)!.description" class="t-12 c-3">{{ selectedConnectorOp(step)!.description }}</span>
+                      </div>
+                      <div v-for="param in connectorParameters(step)" :key="param.key" class="flow-map">
+                        <div class="flow-conn-param-head">
+                          <label>
+                            <a-checkbox :checked="!!step.params[param.key]" :disabled="blocked || !!param.required" @change="toggleParam(step, param, $event.target.checked)">{{ param.name }}</a-checkbox>
+                            <small>{{ formatType(param.type) }}{{ param.required ? ' · 必填' : '' }}</small>
+                          </label>
+                          <a-button v-if="param.custom" type="link" danger size="small" :disabled="blocked" @click="removeConnectorParam(step, param.key)">移除</a-button>
+                        </div>
+                        <AutomationBindingEditor
+                          v-if="step.params[param.key]"
+                          v-model="step.params[param.key]"
+                          :inputs="inputPaths"
+                          :steps="stepPaths(index)"
+                          :context="contextPaths"
+                          :literal-type="param.literalType"
+                          :literal-choices="param.enum"
+                          :multiple="param.multiple"
+                          :allow-subpath="true"
+                          :disabled="blocked"
+                        />
+                      </div>
+                      <div class="flow-conn-custom">
+                        <a-input
+                          v-model:value="draftConnectorParamKey"
+                          size="small"
+                          class="num"
+                          :disabled="blocked"
+                          placeholder="新增入参键名，如 orderId"
+                          @press-enter="addCustomConnectorParam(step)"
+                        />
+                        <a-button size="small" :disabled="blocked || !draftConnectorParamKey.trim()" @click="addCustomConnectorParam(step)">添加入参</a-button>
+                      </div>
+                    </template>
+
+                    <template v-else-if="step.approval">
+                      <label class="flow-field-label">审批人
+                        <a-select v-model:value="step.approval.assigneeId" :options="approverOptions" :disabled="blocked"
+                          show-search option-filter-prop="label" placeholder="选择本体成员" aria-label="审批人" />
+                      </label>
+                      <label class="flow-field-label">审批时限（秒）
+                        <a-input-number v-model:value="step.approval.timeoutSeconds" :min="1" :max="604800" :precision="0"
+                          :disabled="blocked" aria-label="审批时限（秒）" />
+                      </label>
+                      <label class="flow-field-label">超时转派
+                        <a-select :value="step.approval.escalateTo || undefined" :options="approverOptions.filter(item => item.value !== step.approval?.assigneeId)"
+                          :disabled="blocked" show-search allow-clear option-filter-prop="label" placeholder="未配置则按失败策略处理"
+                          aria-label="超时转派" @change="setEscalation(step, $event)" />
+                      </label>
                     </template>
 
                     <template v-else-if="step.condition">
@@ -449,25 +932,39 @@ watch(context, () => {
                     </template>
 
                     <AutomationGroupEditor v-if="['parallel', 'foreach', 'repeat'].includes(step.kind)" v-model="form.definition.steps[index]" :owner="form.code" :inputs="inputPaths" :steps="stepPaths(index)" :context="contextPaths" :disabled="blocked" />
-                    <div class="flow-map"><label>{{ step.kind === 'branch' ? '满足条件时' : '完成后' }}</label><a-select :value="step.next || ''" :options="nextOptions(index)" :disabled="blocked" @change="step.next = $event || null" /></div>
-                    <div v-if="step.kind === 'branch'" class="flow-map"><label>不满足条件时</label><a-select :value="step.otherwise || '__end__'" :options="nextOptions(index).filter(option => option.value)" :disabled="blocked" @change="step.otherwise = $event" /></div>
 
                     <template v-if="['action', 'function'].includes(step.kind)">
                       <div class="flow-compensation-head"><a-checkbox :checked="!!step.compensation" :disabled="blocked" @change="compensation(step, $event.target.checked)">配置显式补偿动作</a-checkbox></div>
                       <div v-if="step.compensation" class="flow-compensation">
-                        <label class="flow-field-label">补偿动作<a-select :value="step.compensation.target ? targetValue(step.compensation) : undefined" :options="targetOptions('action', step.compensation)" :disabled="blocked" show-search option-filter-prop="label" placeholder="选择补偿动作" @change="chooseCompensationTarget(step, $event)" /></label>
-                        <div class="flow-map"><label>补偿对象编号</label><AutomationBindingEditor v-model="step.compensation.objectId" :inputs="inputPaths" :steps="stepPaths(index, true)" :context="contextPaths" :allow-subpath="true" :disabled="blocked" /></div>
+                        <label class="flow-field-label">补偿动作<a-select :value="step.compensation.target ? targetValue(step.compensation) : undefined" :options="targetOptions('action', step.compensation)" :disabled="blocked" :status="!step.compensation.target ? 'error' : undefined" show-search option-filter-prop="label" placeholder="选择补偿动作" @change="chooseCompensationTarget(step, $event)" /></label>
+                        <div v-if="!actionTarget(step.compensation)?.defaultObjectId" class="flow-map">
+                          <label>补偿对象编号</label><AutomationBindingEditor v-model="step.compensation.objectId" :inputs="inputPaths"
+                            :steps="stepPaths(index, true)" :context="contextPaths" :object-ref="objectRef(actionTarget(step.compensation)?.object)"
+                            :allow-subpath="true" :disabled="blocked" />
+                        </div>
                         <div v-for="param in parameters('action', step.compensation)" :key="param.key" class="flow-map">
-                          <label><a-checkbox :checked="!!step.compensation.params[param.key]" :disabled="blocked || !!param.required" @change="toggleCompensationParam(step, param.key, param.type, $event.target.checked)">{{ param.name }}</a-checkbox><small>{{ formatType(param.type) }}</small></label>
-                          <AutomationBindingEditor v-if="step.compensation.params[param.key]" v-model="step.compensation.params[param.key]" :inputs="inputPaths" :steps="stepPaths(index, true)" :context="contextPaths" :allow-subpath="true" :disabled="blocked" />
+                          <label><a-checkbox :checked="!!step.compensation.params[param.key]" :disabled="blocked || !!param.required" @change="toggleCompensationParam(step, param, $event.target.checked)">{{ param.name }}</a-checkbox><small>{{ formatType(param.type) }}</small></label>
+                          <AutomationBindingEditor v-if="step.compensation.params[param.key]" v-model="step.compensation.params[param.key]" :inputs="inputPaths" :steps="stepPaths(index, true)" :context="contextPaths"
+                            :literal-type="param.literalType" :literal-choices="param.enum" :object-ref="param.objectRef"
+                            :multiple="param.multiple" :allow-subpath="true" :disabled="blocked" />
                         </div>
                       </div>
                     </template>
                   </article>
-                </div>
-                <a-button block :disabled="blocked || form.definition.steps.length >= 32" @click="form.definition.steps.push(newStep(form.definition.steps))">+ 添加步骤</a-button>
+                </section>
+                <section class="flow-section">
+                  <header>
+                    <strong>流程输入</strong>
+                    <a-button size="small" :disabled="blocked || form.definition.inputs.length >= 40" @click="addInput">添加输入</a-button>
+                  </header>
+                  <div v-for="(input, index) in form.definition.inputs" :key="index" class="flow-input-row">
+                    <a-input v-model:value="input.name" placeholder="输入参数名称" aria-label="输入名称" :disabled="blocked" :maxlength="80" />
+                    <a-select v-model:value="input.type" :options="valueTypes" :disabled="blocked" aria-label="输入类型" />
+                    <a-checkbox v-model:checked="input.required" :disabled="blocked">必填</a-checkbox>
+                    <a-button size="small" :disabled="blocked" @click="form.definition.inputs.splice(index, 1)">移除</a-button>
+                  </div>
+                </section>
               </fieldset>
-              <ul v-if="issues.length" class="flow-issues"><li v-for="issue in issues" :key="issue">{{ issue }}</li></ul>
             </div>
 
             <div v-else class="flow-runs" :class="{ 'show-lineage': runView === 'lineage' && !!run }">
@@ -498,11 +995,11 @@ watch(context, () => {
                       <a-button :type="runView === 'lineage' ? 'primary' : 'default'" @click="runView = 'lineage'">运行血缘</a-button>
                       <a-button :disabled="busy" @click="loadRun(run.id)">刷新状态</a-button>
                       <a-button v-if="['waiting_children', 'waiting_action', 'waiting_function', 'waiting_confirmation', 'blocked_unknown', 'blocked_effects', 'blocked_access', 'running', 'compensating'].includes(run.state) || run.errorCode === 'AUTOMATION_CHILD_FAILED'" :disabled="runLocked || !canResume || executionPaused" @click="runOperation('resume')">继续流程</a-button>
-                      <a-popconfirm v-if="['pending', 'running', 'waiting_children', 'compensating', 'waiting_function', 'waiting_action', 'waiting_confirmation', 'blocked_unknown', 'blocked_access', 'blocked_effects'].includes(run.state)" title="停止本次流程并请求取消正在运行的函数任务？" @confirm="runOperation('cancel')">
+                      <a-popconfirm v-if="['pending', 'running', 'waiting_children', 'compensating', 'waiting_function', 'waiting_action', 'waiting_confirmation', 'waiting_approval', 'blocked_unknown', 'blocked_access', 'blocked_effects'].includes(run.state)" title="停止本次流程并请求取消正在运行的函数任务？" @confirm="runOperation('cancel')">
                         <a-button danger :disabled="runLocked">取消流程</a-button>
                       </a-popconfirm>
-                      <a-popconfirm v-if="run.state === 'failed' && run.errorCode !== 'AUTOMATION_CHILD_FAILED'" title="使用同一次运行的已保存输入重试当前失败步骤？" @confirm="runOperation('retry-step')">
-                        <a-button :disabled="runLocked || executionPaused">重试失败步骤</a-button>
+                      <a-popconfirm v-if="canRetry" title="使用同一次运行的已保存输入重试已明确失败的步骤？" @confirm="runOperation('retry-step')">
+                        <a-button :disabled="runLocked || executionPaused">{{ run.phase === 'compensation' ? '重试失败补偿' : '重试失败步骤' }}</a-button>
                       </a-popconfirm>
                       <a-popconfirm v-if="canCompensate" :title="run.state === 'expired' ? '正向流程已过期，保持原期限，仅补偿已成功且配置补偿的步骤？' : '执行已配置的显式补偿动作？'" @confirm="runOperation('compensate')">
                         <a-button :disabled="runLocked || executionPaused">执行补偿</a-button>
@@ -522,55 +1019,15 @@ watch(context, () => {
                       <dt>输入</dt><dd>{{ show(run.inputs) }}</dd>
                     </dl>
 
-                    <article v-for="step in run.steps" :key="`${step.phase}:${step.id}`" class="flow-run-step">
-                      <header>
-                        <strong>{{ step.name }}</strong>
-                        <span>{{ step.phase === 'compensation' ? '补偿' : '正向' }} · 尝试 {{ step.attempts }}</span>
-                        <StatusDot :tone="stateTone(step.state)" :text="flowStates[step.state] || step.state" />
-                      </header>
-                      <template v-if="['parallel', 'foreach', 'repeat'].includes(step.kind)">
-                        <div v-if="childRuns(step).length" class="flow-child-runs">
-                          <button v-for="(child, index) in childRuns(step)" :key="child.id" type="button" @click="loadRun(child.id)">
-                            <span class="flow-child-index">{{ index + 1 }}</span>
-                            <span><strong>{{ child.name }}</strong><small class="num">{{ child.id }}</small></span>
-                            <StatusDot :tone="stateTone(child.state)" :text="flowStates[child.state] || child.state" />
-                            <span>查看</span>
-                          </button>
-                        </div>
-                        <Disclosure title="查看冻结输入与汇合结果">
-                          <dl class="flow-record"><dt>实际入参</dt><dd>{{ show(step.inputs) }}</dd><dt>步骤结果</dt><dd>{{ show(step.result) }}</dd></dl>
-                        </Disclosure>
-                      </template>
-                      <dl v-else class="flow-record"><dt>实际入参</dt><dd>{{ show(step.inputs) }}</dd><dt>步骤结果</dt><dd>{{ show(step.result) }}</dd></dl>
-                      <a-button v-if="step.jobId" class="flow-job-btn" @click="selectedJobId = step.jobId">查看原函数任务 {{ step.jobId }}</a-button>
-                      <p v-if="step.errorMessage" class="c-error">{{ step.errorMessage }}</p>
-                      <div v-if="step.action" class="flow-action">
-                        <div class="flow-action-title">
-                          <strong>{{ step.action.action }}</strong>
-                          <span>{{ step.action.status }}</span>
-                        </div>
-                        <dl class="flow-record">
-                          <dt>对象</dt><dd>{{ step.action.objLabel || step.action.objId }}</dd>
-                          <dt>参数</dt><dd>{{ step.action.params }}</dd>
-                          <dt>原回执</dt><dd>{{ step.action.extRef || '尚无外部回执' }}</dd>
-                          <template v-for="field in reviewFields(step.action)" :key="field.label"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></template>
-                        </dl>
-                        <p v-if="step.action.unknownReason" class="c-error">{{ step.action.unknownReason }}</p>
-                        <a-space v-if="activeStep(step)">
-                          <a-popconfirm v-if="step.action.can?.confirm && step.action.status === '待确认'" title="已核对当前对象、参数及效果，确认执行？" @confirm="runOperation('resume', step, 'confirm-action')">
-                            <a-button type="primary" :disabled="runLocked || executionPaused">确认执行此动作</a-button>
-                          </a-popconfirm>
-                          <a-button v-if="['blocked_unknown', 'waiting_action'].includes(step.state)" :disabled="runLocked" @click="runOperation('resume', step, 'query-action')">查询原回执</a-button>
-                          <a-popconfirm v-if="step.action.can?.restoreLocalEffects" title="仅恢复该动作已完成外部回执对应的平台效果？" @confirm="runOperation('resume', step, 'restore-effects')">
-                            <a-button :disabled="runLocked">恢复平台效果</a-button>
-                          </a-popconfirm>
-                          <a-button v-if="step.state === 'blocked_effects' && step.action.localEffectsState === 'applied'" :disabled="runLocked || executionPaused" @click="runOperation('resume')">平台效果已恢复，继续</a-button>
-                        </a-space>
-                      </div>
-                      <Disclosure v-if="step.history?.length" title="步骤处置记录">
-                        <ul><li v-for="(entry, index) in step.history" :key="index">{{ show(entry) }}</li></ul>
-                      </Disclosure>
-                    </article>
+                    <AutomationCanvas v-if="run.definition" :key="run.id" :plan="run.definition" :run-steps="run.steps"
+                      :selected-id="runNode?.id ?? run.cursor ?? undefined" :selected-phase="runNode?.phase ?? run.phase"
+                      :ai-step-ids="aiStepIds(run.definition)" :trigger-label="runTrigger" @select="inspectRunStep" />
+                    <a-button v-if="runNode" size="small" class="flow-clear-inspection" @click="runNode = undefined">查看全部步骤</a-button>
+                    <a-empty v-if="runNode && !runSteps.length" description="此步骤尚无回执" />
+                    <AutomationRunStep v-for="step in runSteps" :key="`${step.phase}:${step.id}`"
+                      :step="step" :active="activeStep(step)" :locked="runLocked" :approval-locked="approvalLocked" :execution-paused="executionPaused" :approvers="meta.approvers"
+                      @decide="(decision, comment) => runDecision(step, decision, comment)"
+                      @action="runOperation('resume', step, $event)" @resume="runOperation('resume')" @job="selectedJobId = $event" @child="loadRun($event)" />
                   </template>
                 </template>
                 <a-empty v-else-if="!runLoading" description="选择一次运行查看步骤和回执" />
@@ -581,7 +1038,7 @@ watch(context, () => {
         </div>
       </div>
 
-      <a-modal :open="startOpen" title="运行流程" :z-index="1050" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }" :confirm-loading="busy" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :ok-button-props="{ disabled: blocked || executionPaused }" ok-text="发起运行" @ok="start" @cancel="!busy && (startOpen = false)">
+      <a-modal :open="startOpen" centered title="运行流程" :z-index="1050" :width="'min(560px, 94vw)'" :body-style="{ maxHeight: '70vh', overflowY: 'auto' }" :confirm-loading="busy" :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :ok-button-props="{ disabled: blocked || executionPaused || missingLaunchObject }" ok-text="发起运行" @ok="start" @cancel="!busy && (startOpen = false)">
         <div v-if="selected" class="flow-launch">
           <strong>{{ selected.name }}</strong>
           <div v-for="input in selected.definition.inputs" :key="input.api" class="flow-launch-input">
@@ -590,18 +1047,24 @@ watch(context, () => {
               {{ input.name }}
               <small v-if="input.required">必填</small>
             </label>
-            <AutomationValueEditor v-if="input.required || hasInput(input.api)" v-model="runInputs[input.api]" :fixed-type="input.type" :disabled="busy" />
+            <template v-if="input.required || hasInput(input.api)">
+              <WorkshopObjectSelect v-if="launchObjectTypes.has(input.api)" :object-type="launchObjectTypes.get(input.api)"
+                :value="runInputs[input.api] == null ? undefined : String(runInputs[input.api])" :aria-label="input.name"
+                :disabled="blocked" @update:value="selectLaunchObject(input.api, input.type, $event)" />
+              <AutomationValueEditor v-else v-model="runInputs[input.api]" :fixed-type="input.type" :disabled="blocked" />
+            </template>
           </div>
           <a-alert v-if="error" type="error" :message="error" show-icon />
         </div>
       </a-modal>
     </div>
-  </SubPage>
+  </FormModal>
   <FunctionJobs v-if="open && selectedJobId" :job-id="selectedJobId" :drawer-z-index="1050" @select="selectedJobId = $event" />
 </template>
 
 <style scoped>
-.flow-sub-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px 24px 20px; }
+.flow-sub-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 4px 2px 12px; }
+.flow-drawer-wrap { padding: 4px 0 16px; }
 .flow-alert { flex: 0 0 auto; margin-bottom: 12px; }
 .flow-layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 20px; flex: 1; min-height: 0; min-width: 0; }
 .flow-layout.flow-standalone, .flow-standalone .flow-runs { grid-template-columns: minmax(0, 1fr); }
@@ -628,47 +1091,50 @@ watch(context, () => {
 .flow-code-label { flex: none; color: var(--text-3); }
 .flow-section { border-top: 1px solid var(--line-subtle, var(--g4)); padding-top: 14px; display: grid; gap: 12px; }
 .flow-section > header { display: flex; align-items: center; justify-content: space-between; }
-.flow-input-row { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(90px, 1fr) 110px 64px 56px; gap: 8px; align-items: center; }
-.flow-step-list { display: grid; gap: 4px; border-top: 1px solid var(--line-subtle, var(--g4)); }
-.flow-step { border-bottom: 1px solid var(--line-subtle, var(--g4)); padding: 16px 0; display: grid; gap: 14px; min-width: 0; }
+.flow-input-row { display: grid; grid-template-columns: minmax(140px, 1fr) 128px 64px 56px; gap: 8px; align-items: center; }
+.flow-composer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 40%); align-items: start; gap: 14px; }
+.flow-graph { display: grid; gap: 8px; min-width: 0; }
+.flow-add-step { justify-self: start; }
+.flow-save-issue { color: var(--error); font-size: var(--font-secondary); text-align: start; }
+.flow-step { border: var(--border); background: var(--g1); border-radius: var(--radius); padding: 14px; display: grid; gap: 14px; min-width: 0; }
 .flow-step-head { display: flex; gap: 10px; align-items: center; min-width: 0; }
-.flow-index { display: grid; place-items: center; flex: 0 0 24px; height: 24px; border-radius: 50%; background: var(--brand-bg); color: var(--brand); font-weight: 600; font-size: var(--font-secondary); }
+.flow-index { display: grid; place-items: center; flex: 0 0 24px; height: 24px; border-radius: 50%; background: var(--brand-bg); color: var(--brand-text); font-weight: 600; font-size: var(--font-secondary); }
 .flow-step-head > :deep(.ant-input) { min-width: 80px; flex: 1; }
-.flow-step-head > :deep(.ant-select) { width: 136px; flex: 0 0 136px; }
-.flow-map { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 12px; align-items: start; min-width: 0; }
+.flow-step-head > :deep(.ant-select) { width: 124px; flex: 0 0 124px; }
+.flow-map { display: grid; gap: 6px; align-items: start; min-width: 0; }
 .flow-map > label { font-size: var(--font-secondary); color: var(--text-2); padding-top: 5px; overflow-wrap: anywhere; }
 .flow-map small { display: block; font-size: var(--font-caption); color: var(--text-3); margin-top: 4px; }
+.flow-conn-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--radius); background: var(--surface-subtle); }
+.flow-conn-param-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.flow-conn-param-head > label { font-size: var(--font-secondary); color: var(--text-2); padding-top: 5px; overflow-wrap: anywhere; }
+.flow-conn-custom { display: flex; align-items: center; gap: 8px; }
 .flow-compensation-head { border-top: 1px solid var(--line-subtle, var(--g4)); padding-top: 12px; }
 .flow-compensation { border-left: 2px solid var(--g5); padding-left: 14px; display: grid; gap: 12px; min-width: 0; }
 .flow-issues { color: var(--error); font-size: var(--font-secondary); padding-left: 20px; margin: 12px 0; }
 .flow-runs { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 18px; flex: 1; min-width: 0; min-height: 0; padding-top: 8px; }
 .flow-run-list, .flow-run-detail { min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .flow-run-item small { font-size: var(--font-caption); color: var(--text-3); }
-.flow-run-step { border-top: 1px solid var(--line-subtle, var(--g4)); padding: 14px 0; display: grid; gap: 12px; }
-.flow-run-step > header { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.flow-run-step > header > span { font-size: var(--font-secondary); color: var(--text-3); }
+.flow-clear-inspection { align-self: flex-start; }
 .flow-record { margin: 0; display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 6px 12px; font-size: var(--font-secondary); }
 .flow-record dt { color: var(--text-3); }
 .flow-record dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.flow-action { background: var(--g2); padding: 12px 14px; border-radius: var(--radius); display: grid; gap: 10px; }
-.flow-action-title { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.flow-action-title span { color: var(--text-3); font-size: var(--font-secondary); }
-.flow-job-btn { justify-self: start; }
 .flow-runs.show-lineage { grid-template-columns:minmax(0,1fr); }
 .flow-run-detail.lineage-active { overflow: hidden; }
-.flow-runtime-lineage { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.flow-runtime-lineage { display: flex; flex: 1; min-height: 520px; height: 58vh; min-width: 0; }
 .flow-empty { margin: auto; }
 .flow-launch { display: grid; gap: 16px; }
 .flow-launch-input { display: grid; gap: 8px; }
 .flow-launch-input label { display: flex; align-items: center; gap: 8px; }
 .flow-launch-input small { font-size: var(--font-caption); color: var(--text-3); }
 button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (max-width: 1140px) {
+  .flow-composer { grid-template-columns: 1fr; }
+}
 @media (max-width: 1000px) {
   .flow-layout { grid-template-columns: 200px minmax(0, 1fr); gap: 12px; }
   .flow-runs { grid-template-columns: 1fr; }
   .flow-run-list { max-height: 200px; flex: 0 0 auto; }
   .flow-form-grid { grid-template-columns: 1fr 1fr; }
-  .flow-map { grid-template-columns: 1fr; }
   .flow-step-head { flex-wrap: wrap; }
   .flow-input-row { grid-template-columns: 1fr 1fr; }
 }
@@ -679,10 +1145,4 @@ button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   .flow-form-grid { grid-template-columns: 1fr; }
   .flow-record { grid-template-columns: 76px minmax(0, 1fr); }
 }
-.flow-child-runs { display: grid; gap: 8px; }
-.flow-child-runs > button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 12px; background: var(--g1); color: inherit; border: var(--border); border-radius: var(--radius); text-align: left; cursor: pointer; }
-.flow-child-runs > button:hover { border-color: var(--brand); }
-.flow-child-runs > button > span:nth-child(2) { display: grid; gap: 4px; flex: 1; min-width: 0; }
-.flow-child-runs small { font-size: var(--font-caption); color: var(--text-3); overflow-wrap: anywhere; }
-.flow-child-index { color: var(--text-3); min-width: 20px; }
 </style>

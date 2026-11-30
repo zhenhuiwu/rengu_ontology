@@ -22,6 +22,7 @@ from app.jobs.observability import process_lifespan
 from app.modules.qa.task_health import legacy_office_tasks, queue_tag
 from app.modules.qa import task_service as service
 from app.modules.qa.task_models import QaTask, QaTaskStep
+from app.modules.qa.thinking import use_thinking_preference
 
 log = logging.getLogger(__name__)
 QUALITY_LEASE_INTERVAL = 30
@@ -98,8 +99,31 @@ async def goal_work(session, user, work, reserve_read):
 
     operation = work["operation"]
     if (row.context or {}).get("goalRuntime"):
+        from app.modules.qa.goal_read_window import GoalWindowFull
         from app.modules.qa.goal_runtime import work as runtime_work
-        return await runtime_work(session,user,row,work,reserve_read,reserve_model,reserve_tool)
+
+        started = False
+
+        async def finish_checkpoint(reserve):
+            nonlocal started
+            while True:
+                try:
+                    await reserve()
+                    started = True
+                    return
+                except GoalWindowFull as error:
+                    if not started:
+                        raise  # The worker will release the lease and defer the untouched checkpoint.
+                    # A started read-only checkpoint may need more than a full window of reads.
+                    await asyncio.sleep(max(0.01, (error.retry_at - service.now()).total_seconds()))
+
+        async def runtime_read():
+            await finish_checkpoint(reserve_read)
+
+        async def runtime_model():
+            await finish_checkpoint(reserve_model)
+
+        return await runtime_work(session, user, row, work, runtime_read, runtime_model)
     records = await service.steps(session, row.id)
     step = next(item for item in records if item.kind == work["step"])
     if (row.context or {}).get("officeGoal"):
@@ -165,10 +189,17 @@ async def drive(code, ontology_id, *, read_only=False):
     work = await service.claim(code, ontology_id, read_only=read_only)
     if work is None:
         return False
+    conversation_id = work.get("conversationId")
     try:
+        from sqlalchemy import select as _select
         from app.modules.qa.task_checks import inspect_relation
+        from app.modules.qa.task_models import QaTask
 
         async with scoped_sessions(ontology_id)() as session:
+            if not conversation_id:
+                task_ctx = await session.scalar(_select(QaTask.context).where(QaTask.code == code))
+                if isinstance(task_ctx, dict):
+                    conversation_id = task_ctx.get("conversationId")
             user = await resolve_user(session, work["owner"], work["tenant"])
             service.human(user)
             session.info["data_purpose"] = work["purpose"]
@@ -180,11 +211,12 @@ async def drive(code, ontology_id, *, read_only=False):
             remaining = (work["expiresAt"] - service.now()).total_seconds()
             async with asyncio.timeout(max(0, remaining)):
                 if work.get("taskType") == "goal-agent-v1":
-                    operation = goal_work(session, user, work, reserve)
-                    if work.get("qualityGoal") or work.get("officeGoal") or work.get("goalRuntime"):
-                        result = await quality_work_with_lease(work, ontology_id, operation)
-                    else:
-                        result = await operation
+                    with use_thinking_preference(work.get("thinkingEnabled")):
+                        operation = goal_work(session, user, work, reserve)
+                        if work.get("qualityGoal") or work.get("officeGoal") or work.get("goalRuntime"):
+                            result = await quality_work_with_lease(work, ontology_id, operation)
+                        else:
+                            result = await operation
                 else:
                     result = await inspect_relation(
                         session, user, work["contract"], work["step"], reserve, row_limit=200
@@ -223,6 +255,10 @@ async def drive(code, ontology_id, *, read_only=False):
         )
     else:
         await service.finish(code, ontology_id, work, result=result)
+    from app.modules.qa.wakeup import notify_queue, notify_task
+
+    notify_task(ontology_id)
+    notify_queue(ontology_id, conversation_id)
     return True
 
 
@@ -250,12 +286,22 @@ async def maintenance_loop(ontology_id=None):
         await asyncio.sleep(2)
 
 
-async def sweep(*, ontology_id=None, read_only=False, queue="all", concurrency=1, include_maintenance=True, after_by_ontology=None):
+async def sweep(
+    *,
+    ontology_id=None,
+    read_only=False,
+    queue="all",
+    concurrency=1,
+    include_maintenance=True,
+    include_events=None,
+    after_by_ontology=None,
+):
     if read_only and ontology_id is None:
         raise ValueError("只读 worker 必须显式指定本体")
     if type(concurrency) is not int or not 1 <= concurrency <= 20:
         raise ValueError("目标消费者并发数须为1至20")
     scoped = ontology_id is not None
+    run_events = include_maintenance if include_events is None else bool(include_events)
     processed = 0
     ontology_ids = [ontology_id] if ontology_id is not None else await workspace_ids()
     if after_by_ontology is not None:
@@ -263,6 +309,11 @@ async def sweep(*, ontology_id=None, read_only=False, queue="all", concurrency=1
             after_by_ontology.pop(oid, None)
     for ontology_id in ontology_ids:
         try:
+            if not read_only and run_events and queue in ("all", "office", "business"):
+                from app.modules.qa.goal_events import discover as discover_goals
+                async with scoped_sessions(ontology_id)() as session:
+                    await discover_goals(session)
+                    await session.commit()
             if not read_only and include_maintenance:
                 try:
                     await maintain_workspace(ontology_id)
@@ -270,22 +321,16 @@ async def sweep(*, ontology_id=None, read_only=False, queue="all", concurrency=1
                     raise
                 except Exception as error:
                     log.error("Fact maintenance interrupted for ontology %s (%s)", ontology_id, type(error).__name__)
-            from app.modules.qa.quality_triggers import discover
-            if not read_only and queue in ("all","office","business"):
-                from app.modules.qa.goal_events import discover as discover_goals
-                async with scoped_sessions(ontology_id)() as session:
-                    await discover_goals(session)
-                    await session.commit()
-
-            if not read_only and queue not in ("office","business"):
-                try:
-                    async with scoped_sessions(ontology_id)() as session:
-                        await discover(session)
-                        await session.commit()
-                except WorkspaceInactive:
-                    raise
-                except Exception as error:
-                    log.error("Quality trigger scan interrupted for ontology %s (%s)", ontology_id, type(error).__name__)
+                from app.modules.qa.quality_triggers import discover
+                if queue not in ("office", "business"):
+                    try:
+                        async with scoped_sessions(ontology_id)() as session:
+                            await discover(session)
+                            await session.commit()
+                    except WorkspaceInactive:
+                        raise
+                    except Exception as error:
+                        log.error("Quality trigger scan interrupted for ontology %s (%s)", ontology_id, type(error).__name__)
             last_id = after_by_ontology.get(ontology_id) if after_by_ontology is not None else None
             handled, wrapped = 0, False
             while handled < 20:
@@ -323,7 +368,19 @@ async def sweep(*, ontology_id=None, read_only=False, queue="all", concurrency=1
                         if isinstance(result, asyncio.CancelledError):
                             raise result
                         if isinstance(result, BaseException):
-                            log.error("Task %s interrupted (%s); original lease remains recoverable", code, type(result).__name__)
+                            import traceback
+                            frames = traceback.extract_tb(result.__traceback__)
+                            frame_text = " > ".join(
+                                f"{frame.filename.rsplit('/', 1)[-1].rsplit(chr(92), 1)[-1]}:{frame.lineno}:{frame.name}"
+                                for frame in frames
+                                if "app" in frame.filename
+                            )
+                            log.error(
+                                "Task %s interrupted (%s, frames=%s); original lease remains recoverable",
+                                code,
+                                type(result).__name__,
+                                frame_text,
+                            )
                             failures.append(result)
                         else:
                             handled += int(result)
@@ -361,9 +418,11 @@ async def main(once=False, *, ontology_id=None, read_only=False, queue="all"):
             if background_facts:
                 facts_worker = asyncio.create_task(maintenance_loop(ontology_id))
             while True:
+                handled = 0
                 try:
-                    await sweep(ontology_id=ontology_id, read_only=read_only, queue=queue,
+                    handled = await sweep(ontology_id=ontology_id, read_only=read_only, queue=queue,
                                 concurrency=concurrency, include_maintenance=not background_facts,
+                                include_events=True,
                                 after_by_ontology=after_by_ontology)
                 except Exception as error:
                     if once:
@@ -374,7 +433,12 @@ async def main(once=False, *, ontology_id=None, read_only=False, queue="all"):
                     )
                 if once:
                     return
-                await asyncio.sleep(2)
+                if handled > 0:
+                    await asyncio.sleep(0)
+                else:
+                    from app.modules.qa.wakeup import wait_task
+
+                    await wait_task(2.0)
     finally:
         if facts_worker is not None:
             facts_worker.cancel()

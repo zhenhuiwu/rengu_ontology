@@ -3,7 +3,7 @@
 import { computed, ref, watch } from 'vue';
 import { RightOutlined } from '@ant-design/icons-vue';
 
-const props = defineProps<{ title?: string; defaultOpen?: boolean }>();
+const props = defineProps<{ title?: string; defaultOpen?: boolean; keepMounted?: boolean }>();
 const modelOpen = defineModel<boolean | undefined>('open', { default: undefined });
 const innerOpen = ref(Boolean(props.defaultOpen));
 watch(() => props.defaultOpen, v => { if (v !== undefined) innerOpen.value = v; });
@@ -21,7 +21,7 @@ function toggle() {
       <span class="dc-title"><slot name="title">{{ title }}</slot></span>
       <span v-if="$slots.extra" class="dc-extra"><slot name="extra" /></span>
     </button>
-    <div v-if="isOpen" class="dc-body"><slot /></div>
+    <div v-if="keepMounted || isOpen" v-show="isOpen" class="dc-body"><slot /></div>
   </section>
 </template>
 
@@ -34,5 +34,5 @@ function toggle() {
 .open .dc-chevron { transform: rotate(90deg); }
 .dc-title { min-width: 0; font-weight: 500; }
 .dc-extra { margin-left: auto; color: var(--text-3); font-size: var(--font-secondary); }
-.dc-body { padding: 4px 0 12px 18px; }
+.dc-body { padding: 4px 0 12px 16px; }
 </style>

@@ -1,8 +1,6 @@
 <script setup lang="ts">
-/** 共享属性库（第 3 级子界面）：替代原 760px 抽屉，消除抽屉叠弹窗。 */
-import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
-import Disclosure from '@/components/Disclosure.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+/** 共享属性库（宽档居中弹窗） */
+import FormModal from '@/components/layout/FormModal.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 import { DEFAULT_PAGE_SIZE } from '@/composables/useAdaptivePageSize';
 
@@ -194,7 +192,7 @@ const columns = [
 </script>
 
 <template>
-  <SubPage v-if="open" title="共享属性库" back-label="返回对象接口" readonly @back="handleClose">
+  <FormModal :open="open" size="wide" title="共享属性库" readonly @back="handleClose" @cancel="handleClose">
     <template #actions>
       <a-input-search v-model:value="kw" placeholder="搜索属性名称..." allow-clear class="spl-search" />
       <a-button type="primary" :disabled="readonly || busy" @click="openEditor()">新建共享属性</a-button>
@@ -218,7 +216,7 @@ const columns = [
       </div>
     </div>
 
-    <a-modal :open="editOpen" :title="edit ? '编辑共享属性' : '新建共享属性'" :width="'min(560px, 94vw)'"
+    <a-modal :open="editOpen" centered :title="edit ? '编辑共享属性' : '新建共享属性'" :width="'min(640px, 94vw)'" :z-index="1050"
       :body-style="{ maxHeight: '72vh', overflowY: 'auto' }" ok-text="保存" :confirm-loading="busy" :closable="!busy"
       :mask-closable="false" :keyboard="!busy" :cancel-button-props="{ disabled: busy }"
       :ok-button-props="{ disabled: readonly || !valid || busy }" @ok="save" @cancel="closeEditor">
@@ -230,15 +228,9 @@ const columns = [
           <a-form-item label="单位"><a-input v-model:value="form.unit" :maxlength="32" placeholder="例如：℃、元、%" /></a-form-item>
         </div>
         <a-form-item label="说明"><a-textarea v-model:value="form.description" :auto-size="{ minRows: 2, maxRows: 4 }" :maxlength="2000" /></a-form-item>
-        <Disclosure title="调用标识（高级）">
-          <a-form-item label="调用标识" class="spl-code-item">
-            <DefinitionCodeInput v-model:value="form.id" :disabled="edit || busy || readonly" />
-            <div v-if="form.id && !/^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/.test(form.id)" class="c-error t-12">仅允许字母、数字、下划线、点、冒号或连字符</div>
-          </a-form-item>
-        </Disclosure>
       </a-form>
     </a-modal>
-  </SubPage>
+  </FormModal>
 </template>
 
 <style scoped>

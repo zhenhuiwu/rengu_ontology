@@ -24,28 +24,50 @@ from app.modules.static.repo import pending_definition_drafts, reserved_target_c
 from app.modules.static.schemas import CRCreateIn, ItemIn, ItemsPutIn, TargetIn
 
 FIELDS = ("name", "title", "desc", "timeoutS", "code", "inputs", "output", "sampleIn", "sampleOut")
-EXEC_FIELDS = ("runtimeMode", "remote", "llm")
+EXEC_FIELDS = ("runtimeMode", "remote", "llm", "logicFlow", "logicSteps", "modelKey", "capabilityKind", "boundObjectTypes", "executionProfile", "aiUsageHint")
 RUNTIMES = {
     "local": "本地本体函数",
     "llm": "AI 语义函数",
+    "logic_flow": "AI 逻辑流",
     "remote_http": "受控远程纯计算",
     "remote_job": "持久化远程计算任务",
 }
 
 
+def _meta_fields(body) -> dict[str, Any]:
+    return {
+        "modelKey": getattr(body, "model_key", None),
+        "capabilityKind": getattr(body, "capability_kind", None),
+        "boundObjectTypes": list(getattr(body, "bound_object_types", None) or []),
+        "executionProfile": getattr(body, "execution_profile", None),
+        "aiUsageHint": getattr(body, "ai_usage_hint", "") or "",
+    }
+
+
 def execution_fields(body, ontology_id):
+    meta = _meta_fields(body)
     if body.runtime_mode == "local":
-        return {"runtimeMode": "local", "remote": None, "llm": None}
+        return {"runtimeMode": "local", "remote": None, "llm": None, "logicFlow": None, "logicSteps": None, **meta}
     if body.runtime_mode == "llm":
         from app.modules.functions.llm_runtime import validate_llm_spec
 
-        return {"runtimeMode": "llm", "remote": None, "llm": validate_llm_spec(body.llm, body.code)}
+        llm_cfg = dict(body.llm or {})
+        if meta["modelKey"] and not llm_cfg.get("modelKey"):
+            llm_cfg["modelKey"] = meta["modelKey"]
+        return {"runtimeMode": "llm", "remote": None, "llm": validate_llm_spec(llm_cfg, body.code), "logicFlow": None, "logicSteps": None, **meta}
+    if body.runtime_mode == "logic_flow":
+        flow = dict(getattr(body, "logic_flow", None) or {})
+        steps = list(getattr(body, "logic_steps", None) or flow.get("steps") or [])
+        flow["steps"] = steps
+        if meta["modelKey"] and not flow.get("modelKey"):
+            flow["modelKey"] = meta["modelKey"]
+        return {"runtimeMode": "logic_flow", "remote": None, "llm": None, "logicFlow": flow, "logicSteps": steps, **meta}
     target = resolve(ontology_id, body.remote)
     if target.mode != body.runtime_mode:
         raise AppError("函数执行模式与目标部署模式不一致", code="VALIDATION_FAILED", status_code=422)
     if body.timeout_s > target.timeout_s:
         raise AppError("函数超时不能超过目标部署上限", code="VALIDATION_FAILED", status_code=422)
-    execution = {"runtimeMode": body.runtime_mode, "llm": None, "remote": {
+    execution = {"runtimeMode": body.runtime_mode, "llm": None, "logicFlow": None, "logicSteps": None, **meta, "remote": {
         "targetKey": target.key, "revision": target.revision,
         "inputSchema": target.input_schema, "outputSchema": target.output_schema,
         "bindingDigest": target.binding_digest(),
@@ -105,6 +127,8 @@ def draft_row(code: str, draft: dict) -> dict | None:
     try:
         parsed = CreateIn.model_validate(draft["definition"])
         inputs, output = definition_signature({**draft["definition"], "runtimeMode": parsed.runtime_mode})
+        if parsed.runtime_mode == "logic_flow" and not inputs and isinstance(draft["definition"].get("inputs"), list):
+            inputs = list(draft["definition"]["inputs"])
     except (AppError, ValidationError):
         return None  # Invalid generic CR input stays visible on its CR, never as executable metadata.
     return {
@@ -121,6 +145,13 @@ def draft_row(code: str, draft: dict) -> dict | None:
         "runtimeMode": parsed.runtime_mode,
         "remote": parsed.remote,
         "llm": parsed.llm,
+        "logicFlow": parsed.logic_flow,
+        "logicSteps": parsed.logic_steps,
+        "modelKey": parsed.model_key,
+        "capabilityKind": parsed.capability_kind,
+        "boundObjectTypes": parsed.bound_object_types,
+        "executionProfile": parsed.execution_profile,
+        "aiUsageHint": parsed.ai_usage_hint,
         "jobTimeoutS": (parsed.remote or {}).get("jobTimeoutS"),
         "version": "草稿",
         "status": "草稿",
@@ -171,6 +202,13 @@ async def current_rows(session: AsyncSession, records, pending: dict) -> list[di
             "runtimeMode": execution.get("runtimeMode", "local"),
             "remote": execution.get("remote"),
             "llm": execution.get("llm"),
+            "logicFlow": execution.get("logicFlow"),
+            "logicSteps": execution.get("logicSteps") or (execution.get("logicFlow") or {}).get("steps"),
+            "modelKey": execution.get("modelKey") or (execution.get("llm") or {}).get("modelKey"),
+            "capabilityKind": execution.get("capabilityKind"),
+            "boundObjectTypes": execution.get("boundObjectTypes") or [],
+            "executionProfile": execution.get("executionProfile"),
+            "aiUsageHint": execution.get("aiUsageHint") or "",
             "jobTimeoutS": (execution.get("remote") or {}).get("jobTimeoutS"),
             "version": version or "",
             "status": {"published": "已发布", "draft": "草稿", "disabled": "已停用"}.get(
@@ -361,10 +399,22 @@ async def save(
         for p in inputs
     ]
     descriptions = {row.name: row.desc for row in body.input_descriptions or []}
-    removed = descriptions.keys() - {p["name"] for p in inputs}
-    if any(name not in old_inputs or descriptions[name] != "" for name in removed):
-        raise AppError("参数说明包含签名中不存在的参数", code="VALIDATION_FAILED", status_code=422)
-    inputs = [{**p, "desc": descriptions.get(p["name"], p["desc"])} for p in inputs]
+    if execution.get("runtimeMode") == "logic_flow":
+        existing_names = {p["name"] for p in inputs}
+        if not inputs and old_inputs:
+            inputs = [dict(p) for p in base.get("inputs", [])]
+            existing_names = {p["name"] for p in inputs}
+        inputs = [{**p, "desc": descriptions.get(p["name"], p.get("desc", ""))} for p in inputs]
+        for row in body.input_descriptions or []:
+            pname = (row.name or "").strip()
+            if pname and pname not in existing_names:
+                inputs.append({"name": pname, "type": old_inputs.get(pname, {}).get("type", "Any"), "desc": row.desc})
+                existing_names.add(pname)
+    else:
+        removed = descriptions.keys() - {p["name"] for p in inputs}
+        if any(name not in old_inputs or descriptions[name] != "" for name in removed):
+            raise AppError("参数说明包含签名中不存在的参数", code="VALIDATION_FAILED", status_code=422)
+        inputs = [{**p, "desc": descriptions.get(p["name"], p["desc"])} for p in inputs]
     value = snapshot or {
         **base,
         "name": name,
@@ -378,7 +428,19 @@ async def save(
         "sampleOut": body.sample_out if "sample_out" in body.model_fields_set else base.get("sampleOut"),
         **execution,
     }
-    value = {"runtimeMode": "local", "remote": None, "llm": None, **value}
+    value = {
+        "runtimeMode": "local",
+        "remote": None,
+        "llm": None,
+        "logicFlow": None,
+        "logicSteps": None,
+        "modelKey": None,
+        "capabilityKind": None,
+        "boundObjectTypes": [],
+        "executionProfile": None,
+        "aiUsageHint": "",
+        **value,
+    }
     is_new = current is None or bool(current.get("pending", {}).get("isNew"))
     target = TargetIn(kind="function", id=code, is_new=is_new, name=value["title"])
     writer = CrWriteService(session)
@@ -445,6 +507,13 @@ async def rollback(session: AsyncSession, user: CurrentUser, code: str, body: Ro
         runtime_mode=snapshot.get("runtimeMode", "local"),
         remote=snapshot.get("remote"),
         llm=snapshot.get("llm"),
+        logic_flow=snapshot.get("logicFlow"),
+        logic_steps=snapshot.get("logicSteps"),
+        model_key=snapshot.get("modelKey"),
+        capability_kind=snapshot.get("capabilityKind"),
+        bound_object_types=snapshot.get("boundObjectTypes") or [],
+        execution_profile=snapshot.get("executionProfile"),
+        ai_usage_hint=snapshot.get("aiUsageHint") or "",
         job_timeout_s=(snapshot.get("remote") or {}).get("jobTimeoutS"),
     )
     return await save(session, user, parsed, code, rollback=body.to_version, snapshot=snapshot)

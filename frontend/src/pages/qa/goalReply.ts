@@ -18,6 +18,14 @@ function results(value?: AcceptanceResult): AcceptanceResult[] {
 
 function observedNames(task: ReadTask): Map<string, string> {
   const names = new Map<string, string>();
+  for (const labelMap of [task.goalRuntime?.pendingScopeLabels, task.goalRuntime?.suggestedScopeLabels]) {
+    if (!labelMap) continue;
+    for (const group of Object.values(labelMap)) {
+      for (const [id, name] of Object.entries(group || {})) {
+        if (text(id) && text(name)) names.set(text(id), text(name));
+      }
+    }
+  }
   const observations = results(task.goalRuntime?.lastAcceptance).map(item => record(item.evidence));
   observations.push(record(record(task.officeGoal).plannedObservation), record(record(task.officeGoal).planningObservation));
   observations.push(...(task.officeGoal?.memberSearches || []).map(record));
@@ -73,6 +81,18 @@ export function goalAnswer(task: ReadTask): string {
   return text(task.conclusion?.aiExplanation) || text(task.conclusion?.text) || text(task.conclusion?.summary);
 }
 
+export function goalReadWait(task: ReadTask): string {
+  if (task.state !== 'waiting_action' || task.evidenceUnavailable || task.goalRuntime?.cancelRequested) return '';
+  const phase = task.goalRuntime?.phase;
+  if (phase === 'waiting_effect_observation') {
+    return task.nextWakeAt ? `等待新的业务观测，预计 ${formatDateTime(task.nextWakeAt)} 自动核对原动作。` : '等待新的业务观测后自动核对原动作。';
+  }
+  if (phase !== 'read_rate_limited') return '';
+  const operation = { read: '读取', model: '模型调用', tool: '工具调用' }[task.budget?.throttleKind || 'read'];
+  const next = task.nextWakeAt || task.budget?.nextAvailableAt;
+  return next ? `等待${operation}额度恢复，预计 ${formatDateTime(next)} 自动继续。` : `${operation}额度恢复后将自动继续。`;
+}
+
 export function goalReading(task: ReadTask, answer = goalAnswer(task)) {
   const acceptance = record(task.conclusion?.acceptance);
   const structured = task.goalRuntime?.deliverable === 'business' && task.goalRuntime.phase === 'achieved'
@@ -96,6 +116,37 @@ export function goalReading(task: ReadTask, answer = goalAnswer(task)) {
       lead: `${text(fact.label)}为 ${factValue}${text(fact.unit) ? ` ${text(fact.unit)}` : ''}。`, body: '',
       verifiedAt: timeMoved ? verifiedAt : '', observedAt: timeMoved ? observedAt : '',
     };
+  }
+  const parseFieldCheck = (line: string): { obj: string; field: string; value: string } | null => {
+    const legacy = line.match(/^([^·\n]+?)\s*·\s*([^·\n]+?)\s+等于\s+(.+?)，实际为\s*(.+?)，已达到要求。$/);
+    if (legacy && legacy[3].trim() === legacy[4].trim()) {
+      return { obj: legacy[1].trim(), field: legacy[2].trim(), value: legacy[4].trim() };
+    }
+    const clean = line.match(/^([^·\n]+?)\s*·\s*([^·\n]+?)为「(.+?)」，已达到要求。$/);
+    if (clean) return { obj: clean[1].trim(), field: clean[2].trim(), value: clean[3].trim() };
+    return null;
+  };
+  if (structured && lines.length > 0) {
+    const parsed = lines.map(parseFieldCheck);
+    if (parsed.every((item): item is { obj: string; field: string; value: string } => item !== null)) {
+      const objects = [...new Set(parsed.map(item => item.obj))];
+      if (objects.length === 1) {
+        const summary = parsed.map(item => `${item.field}为「${item.value}」`).join('、');
+        return {
+          lead: `${objects[0]}已核验通过：${summary}。`,
+          body: '',
+          verifiedAt: timeMoved ? verifiedAt : '',
+          observedAt: timeMoved ? observedAt : '',
+        };
+      }
+      const summary = parsed.map(item => `${item.obj}的${item.field}为「${item.value}」`).join('；');
+      return {
+        lead: `已完成并核验通过：${summary}。`,
+        body: '',
+        verifiedAt: timeMoved ? verifiedAt : '',
+        observedAt: timeMoved ? observedAt : '',
+      };
+    }
   }
   return {
     lead: structured ? lines.shift() || '' : '',

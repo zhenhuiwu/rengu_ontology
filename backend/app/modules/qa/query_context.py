@@ -120,12 +120,14 @@ def _matching_turn(turn, conversation, release, ontology_id, expected, runtime):
 
 def explicit_reset(question):
     return isinstance(question, str) and bool(re.search(
-        r"(?:换(?:个|一个)|新的?|另一个)(?:问题|话题)|重新(?:开始|查询)|开始新(?:的)?(?:问题|话题)",
+        r"(?:^|[，,。；;！？!?\n])\s*(?:(?:我们|我想|现在|接下来|请)\s*)*"
+        r"(?:(?:换(?:个|一个)|新的?|另一个)(?:问题|话题)|重新开始|开始新(?:的)?(?:问题|话题))"
+        r"(?=$|[\s，,。；;：:！？!?])",
         question.strip(),
     ))
 
 
-def history_turns(conversation, release, ontology_id, owner_id, *, runtime=None, stop_at_reset=True):
+def history_turns(conversation, release, ontology_id, owner_id, *, runtime=None, stop_at_reset=True, include_workbench=False):
     """Keep hard trust boundaries; task sources additionally stop at the committed task reset."""
     if (release is None or release.ontology_id != ontology_id or conversation.ontology_id != ontology_id
             or conversation.owner_id != owner_id):
@@ -137,6 +139,10 @@ def history_turns(conversation, release, ontology_id, owner_id, *, runtime=None,
                 and workbench.get("schemaVersion") == 1 and isinstance(workbench.get("clientMessageId"), str)
                 and turn.session_id == conversation.id and turn.ontology_id == ontology_id
                 and not turn.is_seed and getattr(turn.status, "value", turn.status) == "done"):
+            if include_workbench and _matching_turn(turn, conversation, release, ontology_id, expected, runtime):
+                yield turn
+            if stop_at_reset and turn.sem_plan.get("contextReset") is True:
+                break
             continue
         if (getattr(turn.kind, "value", turn.kind) == "system"
                 or not _matching_turn(turn, conversation, release, ontology_id, expected, runtime)):

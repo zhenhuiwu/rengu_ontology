@@ -13,6 +13,7 @@ from sqlalchemy import and_, exists, or_, select  # noqa: E402
 
 from app.jobs.scope import scoped_sessions, workspace_ids  # noqa: E402
 from app.db import models as _models  # noqa: E402, F401
+from app.modules.automation.approvals import stamp  # noqa: E402
 from app.modules.automation.models import AutomationRun, AutomationStepRun  # noqa: E402
 from app.modules.automation.runner import ACTIVE, FUNCTION_LEASE, drive  # noqa: E402
 from app.modules.automation.service import execution_now  # noqa: E402
@@ -25,6 +26,7 @@ from app.modules.integration.models import CallKind, ReconcileTask, WritebackCal
 async def resume_workspace(ontology_id):
     sessions = scoped_sessions(ontology_id)
     async with sessions() as session:
+        now = execution_now()
         queued = exists(select(WritebackCall.id).where(WritebackCall.action_run_id == ActionRun.id,
             WritebackCall.kind == CallKind.write, WritebackCall.msg == QUEUED))
         manual = exists(select(ReconcileTask.id).where(ReconcileTask.action_run_id == ActionRun.id,
@@ -33,8 +35,13 @@ async def resume_workspace(ontology_id):
         expired_confirmation = and_(
             AutomationRun.phase == "forward",
             AutomationRun.expires_at.is_not(None),
-            AutomationRun.expires_at <= execution_now(),
+            AutomationRun.expires_at <= now,
             ActionRun.status.in_((ActionStatus.staged, ActionStatus.approving)),
+        )
+        approval_due = and_(
+            AutomationStepRun.state == "waiting_approval",
+            or_(AutomationStepRun.inputs["approval"]["dueAt"].as_string() <= stamp(now),
+                and_(AutomationRun.expires_at.is_not(None), AutomationRun.expires_at <= now)),
         )
         ready = exists(select(AutomationStepRun.id).outerjoin(ActionRun, ActionRun.id == AutomationStepRun.action_run_id)
             .outerjoin(FnJob, FnJob.id == AutomationStepRun.function_job_id).where(
@@ -45,7 +52,7 @@ async def resume_workspace(ontology_id):
                     and_(AutomationRun.expires_at.is_not(None), AutomationRun.expires_at <= execution_now(),
                          AutomationRun.state != "cancel_requested"))),
                 and_(AutomationStepRun.function_job_id.is_(None), AutomationStepRun.action_run_id.is_(None), or_(AutomationStepRun.state.in_(("pending", "waiting_children")),
-                and_(AutomationStepRun.state == "running", AutomationStepRun.started_at < execution_now() - FUNCTION_LEASE))),
+                    approval_due, and_(AutomationStepRun.state == "running", AutomationStepRun.started_at < now - FUNCTION_LEASE))),
                 and_(AutomationStepRun.action_run_id.is_not(None), or_(
                     ActionRun.status.not_in((ActionStatus.staged, ActionStatus.approving, ActionStatus.unknown)),
                     queued, manual, expired_confirmation)))))

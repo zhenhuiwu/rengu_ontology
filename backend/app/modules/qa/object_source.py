@@ -195,23 +195,28 @@ async def object_definition(session, code, ver=None):
     row = (snap.get("objectTypes") or {}).get(code)
     if not row or row.get("status") != "已发布":
         raise NotFound("该版本中已发布对象类型不存在", details={"objectType": code, "ver": ver})
-    props = [
-        Property(
-            api_name=api,
-            display_name=p["name"],
-            data_type=p["type"],
-            prop_group=p["group"],
-            source_column=p.get("source") or "",
-            description=p.get("desc") or "",
-            is_pk=bool(p.get("pk")),
-            is_title=bool(p.get("title")),
-            is_dimension=bool(p.get("dim")),
-            is_sensitive=bool(p.get("sensitive")),
-            enum_name=p.get("enumName"),
-            **snapshot_flags(code, p, n, require_ontology_id(session)),
+    props = []
+    ontology_id = require_ontology_id(session)
+    for n, (api, p) in enumerate((snap.get("properties") or {}).get(code, {}).items()):
+        flags = snapshot_flags(code, p, n, ontology_id)
+        if p.get("backingColumn") is not None:
+            flags["backing_column"] = p.get("backingColumn")
+        props.append(
+            Property(
+                api_name=api,
+                display_name=p["name"],
+                data_type=p["type"],
+                prop_group=p["group"],
+                source_column=p.get("source") or "",
+                description=p.get("desc") or "",
+                is_pk=bool(p.get("pk")),
+                is_title=bool(p.get("title")),
+                is_dimension=bool(p.get("dim")),
+                is_sensitive=bool(p.get("sensitive")),
+                enum_name=p.get("enumName"),
+                **flags,
+            )
         )
-        for n, (api, p) in enumerate((snap.get("properties") or {}).get(code, {}).items())
-    ]
     return ObjectType(
         code=code,
         api_name=row["api"],
@@ -286,6 +291,16 @@ class ObjectSource:
                     if not isinstance(stmt, Select):
                         raise unavailable("达梦对象读取仅支持受控 SELECT")
                     return await loop.run_in_executor(executor, lambda: state["connection"].execute(stmt).freeze()())
+
+                async def stream_rows(self, stmt, size):
+                    if not isinstance(stmt, Select):
+                        raise unavailable("达梦对象读取仅支持受控 SELECT")
+                    result = await loop.run_in_executor(executor, lambda: state["connection"].execute(stmt).mappings())
+                    try:
+                        while rows := await loop.run_in_executor(executor, result.fetchmany, size):
+                            yield rows
+                    finally:
+                        await asyncio.shield(loop.run_in_executor(executor, result.close))
 
             def close_readonly():
                 if "connection" in state:

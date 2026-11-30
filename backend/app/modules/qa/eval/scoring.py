@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from fractions import Fraction
 from math import isfinite
 from typing import Any, Literal
@@ -182,11 +183,14 @@ def score_result(plan, snap):
     if any(fields != row.keys() for row in rows):
         return Evaluation("fail", "RESULT_COLUMN_MISMATCH", "结果缺少期望字段", "result")
     def cell_matches(actual, wanted):
-        if isinstance(actual, int | float) and not isinstance(actual, bool) and isinstance(wanted, int | float) and not isinstance(wanted, bool):
+        if isinstance(actual, int | float | Decimal) and not isinstance(actual, bool) and isinstance(wanted, int | float) and not isinstance(wanted, bool):
+            if isinstance(actual, Decimal) and not actual.is_finite():
+                return False
             if any(isinstance(value, float) and not isfinite(value) for value in (actual, wanted)):
                 return False
             # Float coercion can collapse distinct 64-bit integers before tolerances are checked.
-            actual, wanted = Fraction(actual), Fraction(wanted)
+            wanted = Fraction(str(wanted)) if isinstance(actual, Decimal) else Fraction(wanted)
+            actual = Fraction(actual)
             tolerance = max(Fraction(expected.absolute_tolerance), Fraction(expected.relative_tolerance) * max(abs(actual), abs(wanted)))
             return abs(actual - wanted) <= tolerance
         return equal(actual, wanted)
@@ -214,7 +218,7 @@ def score_result(plan, snap):
             a, b = left.get(order.field), right.get(order.field)
             if equal(a, b):
                 continue
-            numeric = isinstance(a, int | float) and not isinstance(a, bool) and isinstance(b, int | float) and not isinstance(b, bool)
+            numeric = isinstance(a, int | float | Decimal) and not isinstance(a, bool) and isinstance(b, int | float | Decimal) and not isinstance(b, bool)
             if a is None or b is None or (type(a) is not type(b) and not numeric):
                 return Evaluation("unknown", "SORT_VALUE_UNSUPPORTED", "排序值缺失或类型不可比较", "result")
             try:

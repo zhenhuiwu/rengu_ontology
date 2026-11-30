@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import DefinitionCodeInput from '@/components/DefinitionCodeInput.vue';
-import Disclosure from '@/components/Disclosure.vue';
 import EditableTable, { type EditableColumn } from '@/components/EditableTable.vue';
-import SubPage from '@/components/layout/SubPage.vue';
+import Disclosure from '@/components/Disclosure.vue';
+import FormModal from '@/components/layout/FormModal.vue';
 import { createDefinitionCode } from '@/utils/definitionCode';
 import { typeLabel } from '@/utils/typeLabels';
 
-/** 定义编辑子界面（第 3 级）：承载对象类型、指标、维度与字典的新建与编辑，一次保存。 */
+/** 定义编辑弹窗（宽档）：承载对象类型、指标、维度与字典的新建与编辑，一次保存。 */
 import { computed, nextTick, reactive, ref, toRaw, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ArrowDownOutlined, ArrowUpOutlined, SettingOutlined } from '@ant-design/icons-vue';
@@ -107,28 +106,40 @@ const relationMode = computed({
   },
 });
 
-function insertMeasure(id: string) {
-  if (readonly.value || loading.value || busy.value || !visible.value) return;
-  const text = String(values.formula ?? '');
-  const start = Math.min(formulaSelection.value?.start ?? text.length, text.length);
-  const end = Math.min(formulaSelection.value?.end ?? start, text.length);
-  values.formula = text.slice(0, start) + id + text.slice(end);
-  formulaSelection.value = { start: start + id.length, end: start + id.length };
-}
-
 const metricReference = ref(''), metricOperation = ref('');
 const metricAmount = ref<number | null>(1), metricPrecision = ref<number | null>(2);
 const formulaElement = ref<HTMLTextAreaElement>(), formulaSelection = ref<{ start: number; end: number }>();
+const ratioOpen = ref(false), numerator = ref<string>(), denominator = ref<string>(), ratioPrecision = ref<number | null>(null);
 const windowOperations = ['PREV', 'MOVING_AVG', 'MOVING_SUM', 'DELTA', 'PCT_CHANGE'];
 const metricOperations = [
   ['', '仅引用指标'], ['PREV', '前期值'], ['MOVING_AVG', '移动平均'], ['MOVING_SUM', '移动合计'],
-  ['WOW', '周环比'], ['DELTA', '差值'], ['PCT_CHANGE', '变化率'], ['RUNNING_SUM', '累计合计'],
+  ['WOW', '周环比'], ['MOM', '月环比'], ['YOY', '同比'], ['DELTA', '差值'], ['PCT_CHANGE', '变化率'], ['RUNNING_SUM', '累计合计'],
   ['ABS', '绝对值'], ['ROUND', '四舍五入'], ['COALESCE', '缺失补 0'],
 ].map(([value, label]) => ({ value, label }));
 
 const referenceCandidates = computed(() => choices.metrics.filter(m => m.status === '已发布' && m.api && m.version
   && !['current', '草稿'].includes(m.version) && m.id !== props.targetId && m.api !== values.api));
 const referencedMetric = computed(() => referenceCandidates.value.find(m => m.id === metricReference.value));
+const ratioOptions = computed(() => relationPlan.value
+  ? relationPlan.value.measures.filter(measure => /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(measure.id))
+    .map(measure => ({ value: measure.id, label: measure.id, expression: measure.id }))
+  : referenceCandidates.value.map(metric => ({ value: metric.id, label: cleanLabel(referenceCandidates.value, metric),
+    expression: buildMetricExpression(metric, '') })));
+const ratioPending = computed(() => !!numerator.value || !!denominator.value || ratioPrecision.value != null);
+const ratioExpression = computed(() => {
+  const left = ratioOptions.value.find(option => option.value === numerator.value)?.expression;
+  const right = ratioOptions.value.find(option => option.value === denominator.value)?.expression;
+  const precision = ratioPrecision.value;
+  if (!left || !right || (precision != null && (!Number.isInteger(precision) || precision < 0 || precision > 12))) return '';
+  const division = `(${left} / ${right})`;
+  return precision == null ? division : `ROUND(${division}, ${precision})`;
+});
+function clearRatio() {
+  numerator.value = undefined;
+  denominator.value = undefined;
+  ratioPrecision.value = null;
+}
+watch(relationMode, clearRatio);
 
 function buildMetricExpression(metric: DefinitionOption | undefined, operation: string, amount?: number | null): string {
   if (!metric?.api || !metric.version || metric.status !== '已发布' || ['current', '草稿'].includes(metric.version)) return '';
@@ -141,7 +152,7 @@ function buildMetricExpression(metric: DefinitionOption | undefined, operation: 
     return `${operation}(${reference},${amount})`;
   }
   if (operation === 'COALESCE') return `COALESCE(${reference},0)`;
-  return ['WOW', 'RUNNING_SUM', 'ABS'].includes(operation) ? `${operation}(${reference})` : '';
+  return ['WOW', 'MOM', 'YOY', 'RUNNING_SUM', 'ABS'].includes(operation) ? `${operation}(${reference})` : '';
 }
 
 const metricExpression = computed(() => buildMetricExpression(referencedMetric.value, metricOperation.value,
@@ -153,19 +164,30 @@ function captureFormulaSelection(event: Event) {
   formulaSelection.value = { start: event.target.selectionStart, end: event.target.selectionEnd };
 }
 
-async function insertMetricReference() {
-  if (readonly.value || loading.value || busy.value || error.value || !metricExpression.value || !visible.value) return;
-  const text = String(values.formula ?? ''), expression = metricExpression.value;
+function putFormula(expression: string) {
+  const text = String(values.formula ?? '');
   const start = Math.min(formulaSelection.value?.start ?? text.length, text.length);
   const end = Math.min(formulaSelection.value?.end ?? start, text.length);
   values.formula = text.slice(0, start) + expression + text.slice(end);
   const cursor = start + expression.length;
   formulaSelection.value = { start: cursor, end: cursor };
+  return cursor;
+}
+
+async function insertFormula(expression: string) {
+  if (readonly.value || loading.value || busy.value || error.value || !expression || !visible.value) return;
+  const cursor = putFormula(expression);
   await nextTick();
   if (visible.value && props.kind === 'metric' && formulaElement.value?.isConnected) {
     formulaElement.value.focus();
     formulaElement.value.setSelectionRange(cursor, cursor);
   }
+}
+
+function insertRatio() {
+  if (!ratioExpression.value || !canSubmit.value) return;
+  void insertFormula(ratioExpression.value);
+  clearRatio();
 }
 
 interface Level { name: string; api: string; source: string; note?: string }
@@ -194,7 +216,8 @@ const variantColumns: EditableColumn[] = [
 
 const initialSnapshot = ref('');
 const formSignature = () => JSON.stringify([values, properties.value, variants.value, values.kind === '码表' ? [] : levels.value]);
-const dirty = computed(() => visible.value && !loading.value && !!initialSnapshot.value && initialSnapshot.value !== formSignature());
+const dirty = computed(() => visible.value && !loading.value && !!initialSnapshot.value
+  && (initialSnapshot.value !== formSignature() || ratioPending.value));
 const guard = useUnsavedGuard(dirty);
 function close() { if (!busy.value) void guard(() => { open.value = false; }); }
 
@@ -209,6 +232,7 @@ async function load() {
   if (!isStaticReal()) { error.value = '定义表单仅用于真实接口模式'; loading.value = false; return; }
   loading.value = true; error.value = ''; assistantSourceHint.value = ''; lockVersion.value = undefined; choices.metricGroups = []; sourceProperties.value = []; initialSnapshot.value = ''; objectSection.value = 'basic'; selectedLevel.value = 0; focusedVariant.value = 0;
   metricReference.value = ''; metricOperation.value = ''; metricAmount.value = 1; metricPrecision.value = 2;
+  clearRatio(); ratioOpen.value = false;
   formulaSelection.value = undefined; formulaElement.value = undefined;
   sources.value = []; catalogTables.value = []; sourcesError.value = ''; catalogError.value = ''; catalogSeq++;
   const defaults: DefinitionValues = { name: '', api: props.targetId ?? createDefinitionCode(props.kind), group: '', owner: '', domain: '', desc: '', conflict: '用户编辑优先', source: '', table: '', pk: '', sync: '', unit: '', version: 'v1', formula: '', timeField: '', defaultFilter: '', defaultRange: null, relationPlan: null, dims: [], kind: props.initialKind ?? '维度', object: '', attr: '', column: '', valueSrc: '', levels: [], variants: [] };
@@ -359,9 +383,9 @@ const tableUnmatched = computed(() => { const current = String(values.table ?? '
 
 watch(contextKey, () => { if (open.value) { open.value = false; message.info('身份或版本已切换，请重新打开定义表单'); } });
 
-function cleanLabel<T extends { name: string; api?: string }>(rows: T[], item: T) {
+function cleanLabel<T extends { name: string; group?: string }>(rows: T[], item: T) {
   const duplicated = rows.filter(other => other.name === item.name).length > 1;
-  return duplicated && item.api ? `${item.name}（${item.api}）` : item.name;
+  return duplicated && item.group ? `${item.name}（${item.group}）` : item.name;
 }
 const metricGroupOptions = computed(() => choices.metricGroups.map(value => ({ value })));
 const ownerOptions = computed(() => choices.owners.map((o) => ({ value: o.id, label: o.name })));
@@ -372,16 +396,45 @@ const metricOptions = computed(() => publishedMetrics.value.map((m) => ({ value:
 const dimensionRows = computed(() => choices.dimensions.filter((d) => d.object));
 const dimensionOptions = computed(() => dimensionRows.value.map((d) => ({ value: d.name, label: cleanLabel(dimensionRows.value, d) })));
 
+function ensureGeneratedCodes() {
+  const existing = props.kind === 'object' ? choices.objects : props.kind === 'metric' ? choices.metrics : choices.dimensions;
+  if (!props.targetId && !resume.value) {
+    while (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(values.api) || existing.some((item) => item.api === values.api || item.id === values.api)) {
+      values.api = createDefinitionCode(props.kind);
+    }
+  }
+  if (props.kind === 'object') {
+    const used = new Set<string>();
+    for (const p of properties.value) {
+      const locked = lockedProperties.get(p) === p.api && originalProperties.value.some((orig) => orig.api === p.api);
+      if (!locked && (!p.api?.trim() || !/^[a-z][a-z0-9_]*$/.test(p.api) || used.has(p.api))) {
+        let next = createDefinitionCode('field');
+        while (used.has(next)) next = createDefinitionCode('field');
+        if (values.pk === p.api) values.pk = next;
+        p.api = next;
+      }
+      used.add(p.api);
+    }
+  }
+  if (props.kind === 'dimension' && values.kind !== '码表') {
+    const used = new Set<string>();
+    for (const l of levels.value) {
+      const saved = isSavedLevel(l);
+      if (!saved && (!l.api?.trim() || used.has(l.api))) {
+        let next = createDefinitionCode('level');
+        while (used.has(next)) next = createDefinitionCode('level');
+        l.api = next;
+      }
+      used.add(l.api);
+    }
+  }
+}
+
 const validation = computed(() => {
   if (!values.name.trim() || !values.owner || !choices.owners.some((o) => o.id === values.owner)) return '请填写名称并选择负责人';
   if (values.name.length > 64 || values.group.length > 32) return '名称最多64字，分组最多32字';
-  if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(values.api)) return 'API名需字母开头，仅含字母、数字和下划线，最多64位';
-  if (resume.value && resumeApi.value && values.api !== resumeApi.value) return '已保存草稿的API名不能改，请继续编辑原目标';
-  const existing = props.kind === 'object' ? choices.objects : props.kind === 'metric' ? choices.metrics : choices.dimensions;
-  if (!props.targetId && existing.some((item) => item.api === values.api || item.id === values.api)) return 'API名已存在，请使用新的API名';
   if (props.kind === 'object') {
-    if (properties.value.some((p) => !p.api.trim() || !p.name.trim() || (!/^[a-z][a-z0-9_]*$/.test(p.api) && !(lockedProperties.get(p) === p.api && originalProperties.value.some((orig) => orig.api === p.api))))) return '属性名称必填，新增属性API需小写字母开头，仅含字母、数字和下划线';
-    if (new Set(properties.value.map((p) => p.api)).size !== properties.value.length) return '属性API名不能重复';
+    if (properties.value.some((p) => !p.name.trim())) return '请填写全部属性名称';
     if (values.pk && !properties.value.some((p) => p.api === values.pk)) return '主键须引用当前属性';
     if (properties.value.filter((p) => p.title).length > 1) return '标题属性只能有一个';
   }
@@ -391,10 +444,11 @@ const validation = computed(() => {
     if (values.object && !choices.objects.some(o => o.id === values.object)) return '请选择真实来源对象';
     if (values.attr && !sourceProperties.value.some((p) => p.api === values.attr)) return '请选择该对象的真实属性';
     if (values.kind !== '码表' && levels.value.length > 32) return '层级至多32行';
-    if (values.kind !== '码表' && levels.value.some((l) => !l.name.trim() || !l.api.trim())) return '层级名称和API名必填';
-    if (values.kind !== '码表' && (new Set(levels.value.map((l) => l.api)).size !== levels.value.length || new Set(levels.value.map((l) => l.name)).size !== levels.value.length)) return '层级API名和名称分别不能重复';
+    if (values.kind !== '码表' && levels.value.some((l) => !l.name.trim())) return '请填写全部层级名称';
+    if (values.kind !== '码表' && new Set(levels.value.map((l) => l.name)).size !== levels.value.length) return '层级名称不能重复';
   }
   if (props.kind === 'metric') {
+    if (ratioPending.value && !ratioExpression.value) return '请选择比率的分子和分母，小数位数可留空或填0至12';
     if (relationPlan.value && choices.relationCatalogError) return choices.relationCatalogError;
     if (relationPlan.value && relationValidation.value) return relationValidation.value;
     const range = defaultRange.value;
@@ -475,6 +529,7 @@ function focusValidation() {
     }
   }
   if (props.kind === 'metric') {
+    if (/比率/.test(text)) { objectSection.value = 'formula'; ratioOpen.value = true; scrollToSection('formula'); return; }
     if (relationPlan.value && (text === relationValidation.value || text === choices.relationCatalogError)) {
       objectSection.value = 'aggregation';
       scrollToSection('aggregation');
@@ -494,7 +549,12 @@ function focusValidation() {
 
 async function save() {
   if (!canSubmit.value) return;
+  ensureGeneratedCodes();
   if (!canSave.value) { focusValidation(); message.warning(validation.value); return; }
+  if (props.kind === 'metric' && ratioExpression.value) {
+    putFormula(ratioExpression.value);
+    clearRatio();
+  }
   const key = contextKey(), my = seq; busy.value = true;
   try {
     const removed = props.kind === 'object'
@@ -542,7 +602,7 @@ async function save() {
 </script>
 
 <template>
-  <SubPage v-if="visible" :title="pageTitle" :back-label="backText" :dirty="dirty" :saving="busy" :can-save="canSubmit"
+  <FormModal :open="visible" size="wide" :title="pageTitle" :dirty="dirty" :saving="busy" :can-save="canSubmit"
     :readonly="readonly" @back="close" @cancel="close" @save="save">
     <div ref="sectionRoot" class="de-wrap">
       <a-alert v-if="readonly" type="warning" :message="reason" show-icon class="de-alert" />
@@ -562,11 +622,16 @@ async function save() {
               <a-form-item label="名称" required><a-input v-model:value="values.name" :maxlength="64" placeholder="填写业务名称" /></a-form-item>
               <a-form-item label="负责人" required><a-select v-model:value="values.owner" :options="ownerOptions" placeholder="选择负责人" show-search option-filter-prop="label" /></a-form-item>
               <a-form-item :label="kind === 'metric' ? '指标分类' : '业务分组'">
-                <a-auto-complete v-if="kind === 'metric'" v-model:value="values.group" :options="metricGroupOptions"
+                <a-auto-complete
+                  v-if="kind === 'metric'"
+                  :value="values.group"
+                  :options="metricGroupOptions"
+                  :default-active-first-option="false"
                   :filter-option="(input: string, option: { value: string }) => option.value.toLowerCase().includes(input.toLowerCase())"
-                  placeholder="选择或输入分类">
-                  <a-input :maxlength="32" />
-                </a-auto-complete>
+                  placeholder="选择或输入分类"
+                  allow-clear
+                  @update:value="(v: unknown) => { values.group = String(v ?? '').slice(0, 32); }"
+                />
                 <a-input v-else v-model:value="values.group" :maxlength="32" placeholder="例如：交易、设备、组织" />
               </a-form-item>
               <a-form-item v-if="kind === 'object'" label="业务域"><a-input v-model:value="values.domain" :maxlength="64" placeholder="所属业务域" /></a-form-item>
@@ -576,11 +641,6 @@ async function save() {
               </a-form-item>
             </div>
             <a-form-item v-if="kind === 'object'" label="业务说明"><a-textarea v-model:value="values.desc" :auto-size="{ minRows: 2, maxRows: 4 }" placeholder="简要说明该对象承载的业务含义" /></a-form-item>
-            <Disclosure title="调用标识（高级）">
-              <a-form-item label="调用标识" class="de-code-item">
-                <DefinitionCodeInput v-model:value="values.api" :disabled="!!targetId || !!resume || readonly || busy || loading || !!error" />
-              </a-form-item>
-            </Disclosure>
           </section>
 
           <!-- 对象：数据来源 -->
@@ -653,10 +713,6 @@ async function save() {
                           <a-checkbox v-model:checked="row.sortable" :disabled="row.visibility === 'hidden' || row.type === 'long_text'">可排序</a-checkbox>
                           <a-checkbox v-model:checked="row.listed" :disabled="row.visibility === 'hidden'">列表显示</a-checkbox>
                         </div>
-                        <div class="de-prop-more-code">
-                          <span>调用标识</span>
-                          <DefinitionCodeInput v-model:value="row.api" :disabled="isExistingProperty(row) || readonly || busy || loading" />
-                        </div>
                       </div>
                     </template>
                     <button type="button" class="de-more-btn" title="更多属性设置" aria-label="更多属性设置"><SettingOutlined /></button>
@@ -682,13 +738,13 @@ async function save() {
             <h3 class="de-h3">{{ relationPlan ? '最终计算公式' : '计算公式' }}</h3>
             <a-form-item>
               <a-select v-if="relationPlan" :value="undefined" class="de-measure-pick" aria-label="插入度量" placeholder="插入上方已配置的度量"
-                :options="relationPlan.measures.map(measure => ({ value: measure.id, label: measure.id }))" @change="(id: string) => insertMeasure(id)" />
+                :options="relationPlan.measures.map(measure => ({ value: measure.id, label: measure.id }))" @change="(id: string) => insertFormula(id)" />
               <div v-else class="de-inserter">
                 <div class="de-inserter-controls">
                   <a-select v-model:value="metricReference" aria-label="引用已发布指标" show-search option-filter-prop="label" allow-clear
                     placeholder="选择要引用的已发布指标" :options="referenceCandidates.map(m => ({ value: m.id, label: cleanLabel(referenceCandidates, m) }))" />
                   <a-select v-model:value="metricOperation" aria-label="指标引用运算" :options="metricOperations" />
-                  <a-button :disabled="!metricExpression || readonly || loading || busy || !!error" @click="insertMetricReference">插入光标处</a-button>
+                  <a-button :disabled="!metricExpression || readonly || loading || busy || !!error" @click="insertFormula(metricExpression)">插入光标处</a-button>
                 </div>
                 <div v-if="windowOperations.includes(metricOperation) || metricOperation === 'ROUND'" class="de-inserter-param">
                   <label v-if="metricOperation === 'ROUND'">小数位数<a-input-number v-model:value="metricPrecision" aria-label="小数位数" :min="0" :max="10" :precision="0" /></label>
@@ -696,6 +752,21 @@ async function save() {
                 </div>
                 <code v-if="metricExpression" class="de-inserter-preview num">{{ metricExpression }}</code>
               </div>
+              <Disclosure v-model:open="ratioOpen" title="插入比率">
+                <div class="de-inserter">
+                  <div class="de-inserter-controls">
+                    <a-select v-model:value="numerator" aria-label="比率分子" show-search option-filter-prop="label" allow-clear
+                      placeholder="选择分子" :options="ratioOptions" />
+                    <a-select v-model:value="denominator" aria-label="比率分母" show-search option-filter-prop="label" allow-clear
+                      placeholder="选择分母" :options="ratioOptions" />
+                    <a-button :disabled="!ratioExpression || !canSubmit" @click="insertRatio">插入光标处</a-button>
+                  </div>
+                  <div class="de-inserter-param">
+                    <label>小数位数<a-input-number v-model:value="ratioPrecision" aria-label="比率小数位数"
+                      :min="0" :max="12" :precision="0" placeholder="不舍入" /></label>
+                  </div>
+                </div>
+              </Disclosure>
               <a-textarea v-model:value="values.formula" :rows="5" placeholder="填写指标计算公式"
                 @focus="captureFormulaSelection" @click="captureFormulaSelection" @keyup="captureFormulaSelection" @select="captureFormulaSelection" @input="captureFormulaSelection" />
             </a-form-item>
@@ -790,11 +861,11 @@ async function save() {
         </a-form>
       </a-spin>
     </div>
-  </SubPage>
+  </FormModal>
 </template>
 
 <style scoped>
-.de-wrap { max-width: 1120px; padding: 16px 24px 40px; display: flex; flex-direction: column; gap: 12px; }
+.de-wrap { padding: 4px 2px 12px; display: flex; flex-direction: column; gap: 12px; }
 .de-alert { margin-bottom: 4px; }
 .de-form { display: flex; flex-direction: column; font-size: var(--font-body); }
 .de-section { padding: 16px 0 20px; border-bottom: 1px solid var(--line-subtle, var(--g4)); }

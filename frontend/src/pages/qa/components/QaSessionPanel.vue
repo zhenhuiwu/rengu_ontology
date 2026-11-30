@@ -264,7 +264,7 @@ watch([kw, range], () => { if (page.value !== 1) page.value = 1; });
 .qa-ss-pager :deep(.pg) { min-height: 30px; gap: 2px; }
 .qa-ss-pager :deep(.pg > .t-12) { color: var(--g9); }
 .qa-ss-fav-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 4px; color: var(--g9); font-size: var(--fs-12); }
-.qa-ss-fav-head a, .qa-ss-fav-head .ui-text-btn { color: var(--brand); font-size: var(--fs-12); }
+.qa-ss-fav-head a, .qa-ss-fav-head .ui-text-btn { color: var(--brand-text); font-size: var(--fs-12); }
 .qa-ss-bottom { margin-top: 8px; border-top: 1px solid var(--g4); padding-top: 4px; }
 @media (min-width: 2200px) { .qa-sessions { width: 300px; } }
 @media (max-width: 1200px) { .qa-sessions { width: 236px; } }

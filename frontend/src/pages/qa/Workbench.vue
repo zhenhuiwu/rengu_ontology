@@ -13,6 +13,7 @@ import { onMounted, onBeforeUnmount, ref, computed, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { useDrawer } from '@/composables/useDrawer';
+import { usePolling } from '@/composables/usePolling';
 import { useConfirmStore } from '@/stores/confirm';
 import { REGION_EC } from '@/mock';
 import { useQueryParam } from './useQueryParam';
@@ -31,7 +32,8 @@ import QaListDrawer from './components/QaListDrawer.vue';
 import QaApplyDrawer from './components/QaApplyDrawer.vue';
 import QaUnifiedWorkbench from './components/QaUnifiedWorkbench.vue';
 
-const ACTION = '发放复购召回优惠券';
+const DEFAULT_ACTION = '执行已发布动作';
+const activeActionTitle = ref(DEFAULT_ACTION);
 const route = useRoute();
 const router = useRouter();
 const drawer = useDrawer();
@@ -39,7 +41,7 @@ const confirm = useConfirmStore();
 const submitted = ref(false);
 /** 演示右栏引用的本次 action_run。 */
 const submittedRun = ref<{ id: string; approver: string | null }>();
-const pending = computed(() => confirm.open && confirm.req?.title === ACTION);
+const pending = computed(() => confirm.open && confirm.req?.title === activeActionTitle.value);
 const panel = useQueryParam('panel', '');
 const apply = useQueryParam('apply', '');
 const applied = ref(false);
@@ -145,14 +147,18 @@ async function restoreActionLocalEffects(turnId: string) {
   } catch (e) { if (context === actionContext) message.error(`恢复本体效果失败：${errText(e)}`); }
   finally { actionBusy.value = false; }
 }
-let actionTimer: ReturnType<typeof setInterval> | undefined;
-watch(() => Object.values(actionRuns.value).some(actionDispatching), (running) => {
-  if (actionTimer) clearInterval(actionTimer);
-  actionTimer = running ? setInterval(() => {
-    for (const [id, run] of Object.entries(actionRuns.value)) if (actionDispatching(run)) void refreshAction(id, true);
-  }, 5000) : undefined;
-}, { immediate: true });
-onBeforeUnmount(() => { if (actionTimer) clearInterval(actionTimer); });
+usePolling(
+  async () => {
+    for (const [id, run] of Object.entries(actionRuns.value)) {
+      if (actionDispatching(run)) await refreshAction(id, true);
+    }
+  },
+  {
+    intervalMs: 5000,
+    enabled: () => Object.values(actionRuns.value).some(actionDispatching),
+    resetKey: () => actionContext,
+  },
+);
 /* 真接口：范围/口径跟着当前会话（W3）；用户改了才 PATCH（W4），系统提示由后台作为 system 轮次追加 */
 let syncing = false, quietSeq = 0, scopeSeq = 0;
 onBeforeUnmount(() => { ++scopeSeq; sess.updatingScope.value = false; });
@@ -225,9 +231,9 @@ function setConfirmQuery(on: boolean, runId?: string) {
 }
 
 /** 演示数据里的确认卡字段；真接口（dynamic 开关）时动作类型 / 审批人 / 写回 / 幂等键换成 stage 返回的 action_run */
-const ACTION_PARAMS = '面额 ¥30，满 ¥199 可用，有效期 14 天';
-const ACTION_TARGET = { kind: '客户群', id: 'SEG-EC-60D', label: '华东大区 · 近 60 天未复购' };
-function actionFields(run?: qaApi.QaActionRun) {
+const DEFAULT_ACTION_PARAMS = '按当前能力目录与已选参数执行';
+const DEFAULT_ACTION_TARGET = { kind: '对象', id: 'OBJ-001', label: '当前选中对象' };
+function actionFields(run?: qaApi.QaActionRun, suggest?: qaApi.QaActionSuggest) {
   if (sess.real && run) return [
     { label: '动作类型', value: run.action },
     { label: '目标', value: [run.objKind, run.objLabel, run.objId].filter(Boolean).join(' · ') || '—' }, { label: '参数', value: run.paramsUnavailable || run.params || '—' },
@@ -236,13 +242,11 @@ function actionFields(run?: qaApi.QaActionRun) {
     ...reviewFields(run),
   ];
   return [
-    { label: '动作类型', value: run ? run.action : '发放复购召回优惠券' },
-    { label: '参数', value: run?.params ?? ACTION_PARAMS },
-    { label: '影响', value: '3,812 位客户（已排除 30 天内已领券 214 人）' },
-    { label: '预算', value: '营销预算 -¥114,360' },
-    { label: '提交条件', value: '已满足：操作人有营销权限、预算余额充足' },
-    { label: '写回', value: run ? `${run.system ?? '外部系统'}，外部失败则整体不改` : 'CRM 营销系统，外部失败则整体不改' },
-    { label: '幂等键', value: run ? run.idemKey : 'act-20261025-ec-0193' },
+    { label: '动作类型', value: run?.action ?? suggest?.name ?? DEFAULT_ACTION },
+    { label: '目标', value: run?.objLabel ?? suggest?.stage?.objLabel ?? `${DEFAULT_ACTION_TARGET.kind} · ${DEFAULT_ACTION_TARGET.label}` },
+    { label: '参数', value: run?.params ?? (suggest?.params ? JSON.stringify(suggest.params) : DEFAULT_ACTION_PARAMS) },
+    { label: '执行位置', value: run?.system ?? '本体内部' },
+    { label: '幂等键', value: run?.idemKey ?? 'demo-idem-key' },
   ];
 }
 const actionBusy = ref(false);
@@ -300,7 +304,7 @@ async function runAction(reuseId?: string, suggest?: qaApi.QaActionSuggest, turn
         const source = { type: '问数' as const, session: d?.id, sessionTitle: d?.title };
         run = suggest && turnId
           ? await qaApi.stageTurnAction(turnId, {}, options)
-          : await qaApi.stageAction({ action: ACTION, source, objKind: ACTION_TARGET.kind, objId: ACTION_TARGET.id, objLabel: ACTION_TARGET.label, params: ACTION_PARAMS }, options);
+          : await qaApi.stageAction({ action: suggest?.name ?? DEFAULT_ACTION, source, objKind: DEFAULT_ACTION_TARGET.kind, objId: DEFAULT_ACTION_TARGET.id, objLabel: DEFAULT_ACTION_TARGET.label, params: DEFAULT_ACTION_PARAMS }, options);
       } catch (e) { if (context === `${metaContextKey()}|${sess.activeId.value}`) message.error(`发起失败：${errText(e)}`); return; }
     }
     if (context !== `${metaContextKey()}|${sess.activeId.value}`) return;
@@ -316,12 +320,14 @@ async function runAction(reuseId?: string, suggest?: qaApi.QaActionSuggest, turn
       const card = suggest ?? (originalTurn?.kind === 'answer' && originalTurn.answer.card === 'action' ? originalTurn.answer.action : undefined);
       if (card?.dryRun?.passed === false) { setConfirmQuery(false); message.warning('动作校验未通过，请核对条件后重新提问'); return; }
     }
+    const confirmTitle = run?.action ?? suggest?.name ?? DEFAULT_ACTION;
+    activeActionTitle.value = confirmTitle;
     setConfirmQuery(true, run?.id);
     const ok = await confirm.ask({
-      title: run?.action ?? ACTION,
+      title: confirmTitle,
       tag: '待确认',
-      target: run?.objLabel ?? (sess.real ? '—' : `${ACTION_TARGET.kind} · ${ACTION_TARGET.label}`),
-      fields: actionFields(run),
+      target: run?.objLabel ?? suggest?.stage?.objLabel ?? (sess.real ? '—' : `${DEFAULT_ACTION_TARGET.kind} · ${DEFAULT_ACTION_TARGET.label}`),
+      fields: actionFields(run, suggest),
       impact: `确认后按已发布策略提交执行。${run?.system ? '外部结果未知时需先对账。' : '结果会显示在当前对话中。'}`,
       irreversible: !run || !!run.system,
       okText: '确认并执行',

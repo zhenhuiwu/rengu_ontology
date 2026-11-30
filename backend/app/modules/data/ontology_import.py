@@ -359,7 +359,15 @@ async def apply_import(
         }
         props = []
         for prop in obj["props"]:
-            item = {**prop, "pk": prop["api"] == selected_pk}
+            is_long = prop.get("type") == "long_text"
+            item = {
+                "listed": not is_long,
+                "filterable": not is_long,
+                "sortable": not is_long,
+                "searchable": prop.get("type") == "string",
+                **prop,
+                "pk": prop["api"] == selected_pk,
+            }
             if chosen.title_field is not None:
                 item["title"] = prop["api"] == chosen.title_field
             props.append(ItemIn(key=prop["api"], op="add", after=item))
@@ -471,9 +479,14 @@ async def apply_mapping(
     ds_id: str, schema: str, table: str, body: MappingApplyIn,
     session: SessionDep, user: CurrentUserDep, request: Request,
 ):
+    target, rows = await mapping_target(ds_id, schema, table, body.object_id, session, user)
+    return await save_verified_mapping(session, user, request, target, rows, body.lock_version)
+
+
+async def save_verified_mapping(session, user, request, target, rows, lock_version):
+    """Publish config rows after the caller verifies the selected table and its business identity."""
     from app.modules.static.publish import PublishService
 
-    target, rows = await mapping_target(ds_id, schema, table, body.object_id, session, user)
     writer = CrWriteService(session)
     await get_adapter(session).xact_lock(session, f"static.cr.target.object:{target.id}")
     held = await writer._holder("object", target.id, -1)
@@ -485,6 +498,6 @@ async def apply_mapping(
     await writer.put_items(code, user, ItemsPutIn(target=target, section="config", rows=rows))
     await result(writer, code, user, "保存对象数据源映射", request)
     ver = await PublishService(session).publish(
-        user, "保存对象数据源映射", lock_version=body.lock_version, draft_code=code, save_mode=True
+        user, "保存对象数据源映射", lock_version=lock_version, draft_code=code, save_mode=True
     )
     return {"targetId": target.id, "ver": ver}

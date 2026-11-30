@@ -501,12 +501,14 @@ def property_rows(svc, object_id, saved, code):
         ("dim", Property.is_dimension),
         ("sensitive", Property.is_sensitive),
         ("enumName", Property.enum_name),
+        ("derivation", Property.derivation_json),
+        ("timeseriesSpec", Property.timeseries_spec_json),
     ):
         body = a.json_merge(
             body,
             case(
                 (
-                    column.is_(True) if name != "enumName" else column.is_not(None),
+                    column.is_(True) if name in ("pk", "title", "dim", "sensitive") else column.is_not(None),
                     a.json_object(**{name: column}),
                 ),
                 else_=json({}),

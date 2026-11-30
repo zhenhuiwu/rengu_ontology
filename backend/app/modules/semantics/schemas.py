@@ -21,7 +21,8 @@ class Condition(Input):
     relation: str | None = Field(None, min_length=1, max_length=64)
     resource_version: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
     query: dict[str, Any] = Field(default_factory=dict, max_length=16)
-    measure: Literal["count", "exists"] = "count"
+    measure: Literal["count", "exists", "forall", "sum", "min", "max", "avg"] = "count"
+    agg_field: str | None = Field(default=None, min_length=1, max_length=64)
     match: dict[str, Any] = Field(default_factory=dict, max_length=20)
     children: list["Condition"] = Field(default_factory=list, max_length=20)
 
@@ -56,13 +57,18 @@ class Condition(Input):
         if self.kind == "relation":
             if not self.relation:
                 raise ValueError("关系条件需要选择已发布关系")
-            if self.measure == "exists":
+            if self.measure in ("exists", "forall"):
                 if self.op not in ("eq", "ne") or type(self.value) is not bool:
-                    raise ValueError("关系存在性只比较明确真假")
-            else:
+                    raise ValueError("关系存在性或全称量词条件只比较明确真假")
+            elif self.measure == "count":
                 thresholds = self.value if self.op == "between" else [self.value]
                 if not isinstance(thresholds, list) or any(type(v) is not int or v < 0 for v in thresholds):
                     raise ValueError("关系数量条件需要非负整数阈值")
+            else:
+                if not self.agg_field:
+                    raise ValueError("关系聚合条件（sum/min/max/avg）须指定 aggField 属性")
+            if self.measure not in ("sum", "min", "max", "avg") and self.agg_field:
+                raise ValueError("仅数值聚合关系条件支持指定 aggField")
             if self.query:
                 raise ValueError("关系条件只支持明确的目标属性筛选")
             for field, comparison in self.match.items():
@@ -75,7 +81,7 @@ class Condition(Input):
                 ):
                     raise ValueError("关系目标筛选使用属性到op/value条件的映射")
                 Condition.model_validate({"kind": "field", "field": field, **comparison})
-        if self.kind in ("metric", "relation") and self.measure != "exists":
+        if self.kind in ("metric", "relation") and self.measure not in ("exists", "forall"):
             if self.op not in ("eq", "ne", "gt", "gte", "lt", "lte", "between"):
                 raise ValueError("数值资源条件只支持阈值或区间比较")
             values = self.value if self.op == "between" else [self.value]
